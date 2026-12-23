@@ -1,0 +1,24 @@
+#pragma once
+
+#include <array>
+#include <string>
+
+namespace treemd
+{
+    class AppConfig;
+
+    /// What the user can set. It holds for all vaults and is kept in the file of AppConfig.
+    struct Settings
+    {
+        /// Colours of the headings of level 1 to 6 in the preview, as "#rrggbb".
+        static constexpr std::array<const char*, 6> DEFAULT_HEADING_COLORS{"#1f2328", "#1c5fb0", "#2e7d32", "#c26a00", "#7b3fa0", "#00838f"};
+        std::array<std::string, 6> headingColors{DEFAULT_HEADING_COLORS[0], DEFAULT_HEADING_COLORS[1], DEFAULT_HEADING_COLORS[2],
+                                                 DEFAULT_HEADING_COLORS[3], DEFAULT_HEADING_COLORS[4], DEFAULT_HEADING_COLORS[5]};
+        int editorFontSize = 13, previewFontSize = 14;
+
+        /// Values that are missing or make no sense in the file are those above.
+        [[nodiscard]] static Settings read(const AppConfig& config);
+        void write(AppConfig& config) const;
+        friend bool operator==(const Settings&, const Settings&) = default;
+    };
+}

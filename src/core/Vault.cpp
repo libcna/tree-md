@@ -201,6 +201,8 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
         next += ".new";
         {
             std::ofstream out(next, std::ios::trunc);
+            // Before anything is in it: it may hold a key that nobody else should read.
+            std::filesystem::permissions(next, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, error);
             for (const auto& [key, value] : values_)
                 out << key << '=' << value << '\n';
             out.close();

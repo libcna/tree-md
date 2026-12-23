@@ -63,6 +63,7 @@
 #include <CNAUI/stage/Stage.hpp>
 #include <CNAUI/util/Duration.hpp>
 
+#include "core/Settings.hpp"
 #include "core/Util.hpp"
 #include "core/Vault.hpp"
 
@@ -128,6 +129,9 @@ namespace treemd::ui
         virtual ~Host() = default;
         [[nodiscard]] virtual Vault& vault() = 0;
         [[nodiscard]] virtual stage::Stage& stage() = 0;
+        [[nodiscard]] virtual const Settings& settings() const = 0;
+        /// Takes over other settings: they are stored, and everything is shown by them.
+        virtual void setSettings(const Settings& settings) = 0;
         /// Shows a note: in the tab that is open, or in a tab of its own.
         virtual void openNote(Id noteId, bool newTab) = 0;
         /// Follows a link in double brackets that stands in the note @p from.

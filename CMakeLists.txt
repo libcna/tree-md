@@ -27,8 +27,10 @@ target_include_directories(treemd_md4c SYSTEM PUBLIC third_party/md4c)
 add_library(treemd_core STATIC
     src/core/Attachments.cpp
     src/core/Database.cpp
+    src/core/EmojiText.cpp
     src/core/Markdown.cpp
     src/core/MarkdownEdit.cpp
+    src/core/Settings.cpp
     src/core/Store.cpp
     src/core/Util.cpp
     src/core/Vault.cpp
@@ -51,17 +53,22 @@ if(TREEMD_BUILD_APP)
     add_library(treemd_ui STATIC
         src/ui/Breadcrumbs.cpp
         src/ui/Dialogs.cpp
+        src/ui/Emoji.cpp
         src/ui/MainWindow.cpp
         src/ui/MarkdownView.cpp
         src/ui/NotePage.cpp
         src/ui/NoteTree.cpp
+        src/ui/SettingsDialog.cpp
         src/ui/SidePanels.cpp
         src/ui/Style.cpp)
-    target_link_libraries(treemd_ui PUBLIC treemd_core cnaui::controls cnaui::application PRIVATE treemd_flags)
+    target_link_libraries(treemd_ui PUBLIC treemd_core cnaui::controls cnaui::application PRIVATE cnaui_harfbuzz treemd_flags)
+    target_compile_definitions(treemd_ui PRIVATE TREEMD_FONTS="${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji")
 
     add_executable(tree-md src/ui/App.cpp src/main.cpp)
     target_link_libraries(tree-md PRIVATE treemd_ui cnaui::cnaui treemd_flags)
     cna_deploy_runtime(tree-md)
+    add_custom_command(TARGET tree-md POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji/NotoEmoji-Regular.ttf" "$<TARGET_FILE_DIR:tree-md>/fonts/NotoEmoji-Regular.ttf")
 endif()
 
 # --- tests ------------------------------------------------------------------------------------
@@ -83,6 +90,7 @@ if(TREEMD_BUILD_TESTS)
     add_executable(treemd_tests
         tests/MarkdownEditTests.cpp
         tests/MarkdownTests.cpp
+        tests/SettingsTests.cpp
         tests/StoreTests.cpp
         tests/VaultTests.cpp
         tests/WikiLinkTests.cpp)

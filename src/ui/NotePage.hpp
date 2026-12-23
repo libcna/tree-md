@@ -67,6 +67,9 @@ namespace treemd::ui
         /// The text of the editor is kept if it has unsaved changes.
         void refresh();
 
+        /// Takes over the sizes and colours of Host::settings().
+        void applySettings();
+
         void setMode(Mode mode);
         [[nodiscard]] Mode mode() const { return mode_; }
         void setDetailsShown(bool shown);

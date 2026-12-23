@@ -1,9 +1,11 @@
 #pragma once
 
+#include <array>
 #include <filesystem>
 #include <map>
 
 #include "core/Markdown.hpp"
+#include "ui/Emoji.hpp"
 #include "ui/Ui.hpp"
 
 namespace cnaui::scene::image
@@ -60,9 +62,9 @@ namespace treemd::ui
         void reset();
         /// The text that is shown.
         [[nodiscard]] const std::string& getMarkdown() const { return markdown_; }
-        /// The size of the letters of a paragraph; headings and code follow.
-        void setFontSize(double size);
-        [[nodiscard]] double getFontSize() const { return fontSize_; }
+        /// The size of the letters of a paragraph, which headings and code follow, and the colours of headings of level 1
+        /// to 6.
+        void setLook(double fontSize, const std::array<Color, 6>& headingColors);
 
     private:
         struct Style
@@ -80,9 +82,9 @@ namespace treemd::ui
         void addBlock(const md::Block& block, Pane& into, double size);
         /// The spans as paragraphs of text, with pictures between them.
         void addInline(const std::vector<md::Span>& spans, Pane& into, const Style& style);
-        void walk(const std::vector<md::Span>& spans, const Style& style, std::shared_ptr<TextFlow>& flow, Pane& into);
-        void addText(const std::string& content, const Style& style, TextFlow& flow);
-        void addPicture(const std::filesystem::path& file, std::shared_ptr<TextFlow>& flow, Pane& into);
+        void walk(const std::vector<md::Span>& spans, const Style& style, std::shared_ptr<EmojiFlow>& flow, Pane& into);
+        void addText(const std::string& content, const Style& style, EmojiFlow& flow);
+        void addPicture(const std::filesystem::path& file, std::shared_ptr<EmojiFlow>& flow, Pane& into);
         [[nodiscard]] NodePtr list(const md::Block& block, double size);
         [[nodiscard]] NodePtr table(const md::Block& block, double size);
         void fitPictures();
@@ -94,6 +96,7 @@ namespace treemd::ui
         std::vector<md::Block> blocks_; ///< what is shown
         std::vector<int> counts_;       ///< how many nodes each of them has
         double fontSize_ = 14;
+        std::array<Color, 6> headingColors_{};
         std::vector<std::weak_ptr<scene::image::ImageView>> pictures_;
         util::ScopedSubscription width_;
     };

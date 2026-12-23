@@ -5,6 +5,7 @@
 #include <CNAUI/stage/DirectoryChooser.hpp>
 
 #include "ui/Dialogs.hpp"
+#include "ui/Emoji.hpp"
 
 namespace treemd::ui
 {
@@ -50,9 +51,9 @@ namespace treemd::ui
         NotePage::Mode modeOf(int number) { return number == 0 ? NotePage::Mode::Edit : number == 2 ? NotePage::Mode::Preview : NotePage::Mode::Split; }
     }
 
-    MainWindow::MainWindow(stage::Stage& stage, std::unique_ptr<Vault> vault, std::function<void(const std::string&)> openDocument, std::function<void(std::filesystem::path)> switchVault)
-        : stage_(stage), vault_(std::move(vault)), openDocument_(std::move(openDocument)), switchVault_(std::move(switchVault))
+    MainWindow::MainWindow(stage::Stage& stage, std::unique_ptr<Vault> vault, Environment environment) : stage_(stage), vault_(std::move(vault)), environment_(std::move(environment))
     {
+        loadEmojiFont();
         build();
     }
 
@@ -136,6 +137,7 @@ namespace treemd::ui
                                             if (dialogs::showTrash(*this))
                                                 notesChanged();
                                         }),
+                                   item("Settings…", "Shortcut+COMMA", [this] { dialogs::showSettings(*this); }),
                                    separator(), item("Quit", "Shortcut+Q",
                                                      [this] {
                                                          if (mayClose())
@@ -583,6 +585,14 @@ namespace treemd::ui
         counts_->setText(open ? open->page->countsText() : std::string());
     }
 
+    void MainWindow::setSettings(const Settings& settings)
+    {
+        environment_.settings = settings;
+        for (const auto& open : pages_)
+            open->page->applySettings();
+        environment_.saveSettings(settings);
+    }
+
     void MainWindow::showStatus(const std::string& text)
     {
         message_->setText(text);
@@ -623,7 +633,7 @@ namespace treemd::ui
         const bool web = startsWith(lower, "http://") || startsWith(lower, "https://") || startsWith(lower, "mailto:");
         const std::filesystem::path path = startsWith(address, "file://") ? percentDecoded(address.substr(7)) : address;
         if (web || (path.is_absolute() && std::filesystem::exists(path, error)))
-            openDocument_(web ? address : path.string());
+            environment_.openDocument(web ? address : path.string());
         else
             showStatus("'" + address + "' cannot be opened.");
     }
@@ -853,6 +863,6 @@ namespace treemd::ui
             !dialogs::confirm(*this, "Make a new vault here?", directory->string() + " is not a vault yet. A database and a folder for attachments are created in it.", "Make a vault"))
             return;
         if (mayClose())
-            switchVault_(*directory);
+            environment_.switchVault(*directory);
     }
 }

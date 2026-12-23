@@ -112,7 +112,6 @@ namespace treemd::ui
         editor_ = std::make_shared<TextArea>();
         editor_->getStyleClass().add("editor");
         editor_->setWrapText(true);
-        editor_->setFont(Font::font(monospaceFamily(), 13));
         editor_->setPromptText("Write markdown here");
         editor_->textProperty().addListener([this](const auto&, const std::string&, const std::string&) { textChanged(); });
         editor_->addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
@@ -215,7 +214,18 @@ namespace treemd::ui
             save();
         });
         previewTimer_.setOnFinished([this] { updatePreview(); });
+        applySettings();
         layoutContent();
+    }
+
+    void NotePage::applySettings()
+    {
+        const Settings& settings = host_.settings();
+        editor_->setFont(Font::font(monospaceFamily(), settings.editorFontSize));
+        std::array<Color, 6> colors;
+        for (std::size_t i = 0; i < colors.size(); ++i)
+            colors[i] = Color::web(settings.headingColors[i]);
+        preview_->setLook(settings.previewFontSize, colors);
     }
 
     NodePtr NotePage::buildMarkdownBar()

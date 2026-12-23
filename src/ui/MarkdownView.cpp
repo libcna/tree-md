@@ -6,6 +6,8 @@
 #include <CNAUI/scene/image/Image.hpp>
 #include <CNAUI/scene/image/ImageView.hpp>
 
+#include "core/EmojiText.hpp"
+
 namespace treemd::ui
 {
     namespace
@@ -13,7 +15,6 @@ namespace treemd::ui
         const Color LINK = Color::web("#1c5fb0");
         const Color MISSING = Color::web("#b4541a");
         const Color CODE = Color::web("#8a2c52");
-        const Color DIM = Color::web("#6b7280");
 
         double headingSize(int level, double size)
         {
@@ -34,9 +35,9 @@ namespace treemd::ui
             return !error && size <= 64ULL * 1024 * 1024;
         }
 
-        std::shared_ptr<TextFlow> newFlow()
+        std::shared_ptr<EmojiFlow> newFlow()
         {
-            auto flow = std::make_shared<TextFlow>();
+            auto flow = std::make_shared<EmojiFlow>();
             flow->setLineSpacing(3);
             return flow;
         }
@@ -143,12 +144,14 @@ namespace treemd::ui
         return files_[source] = callbacks_.resolveFile(source);
     }
 
-    void MarkdownView::setFontSize(double size)
+    void MarkdownView::setLook(double fontSize, const std::array<Color, 6>& headingColors)
     {
-        if (size == fontSize_)
+        if (fontSize == fontSize_ && headingColors == headingColors_)
             return;
-        fontSize_ = size;
-        renderAgain();
+        fontSize_ = fontSize;
+        headingColors_ = headingColors;
+        if (!blocks_.empty())
+            renderAgain();
     }
 
     void MarkdownView::addBlocks(const std::vector<md::Block>& blocks, Pane& into, double size)
@@ -168,8 +171,7 @@ namespace treemd::ui
         {
             style.bold = true;
             style.size = headingSize(block.level, size);
-            if (block.level >= 6)
-                style.color = DIM;
+            style.color = headingColors_[static_cast<std::size_t>(std::clamp(block.level, 1, 6) - 1)];
             auto box = std::make_shared<VBox>();
             if (block.level <= 2)
                 box->getStyleClass().add("md-heading-rule");
@@ -283,7 +285,7 @@ namespace treemd::ui
             into.getChildren().add(flow);
     }
 
-    void MarkdownView::walk(const std::vector<md::Span>& spans, const Style& style, std::shared_ptr<TextFlow>& flow, Pane& into)
+    void MarkdownView::walk(const std::vector<md::Span>& spans, const Style& style, std::shared_ptr<EmojiFlow>& flow, Pane& into)
     {
         for (const auto& span : spans)
         {
@@ -382,32 +384,38 @@ namespace treemd::ui
         }
     }
 
-    void MarkdownView::addText(const std::string& content, const Style& style, TextFlow& flow)
+    void MarkdownView::addText(const std::string& content, const Style& style, EmojiFlow& flow)
     {
-        if (content.empty())
-            return;
-        auto text = std::make_shared<Text>(content);
-        text->setFont(Font::font(style.code ? monospaceFamily() : std::string("System"), style.bold ? FontWeight::BOLD : FontWeight::NORMAL,
-                                 style.italic ? FontPosture::ITALIC : FontPosture::REGULAR, style.code ? std::round(style.size * 0.93) : style.size));
-        text->setFill(style.color);
-        text->setStrikethrough(style.strike);
-        if (style.click)
+        for (const auto& piece : splitEmoji(content))
         {
-            text->setCursor(scene::Cursor::HAND);
-            text->setOnMouseClicked([click = style.click](MouseEvent& event) {
-                if (event.getButton() == MouseButton::PRIMARY || event.getButton() == MouseButton::MIDDLE)
-                {
-                    click(event.isControlDown() || event.getButton() == MouseButton::MIDDLE);
-                    event.consume();
-                }
-            });
-            if (!style.tip.empty())
-                Tooltip::install(*text, std::make_shared<Tooltip>(style.tip));
+            const auto picture = piece.emoji ? emojiPicture(piece.text) : nullptr;
+            // An em dash is as wide as the letters are high, which is the room that the picture needs.
+            auto text = std::make_shared<Text>(picture ? std::string("—") : piece.text);
+            text->setFont(Font::font(style.code && !picture ? monospaceFamily() : std::string("System"), style.bold && !picture ? FontWeight::BOLD : FontWeight::NORMAL,
+                                     style.italic && !picture ? FontPosture::ITALIC : FontPosture::REGULAR, style.code ? std::round(style.size * 0.93) : style.size));
+            text->setFill(picture ? Color::TRANSPARENT : style.color);
+            text->setStrikethrough(style.strike);
+            if (style.click)
+            {
+                text->setCursor(scene::Cursor::HAND);
+                text->setOnMouseClicked([click = style.click](MouseEvent& event) {
+                    if (event.getButton() == MouseButton::PRIMARY || event.getButton() == MouseButton::MIDDLE)
+                    {
+                        click(event.isControlDown() || event.getButton() == MouseButton::MIDDLE);
+                        event.consume();
+                    }
+                });
+                if (!style.tip.empty())
+                    Tooltip::install(*text, std::make_shared<Tooltip>(style.tip));
+            }
+            if (picture)
+                flow.addPicture(text, picture);
+            else
+                flow.addText(text);
         }
-        flow.getChildren().add(text);
     }
 
-    void MarkdownView::addPicture(const std::filesystem::path& file, std::shared_ptr<TextFlow>& flow, Pane& into)
+    void MarkdownView::addPicture(const std::filesystem::path& file, std::shared_ptr<EmojiFlow>& flow, Pane& into)
     {
         // A picture is no part of a TextFlow in CNAUI: the text before it ends here and goes on below it.
         if (!flow->getChildren().isEmpty())

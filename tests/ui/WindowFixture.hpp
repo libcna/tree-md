@@ -49,7 +49,12 @@ namespace treemd::test
         {
             auto vault = std::make_unique<Vault>(directory / "vault");
             vault->createFirstContent();
-            window = std::make_unique<MainWindow>(*stage, std::move(vault), [this](const std::string& address) { opened.push_back(address); }, [](const std::filesystem::path&) {});
+            MainWindow::Environment environment;
+            environment.openDocument = [this](const std::string& address) { opened.push_back(address); };
+            environment.switchVault = [](const std::filesystem::path&) {};
+            environment.saveSettings = [this](const Settings& changed) { settings = changed; };
+            environment.settings = settings;
+            window = std::make_unique<MainWindow>(*stage, std::move(vault), std::move(environment));
             auto scene = std::make_shared<scene::Scene>(window->root(), 1240, 780);
             scene->getStylesheets().add(stylesheet());
             stage->setScene(scene);
@@ -297,6 +302,7 @@ namespace treemd::test
         detail::UiHost host{platform};
         std::unique_ptr<stage::Stage> stage;
         std::unique_ptr<MainWindow> window;
+        Settings settings;               ///< as the application keeps them from one start to the next
         std::vector<std::string> opened; ///< what was given to the programs of the system
         std::deque<std::function<void(const std::shared_ptr<scene::Parent>&)>> answers;
         int waiting = 0;

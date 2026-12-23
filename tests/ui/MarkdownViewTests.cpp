@@ -1,5 +1,7 @@
 #include "WindowFixture.hpp"
 
+#include <CNAUI/scene/control/ColorPicker.hpp>
+
 using namespace treemd;
 using namespace treemd::test;
 
@@ -71,4 +73,37 @@ TEST_F(ViewTest, ACheckBoxBehindChangedTextStillMeansItsTask)
     wait(300);
     click(*lookup<CheckBox>(page(), ".check-box"));
     EXPECT_EQ(editor()->getText(), "A longer intro\n\n- [x] task");
+}
+
+TEST_F(ViewTest, HeadingsHaveTheColoursOfTheSettings)
+{
+    show(add("A", "# one\n\n## two\n\n### three\n\n#### four\n\n##### five\n\n###### six"));
+    const auto colorOf = [this](const std::string& text) { return std::dynamic_pointer_cast<Text>(find(view(), text))->getFill(); };
+    const char* const names[] = {"one", "two", "three", "four", "five", "six"};
+    for (int i = 0; i < 6; ++i)
+        EXPECT_EQ(colorOf(names[i]), scene::paint::Paint(Color::web(Settings::DEFAULT_HEADING_COLORS[static_cast<std::size_t>(i)]))) << names[i];
+
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        const auto second = lookup<ColorPicker>(pane, ".color-picker");
+        second->setValue(Color::web("#123456")); // the first one, of heading 1
+        clickText(pane, "OK");
+    });
+    key(KeyCode::COMMA, ctrl());
+    EXPECT_EQ(settings.headingColors[0], "#123456") << "it was given to the application to be kept";
+    EXPECT_EQ(colorOf("one"), scene::paint::Paint(Color::web("#123456"))) << "without opening the note again";
+    restart();
+    EXPECT_EQ(colorOf("one"), scene::paint::Paint(Color::web("#123456")));
+}
+
+TEST_F(ViewTest, EmojiDoNotDisturbTheText)
+{
+    show(add("A", "before 😀 after [link 🚀 x](https://example.org)"));
+    EXPECT_NE(find(view(), "before "), nullptr);
+    EXPECT_NE(find(view(), " after "), nullptr);
+    clickText(view(), " x");
+    EXPECT_EQ(opened.size(), 1u);
+    if (emojiPicture("😀"))
+    {
+        EXPECT_EQ(find(view(), "😀"), nullptr) << "a picture is in its place";
+    }
 }

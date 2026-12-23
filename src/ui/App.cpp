@@ -73,8 +73,15 @@ namespace treemd::ui
             auto vault = std::make_unique<Vault>(directory);
             vault->createFirstContent();
             const std::string opened = vault->directory().string();
-            auto next = std::make_unique<MainWindow>(*stage_, std::move(vault), [this](const std::string& address) { getHostServices().showDocument(address); },
-                                                     [this](const std::filesystem::path& other) { openVaultLater(other); });
+            MainWindow::Environment environment;
+            environment.openDocument = [this](const std::string& address) { getHostServices().showDocument(address); };
+            environment.switchVault = [this](const std::filesystem::path& other) { openVaultLater(other); };
+            environment.saveSettings = [this](const Settings& settings) {
+                settings.write(config_);
+                config_.save();
+            };
+            environment.settings = Settings::read(config_);
+            auto next = std::make_unique<MainWindow>(*stage_, std::move(vault), std::move(environment));
             stage_->getScene()->setRoot(next->root());
             next->installKeys(*stage_->getScene());
             next->restoreSession();

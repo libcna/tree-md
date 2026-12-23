@@ -12,13 +12,6 @@ namespace treemd::ui::dialogs
             return open;
         }
 
-        template <typename D>
-        auto wait(D& dialog)
-        {
-            const Scope scope(dialog.getDialogPane().get());
-            return dialog.showAndWait();
-        }
-
         struct Pick
         {
             std::string title, detail;
@@ -323,6 +316,7 @@ namespace treemd::ui::dialogs
             {"Ctrl+D, Ctrl+Shift+L", "Favourite, copy a link to the note"},
             {"Ctrl+Shift+P", "Protect the note against changes, or take the protection away"},
             {"Ctrl+E, F4, F6", "Source, split, preview; details; tree or text"},
+            {"Ctrl+,", "Settings"},
             {"Ctrl+S", "Save now (notes are saved by themselves too)"},
             {"Ctrl+Z, Ctrl+Y", "Undo, redo"},
             {"Ctrl+B, Ctrl+I, Ctrl+Shift+S, Ctrl+M", "Bold, italic, strikethrough, code"},

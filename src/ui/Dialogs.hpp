@@ -46,4 +46,13 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<bool> askWithDescendants(Host& host, const std::string& header, const std::string& text, int descendants);
     void showError(Host& host, const std::string& header, const std::string& text);
     void showHelp(Host& host);
+    void showSettings(Host& host);
+
+    /// Shows a dialog and waits for its answer, as part of the chain of owners.
+    template <typename D>
+    auto wait(D& dialog)
+    {
+        const Scope scope(dialog.getDialogPane().get());
+        return dialog.showAndWait();
+    }
 }

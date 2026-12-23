@@ -16,9 +16,18 @@ namespace treemd::ui
     class MainWindow final : public Host
     {
     public:
-        /// @p switchVault is called with the directory of another vault that the user wants to open.
-        /// @p openDocument opens an address of the web or a file with the program of the system.
-        MainWindow(stage::Stage& stage, std::unique_ptr<Vault> vault, std::function<void(const std::string&)> openDocument, std::function<void(std::filesystem::path)> switchVault);
+        /// What the window needs from the application around it.
+        struct Environment
+        {
+            /// Opens an address of the web or a file with the program of the system.
+            std::function<void(const std::string&)> openDocument;
+            /// Shows another vault in place of this one.
+            std::function<void(std::filesystem::path)> switchVault;
+            /// Stores the settings.
+            std::function<void(const Settings&)> saveSettings;
+            Settings settings;
+        };
+        MainWindow(stage::Stage& stage, std::unique_ptr<Vault> vault, Environment environment);
         ~MainWindow() override;
 
         [[nodiscard]] const std::shared_ptr<BorderPane>& root() const { return root_; }
@@ -36,6 +45,8 @@ namespace treemd::ui
         // Host
         [[nodiscard]] Vault& vault() override { return *vault_; }
         [[nodiscard]] stage::Stage& stage() override { return stage_; }
+        [[nodiscard]] const Settings& settings() const override { return environment_.settings; }
+        void setSettings(const Settings& settings) override;
         void openNote(Id noteId, bool newTab) override;
         void followLink(Id from, const std::string& target, bool newTab) override;
         void openExternally(const std::string& address) override;
@@ -82,8 +93,7 @@ namespace treemd::ui
 
         stage::Stage& stage_;
         std::unique_ptr<Vault> vault_;
-        std::function<void(const std::string&)> openDocument_;
-        std::function<void(std::filesystem::path)> switchVault_;
+        Environment environment_;
 
         std::shared_ptr<BorderPane> root_;
         std::shared_ptr<SplitPane> split_;
