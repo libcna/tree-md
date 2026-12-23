@@ -190,6 +190,20 @@ TEST_F(StoreTest, TheTrashKeepsNotesUntilTheyArePurged)
     expectSound();
 }
 
+TEST_F(StoreTest, TheTrashIsEmptiedOfNotesBelowEachOther)
+{
+    // Each went into the trash by itself, the lower ones first: the trash shows all three.
+    const Id a = add(cpp, std::nullopt, "A"), b = add(cpp, a, "B"), c = add(cpp, b, "C");
+    store.trashNote(c);
+    store.trashNote(b);
+    store.trashNote(a);
+    ASSERT_EQ(store.trash().size(), 3u);
+    EXPECT_EQ(store.emptyTrash().size(), 3u);
+    EXPECT_TRUE(store.trash().empty());
+    EXPECT_FALSE(store.info(c).has_value());
+    expectSound();
+}
+
 TEST_F(StoreTest, DeletingATreeRemovesItsNotes)
 {
     const Id a = add(cpp, std::nullopt, "A", "findme");

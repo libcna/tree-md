@@ -919,8 +919,9 @@ CREATE INDEX note_version_note ON note_version(note_id, id);
         Transaction transaction(database_);
         std::vector<std::string> uuids;
         for (const auto& each : trash())
-            for (auto& uuid : purgeNote(each.id))
-                uuids.push_back(std::move(uuid));
+            if (info(each.id)) // else it was below another one and has gone with it
+                for (auto& uuid : purgeNote(each.id))
+                    uuids.push_back(std::move(uuid));
         transaction.commit();
         return uuids;
     }
