@@ -238,6 +238,17 @@ namespace treemd::ui
         auto italic = button("I", "Italic (Ctrl+I)", Format::Italic);
         italic->setStyle("-fx-font-style: italic;");
 
+        const auto claude = [this](const std::string& text, bool own) {
+            auto item = std::make_shared<MenuItem>(text);
+            item->setOnAction([this, own] { askClaude(own); });
+            return item;
+        };
+        auto intelligence = std::make_shared<MenuButton>("AI");
+        intelligence->getStyleClass().add("tool-button");
+        intelligence->setFocusTraversable(false);
+        intelligence->setTooltip(std::make_shared<Tooltip>("Have Claude work on the selected text"));
+        intelligence->getItems().addAll(std::vector<std::shared_ptr<MenuItem>>{claude("Correct the selected text", false), claude("Own instruction…", true)});
+
         auto bar = std::make_shared<HBox>();
         bar->getStyleClass().add("markdown-bar");
         bar->setAlignment(Pos::CENTER_LEFT);
@@ -249,7 +260,7 @@ namespace treemd::ui
             button("❝ Quote", "Quotation (Ctrl+Shift+Q)", Format::Quote), separator(), button("Link", "Link to an address (Ctrl+K)", Format::Link),
             button("[[Note]]", "Link to another note (Ctrl+L)", Format::NoteLink), button("Attach", "Attach files to this note (Ctrl+Shift+I)", Format::Attachment), separator(),
             button("{ } Code", "Code block (Ctrl+Shift+M)", Format::CodeBlock), button("Table", "Table (Ctrl+Shift+T)", Format::Table),
-            button("— Rule", "Horizontal line (Ctrl+Shift+R)", Format::Rule)});
+            button("— Rule", "Horizontal line (Ctrl+Shift+R)", Format::Rule), separator(), intelligence});
         return bar;
     }
 
@@ -581,6 +592,63 @@ namespace treemd::ui
         case Format::Table: modify(edit::insertTable); break;
         case Format::Rule: modify(edit::insertRule); break;
         }
+    }
+
+    void NotePage::askClaude(bool ownInstruction)
+    {
+        if (refuseChange())
+            return;
+        const auto selection = editor_->getSelection();
+        const std::string text = editor_->getSelectedText();
+        if (mode_ == Mode::Preview || trim(text).empty())
+        {
+            host_.showStatus("Select the text in the source first.");
+            return;
+        }
+        if (text.size() > 200'000)
+        {
+            host_.showStatus("The selected text is too long. Select a part of it.");
+            return;
+        }
+        if (host_.settings().effectiveAiKey().empty())
+        {
+            if (!dialogs::confirm(host_, "Claude needs an API key.", "The key of the Claude API is put into the settings. It is made at platform.claude.com, and its use is billed there.", "Settings…"))
+                return;
+            dialogs::showSettings(host_, "Claude");
+            if (host_.settings().effectiveAiKey().empty())
+                return;
+        }
+
+        ai::Request request;
+        std::string header = "Correction of the selected text";
+        if (ownInstruction)
+        {
+            const auto instruction = dialogs::askInstruction(host_, text);
+            if (!instruction)
+                return;
+            Settings settings = host_.settings();
+            settings.rememberInstruction(*instruction);
+            host_.setSettings(settings);
+            request = ai::ownInstruction(text, *instruction);
+            header = *instruction;
+        }
+        else
+            request = ai::correction(text, host_.settings().aiCorrectionPrompt);
+        request.apiKey = host_.settings().effectiveAiKey();
+        request.model = host_.settings().aiModel;
+        request.effort = host_.settings().aiEffort;
+
+        const auto answer = dialogs::runAi(host_, header, request, text);
+        if (!answer || editor_->getText().substr(static_cast<std::size_t>(selection.getStart()), text.size()) != text)
+            return;
+        // The state before is in the history, whatever is written later.
+        if (save())
+            store().keepVersion(note_.id);
+        const int start = answer->below ? selection.getEnd() : selection.getStart();
+        const std::string put = answer->below ? "\n\n" + answer->text : answer->text;
+        editor_->replaceText(start, selection.getEnd(), put);
+        editor_->selectRange(start + static_cast<int>(put.size() - answer->text.size()), start + static_cast<int>(put.size()));
+        editor_->requestFocus();
     }
 
     bool NotePage::commitTitle()
@@ -974,7 +1042,8 @@ namespace treemd::ui
             scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(store().linkTo(note_.id)));
             host_.showStatus("The link " + store().linkTo(note_.id) + " is in the clipboard.");
         });
-        auto top = std::make_shared<HBox>(heading("Note"), spring(), copy);
+        auto history = toolButton("History", "Earlier states of this note (Ctrl+Shift+H)", [this] { host_.command(Host::Command::History, note_.id); });
+        auto top = std::make_shared<HBox>(heading("Note"), spring(), history, copy);
         top->setAlignment(Pos::BOTTOM_LEFT);
         auto id = styledLabel(note_.uuid, "dim small");
         id->setTooltip(std::make_shared<Tooltip>("The identifier of this note; it never changes"));

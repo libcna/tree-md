@@ -26,6 +26,8 @@ namespace treemd::ui
             /// Stores the settings.
             std::function<void(const Settings&)> saveSettings;
             Settings settings;
+            /// ai::start() if it is empty; the tests put something in its place.
+            std::function<std::unique_ptr<ai::Job>(const ai::Request&, std::function<void(const std::string&)>, std::function<void(const ai::Result&)>)> startAi;
         };
         MainWindow(stage::Stage& stage, std::unique_ptr<Vault> vault, Environment environment);
         ~MainWindow() override;
@@ -57,6 +59,7 @@ namespace treemd::ui
         [[nodiscard]] std::optional<Id> chooseNote(const std::string& prompt) override;
         void renameNote(Id noteId, const std::string& title) override;
         void pageChanged() override;
+        [[nodiscard]] std::unique_ptr<ai::Job> startAi(const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) override;
         void command(Command command, Id id = 0) override;
 
     private:

@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
 
+#include "core/Ai.hpp"
 #include "core/Vault.hpp"
 
 namespace treemd
@@ -20,6 +22,43 @@ namespace treemd
             const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
             return result.ec == std::errc() && result.ptr == text.data() + text.size() ? std::clamp(value, least, most) : fallback;
         }
+
+        /// A value of several lines on one: the file has a line for each value.
+        std::string escaped(const std::string& text)
+        {
+            std::string out;
+            for (const char c : text)
+                out += c == '\\' ? "\\\\" : c == '\n' ? "\\n" : std::string(1, c);
+            return out;
+        }
+        std::string unescaped(const std::string& text)
+        {
+            std::string out;
+            for (std::size_t i = 0; i < text.size(); ++i)
+            {
+                if (text[i] == '\\' && i + 1 < text.size())
+                    out += text[++i] == 'n' ? '\n' : text[i];
+                else
+                    out += text[i];
+            }
+            return out;
+        }
+    }
+
+    std::string Settings::effectiveAiKey() const
+    {
+        if (!aiKey.empty())
+            return aiKey;
+        const char* key = std::getenv("ANTHROPIC_API_KEY");
+        return key != nullptr ? key : std::string();
+    }
+
+    void Settings::rememberInstruction(const std::string& instruction)
+    {
+        std::erase(aiInstructions, instruction);
+        aiInstructions.insert(aiInstructions.begin(), instruction);
+        if (aiInstructions.size() > 10)
+            aiInstructions.resize(10);
     }
 
     Settings Settings::read(const AppConfig& config)
@@ -30,6 +69,17 @@ namespace treemd
                 settings.headingColors[i] = color;
         settings.editorFontSize = number(config.get("editor.font.size"), settings.editorFontSize, 8, 40);
         settings.previewFontSize = number(config.get("preview.font.size"), settings.previewFontSize, 8, 40);
+        settings.historyMinutes = number(config.get("history.minutes"), settings.historyMinutes, 0, 24 * 60);
+        settings.historyCount = number(config.get("history.count"), settings.historyCount, 0, 1000);
+        settings.aiKey = config.get("ai.key");
+        if (const std::string model = config.get("ai.model"); !model.empty())
+            settings.aiModel = model;
+        if (const std::string effort = config.get("ai.effort"); std::ranges::find(ai::EFFORTS, effort) != std::end(ai::EFFORTS))
+            settings.aiEffort = effort;
+        settings.aiCorrectionPrompt = unescaped(config.get("ai.correction"));
+        for (int i = 1; i <= 10; ++i)
+            if (const std::string instruction = unescaped(config.get("ai.instruction." + std::to_string(i))); !instruction.empty())
+                settings.aiInstructions.push_back(instruction);
         return settings;
     }
 
@@ -39,5 +89,13 @@ namespace treemd
             config.set("heading." + std::to_string(i + 1) + ".color", headingColors[i]);
         config.set("editor.font.size", std::to_string(editorFontSize));
         config.set("preview.font.size", std::to_string(previewFontSize));
+        config.set("history.minutes", std::to_string(historyMinutes));
+        config.set("history.count", std::to_string(historyCount));
+        config.set("ai.key", aiKey);
+        config.set("ai.model", aiModel);
+        config.set("ai.effort", aiEffort);
+        config.set("ai.correction", escaped(aiCorrectionPrompt));
+        for (std::size_t i = 0; i < 10; ++i)
+            config.set("ai.instruction." + std::to_string(i + 1), i < aiInstructions.size() ? escaped(aiInstructions[i]) : std::string());
     }
 }

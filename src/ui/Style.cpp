@@ -54,6 +54,11 @@ namespace treemd::ui
 
 .preview-scroll { -fx-background: white; }
 .details-scroll { -fx-background: #fafbfc; }
+.diff { -fx-background-color: white; -fx-padding: 6 0 6 0; }
+.diff-line { -fx-padding: 0 8 0 8; }
+.diff-added { -fx-background-color: #e3f4e4; }
+.diff-removed { -fx-background-color: #fbe6e4; }
+.diff-gap { -fx-background-color: #eef1f5; -fx-padding: 2 8 2 8; }
 .md-view { -fx-padding: 14 20 28 20; -fx-spacing: 10; -fx-background-color: white; }
 .md-code-block { -fx-background-color: #f3f4f6; -fx-background-radius: 4; -fx-border-color: #e0e3e8; -fx-border-radius: 4; -fx-padding: 8 10 8 10; }
 .md-quote { -fx-border-color: transparent transparent transparent #c3cad3; -fx-border-width: 0 0 0 3; -fx-padding: 1 0 1 12; -fx-spacing: 8; }

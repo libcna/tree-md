@@ -1,6 +1,8 @@
 #include <cstdio>
 
 #include <CNAUI/scene/control/ColorPicker.hpp>
+#include <CNAUI/scene/control/ComboBox.hpp>
+#include <CNAUI/scene/control/PasswordField.hpp>
 #include <CNAUI/scene/control/Spinner.hpp>
 
 #include "ui/Dialogs.hpp"
@@ -34,7 +36,7 @@ namespace treemd::ui::dialogs
         }
     }
 
-    void showSettings(Host& host)
+    void showSettings(Host& host, const std::string& page)
     {
         const Settings before = host.settings();
         Dialog<ButtonType> dialog;
@@ -68,7 +70,60 @@ namespace treemd::ui::dialogs
         look->add(std::make_shared<Label>("Size of letters in the preview"), 0, 8);
         look->add(previewSize, 1, 8);
 
-        auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Appearance", look));
+        // --- the history of notes
+        auto history = form();
+        auto minutes = std::make_shared<Spinner<int>>(0, 24 * 60, before.historyMinutes), count = std::make_shared<Spinner<int>>(0, 1000, before.historyCount);
+        for (const auto& spinner : {minutes, count})
+        {
+            spinner->setPrefWidth(90);
+            spinner->setEditable(true);
+        }
+        history->add(std::make_shared<Label>("Keep an earlier state at most every … minutes"), 0, 0);
+        history->add(minutes, 1, 0);
+        history->add(std::make_shared<Label>("Earlier states of a note that are kept"), 0, 1);
+        history->add(count, 1, 1);
+
+        // --- Claude
+        auto claude = form();
+        auto key = std::make_shared<PasswordField>();
+        key->setText(before.aiKey);
+        key->setPromptText(before.aiKey.empty() && !before.effectiveAiKey().empty() ? "Taken from ANTHROPIC_API_KEY" : "sk-ant-…");
+        key->setPrefColumnCount(34);
+        auto model = std::make_shared<ComboBox<std::string>>();
+        for (const auto& each : ai::MODELS)
+            model->getItems().add(each.id);
+        model->setEditable(true); // for models that are newer than this program
+        model->setValue(before.aiModel);
+        auto effort = std::make_shared<ComboBox<std::string>>();
+        for (const char* each : ai::EFFORTS)
+            effort->getItems().add(each);
+        effort->setValue(before.aiEffort);
+        auto prompt = std::make_shared<TextArea>(before.aiCorrectionPrompt.empty() ? std::string(ai::CORRECTION_PROMPT) : before.aiCorrectionPrompt);
+        prompt->setWrapText(true);
+        prompt->setPrefSize(360, 170);
+        auto usual = std::make_shared<Button>("Default instructions");
+        usual->setOnAction([prompt = prompt.get()] { prompt->setText(ai::CORRECTION_PROMPT); });
+        auto note = styledLabel("The text that you select is sent to Anthropic when you use this. The key is kept in " + AppConfig::defaultFile().string() + ", which only you can read. "
+                                "Its use is billed by Anthropic; models and effort differ in price.", "dim small");
+        note->setWrapText(true);
+        note->setPrefWidth(520);
+        claude->add(std::make_shared<Label>("API key"), 0, 0);
+        claude->add(key, 1, 0);
+        claude->add(std::make_shared<Label>("Model"), 0, 1);
+        claude->add(model, 1, 1);
+        claude->add(std::make_shared<Label>("Effort"), 0, 2);
+        claude->add(effort, 1, 2);
+        auto promptLabel = std::make_shared<Label>("Instructions\nfor corrections");
+        promptLabel->setMinWidth(Region::USE_PREF_SIZE);
+        claude->add(promptLabel, 0, 3);
+        claude->add(prompt, 1, 3);
+        claude->add(usual, 1, 4);
+        claude->add(note, 0, 5, 2, 1);
+
+        auto claudeTab = std::make_shared<Tab>("Claude", claude);
+        auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Appearance", look), std::make_shared<Tab>("History", history), claudeTab);
+        if (page == "Claude")
+            pages->getSelectionModel()->select(claudeTab);
         pages->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
         pages->setPrefWidth(560);
         dialog.getDialogPane()->setContent(pages);
@@ -80,6 +135,13 @@ namespace treemd::ui::dialogs
             after.headingColors[i] = webColor(colors[i]->getValue());
         after.editorFontSize = editorSize->getValue();
         after.previewFontSize = previewSize->getValue();
+        after.historyMinutes = minutes->getValue();
+        after.historyCount = count->getValue();
+        after.aiKey = trim(key->getText());
+        if (const std::string chosen = trim(model->getEditor()->getText()); !chosen.empty())
+            after.aiModel = chosen;
+        after.aiEffort = effort->getValue();
+        after.aiCorrectionPrompt = trim(prompt->getText()) == ai::CORRECTION_PROMPT ? std::string() : trim(prompt->getText());
         host.setSettings(after);
     }
 }

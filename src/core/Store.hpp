@@ -45,6 +45,15 @@ namespace treemd
         std::string content; ///< markdown
     };
 
+    /// An earlier state of a note.
+    struct Version
+    {
+        Id id = 0;
+        Id noteId = 0;
+        std::string title, content;
+        std::int64_t writtenAt = 0; ///< when the note was changed to this state
+    };
+
     struct Property
     {
         std::string key, value;
@@ -172,6 +181,21 @@ namespace treemd
         std::vector<std::string> emptyTrash();
         /// @}
 
+        /// @name History: earlier titles and texts of a note
+        /// @{
+        /// When a title or a text is changed, the state before is kept, unless a state was kept a short while ago (see
+        /// setHistoryRules()): not every letter makes a version. Tags, properties and attachments have no history.
+        /// The newest first.
+        [[nodiscard]] std::vector<Version> versions(Id noteId);
+        [[nodiscard]] std::optional<Version> version(Id id);
+        /// Keeps the present state in any case, before a change that the user may want to take back as a whole.
+        void keepVersion(Id noteId);
+        /// Gives the note the title and the text of a version. The state before is kept as a version, too.
+        void restoreVersion(Id versionId);
+        /// At most one version in @p minutes, and the newest @p count of every note.
+        void setHistoryRules(int minutes, int count);
+        /// @}
+
         /// @name Tags
         /// @{
         [[nodiscard]] std::vector<std::string> tags(Id noteId);
@@ -245,6 +269,12 @@ namespace treemd
         void indexLinks(Id noteId, const std::string& content);
         [[nodiscard]] std::vector<std::string> subtreeUuids(Id id);
 
+        /// Keeps the present state of a note as a version if the last one is old enough or @p always.
+        void remember(Id noteId, bool always);
+
         Database database_;
+        std::int64_t versionInterval_ = 10 * 60 * 1000; ///< milliseconds
+        int versionCount_ = 100;
+        bool historyPaused_ = false;
     };
 }

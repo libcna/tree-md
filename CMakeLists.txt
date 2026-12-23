@@ -19,14 +19,19 @@ target_compile_options(treemd_flags INTERFACE -Wall -Wextra -Wpedantic -Wshadow 
 
 # --- third party -----------------------------------------------------------------------------
 find_package(SQLite3 REQUIRED)
+find_package(CURL REQUIRED)
+find_package(nlohmann_json 3.11 REQUIRED)
 
 add_library(treemd_md4c STATIC third_party/md4c/md4c.c)
 target_include_directories(treemd_md4c SYSTEM PUBLIC third_party/md4c)
 
 # --- core: storage, links, markdown model; no user interface ---------------------------------
 add_library(treemd_core STATIC
+    src/core/Ai.cpp
+    src/core/AiHttp.cpp
     src/core/Attachments.cpp
     src/core/Database.cpp
+    src/core/Diff.cpp
     src/core/EmojiText.cpp
     src/core/Markdown.cpp
     src/core/MarkdownEdit.cpp
@@ -36,7 +41,7 @@ add_library(treemd_core STATIC
     src/core/Vault.cpp
     src/core/WikiLink.cpp)
 target_include_directories(treemd_core PUBLIC src)
-target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c treemd_flags)
+target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c nlohmann_json::nlohmann_json CURL::libcurl treemd_flags)
 
 # --- the application --------------------------------------------------------------------------
 if(TREEMD_BUILD_APP)
@@ -51,9 +56,11 @@ if(TREEMD_BUILD_APP)
 
     # Everything but the start of the program, so that the tests can use the window without a display.
     add_library(treemd_ui STATIC
+        src/ui/AiDialogs.cpp
         src/ui/Breadcrumbs.cpp
         src/ui/Dialogs.cpp
         src/ui/Emoji.cpp
+        src/ui/HistoryDialog.cpp
         src/ui/MainWindow.cpp
         src/ui/MarkdownView.cpp
         src/ui/NotePage.cpp
@@ -88,6 +95,8 @@ if(TREEMD_BUILD_TESTS)
         endif()
     endif()
     add_executable(treemd_tests
+        tests/AiTests.cpp
+        tests/DiffTests.cpp
         tests/MarkdownEditTests.cpp
         tests/MarkdownTests.cpp
         tests/SettingsTests.cpp

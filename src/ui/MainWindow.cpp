@@ -54,6 +54,7 @@ namespace treemd::ui
     MainWindow::MainWindow(stage::Stage& stage, std::unique_ptr<Vault> vault, Environment environment) : stage_(stage), vault_(std::move(vault)), environment_(std::move(environment))
     {
         loadEmojiFont();
+        vault_->store().setHistoryRules(environment_.settings.historyMinutes, environment_.settings.historyCount);
         build();
     }
 
@@ -149,7 +150,7 @@ namespace treemd::ui
                                                     openNote(*id, false);
                                             }),
                                        separator(), item("Rename", "F2", run(Command::Rename)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "Shortcut+Shift+L", run(Command::CopyLink)),
-                                       item("Protected", "Shortcut+Shift+P", run(Command::ToggleProtected)),
+                                       item("History…", "Shortcut+Shift+H", run(Command::History)), item("Protected", "Shortcut+Shift+P", run(Command::ToggleProtected)),
                                        separator(), item("Move up", "", run(Command::MoveUp)), item("Move down", "", run(Command::MoveDown)), item("Move one level up", "", run(Command::Outdent)),
                                        item("Move below the note before", "", run(Command::Indent)), item("Move to…", "F7", run(Command::MoveTo)), separator(), item("Delete", "", run(Command::Trash))});
         auto search = menu("_Search", {item("Find in the note", "Shortcut+F",
@@ -176,6 +177,14 @@ namespace treemd::ui
                                         format("Numbered list", "Shortcut+O", Format::NumberedList), format("Task list", "Shortcut+T", Format::TaskList), format("Quotation", "Shortcut+Shift+Q", Format::Quote), separator(),
                                         format("Link to an address", "Shortcut+K", Format::Link), format("Link to a note…", "Shortcut+L", Format::NoteLink), format("Attachment…", "Shortcut+Shift+I", Format::Attachment),
                                         separator(), format("Code block", "Shortcut+Shift+M", Format::CodeBlock), format("Table", "Shortcut+Shift+T", Format::Table), format("Horizontal line", "Shortcut+Shift+R", Format::Rule)});
+        const auto claude = [this](const std::string& text, const char* keys, bool own) {
+            return item(text, keys, [this, own] {
+                if (const auto open = current())
+                    open->page->askClaude(own);
+            });
+        };
+        auto intelligence = menu("_AI", {claude("Correct the selected text", "Shortcut+Shift+G", false), claude("Own instruction for the selected text…", "Shortcut+Shift+J", true), separator(),
+                                         item("Settings of Claude…", "", [this] { dialogs::showSettings(*this, "Claude"); })});
         auto view = menu("_View", {item("Source, split, preview", "Shortcut+E", [this] { cycleMode(); }),
                                    item("Tree or text", "F6",
                                         [this] {
@@ -198,7 +207,7 @@ namespace treemd::ui
                                         }),
                                    item("Full screen", "F11", [this] { stage_.setFullScreen(!stage_.isFullScreen()); })});
         auto help = menu("_Help", {item("Keys", "F1", [this] { dialogs::showHelp(*this); })});
-        return std::make_shared<MenuBar>(file, noteMenu, formats, search, view, help);
+        return std::make_shared<MenuBar>(file, noteMenu, formats, intelligence, search, view, help);
     }
 
     void MainWindow::installKeys(scene::Scene& scene)
@@ -585,9 +594,17 @@ namespace treemd::ui
         counts_->setText(open ? open->page->countsText() : std::string());
     }
 
+    std::unique_ptr<ai::Job> MainWindow::startAi(const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done)
+    {
+        if (environment_.startAi)
+            return environment_.startAi(request, std::move(progress), std::move(done));
+        return ai::start(request, [](std::function<void()> action) { application::Platform::runLater(std::move(action)); }, std::move(progress), std::move(done));
+    }
+
     void MainWindow::setSettings(const Settings& settings)
     {
         environment_.settings = settings;
+        vault_->store().setHistoryRules(settings.historyMinutes, settings.historyCount);
         for (const auto& open : pages_)
             open->page->applySettings();
         environment_.saveSettings(settings);
@@ -818,6 +835,20 @@ namespace treemd::ui
             }
             break;
         case Command::ToggleFavorite: store.setFavorite(id, !note->favorite); break;
+        case Command::History:
+        {
+            for (const auto& each : pages_)
+                if (!each->page->finish())
+                    return;
+            const auto version = dialogs::showHistory(*this, *note);
+            if (!version)
+                return;
+            store.restoreVersion(*version);
+            showStatus("The version is back. The state before is in the history too.");
+            for (const auto& each : pages_)
+                each->page->refresh();
+            break;
+        }
         case Command::ToggleProtected:
         {
             for (const auto& each : pages_)

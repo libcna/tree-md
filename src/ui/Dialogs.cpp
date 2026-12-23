@@ -314,6 +314,7 @@ namespace treemd::ui::dialogs
             {"Alt+Up, Alt+Down", "Move the note among its siblings"},
             {"F2, F7, Delete", "Rename, move elsewhere, move to the trash (in the tree)"},
             {"Ctrl+D, Ctrl+Shift+L", "Favourite, copy a link to the note"},
+            {"Ctrl+Shift+H", "History: earlier states of the note, and back to one of them"},
             {"Ctrl+Shift+P", "Protect the note against changes, or take the protection away"},
             {"Ctrl+E, F4, F6", "Source, split, preview; details; tree or text"},
             {"Ctrl+,", "Settings"},
@@ -323,6 +324,7 @@ namespace treemd::ui::dialogs
             {"Ctrl+H, Ctrl+1 to 6, Ctrl+0", "Next level of heading, heading of a level, none"},
             {"Ctrl+U, Ctrl+O, Ctrl+T, Ctrl+Shift+Q", "Bullets, numbers, tasks, quotation"},
             {"Ctrl+K, Ctrl+L, Ctrl+Shift+I", "Link to an address, to a note; attachment"},
+            {"Ctrl+Shift+G, Ctrl+Shift+J", "Claude: correct the selected text, do something else with it"},
             {"Ctrl+Shift+M, Ctrl+Shift+T, Ctrl+Shift+R", "Code block, table, horizontal line"},
             {"Tab, Shift+Tab", "Move the lines right or left"},
         };

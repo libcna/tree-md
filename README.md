@@ -1,6 +1,6 @@
-# tree-md
+# Tree MD
 
-A desktop editor for markdown notes that are kept in trees. Written in C++23 with
+Tree MD (`tree-md`) is a desktop editor for markdown notes that are kept in trees. Written in C++23 with
 [CNAUI](https://github.com/libcna/cna-ui), an implementation of the JavaFX API in C++; the notes are in a SQLite database.
 
 - **Trees.** A vault has any number of named trees. A note belongs to one tree and has a parent note in the same tree, or none.
@@ -8,10 +8,14 @@ A desktop editor for markdown notes that are kept in trees. Written in C++23 wit
 - **Tabs** with a history each. The open notes are there again at the next start.
 - **The path** of the note stands at the top; every part of it can be clicked.
 - **Editing** with a tool bar, a menu and keys; source, source with preview, or preview. Notes are saved by themselves.
+  The preview has headings in colours, emoji in colours and the common tags of HTML.
 - **Links** between notes, with a list of the notes that link to the one you read.
 - **Search** in all titles and texts while you type (SQLite FTS5), without regard to case and accents.
 - **Protected** notes cannot be changed or deleted, and no note can be added directly below them. When a note with notes below it is protected, or its protection is taken
   away, tree-md asks whether the notes below are meant too.
+- **History.** Earlier titles and texts of a note are kept, by default one every ten minutes of writing and the last hundred. The
+  history shows what has changed since and brings a state back. Tags, properties and attachments have no history.
+- **Claude** can correct the language of a selected text, or do with it what you write. See below.
 - **Tags, properties** (pairs of a key and a value), **favourites, attachments**, and a trash.
 
 `F1` shows all keys.
@@ -46,9 +50,25 @@ another one. To make a backup, close tree-md and copy the directory. The window 
 Words are found by their beginning and all of them must occur. `"several words"` in quotes must follow each other, and
 `tag:name` or `tag:"two words"` keeps only the notes with that tag.
 
+## Claude
+
+With a key of the [Claude API](https://platform.claude.com) in the settings (or in `ANTHROPIC_API_KEY`), the menu *AI* has Claude
+work on the text that is selected in the source: *Correct the selected text* (`Ctrl+Shift+G`) corrects it in its own language, and
+*Own instruction* (`Ctrl+Shift+J`) does what you write. The result is shown first and can be edited; nothing changes before you use it.
+
+Only the selected text and the instruction are sent, to Anthropic, and only when you ask for it. The use is billed by Anthropic.
+Model, effort and the instructions for corrections are in the settings. The key is kept in the file of the configuration, not
+encrypted, but readable for your account only.
+
+## Settings
+
+*File, Settings* (`Ctrl+,`): the colours of headings 1 to 6, the sizes of letters, the rules of the history, and Claude. They hold
+for all vaults and are kept in `~/.config/tree-md/config`.
+
 ## Building
 
-Needed: CMake 3.25, Ninja, GCC 14, SQLite 3 with FTS5 (`libsqlite3-dev`), ccache for the preset, and
+Needed: CMake 3.25, Ninja, GCC 14, SQLite 3 with FTS5 (`libsqlite3-dev`),
+libcurl (`libcurl4-openssl-dev`), nlohmann-json (`nlohmann-json3-dev`), ccache for the preset, and
 [cna-ui](https://github.com/libcna/cna-ui) with what it needs (see its README) in the directory next to this one.
 
 ```sh
@@ -70,3 +90,5 @@ program in a private X server and takes pictures.
   text as a tree of blocks), `MarkdownEdit` (what the tool bar does to a text).
 - `src/ui` is the window. `Host` in `Ui.hpp` is what its parts ask of `MainWindow`.
 - `third_party/md4c` is [md4c](https://github.com/mity/md4c) 0.5.2 by Martin Mitáš, under the MIT license.
+- `third_party/noto-emoji` is [Noto Emoji](https://github.com/google/fonts/tree/main/ofl/notoemoji) by Google at weight 400, under the
+  SIL Open Font License 1.1. The preview takes coloured emoji from Noto Color Emoji if the system has it.

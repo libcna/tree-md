@@ -1,0 +1,248 @@
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstring>
+#include <mutex>
+#include <thread>
+
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include "core/Ai.hpp"
+#include "core/Settings.hpp"
+#include "core/Util.hpp"
+#include "core/Vault.hpp"
+
+using namespace treemd;
+
+namespace
+{
+    /// A server on this machine that gives prepared answers, one for each request, and keeps the requests.
+    class Server
+    {
+    public:
+        explicit Server(std::vector<std::string> answers, bool hang = false) : answers_(std::move(answers)), hang_(hang)
+        {
+            socket_ = ::socket(AF_INET, SOCK_STREAM, 0);
+            sockaddr_in address{};
+            address.sin_family = AF_INET;
+            address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            ::bind(socket_, reinterpret_cast<sockaddr*>(&address), sizeof address);
+            ::listen(socket_, 4);
+            socklen_t length = sizeof address;
+            ::getsockname(socket_, reinterpret_cast<sockaddr*>(&address), &length);
+            port_ = ntohs(address.sin_port);
+            thread_ = std::thread([this] { serve(); });
+        }
+        ~Server()
+        {
+            stop_ = true;
+            ::shutdown(socket_, SHUT_RDWR);
+            ::close(socket_);
+            thread_.join();
+        }
+        [[nodiscard]] std::string url() const { return "http://127.0.0.1:" + std::to_string(port_) + "/v1/messages"; }
+        [[nodiscard]] std::vector<std::string> requests()
+        {
+            const std::lock_guard lock(mutex_);
+            return requests_;
+        }
+
+    private:
+        void serve()
+        {
+            for (const auto& answer : answers_)
+            {
+                const int client = ::accept(socket_, nullptr, nullptr);
+                if (client < 0)
+                    return;
+                std::string request;
+                char buffer[4096];
+                while (true)
+                {
+                    const auto count = ::recv(client, buffer, sizeof buffer, 0);
+                    if (count <= 0)
+                        break;
+                    request.append(buffer, static_cast<std::size_t>(count));
+                    const auto end = request.find("\r\n\r\n");
+                    const auto length = foldCase(request).find("content-length: ");
+                    if (end != std::string::npos && length != std::string::npos && request.size() >= end + 4 + std::stoul(request.substr(length + 16)))
+                        break;
+                }
+                {
+                    const std::lock_guard lock(mutex_);
+                    requests_.push_back(request);
+                }
+                // In small pieces, as a network may deliver them.
+                for (std::size_t at = 0; at < answer.size(); at += 37)
+                    (void)::send(client, answer.data() + at, std::min<std::size_t>(37, answer.size() - at), MSG_NOSIGNAL);
+                while (hang_ && !stop_)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                ::close(client);
+            }
+        }
+        std::vector<std::string> answers_, requests_;
+        std::mutex mutex_;
+        bool hang_;
+        std::atomic<bool> stop_ = false;
+        int socket_ = -1, port_ = 0;
+        std::thread thread_;
+    };
+
+    const std::string OK_HEAD = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+    std::string delta(const std::string& text) { return "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"" + text + "\"}}\n\n"; }
+    const std::string END = "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":5}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+    const std::string THINKING = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\"}}\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\n"
+                                 "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"secret\"}}\n\n";
+    std::string failure(const std::string& status, const std::string& message)
+    {
+        return "HTTP/1.1 " + status + "\r\ncontent-type: application/json\r\nconnection: close\r\n\r\n{\"type\":\"error\",\"error\":{\"type\":\"x\",\"message\":\"" + message + "\"}}";
+    }
+
+    ai::Request request(const Server& server)
+    {
+        auto result = ai::correction("Ahoj svete");
+        result.apiKey = "sk-test";
+        result.url = server.url();
+        return result;
+    }
+    const std::atomic<bool> GO = false;
+}
+
+TEST(Ai, TheRequestHasTheTextAndTheSettings)
+{
+    auto wanted = ai::correction("line \"one\"\nlinka dvě");
+    wanted.apiKey = "sk-test";
+    wanted.effort = "high";
+    const std::string body = ai::requestBody(wanted);
+    EXPECT_NE(body.find(R"("model":"claude-opus-5-6")"), std::string::npos);
+    EXPECT_NE(body.find(R"("output_config":{"effort":"high"})"), std::string::npos);
+    EXPECT_NE(body.find(R"("stream":true)"), std::string::npos);
+    EXPECT_NE(body.find(R"(line \"one\"\nlinka dvě)"), std::string::npos);
+    EXPECT_NE(body.find("Never translate it"), std::string::npos);
+    EXPECT_NE(body.find(R"("fallbacks":"default")"), std::string::npos);
+    EXPECT_EQ(body.find("sk-test"), std::string::npos) << "the key is in the head only";
+
+    wanted.model = "claude-haiku-5-5";
+    EXPECT_EQ(ai::requestBody(wanted).find("fallbacks"), std::string::npos) << "this model has none";
+    EXPECT_EQ(ai::requestHeaders(wanted).size(), 3u);
+
+    const auto own = ai::ownInstruction("text", " Translate to English ");
+    EXPECT_EQ(own.message, "<instruction>\nTranslate to English\n</instruction>\n\n<text>\ntext\n</text>");
+    EXPECT_EQ(ai::correction("x", "My rules").system.substr(0, 8), "My rules");
+    EXPECT_NO_THROW((void)ai::requestBody(ai::correction("broken \xff letter")));
+}
+
+TEST(Ai, TheAnswerComesInPieces)
+{
+    Server server({OK_HEAD + THINKING + delta("Ahoj, ") + delta("sv\\u011bte!") + END});
+    std::string last;
+    const auto result = ai::run(request(server), [&](const std::string& text) { last = text; }, GO);
+    EXPECT_EQ(result.error, "");
+    EXPECT_EQ(result.text, "Ahoj, světe!");
+    EXPECT_EQ(last, "Ahoj, světe!");
+    ASSERT_EQ(server.requests().size(), 1u);
+    EXPECT_NE(server.requests()[0].find("x-api-key: sk-test\r\n"), std::string::npos);
+    EXPECT_NE(server.requests()[0].find("anthropic-version: 2026-10-21\r\n"), std::string::npos);
+}
+
+TEST(Ai, ProblemsAreExplained)
+{
+    {
+        Server server({failure("401 Unauthorized", "invalid x-api-key")});
+        const auto result = ai::run(request(server), {}, GO);
+        EXPECT_NE(result.error.find("API key was not accepted"), std::string::npos) << result.error;
+        EXPECT_NE(result.error.find("invalid x-api-key"), std::string::npos);
+    }
+    {
+        Server server({OK_HEAD + delta("half")});
+        EXPECT_NE(ai::run(request(server), {}, GO).error.find("before the answer was complete"), std::string::npos);
+    }
+    {
+        Server server({OK_HEAD + "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n"});
+        EXPECT_NE(ai::run(request(server), {}, GO).error.find("declined"), std::string::npos);
+    }
+    {
+        Server server({OK_HEAD + delta("half") + "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n"});
+        EXPECT_NE(ai::run(request(server), {}, GO).error.find("cut off"), std::string::npos);
+    }
+    {
+        Server server({OK_HEAD + "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n"});
+        EXPECT_NE(ai::run(request(server), {}, GO).error.find("Overloaded"), std::string::npos);
+    }
+    auto plain = ai::correction("x");
+    plain.url = "http://example.org/";
+    EXPECT_FALSE(ai::run(plain, {}, GO).ok()) << "the key is never sent without encryption";
+    plain.apiKey = "a\nb: c";
+    EXPECT_FALSE(ai::run(plain, {}, GO).ok());
+}
+
+TEST(Ai, ABusyServerIsAskedAgain)
+{
+    Server server({failure("529 Overloaded", "busy"), OK_HEAD + delta("done") + END});
+    EXPECT_EQ(ai::run(request(server), {}, GO).text, "done");
+    EXPECT_EQ(server.requests().size(), 2u);
+}
+
+TEST(Ai, WorkCanBeCancelled)
+{
+    Server server({OK_HEAD + delta("half")}, true);
+    std::mutex mutex;
+    std::vector<std::function<void()>> posted;
+    int calls = 0;
+    const auto begin = std::chrono::steady_clock::now();
+    auto job = ai::start(
+        request(server),
+        [&](std::function<void()> action) {
+            const std::lock_guard lock(mutex);
+            posted.push_back(std::move(action));
+        },
+        [&](const std::string&) { ++calls; }, [&](const ai::Result&) { ++calls; });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    job.reset();
+    for (int i = 0; i < 300; ++i)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        const std::lock_guard lock(mutex);
+        if (!posted.empty())
+            break;
+    }
+    const std::lock_guard lock(mutex);
+    EXPECT_FALSE(posted.empty()) << "the thread has ended";
+    for (const auto& action : posted)
+        action();
+    EXPECT_EQ(calls, 0) << "nobody is told any more";
+    EXPECT_LT(std::chrono::steady_clock::now() - begin, std::chrono::seconds(4));
+}
+
+TEST(Ai, TheResultFitsIntoTheText)
+{
+    EXPECT_EQ(ai::fitted("Hello.\n", "\n  helo \n\n"), "\n  Hello. \n\n");
+    EXPECT_EQ(ai::fitted("<text>\nHello.\n</text>", "helo"), "Hello.");
+    EXPECT_EQ(ai::fitted("```markdown\n# Hello\n```", "# helo"), "# Hello");
+    EXPECT_EQ(ai::fitted("```cpp\nint x;\n```", "```cpp\nint  x;\n```"), "```cpp\nint x;\n```") << "a block of code stays one";
+}
+
+TEST(Ai, SettingsOfSeveralLinesAreKept)
+{
+    const auto file = std::filesystem::temp_directory_path() / ("treemd-config-" + newUuid());
+    Settings settings;
+    settings.aiKey = "sk-ant-x";
+    settings.aiEffort = "low";
+    settings.aiCorrectionPrompt = "one\ntwo \\n three";
+    for (int i = 0; i < 12; ++i)
+        settings.rememberInstruction("instruction " + std::to_string(i));
+    settings.rememberInstruction("instruction 5\nmore");
+    settings.rememberInstruction("instruction 11");
+    {
+        AppConfig config(file);
+        settings.write(config);
+        config.save();
+    }
+    const Settings read = Settings::read(AppConfig(file));
+    EXPECT_EQ(read, settings);
+    ASSERT_EQ(read.aiInstructions.size(), 10u);
+    EXPECT_EQ(read.aiInstructions[0], "instruction 11");
+    std::filesystem::remove(file);
+}

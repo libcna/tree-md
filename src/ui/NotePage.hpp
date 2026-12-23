@@ -76,6 +76,9 @@ namespace treemd::ui
         [[nodiscard]] bool isDetailsShown() const { return detailsShown_; }
 
         void format(Format format);
+        /// Has Claude correct the selected text, or do with it what the user says. Nothing is changed before the user has
+        /// seen the result and agreed.
+        void askClaude(bool ownInstruction);
         void focusEditor();
         void focusTitle();
         void showFind();

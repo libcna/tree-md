@@ -2,6 +2,7 @@
 
 #include <array>
 #include <string>
+#include <vector>
 
 namespace treemd
 {
@@ -15,6 +16,19 @@ namespace treemd
         std::array<std::string, 6> headingColors{DEFAULT_HEADING_COLORS[0], DEFAULT_HEADING_COLORS[1], DEFAULT_HEADING_COLORS[2],
                                                  DEFAULT_HEADING_COLORS[3], DEFAULT_HEADING_COLORS[4], DEFAULT_HEADING_COLORS[5]};
         int editorFontSize = 13, previewFontSize = 14;
+        /// See Store::setHistoryRules().
+        int historyMinutes = 10, historyCount = 100;
+
+        /// @name Claude; see ai::Request
+        /// @{
+        std::string aiKey; ///< without one, that of the environment variable ANTHROPIC_API_KEY is used, if it is set
+        std::string aiModel = "claude-opus-5-6", aiEffort = "medium";
+        std::string aiCorrectionPrompt; ///< empty: ai::CORRECTION_PROMPT
+        std::vector<std::string> aiInstructions; ///< that the user has given, the last one first
+        /// @}
+        [[nodiscard]] std::string effectiveAiKey() const;
+        /// Puts an instruction at the front of the list, which keeps the last ten.
+        void rememberInstruction(const std::string& instruction);
 
         /// Values that are missing or make no sense in the file are those above.
         [[nodiscard]] static Settings read(const AppConfig& config);

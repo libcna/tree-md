@@ -513,7 +513,7 @@ TEST(Store, VaultsOfTheFirstFormatAreUpgraded)
         source = store.createNote(tree.id, std::nullopt, "Source").id;
         store.setContent(source, "[[žluťoučký KŮŇ]]");
         // As the first format was.
-        store.database().execute("DROP INDEX note_title_key; ALTER TABLE note DROP COLUMN title_key; ALTER TABLE note DROP COLUMN protected; PRAGMA user_version = 1;");
+        store.database().execute("DROP TABLE note_version; DROP INDEX note_title_key; ALTER TABLE note DROP COLUMN title_key; ALTER TABLE note DROP COLUMN protected; PRAGMA user_version = 1;");
     }
     {
         Store store(file);
@@ -593,4 +593,57 @@ TEST(Store, OtherDatabasesAreRefused)
     }
     EXPECT_THROW(Store{file}, std::exception) << "a damaged one";
     clean();
+}
+
+TEST_F(StoreTest, EarlierStatesAreKept)
+{
+    store.setHistoryRules(0, 3);
+    const Id a = add(cpp, std::nullopt, "A", "one");
+    EXPECT_TRUE(store.versions(a).empty()) << "an empty new note is no state to come back to";
+    store.setContent(a, "two");
+    store.setContent(a, "two");
+    store.setTitle(a, "B");
+    ASSERT_EQ(store.versions(a).size(), 2u);
+    EXPECT_EQ(store.versions(a)[0].content, "two");
+    EXPECT_EQ(store.versions(a)[0].title, "A");
+    EXPECT_EQ(store.versions(a)[1].content, "one");
+
+    store.restoreVersion(store.versions(a)[1].id);
+    EXPECT_EQ(store.note(a)->content, "one");
+    EXPECT_EQ(store.note(a)->title, "A");
+    EXPECT_EQ(store.versions(a)[0].content, "two") << "what was there before is not lost";
+    EXPECT_EQ(store.versions(a)[0].title, "B");
+    EXPECT_EQ(titles(store.search("one")), (Titles{"A"})) << "the search knows it";
+
+    for (int i = 0; i < 10; ++i)
+        store.setContent(a, std::to_string(i));
+    EXPECT_EQ(store.versions(a).size(), 3u) << "only the newest ones";
+    EXPECT_EQ(store.versions(a)[0].content, "8");
+    EXPECT_THROW(store.restoreVersion(12345), ModelError);
+
+    store.setProtected(a, true, false);
+    EXPECT_THROW(store.restoreVersion(store.versions(a)[0].id), ModelError);
+    store.setProtected(a, false, false);
+    store.trashNote(a);
+    (void)store.emptyTrash();
+    auto rest = store.database().query("SELECT count(*) FROM note_version");
+    rest.step();
+    EXPECT_EQ(rest.number(0), 0);
+}
+
+TEST_F(StoreTest, NotEveryChangeMakesAVersion)
+{
+    const Id a = add(cpp, std::nullopt, "A", "one");
+    for (const char* text : {"two", "three", "four"})
+        store.setContent(a, text);
+    ASSERT_EQ(store.versions(a).size(), 1u);
+    EXPECT_EQ(store.versions(a)[0].content, "one") << "the state before the writing began";
+    store.database().execute("UPDATE note_version SET kept_at = kept_at - 11 * 60 * 1000");
+    store.setContent(a, "five");
+    ASSERT_EQ(store.versions(a).size(), 2u);
+    EXPECT_EQ(store.versions(a)[0].content, "four");
+    store.keepVersion(a);
+    EXPECT_EQ(store.versions(a)[0].content, "five") << "in any case";
+    store.keepVersion(a);
+    EXPECT_EQ(store.versions(a).size(), 3u) << "but not twice";
 }

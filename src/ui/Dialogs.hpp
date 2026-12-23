@@ -46,7 +46,19 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<bool> askWithDescendants(Host& host, const std::string& header, const std::string& text, int descendants);
     void showError(Host& host, const std::string& header, const std::string& text);
     void showHelp(Host& host);
-    void showSettings(Host& host);
+    /// @p page is the name of the page that is shown first.
+    void showSettings(Host& host, const std::string& page = {});
+    /// Asks what is to be done with a text.
+    [[nodiscard]] std::optional<std::string> askInstruction(Host& host, const std::string& text);
+    struct AiAnswer
+    {
+        std::string text;
+        bool below = false; ///< to be put below the text instead of in its place
+    };
+    /// Has a request done, shows the answer as it comes, and lets the user decide what happens with it.
+    [[nodiscard]] std::optional<AiAnswer> runAi(Host& host, const std::string& header, const ai::Request& request, const std::string& text);
+    /// Shows the earlier states of a note and what has changed since. The version that the user wants back, if any.
+    [[nodiscard]] std::optional<Id> showHistory(Host& host, const NoteInfo& note);
 
     /// Shows a dialog and waits for its answer, as part of the chain of owners.
     template <typename D>

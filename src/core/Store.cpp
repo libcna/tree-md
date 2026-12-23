@@ -10,7 +10,7 @@ namespace treemd
 {
     namespace
     {
-        constexpr int SCHEMA_VERSION = 2;
+        constexpr int SCHEMA_VERSION = 3;
         constexpr std::int64_t APPLICATION_ID = 1416777060; // "TrMd"
 
         constexpr const char* SCHEMA_1 = R"sql(
@@ -112,6 +112,19 @@ ALTER TABLE note ADD COLUMN title_key TEXT NOT NULL DEFAULT '';
 ALTER TABLE note ADD COLUMN protected INTEGER NOT NULL DEFAULT 0;
 UPDATE note SET title_key = fold(title);
 CREATE INDEX note_title_key ON note(title_key);
+)sql";
+
+        // kept_at is when the version was made; written_at when the note had got that state.
+        constexpr const char* SCHEMA_3 = R"sql(
+CREATE TABLE note_version (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    note_id INTEGER NOT NULL REFERENCES note(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    written_at INTEGER NOT NULL,
+    kept_at INTEGER NOT NULL
+);
+CREATE INDEX note_version_note ON note_version(note_id, id);
 )sql";
 
         const std::string COLUMNS = "n.id, n.uuid, n.tree_id, n.parent_id, n.position, n.title, n.expanded, n.favorite_at, n.deleted_at, n.created_at, n.updated_at, "
@@ -301,6 +314,8 @@ CREATE INDEX note_title_key ON note(title_key);
         }
         if (found < 2)
             database_.execute(SCHEMA_2);
+        if (found < 3)
+            database_.execute(SCHEMA_3);
         database_.execute("PRAGMA user_version = " + std::to_string(SCHEMA_VERSION));
         checkFormat();
         transaction.commit();
@@ -313,7 +328,7 @@ CREATE INDEX note_title_key ON note(title_key);
             for (const std::string& sql : {"SELECT " + COLUMNS + ", n.content, n.title_key FROM note n", std::string("SELECT id, uuid, name, position FROM tree"), std::string("SELECT id, name, key FROM tag"),
                                            std::string("SELECT note_id, tag_id FROM note_tag"), std::string("SELECT note_id, key, value, position FROM note_property"),
                                            std::string("SELECT id, uuid, note_id, file_name, size, created_at FROM attachment"), std::string("SELECT source_id, target, target_key, by_uuid FROM link"),
-                                           std::string("SELECT key, value FROM setting"), std::string("SELECT rowid, title, content FROM note_fts")})
+                                           std::string("SELECT key, value FROM setting"), std::string("SELECT id, note_id, title, content, written_at, kept_at FROM note_version"), std::string("SELECT rowid, title, content FROM note_fts")})
                 (void)database_.prepare(sql);
         }
         catch (const SqlError& error)
@@ -613,6 +628,7 @@ CREATE INDEX note_title_key ON note(title_key);
                 ++result.changed;
             }
         }
+        remember(id, false);
         database_.run("UPDATE note SET title = ?, title_key = ?, updated_at = ? WHERE id = ?", name, newKey, nowMillis(), id);
         transaction.commit();
         return result;
@@ -622,9 +638,82 @@ CREATE INDEX note_title_key ON note(title_key);
     {
         Transaction transaction(database_);
         requireWritable(id);
+        auto different = database_.query("SELECT 1 FROM note WHERE id = ? AND content != ?", id, content);
+        if (!different.step())
+            return;
+        remember(id, false);
         database_.run("UPDATE note SET content = ?1, updated_at = ?2 WHERE id = ?3 AND content != ?1", content, nowMillis(), id);
         if (database_.changes() > 0)
             indexLinks(id, content);
+        transaction.commit();
+    }
+
+    void Store::setHistoryRules(int minutes, int count)
+    {
+        versionInterval_ = static_cast<std::int64_t>(std::max(0, minutes)) * 60 * 1000;
+        versionCount_ = std::max(0, count);
+    }
+
+    void Store::remember(Id noteId, bool always)
+    {
+        if (historyPaused_)
+            return;
+        auto note = database_.query("SELECT title, content, updated_at, created_at FROM note WHERE id = ?", noteId);
+        if (!note.step())
+            return;
+        const std::string title = note.text(0), content = note.text(1);
+        auto last = database_.query("SELECT title, content, kept_at FROM note_version WHERE note_id = ? ORDER BY id DESC LIMIT 1", noteId);
+        const std::int64_t now = nowMillis();
+        if (last.step())
+        {
+            if ((last.text(0) == title && last.text(1) == content) || (!always && now - last.integer(2) < versionInterval_))
+                return;
+        }
+        else if (content.empty())
+            return; // a note that has just been made is no state to come back to
+        database_.run("INSERT INTO note_version(note_id, title, content, written_at, kept_at) VALUES (?, ?, ?, ?, ?)", noteId, title, content, note.integer(2), now);
+        database_.run("DELETE FROM note_version WHERE note_id = ?1 AND id NOT IN (SELECT id FROM note_version WHERE note_id = ?1 ORDER BY id DESC LIMIT ?2)", noteId, versionCount_);
+    }
+
+    void Store::keepVersion(Id noteId)
+    {
+        Transaction transaction(database_);
+        remember(noteId, true);
+        transaction.commit();
+    }
+
+    std::vector<Version> Store::versions(Id noteId)
+    {
+        std::vector<Version> result;
+        auto rows = database_.query("SELECT id, note_id, title, content, written_at FROM note_version WHERE note_id = ? ORDER BY id DESC", noteId);
+        while (rows.step())
+            result.push_back({rows.integer(0), rows.integer(1), rows.text(2), rows.text(3), rows.integer(4)});
+        return result;
+    }
+
+    std::optional<Version> Store::version(Id id)
+    {
+        auto row = database_.query("SELECT id, note_id, title, content, written_at FROM note_version WHERE id = ?", id);
+        return row.step() ? std::optional(Version{row.integer(0), row.integer(1), row.text(2), row.text(3), row.integer(4)}) : std::nullopt;
+    }
+
+    void Store::restoreVersion(Id versionId)
+    {
+        Transaction transaction(database_);
+        const auto wanted = version(versionId);
+        if (!wanted)
+            throw ModelError("This version does not exist any more.");
+        requireWritable(wanted->noteId);
+        remember(wanted->noteId, true);
+        // That is enough: title and text change together, without a state in between.
+        struct Pause
+        {
+            bool& paused;
+            explicit Pause(bool& mark) : paused(mark) { paused = true; }
+            ~Pause() { paused = false; }
+        } const pause(historyPaused_);
+        setTitle(wanted->noteId, wanted->title);
+        setContent(wanted->noteId, wanted->content);
         transaction.commit();
     }
 

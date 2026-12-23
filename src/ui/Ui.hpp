@@ -63,6 +63,7 @@
 #include <CNAUI/stage/Stage.hpp>
 #include <CNAUI/util/Duration.hpp>
 
+#include "core/Ai.hpp"
 #include "core/Settings.hpp"
 #include "core/Util.hpp"
 #include "core/Vault.hpp"
@@ -152,6 +153,9 @@ namespace treemd::ui
         /// The text of the page that is shown was edited or saved: the status line tells it.
         virtual void pageChanged() = 0;
 
+        /// Has Claude work on a request; see ai::start().
+        [[nodiscard]] virtual std::unique_ptr<ai::Job> startAi(const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) = 0;
+
         /// What can be done with a note or a tree from several places of the window.
         enum class Command
         {
@@ -167,6 +171,7 @@ namespace treemd::ui
             MoveTo,  ///< to a parent or a tree that the user chooses
             ToggleFavorite,
             CopyLink,
+            History,         ///< shows the earlier states of a note
             ToggleProtected, ///< asks whether the notes below are meant too, if there are any
             NewTree,
             RenameTree,

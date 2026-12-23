@@ -742,3 +742,112 @@ TEST_F(WindowTest, NothingIsAddedBelowAProtectedNote)
     key(KeyCode::N, ctrl());
     EXPECT_EQ(store().noteCount(), before + 1) << "next to it is allowed";
 }
+
+TEST_F(WindowTest, AnEarlierStateComesBack)
+{
+    const Id a = add("A", "first line\nsecond line");
+    show(a);
+    editor()->replaceText(0, 10, "FIRST");
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "− first line"), nullptr);
+        EXPECT_NE(find(pane, "+ FIRST"), nullptr);
+        EXPECT_NE(find(pane, "  second line"), nullptr);
+        clickText(pane, "Restore this version");
+    });
+    key(KeyCode::H, ctrl(true));
+    frames(4);
+    EXPECT_EQ(editor()->getText(), "first line\nsecond line");
+    EXPECT_EQ(store().versions(a).front().content, "FIRST\nsecond line");
+}
+
+TEST_F(WindowTest, ClaudeCorrectsTheSelectedText)
+{
+    settings.aiKey = "sk-test";
+    settings.aiModel = "claude-sonnet-5-6";
+    settings.aiEffort = "low";
+    restart();
+    const Id a = add("A", "keep this. helo wrld. and this");
+    show(a);
+    key(KeyCode::G, ctrl(true));
+    EXPECT_TRUE(aiRequests.empty()) << "nothing is selected";
+
+    editor()->selectRange(11, 21);
+    aiResult.text = "Hello, world.";
+    answerWith("Cancel");
+    key(KeyCode::G, ctrl(true));
+    EXPECT_EQ(editor()->getText(), "keep this. helo wrld. and this") << "nothing happens without a yes";
+
+    answerWith("Replace the text");
+    key(KeyCode::G, ctrl(true));
+    ASSERT_EQ(aiRequests.size(), 2u);
+    EXPECT_EQ(aiRequests[1].apiKey, "sk-test");
+    EXPECT_EQ(aiRequests[1].model, "claude-sonnet-5-6");
+    EXPECT_EQ(aiRequests[1].effort, "low");
+    EXPECT_EQ(aiRequests[1].message, "<text>\nhelo wrld.\n</text>") << "only what is selected is sent";
+    EXPECT_EQ(editor()->getText(), "keep this. Hello, world. and this");
+    EXPECT_EQ(editor()->getSelectedText(), "Hello, world.");
+    key(KeyCode::Z, ctrl());
+    EXPECT_EQ(editor()->getText(), "keep this. helo wrld. and this") << "one step back";
+    EXPECT_EQ(store().versions(a).front().content, "keep this. helo wrld. and this");
+}
+
+TEST_F(WindowTest, ClaudeFollowsAnOwnInstruction)
+{
+    settings.aiKey = "sk-test";
+    restart();
+    show(add("A", "ahoj"));
+    editor()->selectAll();
+    aiResult.text = "hello";
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        type("Translate to English");
+        clickText(pane, "Run");
+    });
+    answerWith("Insert below");
+    key(KeyCode::J, ctrl(true));
+    ASSERT_EQ(aiRequests.size(), 1u);
+    EXPECT_NE(aiRequests[0].message.find("Translate to English"), std::string::npos);
+    EXPECT_EQ(editor()->getText(), "ahoj\n\nhello");
+    EXPECT_EQ(settings.aiInstructions, (std::vector<std::string>{"Translate to English"})) << "for the next time";
+}
+
+TEST_F(WindowTest, ClaudeChangesNothingWhenItFails)
+{
+    settings.aiKey = "sk-test";
+    restart();
+    show(add("A", "text"));
+    editor()->selectAll();
+    aiResult = {{}, "The API key was not accepted."};
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "The API key was not accepted."), nullptr);
+        EXPECT_TRUE(find(pane, "Replace the text")->isDisabled());
+        clickText(pane, "Cancel");
+    });
+    key(KeyCode::G, ctrl(true));
+    EXPECT_EQ(editor()->getText(), "text");
+
+    store().setProtected(page()->noteId(), true, false);
+    window->notesChanged();
+    frames(3);
+    editor()->selectAll();
+    key(KeyCode::G, ctrl(true));
+    EXPECT_EQ(aiRequests.size(), 1u) << "a protected note is not even sent";
+}
+
+TEST_F(WindowTest, ClaudeAsksForItsKey)
+{
+    ::unsetenv("ANTHROPIC_API_KEY");
+    show(add("A", "text"));
+    editor()->selectAll();
+    aiResult.text = "Text.";
+    answerWith("Settings…");
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        field(pane, "sk-ant-…")->setText(" sk-new ");
+        clickText(pane, "OK");
+    });
+    answerWith("Replace the text");
+    key(KeyCode::G, ctrl(true));
+    EXPECT_EQ(settings.aiKey, "sk-new");
+    ASSERT_EQ(aiRequests.size(), 1u);
+    EXPECT_EQ(aiRequests[0].model, "claude-opus-5-6");
+    EXPECT_EQ(editor()->getText(), "Text.");
+}
