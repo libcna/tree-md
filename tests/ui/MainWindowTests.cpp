@@ -1310,6 +1310,10 @@ TEST_F(WindowTest, RemindersStayUntilTheyAreSettled)
     EXPECT_EQ(made.days, 7);
     const auto bar = lookup<Region>(window->root(), ".reminder-bar");
     EXPECT_FALSE(bar->isVisible());
+    const auto list = lookup<Region>(window->root(), ".tasks-panel");
+    key(KeyCode::F9);
+    EXPECT_NE(find(list, "Reminders (1)"), nullptr) << "also before its time has come";
+    EXPECT_NE(find(list, "A"), nullptr);
 
     show(b);
     tasks.snooze(made.id, nowMillis() - 1); // the week is over
@@ -1339,6 +1343,7 @@ TEST_F(WindowTest, RemindersStayUntilTheyAreSettled)
     frames(4);
     EXPECT_FALSE(again->isVisible());
     EXPECT_TRUE(later.remindersOf(a).empty());
+    EXPECT_EQ(find(lookup<Region>(window->root(), ".tasks-panel"), "Reminders (1)"), nullptr);
 
     settings.sound = false;
     restart();
@@ -1347,4 +1352,28 @@ TEST_F(WindowTest, RemindersStayUntilTheyAreSettled)
     last.snooze(last.remind(a, 1, "", nowMillis()), 1);
     window->checkDue();
     EXPECT_EQ(sounds, before) << "silent if the user wants";
+}
+
+TEST_F(WindowTest, TheDatabaseIsBackedUpWithWhatWasJustWritten)
+{
+    const Id note = add("A");
+    show(note);
+    const auto folder = directory / "backups";
+    std::filesystem::create_directories(folder);
+    editor()->setText("just written");
+    ASSERT_TRUE(window->saveAll());
+    answerWith("OK");
+    window->backUpTo(folder);
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(folder))
+        files.push_back(entry.path());
+    ASSERT_EQ(files.size(), 1u);
+    EXPECT_EQ(files[0].filename().string().rfind("tree-md-20", 0), 0u);
+    EXPECT_EQ(Store(files[0]).note(note)->content, "just written");
+    EXPECT_EQ(store().setting("backup.folder"), folder.string());
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "The database could not be backed up."), nullptr);
+        clickText(pane, "OK");
+    });
+    window->backUpTo(directory / "missing");
 }

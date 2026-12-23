@@ -365,7 +365,7 @@ namespace treemd::ui::dialogs
             {"Alt+Up, Alt+Down", "Move the note among its siblings"},
             {"F2, F7, Delete", "Rename, move elsewhere, move to the trash (in the tree)"},
             {"Ctrl+D, Ctrl+Shift+L", "Favourite, copy a link to the note"},
-            {"Ctrl+F9, F9", "New task, show the tasks"},
+            {"Ctrl+F9, F9", "New task, show the tasks and reminders"},
             {"Ctrl+Shift+Y", "Bring the note back to mind after some days"},
             {"Ctrl+Shift+E, Ctrl+Shift+K", "Export the note and all below it as web pages, as markdown files"},
             {"Ctrl+Shift+H", "History: earlier states of the note, and back to one of them"},

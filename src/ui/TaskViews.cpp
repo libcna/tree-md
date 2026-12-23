@@ -108,6 +108,36 @@ namespace treemd::ui
         return row;
     }
 
+    NodePtr reminderRow(Host& host, const Reminder& reminder, bool withNote)
+    {
+        const bool due = reminder.dueAt <= nowMillis();
+        auto when = styledLabel((withNote ? "" : "Reminder ") + formatTime(reminder.dueAt) + (reminder.text.empty() ? "" : ": " + reminder.text), due ? "due-today small" : withNote ? "dim small" : "small");
+        when->setMinWidth(0);
+        when->setTooltip(std::make_shared<Tooltip>(when->getText())); // it may be too long for the panel
+        auto text = std::make_shared<VBox>();
+        text->setMinWidth(0);
+        if (withNote)
+        {
+            auto note = toolButton(reminder.noteTitle, "Open the note", [&host, id = reminder.noteId] { host.openNote(id, false); });
+            note->getStyleClass().setAll(std::vector<std::string>{"task-title"});
+            note->setWrapText(true);
+            text->getChildren().add(note);
+        }
+        text->getChildren().add(when);
+        HBox::setHgrow(text, Priority::ALWAYS);
+        auto remove = std::make_shared<Button>("✕");
+        remove->getStyleClass().add("chip-remove");
+        remove->setFocusTraversable(false);
+        remove->setMinWidth(Region::USE_PREF_SIZE);
+        remove->setTooltip(std::make_shared<Tooltip>("Delete the reminder"));
+        remove->setOnAction([&host, id = reminder.id] { change(host, [&](Tasks& tasks) { tasks.removeReminder(id); }); });
+        auto row = std::make_shared<HBox>(4.0, text, remove);
+        row->setAlignment(Pos::CENTER_LEFT);
+        if (withNote)
+            row->getStyleClass().add("task-row");
+        return row;
+    }
+
     TasksPanel::TasksPanel(Host& host, std::function<Id()> treeShown) : host_(host), treeShown_(std::move(treeShown))
     {
         getStyleClass().add("tasks-panel");
@@ -179,16 +209,28 @@ namespace treemd::ui
             const std::size_t part = task.done() ? 6 : task.overdue(day) ? 0 : task.asap ? 1 : task.deadline.empty() ? 5 : task.deadline == day ? 2 : task.deadline <= soon ? 3 : 4;
             parts[part].push_back(taskRow(host_, task, day, true));
         }
+        std::vector<NodePtr> reminders;
+        if (shownGroup_.empty()) // a reminder has no group
+            for (const auto& reminder : tasks.reminders())
+                if (!thisTree_->isSelected() || reminder.treeId == treeShown_())
+                    reminders.push_back(reminderRow(host_, reminder, true));
         std::vector<NodePtr> rows;
         for (std::size_t i = 0; i < parts.size(); ++i)
+        {
+            if (i == 6 && !reminders.empty()) // before what is done
+            {
+                rows.push_back(styledLabel("Reminders (" + std::to_string(reminders.size()) + ")", "side-heading"));
+                rows.insert(rows.end(), reminders.begin(), reminders.end());
+            }
             if (!parts[i].empty())
             {
                 rows.push_back(styledLabel(std::string(PARTS[i]) + " (" + std::to_string(parts[i].size()) + ")", i == 0 ? "side-heading overdue" : "side-heading"));
                 rows.insert(rows.end(), parts[i].begin(), parts[i].end());
             }
+        }
         if (rows.empty())
         {
-            auto empty = styledLabel("No tasks. '+ Task' makes one.", "dim");
+            auto empty = styledLabel("No tasks and no reminders. '+ Task' makes a task, Ctrl+Shift+Y a reminder of the note you read.", "dim");
             empty->setWrapText(true);
             rows.push_back(empty);
         }

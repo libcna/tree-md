@@ -43,6 +43,9 @@ namespace treemd::ui
         /// Adds the keys that are not in the menu to the scene that shows root().
         void installKeys(scene::Scene& scene);
         /// Writes a note and all below it as web pages into a new folder and offers to open them.
+        /// Asks for a folder and writes a copy of the database there.
+        void backUp();
+        void backUpTo(const std::filesystem::path& directory);
         void exportTo(Id noteId, const std::filesystem::path& directory, bool asWeb = true);
         /// Opens the tabs of the last time.
         void restoreSession();

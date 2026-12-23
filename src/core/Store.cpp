@@ -1,5 +1,8 @@
 #include "core/Store.hpp"
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <map>
 
@@ -325,13 +328,9 @@ CREATE INDEX reminder_due ON reminder(due_at);
 
     Store::Store(const std::filesystem::path& databaseFile) : file_(databaseFile), database_(databaseFile) { migrate(); }
 
-    void Store::backUp(int format)
+    void Store::copyTo(const std::filesystem::path& file)
     {
-        if (file_ == ":memory:")
-            return;
-        std::filesystem::path copy = file_, next;
-        copy += ".v" + std::to_string(format) + ".bak";
-        next = copy;
+        std::filesystem::path next = file;
         next += ".new";
         std::error_code error;
         std::filesystem::remove(next, error); // of an attempt that did not come to its end
@@ -339,11 +338,49 @@ CREATE INDEX reminder_due ON reminder(due_at);
         {
             // A whole database, also with what still stands in the journal beside the file.
             database_.run("VACUUM INTO ?", next.string());
-            std::filesystem::rename(next, copy);
+            {
+                Database copy(next);
+                auto check = copy.query("PRAGMA integrity_check");
+                if (!check.step() || check.text(0) != "ok")
+                    throw ModelError("The copy is damaged.");
+            }
+            // It is on the disk, and not only on its way there, when the user is told so.
+            const int descriptor = ::open(next.c_str(), O_RDONLY | O_CLOEXEC);
+            const bool written = descriptor >= 0 && ::fsync(descriptor) == 0;
+            if (descriptor >= 0)
+                ::close(descriptor);
+            if (!written)
+                throw ModelError("The copy could not be written to the disk.");
+            std::filesystem::rename(next, file);
+        }
+        catch (const std::exception&)
+        {
+            std::filesystem::remove(next, error);
+            throw;
+        }
+    }
+
+    std::filesystem::path Store::backUpInto(const std::filesystem::path& directory, const std::string& name)
+    {
+        std::filesystem::path file = directory / (name + ".sqlite3");
+        for (int i = 2; std::filesystem::exists(file); ++i)
+            file = directory / (name + "-" + std::to_string(i) + ".sqlite3");
+        copyTo(file);
+        return file;
+    }
+
+    void Store::backUp(int format)
+    {
+        if (file_ == ":memory:")
+            return;
+        std::filesystem::path copy = file_;
+        copy += ".v" + std::to_string(format) + ".bak";
+        try
+        {
+            copyTo(copy);
         }
         catch (const std::exception& failure)
         {
-            std::filesystem::remove(next, error);
             throw ModelError("The database has to be upgraded, but the copy of it that is made first could not be written to " + copy.string() + ". Nothing was changed.\n" + failure.what());
         }
         upgradeBackup_ = copy;

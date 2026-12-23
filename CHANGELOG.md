@@ -1,5 +1,10 @@
 # Changes
 
+## Not released yet
+
+- *File, Back up the database* writes a copy of the database to a folder of your choice.
+- All reminders are listed in the panel *Tasks*, below the tasks.
+
 ## 0.1.0 (2026-12-24)
 
 The first release. The database has format 4.

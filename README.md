@@ -15,6 +15,7 @@ Tree MD (`tree-md`) is a desktop editor for markdown notes that are kept in tree
 - **Tasks** of a tree or of one note, with a deadline, a group, a description and "ASAP". A task may come again after a number of days. Those that are overdue are told in red at the
   top of the window, with a sound.
 - **Reminders** bring a note back to mind after some days. They stay above the notes until they are put off or confirmed.
+  All of them are listed below the tasks (`F9`).
 - **Links** between notes, suggested while you type `[[`, with a list of the notes that link to the one you read.
 - **Search** in all titles and texts while you type (SQLite FTS5), without regard to case and accents.
 - **Protected** notes cannot be changed or deleted, and no note can be added directly below them. When a note with notes below it is protected, or its protection is taken
@@ -53,7 +54,14 @@ the links to its old title are changed in all notes but the protected ones, unle
 
 The first start makes a vault in `~/.local/share/tree-md/vault`. *File, Open another vault* or `tree-md <directory>` opens
 another one. When a newer version of Tree MD changes the format of the database, it first puts a copy of it next to it
-(`tree-md.sqlite3.v2.bak` for format 2); to go back, rename the copy to `tree-md.sqlite3`. To make a backup, close tree-md and copy the directory. The window and the last vault are remembered in
+(`tree-md.sqlite3.v2.bak` for format 2); to go back, rename the copy to `tree-md.sqlite3`.
+
+*File, Back up the database* writes a checked copy of it, `tree-md-<date>-<time>.sqlite3`, to a folder of your choice, also while you
+work. It has everything but the files of attachments. To go back to it, close Tree MD, move `tree-md.sqlite3` and, if they are there,
+`tree-md.sqlite3-wal` and `tree-md.sqlite3-shm` away, and put the copy there as `tree-md.sqlite3`. For a backup with the attachments, close
+Tree MD and copy the whole directory.
+
+The window and the last vault are remembered in
 `~/.config/tree-md/config`.
 
 Every release keeps the notes of the ones before: it opens a vault of any older format and upgrades it. The tests do this with a

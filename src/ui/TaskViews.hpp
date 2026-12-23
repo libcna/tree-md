@@ -11,7 +11,10 @@ namespace treemd::ui
     /// A line with a task: its box, its title, which opens it, and what is known of it. @p withNote names the note, too.
     [[nodiscard]] NodePtr taskRow(Host& host, const Task& task, const std::string& day, bool withNote);
 
-    /// All tasks of the vault or of the tree that is shown, in parts from what is overdue to what has time.
+    /// A line with a reminder: when it comes, why, and a button that deletes it. @p withNote names the note, too.
+    [[nodiscard]] NodePtr reminderRow(Host& host, const Reminder& reminder, bool withNote);
+
+    /// All tasks and reminders of the vault or of the tree that is shown, in parts from what is overdue to what has time.
     class TasksPanel : public VBox
     {
     public:

@@ -46,6 +46,7 @@ namespace treemd
         int days = 0;     ///< after how many days it was asked for
         std::int64_t dueAt = 0;
         std::string noteTitle;
+        Id treeId = 0; ///< that of the note
     };
 
     /// The tasks and the reminders of a vault.
@@ -73,6 +74,8 @@ namespace treemd
         Id remind(Id noteId, int days, const std::string& text, std::int64_t now);
         [[nodiscard]] std::optional<Reminder> reminder(Id id);
         [[nodiscard]] std::vector<Reminder> remindersOf(Id noteId);
+        /// All that are waiting or whose time has come, by their time. Without those of notes in the trash.
+        [[nodiscard]] std::vector<Reminder> reminders();
         /// Those whose time has come, the oldest first. Those of notes in the trash are silent.
         [[nodiscard]] std::vector<Reminder> due(std::int64_t now);
         void snooze(Id id, std::int64_t until);

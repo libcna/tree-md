@@ -1320,21 +1320,7 @@ namespace treemd::ui
         for (const auto& task : tasks.ofNote(note_.id, false))
             box->getChildren().add(taskRow(host_, task, day, false));
         for (const auto& reminder : tasks.remindersOf(note_.id))
-        {
-            auto text = styledLabel("Reminder " + formatTime(reminder.dueAt) + (reminder.text.empty() ? "" : ": " + reminder.text), "small");
-            text->setMinWidth(0);
-            auto remove = std::make_shared<Button>("✕");
-            remove->getStyleClass().add("chip-remove");
-            remove->setFocusTraversable(false);
-            remove->setTooltip(std::make_shared<Tooltip>("Delete the reminder"));
-            remove->setOnAction([this, id = reminder.id] {
-                Tasks(store()).removeReminder(id);
-                host_.tasksChanged();
-            });
-            auto row = std::make_shared<HBox>(4.0, text, spring(), remove);
-            row->setAlignment(Pos::CENTER_LEFT);
-            box->getChildren().add(row);
-        }
+            box->getChildren().add(reminderRow(host_, reminder, false));
         return box;
     }
 

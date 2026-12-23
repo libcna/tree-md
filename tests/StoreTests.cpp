@@ -688,3 +688,26 @@ TEST_F(StoreTest, NotEveryChangeMakesAVersion)
     store.keepVersion(a);
     EXPECT_EQ(store.versions(a).size(), 3u) << "but not twice";
 }
+
+TEST(Store, ACopyOfTheDatabaseIsWholeAndReplacesNothing)
+{
+    const auto directory = std::filesystem::temp_directory_path() / ("treemd-backup-" + newUuid());
+    std::filesystem::create_directories(directory);
+    {
+        Store store(directory / "tree-md.sqlite3");
+        const Id note = store.createNote(store.createTree("T").id, std::nullopt, "Kůň").id;
+        store.setContent(note, "one");
+        const auto first = store.backUpInto(directory, "copy");
+        store.setContent(note, "two");
+        const auto second = store.backUpInto(directory, "copy");
+        EXPECT_EQ(first, directory / "copy.sqlite3");
+        EXPECT_EQ(second, directory / "copy-2.sqlite3");
+        EXPECT_EQ(Store(first).note(note)->content, "one");
+        Store copy(second);
+        EXPECT_EQ(copy.note(note)->content, "two");
+        EXPECT_EQ(copy.search("kun").size(), 1u);
+        EXPECT_ANY_THROW(store.backUpInto(directory / "missing", "copy"));
+        EXPECT_FALSE(std::filesystem::exists(directory / "copy.sqlite3.new"));
+    }
+    std::filesystem::remove_all(directory);
+}

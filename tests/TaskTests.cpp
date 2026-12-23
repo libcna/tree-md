@@ -121,7 +121,10 @@ TEST_F(TaskTest, RemindersComeWhenTheirDaysAreOver)
     EXPECT_EQ(tasks.due(NOW + 3 * DAY)[0].noteTitle, "Note");
     tasks.snooze(reminder, NOW + 5 * DAY);
     EXPECT_TRUE(tasks.due(NOW + 4 * DAY).empty());
+    ASSERT_EQ(tasks.reminders().size(), 1u);
+    EXPECT_EQ(tasks.reminders()[0].treeId, tree);
     store.trashNote(note);
+    EXPECT_TRUE(tasks.reminders().empty());
     EXPECT_TRUE(tasks.due(NOW + 9 * DAY).empty()) << "a note in the trash is silent";
     store.restoreNote(note);
     EXPECT_EQ(tasks.due(NOW + 9 * DAY).size(), 1u);

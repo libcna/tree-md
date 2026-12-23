@@ -221,7 +221,7 @@ namespace treemd::ui
                                             if (const auto open = current())
                                                 closePage(open->tab);
                                         }),
-                                   separator(), item("Open another vault…", "", [this] { chooseVault(); }), item("Show the folder of the vault", "", [this] { openExternally(vault_->directory().string()); }),
+                                   separator(), item("Back up the database…", "", [this] { backUp(); }), item("Open another vault…", "", [this] { chooseVault(); }), item("Show the folder of the vault", "", [this] { openExternally(vault_->directory().string()); }),
                                    item("Trash…", "",
                                         [this] {
                                             if (dialogs::showTrash(*this))
@@ -243,7 +243,7 @@ namespace treemd::ui
                                        separator(), item("Move up", "", run(Command::MoveUp)), item("Move down", "", run(Command::MoveDown)), item("Move one level up", "", run(Command::Outdent)),
                                        item("Move below the note before", "", run(Command::Indent)), item("Move to…", "F7", run(Command::MoveTo)), separator(), item("Delete", "", run(Command::Trash))});
         auto tasks = menu("_Tasks", {item("New task…", "Shortcut+F9", run(Command::NewTask)), item("New task for this note…", "", run(Command::NewNoteTask)),
-                                     item("Remind me of this note…", "Shortcut+Shift+Y", run(Command::NewReminder)), separator(), item("Show the tasks", "F9", [this] { showTasks(); })});
+                                     item("Remind me of this note…", "Shortcut+Shift+Y", run(Command::NewReminder)), separator(), item("Show the tasks and reminders", "F9", [this] { showTasks(); })});
         auto search = menu("_Search", {item("Go to a heading…", "Shortcut+Shift+O",
                                             [this] {
                                                 if (const auto open = current())
@@ -913,6 +913,38 @@ namespace treemd::ui
         tell("The markdown files are ready.", made.notes, made.files, made.missing, made.path,
              made.outside == 0 ? std::string() : "\n" + std::to_string(made.outside) + (made.outside == 1 ? " link leads" : " links lead") + " to no single exported note and stayed as written.",
              std::filesystem::is_directory(made.path) ? made.path : made.path.parent_path());
+    }
+
+    void MainWindow::backUp()
+    {
+        if (!saveAll())
+            return; // the page says why
+        // Where the last one went, if that is still there.
+        std::filesystem::path start = vault_->store().setting("backup.folder");
+        std::error_code error;
+        if (!std::filesystem::is_directory(start, error))
+            start.clear();
+        if (const auto directory = dialogs::chooseFolder(*this, "Where should the copy of the database go?", start))
+            backUpTo(*directory);
+    }
+
+    void MainWindow::backUpTo(const std::filesystem::path& directory)
+    {
+        try
+        {
+            const Moment now = Moment::now();
+            std::string time = now.time;
+            std::erase(time, ':');
+            const auto file = vault_->store().backUpInto(directory, "tree-md-" + now.date + "-" + time);
+            vault_->store().setSetting("backup.folder", directory.string());
+            showStatus("The database is backed up.");
+            dialogs::inform(*this, "The database is backed up.",
+                            file.string() + "\n\nAll notes, their history, tasks and reminders are in it. The files of attachments are not; they are in " + vault_->attachmentsDirectory().string() + ".");
+        }
+        catch (const std::exception& failure)
+        {
+            dialogs::showError(*this, "The database could not be backed up.", failure.what());
+        }
     }
 
     void MainWindow::runCommand(Command which, Id id)
