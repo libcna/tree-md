@@ -1,0 +1,143 @@
+#include "core/Vault.hpp"
+
+#include <cstdlib>
+#include <fstream>
+
+#include "core/Util.hpp"
+
+namespace treemd
+{
+    namespace
+    {
+        constexpr const char* WELCOME = R"md(# Welcome to tree-md
+
+tree-md keeps **markdown notes in trees**. Every note belongs to one tree and may have notes below it.
+
+## Finding your way
+
+- The panel at the left shows the notes of the chosen tree. *Trees* are chosen in the box above it.
+- The bar at the top shows the path to the note you are reading; click a part of it to go there.
+- Notes open in tabs. The tabs are still there when you start tree-md the next time.
+- `Ctrl+P` opens a note by its title, `Ctrl+Shift+F` searches all texts.
+
+## Writing
+
+The tool bar above the text writes the markdown for you, and `Ctrl+E` switches between the source, the source
+with a preview, and the preview alone.
+
+| Markdown | Result |
+| --- | --- |
+| `**bold**` | **bold** |
+| `*italic*` | *italic* |
+| `~~struck~~` | ~~struck~~ |
+| `` `code` `` | `code` |
+
+- [x] task lists
+- [ ] with check boxes that can be clicked in the preview
+
+```cpp
+std::vector<int> numbers{1, 2, 3};
+```
+
+> Quotations look like this.
+
+## Links between notes
+
+Write the title of another note in double brackets: `[[Another note]]`. If several notes have that title,
+tree-md asks which one you mean when you follow the link. `[[Another note|shown text]]` shows another text.
+A link by the identifier of a note, as *Copy link* in the menu of a note writes it, survives renaming.
+
+## More
+
+- **Attachments**: drop files on a note, or use the paper clip. They are kept in the folder `attachments` of
+  the vault, next to the database.
+- **Tags** and **properties** (pairs of a key and a value) are in the panel at the right of a note.
+- The star puts a note among your **favourites**.
+- `Alt+Up` and `Alt+Down` move a note among its siblings, `Alt+Right` and `Alt+Left` change its level.
+)md";
+
+        std::filesystem::path home()
+        {
+            const char* value = std::getenv("HOME");
+            return value != nullptr && *value != 0 ? std::filesystem::path(value) : std::filesystem::current_path();
+        }
+
+        std::filesystem::path xdg(const char* variable, const char* fallback)
+        {
+            const char* value = std::getenv(variable);
+            return value != nullptr && *value == '/' ? std::filesystem::path(value) : home() / fallback;
+        }
+    }
+
+    Vault::Vault(std::filesystem::path directory) : directory_(std::move(directory))
+    {
+        std::filesystem::create_directories(directory_);
+        directory_ = std::filesystem::canonical(directory_);
+        std::filesystem::create_directories(attachmentsDirectory());
+        store_ = std::make_unique<Store>(directory_ / DATABASE_FILE);
+    }
+
+    bool Vault::exists(const std::filesystem::path& directory)
+    {
+        std::error_code error;
+        return std::filesystem::is_regular_file(directory / DATABASE_FILE, error);
+    }
+
+    void Vault::createFirstContent()
+    {
+        if (!store_->trees().empty())
+            return;
+        const Tree tree = store_->createTree("Notes");
+        const Note welcome = store_->createNote(tree.id, std::nullopt, "Welcome");
+        store_->setContent(welcome.id, WELCOME);
+    }
+
+    void Vault::purgeNote(Id noteId) { removeFiles(store_->purgeNote(noteId)); }
+    void Vault::emptyTrash() { removeFiles(store_->emptyTrash()); }
+    void Vault::deleteTree(Id treeId) { removeFiles(store_->deleteTree(treeId)); }
+
+    void Vault::removeFiles(const std::vector<std::string>& noteUuids)
+    {
+        for (const auto& uuid : noteUuids)
+        {
+            if (!isUuid(uuid)) // never remove anything but a directory of a note
+                continue;
+            std::error_code error;
+            std::filesystem::remove_all(noteDirectory(uuid), error);
+        }
+    }
+
+    AppConfig::AppConfig(std::filesystem::path file) : file_(std::move(file))
+    {
+        std::ifstream in(file_);
+        for (std::string line; std::getline(in, line);)
+        {
+            const auto equals = line.find('=');
+            if (equals == std::string::npos || line.front() == '#')
+                continue;
+            values_[trim(line.substr(0, equals))] = trim(line.substr(equals + 1));
+        }
+    }
+
+    std::string AppConfig::get(const std::string& key, const std::string& fallback) const
+    {
+        const auto found = values_.find(key);
+        return found != values_.end() ? found->second : fallback;
+    }
+
+    void AppConfig::set(const std::string& key, const std::string& value) { values_[key] = value; }
+
+    bool AppConfig::save() const
+    {
+        std::error_code error;
+        std::filesystem::create_directories(file_.parent_path(), error);
+        std::ofstream out(file_, std::ios::trunc);
+        for (const auto& [key, value] : values_)
+            out << key << '=' << value << '\n';
+        out.close();
+        return static_cast<bool>(out);
+    }
+
+    std::filesystem::path AppConfig::defaultFile() { return xdg("XDG_CONFIG_HOME", ".config") / "tree-md" / "config"; }
+    std::filesystem::path AppConfig::defaultVaultDirectory() { return xdg("XDG_DATA_HOME", ".local/share") / "tree-md" / "vault"; }
+}

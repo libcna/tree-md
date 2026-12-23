@@ -1,0 +1,226 @@
+#pragma once
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/Database.hpp"
+
+namespace treemd
+{
+    /// A named tree of notes. The trees of a vault are a flat list.
+    struct Tree
+    {
+        Id id = 0;
+        std::string uuid;
+        std::string name;
+        int position = 0;
+    };
+
+    /// A note without its text.
+    struct NoteInfo
+    {
+        Id id = 0;
+        std::string uuid;
+        Id treeId = 0;
+        std::optional<Id> parentId; ///< none: a root note of its tree
+        int position = 0;           ///< among its siblings
+        std::string title;
+        bool expanded = false; ///< whether its children are shown in the tree
+        bool favorite = false;
+        bool deleted = false; ///< in the trash
+        int childCount = 0;
+        std::int64_t createdAt = 0, updatedAt = 0, deletedAt = 0;
+    };
+
+    struct Note : NoteInfo
+    {
+        std::string content; ///< markdown
+    };
+
+    struct Property
+    {
+        std::string key, value;
+        friend bool operator==(const Property&, const Property&) = default;
+    };
+
+    /// A file that belongs to a note. The file itself is kept by the Vault.
+    struct Attachment
+    {
+        Id id = 0;
+        std::string uuid;
+        Id noteId = 0;
+        std::string fileName;
+        std::int64_t size = 0;
+        std::int64_t createdAt = 0;
+    };
+
+    struct TagCount
+    {
+        std::string name;
+        int notes = 0;
+    };
+
+    struct SearchHit
+    {
+        NoteInfo note;
+        /// A piece of the text around the words that were found; \x01 and \x02 stand before and behind each of them.
+        std::string snippet;
+    };
+
+    /// A rule of the model was broken: a parent in another tree, a note moved into itself, an empty name.
+    class ModelError : public std::runtime_error
+    {
+    public:
+        using std::runtime_error::runtime_error;
+    };
+
+    /// The notes of a vault in a SQLite database: trees, notes, tags, properties, links, the full-text index, the
+    /// records of attachments and the settings of the vault.
+    ///
+    /// Rules that the database itself keeps: a note belongs to exactly one tree; its parent, if it has one, is a
+    /// note of the same tree; removing a tree or a note removes what is below it.
+    class Store
+    {
+    public:
+        /// Where a note goes among its siblings: at this index, or behind the last one.
+        static constexpr int AT_END = -1;
+
+        /// Opens the database and creates or upgrades its tables. ":memory:" is a store that is not kept.
+        explicit Store(const std::filesystem::path& databaseFile);
+
+        /// @name Trees
+        /// @{
+        [[nodiscard]] std::vector<Tree> trees();
+        [[nodiscard]] std::optional<Tree> tree(Id id);
+        Tree createTree(const std::string& name);
+        void renameTree(Id id, const std::string& name);
+        /// Moves a tree to another place of the list.
+        void moveTree(Id id, int position);
+        /// Removes the tree with all its notes, also those in the trash. Returns the UUIDs of the removed notes,
+        /// whose attachments are then without a note.
+        std::vector<std::string> deleteTree(Id id);
+        /// @}
+
+        /// @name Notes
+        /// @{
+        Note createNote(Id treeId, std::optional<Id> parentId, const std::string& title, int position = AT_END);
+        [[nodiscard]] std::optional<Note> note(Id id);
+        [[nodiscard]] std::optional<NoteInfo> info(Id id);
+        [[nodiscard]] std::optional<NoteInfo> infoByUuid(std::string_view uuid);
+        /// The notes of a tree that are not in the trash, grouped by their parent and siblings in their order.
+        [[nodiscard]] std::vector<NoteInfo> treeNotes(Id treeId);
+        [[nodiscard]] std::vector<NoteInfo> children(Id treeId, std::optional<Id> parentId);
+        /// From the root note down to the note itself.
+        [[nodiscard]] std::vector<NoteInfo> path(Id id);
+        /// "Tree / Parent / Note", for telling notes of the same title apart.
+        [[nodiscard]] std::string pathText(Id id);
+
+        /// Renames a note. With @p updateLinks, links by title in other notes follow, as long as the old title meant
+        /// this note alone. Returns the number of notes whose text was changed.
+        int setTitle(Id id, const std::string& title, bool updateLinks = true);
+        void setContent(Id id, const std::string& content);
+        void setExpanded(Id id, bool expanded);
+        void setFavorite(Id id, bool favorite);
+        [[nodiscard]] std::vector<NoteInfo> favorites();
+
+        /// Puts a note, with everything below it, under another parent or among the roots of a tree.
+        /// Throws ModelError if the parent is in another tree than @p treeId or lies below the note.
+        void moveNote(Id id, Id treeId, std::optional<Id> parentId, int position = AT_END);
+        /// Exchanges the note with a sibling: -1 up, +1 down. False if there is none in that direction.
+        bool moveAmongSiblings(Id id, int by);
+        /// Makes the note the last child of the sibling before it. False if there is none.
+        bool indentNote(Id id);
+        /// Makes the note the sibling behind its parent. False for a root note.
+        bool outdentNote(Id id);
+        /// @}
+
+        /// @name The trash
+        /// @{
+        /// Puts the note and everything below it into the trash.
+        void trashNote(Id id);
+        /// Takes the note and what went into the trash with it back out. If its parent is gone it becomes a root.
+        void restoreNote(Id id);
+        /// The notes that were put into the trash themselves, not those that went with a parent; the newest first.
+        [[nodiscard]] std::vector<NoteInfo> trash();
+        /// Removes a note of the trash for good, with everything below it. Returns the UUIDs of the removed notes.
+        std::vector<std::string> purgeNote(Id id);
+        std::vector<std::string> emptyTrash();
+        /// @}
+
+        /// @name Tags
+        /// @{
+        [[nodiscard]] std::vector<std::string> tags(Id noteId);
+        /// False if the name is empty or the note has the tag already. Tags are compared without regard to case.
+        bool addTag(Id noteId, const std::string& name);
+        void removeTag(Id noteId, const std::string& name);
+        [[nodiscard]] std::vector<TagCount> allTags();
+        [[nodiscard]] std::vector<NoteInfo> notesWithTag(const std::string& name);
+        /// @}
+
+        /// @name Properties: pairs of a key and a value, in the order in which they were added
+        /// @{
+        [[nodiscard]] std::vector<Property> properties(Id noteId);
+        void setProperty(Id noteId, const std::string& key, const std::string& value);
+        void removeProperty(Id noteId, const std::string& key);
+        /// Gives a property another key and keeps its place. False if the new key is taken or empty.
+        bool renameProperty(Id noteId, const std::string& key, const std::string& newKey);
+        /// @}
+
+        /// @name Links
+        /// @{
+        /// The notes that a link target means: the note with that UUID, or the notes with that title. Titles are
+        /// compared exactly first and without regard to case if no title is exactly the same.
+        [[nodiscard]] std::vector<NoteInfo> resolveLink(std::string_view target);
+        /// The notes whose text has a link to this note, by UUID or by title.
+        [[nodiscard]] std::vector<NoteInfo> backlinks(Id noteId);
+        /// How to write a link to the note: by its title if no other note has it, by UUID otherwise.
+        [[nodiscard]] std::string linkTo(Id noteId);
+        /// @}
+
+        /// @name Search
+        /// @{
+        /// Full-text search in titles and texts. Every word must occur, as a word or as the start of one; letters are
+        /// compared without case and diacritics; "several words" in quotes must follow each other; tag:name keeps
+        /// only notes with that tag. Notes whose title merely contains the query follow. The best matches come first.
+        [[nodiscard]] std::vector<SearchHit> search(const std::string& query, int limit = 100);
+        /// Notes whose title contains every word of @p text, for choosing a note quickly. Without a text: the notes
+        /// that were changed last.
+        [[nodiscard]] std::vector<NoteInfo> quickFind(const std::string& text, int limit = 50);
+        /// @}
+
+        /// @name Records of attachments; see Vault for the files
+        /// @{
+        [[nodiscard]] std::vector<Attachment> attachments(Id noteId);
+        [[nodiscard]] std::optional<Attachment> attachment(Id id);
+        [[nodiscard]] std::optional<Attachment> attachmentByName(Id noteId, const std::string& fileName);
+        Attachment addAttachment(Id noteId, const std::string& fileName, std::int64_t size);
+        void renameAttachment(Id id, const std::string& fileName);
+        void removeAttachment(Id id);
+        /// @}
+
+        /// @name Settings of the vault, such as the notes that were open
+        /// @{
+        [[nodiscard]] std::string setting(const std::string& key, const std::string& fallback = {});
+        void setSetting(const std::string& key, const std::string& value);
+        /// @}
+
+        [[nodiscard]] int noteCount();
+        [[nodiscard]] Database& database() { return database_; }
+
+    private:
+        void migrate();
+        [[nodiscard]] NoteInfo requireInfo(Id id);
+        [[nodiscard]] std::vector<NoteInfo> infos(Statement& statement);
+        /// The siblings that are not in the trash, in their order.
+        [[nodiscard]] std::vector<Id> siblingIds(Id treeId, std::optional<Id> parentId);
+        void renumber(const std::vector<Id>& ordered);
+        void indexLinks(Id noteId, const std::string& content);
+        [[nodiscard]] std::vector<std::string> subtreeUuids(Id id);
+        void touch(Id noteId);
+
+        Database database_;
+    };
+}

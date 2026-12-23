@@ -1,0 +1,89 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(tree-md VERSION 0.1.0 DESCRIPTION "Markdown notes in trees" LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# Programs that link libcna.so are linked with -z nocopyreloc, which needs position independent code.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+option(TREEMD_BUILD_APP "Build the desktop application (needs CNAUI and CNA)" ON)
+option(TREEMD_BUILD_TESTS "Build the tests of the core library" ON)
+set(TREEMD_CNAUI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cna-ui" CACHE PATH "CNAUI source checkout")
+set(TREEMD_GOOGLETEST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cna/vendor/googletest" CACHE PATH "googletest source checkout, used when none is installed")
+
+add_library(treemd_flags INTERFACE)
+target_compile_options(treemd_flags INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor -Woverloaded-virtual -g)
+
+# --- third party -----------------------------------------------------------------------------
+find_package(SQLite3 REQUIRED)
+
+add_library(treemd_md4c STATIC third_party/md4c/md4c.c)
+target_include_directories(treemd_md4c SYSTEM PUBLIC third_party/md4c)
+
+# --- core: storage, links, markdown model; no user interface ---------------------------------
+add_library(treemd_core STATIC
+    src/core/Attachments.cpp
+    src/core/Database.cpp
+    src/core/Markdown.cpp
+    src/core/MarkdownEdit.cpp
+    src/core/Store.cpp
+    src/core/Util.cpp
+    src/core/Vault.cpp
+    src/core/WikiLink.cpp)
+target_include_directories(treemd_core PUBLIC src)
+target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c treemd_flags)
+
+# --- the application --------------------------------------------------------------------------
+if(TREEMD_BUILD_APP)
+    if(NOT EXISTS "${TREEMD_CNAUI_ROOT}/CMakeLists.txt")
+        message(FATAL_ERROR "tree-md: CNAUI was not found at '${TREEMD_CNAUI_ROOT}'. Clone it next to this "
+                            "repository or pass -DTREEMD_CNAUI_ROOT=<path>.")
+    endif()
+    # The renderers CNAUI is tested with: OpenGL ES 3 on the screen, SOFTWARE where there is none.
+    set(CNA_GRAPHICS_RENDERER OPENGLES3 CACHE STRING "Default CNA renderer")
+    set(CNA_GRAPHICS_RENDERERS "OPENGLES3;SOFTWARE" CACHE STRING "Linked CNA renderers")
+    add_subdirectory("${TREEMD_CNAUI_ROOT}" cna-ui EXCLUDE_FROM_ALL)
+
+    add_executable(tree-md
+        src/ui/App.cpp
+        src/ui/Breadcrumbs.cpp
+        src/ui/Dialogs.cpp
+        src/ui/MainWindow.cpp
+        src/ui/MarkdownView.cpp
+        src/ui/NotePage.cpp
+        src/ui/NoteTree.cpp
+        src/ui/SidePanels.cpp
+        src/ui/Style.cpp
+        src/main.cpp)
+    target_link_libraries(tree-md PRIVATE treemd_core cnaui::cnaui treemd_flags)
+    cna_deploy_runtime(tree-md)
+endif()
+
+# --- tests ------------------------------------------------------------------------------------
+if(TREEMD_BUILD_TESTS)
+    enable_testing()
+    find_package(GTest QUIET)
+    if(NOT GTest_FOUND AND NOT TARGET GTest::gtest_main)
+        if(NOT EXISTS "${TREEMD_GOOGLETEST_ROOT}/CMakeLists.txt")
+            message(FATAL_ERROR "tree-md: googletest was not found. Install it, pass "
+                                "-DTREEMD_GOOGLETEST_ROOT=<checkout> or configure with -DTREEMD_BUILD_TESTS=OFF.")
+        endif()
+        set(INSTALL_GTEST OFF CACHE BOOL "")
+        set(BUILD_GMOCK OFF CACHE BOOL "")
+        add_subdirectory("${TREEMD_GOOGLETEST_ROOT}" googletest EXCLUDE_FROM_ALL)
+        if(NOT TARGET GTest::gtest_main)
+            add_library(GTest::gtest_main ALIAS gtest_main)
+        endif()
+    endif()
+    add_executable(treemd_tests
+        tests/MarkdownEditTests.cpp
+        tests/MarkdownTests.cpp
+        tests/StoreTests.cpp
+        tests/VaultTests.cpp
+        tests/WikiLinkTests.cpp)
+    target_link_libraries(treemd_tests PRIVATE treemd_core GTest::gtest_main treemd_flags)
+    add_test(NAME treemd_tests COMMAND treemd_tests)
+endif()

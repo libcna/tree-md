@@ -1,0 +1,121 @@
+#include <gtest/gtest.h>
+
+#include "core/Markdown.hpp"
+
+using namespace treemd::md;
+
+TEST(Markdown, BlocksOfADocument)
+{
+    const Block document = parse("# Title\n\nA paragraph\nof two lines.\n\n---\n\n> quoted\n\n```cpp\nint x;\n```\n");
+    ASSERT_EQ(document.children.size(), 5u);
+    EXPECT_EQ(document.children[0].kind, BlockKind::Heading);
+    EXPECT_EQ(document.children[0].level, 1);
+    EXPECT_EQ(plainText(document.children[0].spans), "Title");
+    EXPECT_EQ(document.children[1].kind, BlockKind::Paragraph);
+    EXPECT_EQ(plainText(document.children[1].spans), "A paragraph of two lines.");
+    EXPECT_EQ(document.children[2].kind, BlockKind::Rule);
+    EXPECT_EQ(document.children[3].kind, BlockKind::Quote);
+    ASSERT_EQ(document.children[3].children.size(), 1u);
+    EXPECT_EQ(document.children[4].kind, BlockKind::CodeBlock);
+    EXPECT_EQ(document.children[4].info, "cpp");
+    EXPECT_EQ(document.children[4].text, "int x;");
+}
+
+TEST(Markdown, SpansOfAParagraph)
+{
+    const Block document = parse("plain **bold *both*** ~~gone~~ `code` [text](http://example.org \"tip\") &amp; &#x41;");
+    ASSERT_EQ(document.children.size(), 1u);
+    const auto& spans = document.children[0].spans;
+    ASSERT_EQ(spans.size(), 9u);
+    EXPECT_EQ(spans[0].text, "plain ");
+    EXPECT_EQ(spans[1].kind, SpanKind::Strong);
+    ASSERT_EQ(spans[1].children.size(), 2u);
+    EXPECT_EQ(spans[1].children[1].kind, SpanKind::Emphasis);
+    EXPECT_EQ(spans[3].kind, SpanKind::Strikethrough);
+    EXPECT_EQ(spans[5].kind, SpanKind::Code);
+    EXPECT_EQ(spans[5].text, "code");
+    EXPECT_EQ(spans[7].kind, SpanKind::Link);
+    EXPECT_EQ(spans[7].target, "http://example.org");
+    EXPECT_EQ(spans[7].title, "tip");
+    EXPECT_EQ(plainText(spans[7].children), "text");
+    EXPECT_EQ(spans[8].text, " & A");
+}
+
+TEST(Markdown, ListsWithTasks)
+{
+    const std::string source = "- one\n- [ ] open\n- [x] done\n  1. nested\n";
+    const Block document = parse(source);
+    ASSERT_EQ(document.children.size(), 1u);
+    const Block& list = document.children[0];
+    EXPECT_EQ(list.kind, BlockKind::BulletList);
+    ASSERT_EQ(list.children.size(), 3u);
+    EXPECT_FALSE(list.children[0].task);
+    ASSERT_EQ(list.children[0].children.size(), 1u);
+    EXPECT_EQ(list.children[0].children[0].kind, BlockKind::Paragraph) << "the text of an item is a paragraph also in a tight list";
+    EXPECT_TRUE(list.children[1].task);
+    EXPECT_FALSE(list.children[1].checked);
+    EXPECT_EQ(source[list.children[1].taskOffset], ' ');
+    EXPECT_TRUE(list.children[2].checked);
+    EXPECT_EQ(source[list.children[2].taskOffset], 'x');
+    ASSERT_EQ(list.children[2].children.size(), 2u);
+    EXPECT_EQ(list.children[2].children[1].kind, BlockKind::OrderedList);
+}
+
+TEST(Markdown, Tables)
+{
+    const Block document = parse("| Name | Count |\n| :--- | ---: |\n| a | 1 |\n| b | 2 |\n");
+    ASSERT_EQ(document.children.size(), 1u);
+    const Block& table = document.children[0];
+    EXPECT_EQ(table.kind, BlockKind::Table);
+    EXPECT_EQ(table.columns, 2u);
+    ASSERT_EQ(table.children.size(), 3u);
+    EXPECT_TRUE(table.children[0].header);
+    EXPECT_FALSE(table.children[1].header);
+    ASSERT_EQ(table.children[1].children.size(), 2u);
+    EXPECT_EQ(table.children[1].children[0].align, Align::Left);
+    EXPECT_EQ(table.children[1].children[1].align, Align::Right);
+    EXPECT_EQ(plainText(table.children[2].children[1].spans), "2");
+}
+
+TEST(Markdown, LinksBetweenNotes)
+{
+    const Block document = parse("[[std::vector]] [[target|label]] ![[image.png]] `[[code]]`");
+    const auto& spans = document.children.at(0).spans;
+    ASSERT_GE(spans.size(), 6u);
+    EXPECT_EQ(spans[0].kind, SpanKind::WikiLink);
+    EXPECT_EQ(spans[0].target, "std::vector");
+    EXPECT_EQ(plainText(spans[0].children), "std::vector");
+    EXPECT_EQ(spans[2].target, "target");
+    EXPECT_EQ(plainText(spans[2].children), "label");
+    EXPECT_EQ(spans[3].text, " ") << "the mark of an embedded link is no text";
+    EXPECT_TRUE(spans[4].embed);
+    EXPECT_EQ(spans[4].target, "image.png");
+    EXPECT_EQ(spans[6].kind, SpanKind::Code);
+}
+
+TEST(Markdown, ImagesAndPlainAddresses)
+{
+    const Block document = parse("![a cat](attachment:cat.png) https://example.org <b>not html</b>");
+    const auto& spans = document.children.at(0).spans;
+    EXPECT_EQ(spans[0].kind, SpanKind::Image);
+    EXPECT_EQ(spans[0].target, "attachment:cat.png");
+    EXPECT_EQ(plainText(spans[0].children), "a cat");
+    EXPECT_EQ(spans[2].kind, SpanKind::Link);
+    EXPECT_EQ(spans[2].target, "https://example.org");
+    EXPECT_EQ(plainText(spans), "a cat https://example.org <b>not html</b>");
+}
+
+TEST(Markdown, Outline)
+{
+    const auto headings = outline(parse("# One\ntext\n## Two *b*\n> ### Three\n"));
+    ASSERT_EQ(headings.size(), 3u);
+    EXPECT_EQ(headings[1].level, 2);
+    EXPECT_EQ(headings[1].text, "Two b");
+    EXPECT_EQ(headings[2].text, "Three");
+}
+
+TEST(Markdown, EmptyAndOddInput)
+{
+    EXPECT_TRUE(parse("").children.empty());
+    EXPECT_NO_THROW((void)parse("*** ___ [[ ]] ![](  ) | | |\n|-|\n\x01\xff"));
+}

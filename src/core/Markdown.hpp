@@ -1,0 +1,91 @@
+#pragma once
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// A markdown text as a tree of blocks and spans, for showing it. The dialect is CommonMark with the additions of
+/// GitHub (tables, task lists, strikethrough, plain addresses as links) and links between notes in double brackets.
+/// Raw HTML is not understood; it stays text.
+namespace treemd::md
+{
+    enum class SpanKind
+    {
+        Text,          ///< text: the letters
+        Code,          ///< text: the code
+        Emphasis,      ///< children
+        Strong,        ///< children
+        Strikethrough, ///< children
+        Link,          ///< target: the address; title; children: what is shown
+        Image,         ///< target: the address; title; children: the alternative text
+        WikiLink,      ///< target: a title or a UUID; children: what is shown; see treemd::WikiLink
+        LineBreak,     ///< a break that the author asked for
+        SoftBreak      ///< the end of a line of the source inside a paragraph
+    };
+
+    struct Span
+    {
+        SpanKind kind = SpanKind::Text;
+        std::string text;
+        std::string target;
+        std::string title;
+        bool embed = false; ///< a WikiLink written with a leading "!": the target is to be shown in place
+        std::vector<Span> children;
+    };
+
+    enum class BlockKind
+    {
+        Document,    ///< children
+        Paragraph,   ///< spans
+        Heading,     ///< level, spans
+        Quote,       ///< children
+        BulletList,  ///< children: the items
+        OrderedList, ///< start; children: the items
+        ListItem,    ///< task, checked, taskOffset; children
+        CodeBlock,   ///< info: the language; text
+        Rule,        ///< a horizontal line
+        Table,       ///< columns; children: the rows
+        TableRow,    ///< header; children: the cells
+        TableCell    ///< header, align, spans
+    };
+
+    enum class Align
+    {
+        Default,
+        Left,
+        Center,
+        Right
+    };
+
+    struct Block
+    {
+        BlockKind kind = BlockKind::Document;
+        int level = 0;              ///< of a heading, 1 to 6
+        unsigned start = 1;         ///< the number of the first item of an ordered list
+        bool tight = true;          ///< a list without blank lines between its items
+        bool task = false;          ///< an item with a check box
+        bool checked = false;
+        std::size_t taskOffset = 0; ///< where the mark of the check box is in the source: the character between [ and ]
+        bool header = false;        ///< a row or a cell of the head of a table
+        Align align = Align::Default;
+        unsigned columns = 0;
+        std::string info;
+        std::string text;
+        std::vector<Span> spans;
+        std::vector<Block> children;
+    };
+
+    [[nodiscard]] Block parse(std::string_view markdown);
+
+    /// The letters of the spans without any markup.
+    [[nodiscard]] std::string plainText(const std::vector<Span>& spans);
+
+    struct Heading
+    {
+        int level = 1;
+        std::string text;
+    };
+    /// The headings of a document in their order: its outline.
+    [[nodiscard]] std::vector<Heading> outline(const Block& document);
+}

@@ -1,0 +1,390 @@
+#include <gtest/gtest.h>
+
+#include <algorithm>
+
+#include "core/Store.hpp"
+#include "core/Util.hpp"
+
+using namespace treemd;
+
+namespace
+{
+    std::vector<std::string> titles(const std::vector<NoteInfo>& notes)
+    {
+        std::vector<std::string> result;
+        for (const auto& note : notes)
+            result.push_back(note.title);
+        return result;
+    }
+
+    std::vector<std::string> titles(const std::vector<SearchHit>& hits)
+    {
+        std::vector<std::string> result;
+        for (const auto& hit : hits)
+            result.push_back(hit.note.title);
+        return result;
+    }
+
+    using Titles = std::vector<std::string>;
+
+    class StoreTest : public ::testing::Test
+    {
+    protected:
+        Store store{":memory:"};
+        Tree cpp = store.createTree("C++");
+        Tree work = store.createTree("Work");
+
+        Id add(const Tree& tree, std::optional<Id> parent, const std::string& title, const std::string& content = {})
+        {
+            const Id id = store.createNote(tree.id, parent, title).id;
+            if (!content.empty())
+                store.setContent(id, content);
+            return id;
+        }
+
+        /// What the foreign keys and the index of words say about the database.
+        void expectSound()
+        {
+            auto keys = store.database().query("PRAGMA foreign_key_check");
+            EXPECT_FALSE(keys.step()) << "a foreign key is violated";
+            EXPECT_NO_THROW(store.database().execute("INSERT INTO note_fts(note_fts) VALUES ('integrity-check')"));
+            auto strays = store.database().query("SELECT count(*) FROM note c JOIN note p ON p.id = c.parent_id WHERE p.tree_id != c.tree_id");
+            strays.step();
+            EXPECT_EQ(strays.number(0), 0) << "a note has a parent in another tree";
+        }
+    };
+}
+
+TEST_F(StoreTest, TreesAreAFlatOrderedList)
+{
+    EXPECT_EQ(store.trees().size(), 2u);
+    EXPECT_EQ(store.trees()[0].name, "C++");
+    EXPECT_TRUE(isUuid(cpp.uuid));
+    store.moveTree(work.id, 0);
+    EXPECT_EQ(store.trees()[0].name, "Work");
+    store.renameTree(work.id, "  Job ");
+    EXPECT_EQ(store.tree(work.id)->name, "Job");
+    EXPECT_THROW(store.createTree("  "), ModelError);
+}
+
+TEST_F(StoreTest, NotesFormATreeInsideTheirTree)
+{
+    const Id containers = add(cpp, std::nullopt, "Containers");
+    const Id vector = add(cpp, containers, "std::vector");
+    const Id map = add(cpp, containers, "std::map");
+    const Id algorithms = add(cpp, std::nullopt, "Algorithms");
+
+    EXPECT_EQ(titles(store.children(cpp.id, std::nullopt)), (Titles{"Containers", "Algorithms"}));
+    EXPECT_EQ(titles(store.children(cpp.id, containers)), (Titles{"std::vector", "std::map"}));
+    EXPECT_EQ(store.info(containers)->childCount, 2);
+    EXPECT_EQ(titles(store.path(vector)), (Titles{"Containers", "std::vector"}));
+    EXPECT_EQ(store.pathText(map), "C++ / Containers / std::map");
+    EXPECT_EQ(store.treeNotes(cpp.id).size(), 4u);
+    EXPECT_TRUE(store.children(work.id, std::nullopt).empty());
+    EXPECT_EQ(store.info(algorithms)->position, 1);
+    EXPECT_EQ(store.createNote(cpp.id, std::nullopt, "  ").title, "Untitled");
+}
+
+TEST_F(StoreTest, AParentMustBeInTheSameTree)
+{
+    const Id inCpp = add(cpp, std::nullopt, "In C++");
+    const Id inWork = add(work, std::nullopt, "In Work");
+    EXPECT_THROW(store.createNote(work.id, inCpp, "Child"), ModelError);
+    EXPECT_THROW(store.moveNote(inWork, work.id, inCpp), ModelError);
+    // The database refuses it too, whoever writes to it.
+    EXPECT_THROW(
+        {
+            Transaction transaction(store.database());
+            store.database().run("UPDATE note SET parent_id = ? WHERE id = ?", inCpp, inWork);
+            transaction.commit();
+        },
+        SqlError);
+    EXPECT_FALSE(store.info(inWork)->parentId.has_value());
+    expectSound();
+}
+
+TEST_F(StoreTest, SiblingsCanBeReordered)
+{
+    const Id a = add(cpp, std::nullopt, "A");
+    const Id b = add(cpp, std::nullopt, "B");
+    const Id c = add(cpp, std::nullopt, "C");
+    EXPECT_TRUE(store.moveAmongSiblings(c, -1));
+    EXPECT_EQ(titles(store.children(cpp.id, std::nullopt)), (Titles{"A", "C", "B"}));
+    EXPECT_TRUE(store.moveAmongSiblings(a, 1));
+    EXPECT_EQ(titles(store.children(cpp.id, std::nullopt)), (Titles{"C", "A", "B"}));
+    EXPECT_FALSE(store.moveAmongSiblings(c, -1));
+    EXPECT_FALSE(store.moveAmongSiblings(b, 1));
+    store.moveNote(b, cpp.id, std::nullopt, 0);
+    EXPECT_EQ(titles(store.children(cpp.id, std::nullopt)), (Titles{"B", "C", "A"}));
+    store.createNote(cpp.id, std::nullopt, "First", 0);
+    EXPECT_EQ(titles(store.children(cpp.id, std::nullopt)), (Titles{"First", "B", "C", "A"}));
+}
+
+TEST_F(StoreTest, NotesMoveWithEverythingBelowThem)
+{
+    const Id a = add(cpp, std::nullopt, "A");
+    const Id b = add(cpp, a, "B");
+    const Id c = add(cpp, b, "C");
+    const Id target = add(work, std::nullopt, "Target");
+
+    EXPECT_THROW(store.moveNote(a, cpp.id, c), ModelError) << "into its own descendant";
+    EXPECT_THROW(store.moveNote(a, cpp.id, a), ModelError) << "into itself";
+
+    store.moveNote(a, work.id, target);
+    EXPECT_EQ(store.info(a)->treeId, work.id);
+    EXPECT_EQ(store.info(c)->treeId, work.id);
+    EXPECT_EQ(store.pathText(c), "Work / Target / A / B / C");
+    EXPECT_TRUE(store.treeNotes(cpp.id).empty());
+    expectSound();
+
+    store.moveNote(b, cpp.id, std::nullopt);
+    EXPECT_EQ(store.pathText(c), "C++ / B / C");
+    expectSound();
+}
+
+TEST_F(StoreTest, IndentAndOutdentChangeTheLevel)
+{
+    const Id a = add(cpp, std::nullopt, "A");
+    const Id b = add(cpp, std::nullopt, "B");
+    const Id c = add(cpp, std::nullopt, "C");
+    EXPECT_FALSE(store.indentNote(a)) << "no sibling before it";
+    EXPECT_TRUE(store.indentNote(b));
+    EXPECT_EQ(store.info(b)->parentId, a);
+    EXPECT_TRUE(store.info(a)->expanded);
+    EXPECT_EQ(titles(store.children(cpp.id, std::nullopt)), (Titles{"A", "C"}));
+    EXPECT_TRUE(store.outdentNote(b));
+    EXPECT_EQ(titles(store.children(cpp.id, std::nullopt)), (Titles{"A", "B", "C"}));
+    EXPECT_FALSE(store.outdentNote(c));
+}
+
+TEST_F(StoreTest, TheTrashKeepsNotesUntilTheyArePurged)
+{
+    const Id a = add(cpp, std::nullopt, "A", "alpha text");
+    const Id b = add(cpp, a, "B", "beta text");
+    const Id other = add(cpp, std::nullopt, "Other");
+
+    store.trashNote(a);
+    EXPECT_EQ(titles(store.children(cpp.id, std::nullopt)), (Titles{"Other"}));
+    EXPECT_EQ(titles(store.trash()), (Titles{"A"})) << "B went with A and is not listed on its own";
+    EXPECT_TRUE(store.search("beta").empty());
+    EXPECT_TRUE(store.info(b)->deleted);
+    EXPECT_THROW(store.createNote(cpp.id, a, "Child of a deleted note"), ModelError);
+
+    store.restoreNote(a);
+    EXPECT_EQ(titles(store.children(cpp.id, a)), (Titles{"B"}));
+    EXPECT_EQ(titles(store.search("beta")), (Titles{"B"}));
+
+    // A note whose parent is gone comes back as a root.
+    store.trashNote(b);
+    store.trashNote(a);
+    EXPECT_EQ(store.trash().size(), 2u);
+    store.restoreNote(b);
+    EXPECT_FALSE(store.info(b)->parentId.has_value());
+    EXPECT_EQ(titles(store.children(cpp.id, std::nullopt)), (Titles{"Other", "B"}));
+
+    const auto removed = store.emptyTrash();
+    EXPECT_EQ(removed.size(), 1u);
+    EXPECT_FALSE(store.info(a).has_value());
+    EXPECT_TRUE(store.info(other).has_value());
+    EXPECT_TRUE(store.trash().empty());
+    expectSound();
+}
+
+TEST_F(StoreTest, DeletingATreeRemovesItsNotes)
+{
+    const Id a = add(cpp, std::nullopt, "A", "findme");
+    add(cpp, a, "B");
+    store.addTag(a, "gone");
+    EXPECT_EQ(store.deleteTree(cpp.id).size(), 2u);
+    EXPECT_EQ(store.noteCount(), 0);
+    EXPECT_TRUE(store.search("findme").empty());
+    EXPECT_TRUE(store.allTags().empty());
+    expectSound();
+}
+
+TEST_F(StoreTest, TagsAreSharedAndCompareWithoutCase)
+{
+    const Id a = add(cpp, std::nullopt, "A");
+    const Id b = add(cpp, std::nullopt, "B");
+    EXPECT_TRUE(store.addTag(a, "#STL"));
+    EXPECT_FALSE(store.addTag(a, "stl"));
+    EXPECT_TRUE(store.addTag(b, "stl"));
+    EXPECT_TRUE(store.addTag(b, "Žluťoučký"));
+    EXPECT_FALSE(store.addTag(b, "žluťoučký"));
+    EXPECT_FALSE(store.addTag(b, "  "));
+    EXPECT_EQ(store.tags(a), (Titles{"STL"}));
+    const auto all = store.allTags();
+    ASSERT_EQ(all.size(), 2u);
+    EXPECT_EQ(all[0].name, "STL");
+    EXPECT_EQ(all[0].notes, 2);
+    EXPECT_EQ(titles(store.notesWithTag("stl")), (Titles{"A", "B"}));
+    store.removeTag(a, "Stl");
+    store.removeTag(b, "STL");
+    EXPECT_EQ(store.allTags().size(), 1u) << "a tag without notes is gone";
+}
+
+TEST_F(StoreTest, PropertiesKeepTheirOrder)
+{
+    const Id a = add(cpp, std::nullopt, "A");
+    store.setProperty(a, "status", "draft");
+    store.setProperty(a, "author", "Robert");
+    store.setProperty(a, "status", "done");
+    EXPECT_EQ(store.properties(a), (std::vector<Property>{{"status", "done"}, {"author", "Robert"}}));
+    EXPECT_TRUE(store.renameProperty(a, "status", "state"));
+    EXPECT_FALSE(store.renameProperty(a, "state", "author"));
+    EXPECT_EQ(store.properties(a).front(), (Property{"state", "done"}));
+    store.removeProperty(a, "state");
+    EXPECT_EQ(store.properties(a).size(), 1u);
+    EXPECT_THROW(store.setProperty(a, " ", "x"), ModelError);
+}
+
+TEST_F(StoreTest, FavoritesAreListedInTheOrderTheyWereChosen)
+{
+    const Id a = add(cpp, std::nullopt, "A");
+    const Id b = add(work, std::nullopt, "B");
+    store.setFavorite(b, true);
+    store.setFavorite(a, true);
+    store.setFavorite(b, true);
+    EXPECT_EQ(titles(store.favorites()), (Titles{"B", "A"}));
+    EXPECT_TRUE(store.info(a)->favorite);
+    store.setFavorite(b, false);
+    EXPECT_EQ(titles(store.favorites()), (Titles{"A"}));
+    store.trashNote(a);
+    EXPECT_TRUE(store.favorites().empty());
+}
+
+TEST_F(StoreTest, LinksResolveByTitleOrUuid)
+{
+    const Id vector = add(cpp, std::nullopt, "std::vector");
+    const Id first = add(cpp, std::nullopt, "Notes");
+    const Id second = add(work, std::nullopt, "Notes");
+    const std::string uuid = store.info(vector)->uuid;
+
+    EXPECT_EQ(store.resolveLink("std::vector").size(), 1u);
+    EXPECT_EQ(store.resolveLink(" STD::Vector ").size(), 1u) << "without regard to case when no title is exactly that";
+    EXPECT_EQ(store.resolveLink("Notes").size(), 2u) << "the application asks which one";
+    EXPECT_TRUE(store.resolveLink("nothing").empty());
+    ASSERT_EQ(store.resolveLink(uuid).size(), 1u);
+    EXPECT_EQ(store.resolveLink(uuid)[0].id, vector);
+
+    EXPECT_EQ(store.linkTo(vector), "[[std::vector]]");
+    EXPECT_EQ(store.linkTo(first), "[[" + store.info(first)->uuid + "|Notes]]") << "an ambiguous title is linked by UUID";
+    store.trashNote(second);
+    EXPECT_EQ(store.linkTo(first), "[[Notes]]");
+    store.trashNote(vector);
+    EXPECT_TRUE(store.resolveLink(uuid).empty());
+}
+
+TEST_F(StoreTest, BacklinksFollowTheText)
+{
+    const Id vector = add(cpp, std::nullopt, "std::vector");
+    const Id a = add(cpp, std::nullopt, "A", "See [[std::vector]] and `[[not a link]]`.");
+    const Id b = add(work, std::nullopt, "B", "By id: [[" + store.info(vector)->uuid + "|the vector]]");
+    add(work, std::nullopt, "C", "Nothing here.");
+    EXPECT_EQ(titles(store.backlinks(vector)), (Titles{"A", "B"}));
+    store.setContent(a, "No link any more.");
+    EXPECT_EQ(titles(store.backlinks(vector)), (Titles{"B"}));
+    store.trashNote(b);
+    EXPECT_TRUE(store.backlinks(vector).empty());
+}
+
+TEST_F(StoreTest, RenamingANoteRewritesLinksToIt)
+{
+    const Id vector = add(cpp, std::nullopt, "std::vector");
+    const Id a = add(cpp, std::nullopt, "A", "See [[std::vector]] and [[STD::VECTOR|the class]].");
+    EXPECT_EQ(store.setTitle(vector, "vector"), 1);
+    EXPECT_EQ(store.note(a)->content, "See [[vector]] and [[vector|the class]].");
+    EXPECT_EQ(titles(store.backlinks(vector)), (Titles{"A"}));
+
+    // A title that cannot stand in a link is linked by UUID.
+    EXPECT_EQ(store.setTitle(vector, "a|b"), 1);
+    const std::string uuid = store.info(vector)->uuid;
+    EXPECT_EQ(store.note(a)->content, "See [[" + uuid + "]] and [[" + uuid + "|the class]].");
+    EXPECT_EQ(titles(store.backlinks(vector)), (Titles{"A"}));
+
+    // Links to a title that several notes share are left alone.
+    const Id one = add(cpp, std::nullopt, "Same");
+    add(work, std::nullopt, "Same");
+    const Id c = add(cpp, std::nullopt, "C", "[[Same]]");
+    EXPECT_EQ(store.setTitle(one, "Different"), 0);
+    EXPECT_EQ(store.note(c)->content, "[[Same]]");
+}
+
+TEST_F(StoreTest, SearchFindsWordsPrefixesAndTitles)
+{
+    add(cpp, std::nullopt, "std::vector", "A dynamic array. Elements are stored contiguously.");
+    add(cpp, std::nullopt, "std::map", "A sorted associative container of keys and values.");
+    add(work, std::nullopt, "Schůzka", "Příliš žluťoučký kůň úpěl ďábelské ódy.");
+
+    EXPECT_EQ(titles(store.search("contiguously")), (Titles{"std::vector"}));
+    EXPECT_EQ(titles(store.search("contig")), (Titles{"std::vector"})) << "the start of a word";
+    EXPECT_EQ(titles(store.search("sorted keys")), (Titles{"std::map"})) << "all words";
+    EXPECT_TRUE(store.search("sorted array").empty());
+    EXPECT_EQ(titles(store.search("std::vector")), (Titles{"std::vector"}));
+    EXPECT_EQ(titles(store.search("zlutoucky KUN")), (Titles{"Schůzka"})) << "without case and diacritics";
+    EXPECT_EQ(titles(store.search("\"dynamic array\"")), (Titles{"std::vector"}));
+    EXPECT_TRUE(store.search("\"array dynamic\"").empty());
+    EXPECT_EQ(titles(store.search("ector")), (Titles{"std::vector"})) << "inside of a word of a title";
+    EXPECT_EQ(titles(store.search("schuz")), (Titles{"Schůzka"}));
+    EXPECT_TRUE(store.search("").empty());
+    EXPECT_EQ(titles(store.search("::")), (Titles{"std::map", "std::vector"})) << "no word, but a part of titles";
+    EXPECT_NO_THROW((void)store.search("\" AND OR ( * ^"));
+
+    const auto hits = store.search("contiguously");
+    ASSERT_EQ(hits.size(), 1u);
+    EXPECT_NE(hits[0].snippet.find("\x01" "contiguously" "\x02"), std::string::npos) << hits[0].snippet;
+
+    // The title counts more than the text.
+    add(cpp, std::nullopt, "Other", "This text mentions the map once.");
+    EXPECT_EQ(store.search("map").front().note.title, "std::map");
+}
+
+TEST_F(StoreTest, SearchCanBeLimitedToATag)
+{
+    const Id a = add(cpp, std::nullopt, "A", "common word");
+    const Id b = add(cpp, std::nullopt, "B", "common word");
+    store.addTag(a, "stl");
+    store.addTag(b, "other");
+    EXPECT_EQ(titles(store.search("common tag:stl")), (Titles{"A"}));
+    EXPECT_EQ(titles(store.search("tag:STL")), (Titles{"A"}));
+    EXPECT_EQ(store.search("common").size(), 2u);
+}
+
+TEST_F(StoreTest, QuickFindLooksAtTitles)
+{
+    add(cpp, std::nullopt, "std::vector");
+    add(cpp, std::nullopt, "Vector math");
+    add(cpp, std::nullopt, "Řada čísel");
+    EXPECT_EQ(titles(store.quickFind("vec")), (Titles{"Vector math", "std::vector"})) << "titles that start with it come first";
+    EXPECT_EQ(titles(store.quickFind("rada cis")), (Titles{"Řada čísel"}));
+    EXPECT_EQ(store.quickFind("").size(), 3u);
+    EXPECT_TRUE(store.quickFind("100%").empty());
+}
+
+TEST_F(StoreTest, SettingsAreKept)
+{
+    EXPECT_EQ(store.setting("tabs", "none"), "none");
+    store.setSetting("tabs", "a,b");
+    store.setSetting("tabs", "a,b,c");
+    EXPECT_EQ(store.setting("tabs"), "a,b,c");
+}
+
+TEST(Store, AFileKeepsEverything)
+{
+    const auto file = std::filesystem::temp_directory_path() / ("treemd-store-" + newUuid() + ".sqlite3");
+    Id id = 0;
+    {
+        Store store(file);
+        const Tree tree = store.createTree("T");
+        id = store.createNote(tree.id, std::nullopt, "Kept").id;
+        store.setContent(id, "text");
+    }
+    {
+        Store store(file);
+        ASSERT_TRUE(store.note(id).has_value());
+        EXPECT_EQ(store.note(id)->content, "text");
+        EXPECT_EQ(titles(store.search("text")), (Titles{"Kept"}));
+    }
+    for (const char* suffix : {"", "-wal", "-shm"})
+        std::filesystem::remove(file.string() + suffix);
+}

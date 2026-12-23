@@ -1,0 +1,949 @@
+#include "core/Store.hpp"
+
+#include <algorithm>
+
+#include "core/Util.hpp"
+#include "core/WikiLink.hpp"
+
+namespace treemd
+{
+    namespace
+    {
+        constexpr int SCHEMA_VERSION = 1;
+
+        constexpr const char* SCHEMA_1 = R"sql(
+CREATE TABLE tree (
+    id INTEGER PRIMARY KEY,
+    uuid TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+-- The second foreign key is what keeps a parent in the tree of its children: it names the tree and the note
+-- together. It is checked at the end of a transaction, so that a note can change its tree with all below it.
+CREATE TABLE note (
+    id INTEGER PRIMARY KEY,
+    uuid TEXT NOT NULL UNIQUE,
+    tree_id INTEGER NOT NULL REFERENCES tree(id) ON DELETE CASCADE,
+    parent_id INTEGER,
+    position INTEGER NOT NULL DEFAULT 0,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    expanded INTEGER NOT NULL DEFAULT 0,
+    favorite_at INTEGER,
+    deleted_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (tree_id, id),
+    FOREIGN KEY (tree_id, parent_id) REFERENCES note(tree_id, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX note_children ON note(tree_id, parent_id, position);
+CREATE INDEX note_parent ON note(parent_id);
+CREATE INDEX note_updated ON note(updated_at);
+
+CREATE TABLE tag (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    key TEXT NOT NULL UNIQUE   -- the name in lower case
+);
+CREATE TABLE note_tag (
+    note_id INTEGER NOT NULL REFERENCES note(id) ON DELETE CASCADE,
+    tag_id INTEGER NOT NULL REFERENCES tag(id) ON DELETE CASCADE,
+    PRIMARY KEY (note_id, tag_id)
+) WITHOUT ROWID;
+CREATE INDEX note_tag_tag ON note_tag(tag_id);
+
+CREATE TABLE note_property (
+    note_id INTEGER NOT NULL REFERENCES note(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL DEFAULT '',
+    position INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (note_id, key)
+) WITHOUT ROWID;
+
+CREATE TABLE attachment (
+    id INTEGER PRIMARY KEY,
+    uuid TEXT NOT NULL UNIQUE,
+    note_id INTEGER NOT NULL REFERENCES note(id) ON DELETE CASCADE,
+    file_name TEXT NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    UNIQUE (note_id, file_name)
+);
+
+-- The links found in the text of a note. target_key is the title in lower case, or the UUID.
+CREATE TABLE link (
+    source_id INTEGER NOT NULL REFERENCES note(id) ON DELETE CASCADE,
+    target TEXT NOT NULL,
+    target_key TEXT NOT NULL,
+    by_uuid INTEGER NOT NULL
+);
+CREATE INDEX link_source ON link(source_id);
+CREATE INDEX link_target ON link(target_key);
+
+CREATE TABLE setting (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE VIRTUAL TABLE note_fts USING fts5(
+    title, content, content='note', content_rowid='id',
+    tokenize="unicode61 remove_diacritics 2", prefix='2 3');
+CREATE TRIGGER note_fts_insert AFTER INSERT ON note BEGIN
+    INSERT INTO note_fts(rowid, title, content) VALUES (new.id, new.title, new.content);
+END;
+CREATE TRIGGER note_fts_delete AFTER DELETE ON note BEGIN
+    INSERT INTO note_fts(note_fts, rowid, title, content) VALUES ('delete', old.id, old.title, old.content);
+END;
+CREATE TRIGGER note_fts_update AFTER UPDATE OF title, content ON note BEGIN
+    INSERT INTO note_fts(note_fts, rowid, title, content) VALUES ('delete', old.id, old.title, old.content);
+    INSERT INTO note_fts(rowid, title, content) VALUES (new.id, new.title, new.content);
+END;
+)sql";
+
+        const std::string COLUMNS = "n.id, n.uuid, n.tree_id, n.parent_id, n.position, n.title, n.expanded, n.favorite_at, n.deleted_at, n.created_at, n.updated_at, "
+                                    "(SELECT count(*) FROM note c WHERE c.parent_id = n.id AND c.deleted_at IS NULL)";
+        constexpr int COLUMN_COUNT = 12;
+        const std::string SELECT_INFO = "SELECT " + COLUMNS + " FROM note n ";
+        /// The note ?1 and everything below it.
+        const std::string SUBTREE = "WITH RECURSIVE sub(id) AS (SELECT ?1 UNION ALL SELECT n.id FROM note n JOIN sub ON n.parent_id = sub.id) ";
+
+        NoteInfo readInfo(const Statement& row)
+        {
+            NoteInfo info;
+            info.id = row.integer(0);
+            info.uuid = row.text(1);
+            info.treeId = row.integer(2);
+            info.parentId = row.optionalInteger(3);
+            info.position = row.number(4);
+            info.title = row.text(5);
+            info.expanded = row.flag(6);
+            info.favorite = !row.isNull(7);
+            info.deleted = !row.isNull(8);
+            info.deletedAt = row.integer(8);
+            info.createdAt = row.integer(9);
+            info.updatedAt = row.integer(10);
+            info.childCount = row.number(11);
+            return info;
+        }
+
+        Tree readTree(const Statement& row)
+        {
+            Tree tree;
+            tree.id = row.integer(0);
+            tree.uuid = row.text(1);
+            tree.name = row.text(2);
+            tree.position = row.number(3);
+            return tree;
+        }
+
+        Attachment readAttachment(const Statement& row)
+        {
+            Attachment attachment;
+            attachment.id = row.integer(0);
+            attachment.uuid = row.text(1);
+            attachment.noteId = row.integer(2);
+            attachment.fileName = row.text(3);
+            attachment.size = row.integer(4);
+            attachment.createdAt = row.integer(5);
+            return attachment;
+        }
+        constexpr const char* SELECT_ATTACHMENT = "SELECT id, uuid, note_id, file_name, size, created_at FROM attachment ";
+
+        std::string tagName(const std::string& name)
+        {
+            std::string text = trim(name);
+            while (!text.empty() && text.front() == '#')
+                text.erase(text.begin());
+            return trim(text);
+        }
+
+        /// A text as a pattern of LIKE ... ESCAPE '\' that finds it anywhere.
+        std::string containsPattern(std::string_view text)
+        {
+            std::string pattern = "%";
+            for (const char c : text)
+            {
+                if (c == '%' || c == '_' || c == '\\')
+                    pattern += '\\';
+                pattern += c;
+            }
+            pattern += '%';
+            return pattern;
+        }
+
+        bool hasWordCharacter(std::string_view text)
+        {
+            return std::ranges::any_of(text, [](char c) {
+                const auto byte = static_cast<unsigned char>(c);
+                return byte >= 0x80 || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+            });
+        }
+
+        struct Query
+        {
+            struct Term
+            {
+                std::string text;
+                bool phrase = false; ///< was in quotes: whole words only
+            };
+            std::vector<Term> terms;
+            std::vector<std::string> tags;
+        };
+
+        Query parseQuery(const std::string& query)
+        {
+            Query result;
+            for (std::size_t at = 0; at < query.size();)
+            {
+                if (query[at] == ' ' || query[at] == '\t' || query[at] == '\n')
+                {
+                    ++at;
+                    continue;
+                }
+                Query::Term term;
+                if (query[at] == '"')
+                {
+                    const auto close = query.find('"', at + 1);
+                    term.text = query.substr(at + 1, close == std::string::npos ? std::string::npos : close - at - 1);
+                    term.phrase = true;
+                    at = close == std::string::npos ? query.size() : close + 1;
+                }
+                else
+                {
+                    const auto end = query.find_first_of(" \t\n", at);
+                    term.text = query.substr(at, end == std::string::npos ? std::string::npos : end - at);
+                    at = end == std::string::npos ? query.size() : end;
+                }
+                if (!term.phrase && startsWith(foldCase(term.text), "tag:"))
+                {
+                    if (const std::string tag = tagName(term.text.substr(4)); !tag.empty())
+                        result.tags.push_back(foldCase(tag));
+                }
+                else if (!trim(term.text).empty())
+                    result.terms.push_back(std::move(term));
+            }
+            return result;
+        }
+
+        /// The terms as an expression of FTS5: each one a quoted string, the unquoted ones as prefixes.
+        std::string ftsExpression(const Query& query)
+        {
+            std::string expression;
+            for (const auto& term : query.terms)
+            {
+                if (!hasWordCharacter(term.text))
+                    continue;
+                if (!expression.empty())
+                    expression += ' ';
+                expression += '"';
+                for (const char c : term.text)
+                {
+                    if (c == '"')
+                        expression += '"';
+                    expression += c;
+                }
+                expression += '"';
+                if (!term.phrase)
+                    expression += '*';
+            }
+            return expression;
+        }
+
+        const std::string HAS_TAG = " AND EXISTS (SELECT 1 FROM note_tag nt JOIN tag t ON t.id = nt.tag_id WHERE nt.note_id = n.id AND t.key = ?)";
+    }
+
+    Store::Store(const std::filesystem::path& databaseFile) : database_(databaseFile) { migrate(); }
+
+    void Store::migrate()
+    {
+        database_.execute("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+        auto version = database_.query("PRAGMA user_version");
+        version.step();
+        const int found = version.number(0);
+        if (found > SCHEMA_VERSION)
+            throw ModelError("This vault was written by a newer version of tree-md (format " + std::to_string(found) + ").");
+        if (found < 1)
+        {
+            Transaction transaction(database_);
+            database_.execute(SCHEMA_1);
+            database_.execute("PRAGMA application_id = 1416777060; PRAGMA user_version = 1;"); // "TrMd"
+            transaction.commit();
+        }
+    }
+
+    // --- trees --------------------------------------------------------------------------------------------------
+
+    std::vector<Tree> Store::trees()
+    {
+        std::vector<Tree> result;
+        auto rows = database_.query("SELECT id, uuid, name, position FROM tree ORDER BY position, id");
+        while (rows.step())
+            result.push_back(readTree(rows));
+        return result;
+    }
+
+    std::optional<Tree> Store::tree(Id id)
+    {
+        auto row = database_.query("SELECT id, uuid, name, position FROM tree WHERE id = ?", id);
+        return row.step() ? std::optional(readTree(row)) : std::nullopt;
+    }
+
+    Tree Store::createTree(const std::string& name)
+    {
+        const std::string text = trim(name);
+        if (text.empty())
+            throw ModelError("A tree needs a name.");
+        const auto now = nowMillis();
+        database_.run("INSERT INTO tree(uuid, name, position, created_at, updated_at) VALUES (?, ?, (SELECT coalesce(max(position), -1) + 1 FROM tree), ?, ?)", newUuid(), text, now, now);
+        return *tree(database_.lastInsertId());
+    }
+
+    void Store::renameTree(Id id, const std::string& name)
+    {
+        const std::string text = trim(name);
+        if (text.empty())
+            throw ModelError("A tree needs a name.");
+        database_.run("UPDATE tree SET name = ?, updated_at = ? WHERE id = ?", text, nowMillis(), id);
+    }
+
+    void Store::moveTree(Id id, int position)
+    {
+        Transaction transaction(database_);
+        std::vector<Id> order;
+        for (const auto& each : trees())
+            if (each.id != id)
+                order.push_back(each.id);
+        const auto index = static_cast<std::size_t>(std::clamp(position, 0, static_cast<int>(order.size())));
+        order.insert(order.begin() + static_cast<std::ptrdiff_t>(index), id);
+        for (std::size_t i = 0; i < order.size(); ++i)
+            database_.run("UPDATE tree SET position = ? WHERE id = ?", static_cast<int>(i), order[i]);
+        transaction.commit();
+    }
+
+    std::vector<std::string> Store::deleteTree(Id id)
+    {
+        Transaction transaction(database_);
+        std::vector<std::string> uuids;
+        auto rows = database_.query("SELECT uuid FROM note WHERE tree_id = ?", id);
+        while (rows.step())
+            uuids.push_back(rows.text(0));
+        database_.run("DELETE FROM tree WHERE id = ?", id);
+        database_.run("DELETE FROM tag WHERE id NOT IN (SELECT tag_id FROM note_tag)");
+        transaction.commit();
+        return uuids;
+    }
+
+    // --- notes --------------------------------------------------------------------------------------------------
+
+    std::vector<NoteInfo> Store::infos(Statement& statement)
+    {
+        std::vector<NoteInfo> result;
+        while (statement.step())
+            result.push_back(readInfo(statement));
+        return result;
+    }
+
+    std::optional<NoteInfo> Store::info(Id id)
+    {
+        auto row = database_.query(SELECT_INFO + "WHERE n.id = ?", id);
+        return row.step() ? std::optional(readInfo(row)) : std::nullopt;
+    }
+
+    NoteInfo Store::requireInfo(Id id)
+    {
+        auto found = info(id);
+        if (!found)
+            throw ModelError("The note does not exist.");
+        return *found;
+    }
+
+    std::optional<NoteInfo> Store::infoByUuid(std::string_view uuid)
+    {
+        auto row = database_.query(SELECT_INFO + "WHERE n.uuid = ?", foldCase(uuid));
+        return row.step() ? std::optional(readInfo(row)) : std::nullopt;
+    }
+
+    std::optional<Note> Store::note(Id id)
+    {
+        auto row = database_.query("SELECT " + COLUMNS + ", n.content FROM note n WHERE n.id = ?", id);
+        if (!row.step())
+            return std::nullopt;
+        Note result;
+        static_cast<NoteInfo&>(result) = readInfo(row);
+        result.content = row.text(COLUMN_COUNT);
+        return result;
+    }
+
+    std::vector<NoteInfo> Store::treeNotes(Id treeId)
+    {
+        auto rows = database_.query(SELECT_INFO + "WHERE n.tree_id = ? AND n.deleted_at IS NULL ORDER BY n.parent_id, n.position, n.id", treeId);
+        return infos(rows);
+    }
+
+    std::vector<NoteInfo> Store::children(Id treeId, std::optional<Id> parentId)
+    {
+        auto rows = database_.query(SELECT_INFO + "WHERE n.tree_id = ? AND n.parent_id IS ? AND n.deleted_at IS NULL ORDER BY n.position, n.id", treeId, parentId);
+        return infos(rows);
+    }
+
+    std::vector<Id> Store::siblingIds(Id treeId, std::optional<Id> parentId)
+    {
+        std::vector<Id> ids;
+        auto rows = database_.query("SELECT id FROM note WHERE tree_id = ? AND parent_id IS ? AND deleted_at IS NULL ORDER BY position, id", treeId, parentId);
+        while (rows.step())
+            ids.push_back(rows.integer(0));
+        return ids;
+    }
+
+    void Store::renumber(const std::vector<Id>& ordered)
+    {
+        for (std::size_t i = 0; i < ordered.size(); ++i)
+            database_.run("UPDATE note SET position = ? WHERE id = ?", static_cast<int>(i), ordered[i]);
+    }
+
+    std::vector<NoteInfo> Store::path(Id id)
+    {
+        std::vector<NoteInfo> result;
+        std::optional<Id> at = id;
+        while (at && result.size() < 10000)
+        {
+            auto found = info(*at);
+            if (!found)
+                break;
+            at = found->parentId;
+            result.push_back(std::move(*found));
+        }
+        std::ranges::reverse(result);
+        return result;
+    }
+
+    std::string Store::pathText(Id id)
+    {
+        const auto notes = path(id);
+        if (notes.empty())
+            return {};
+        std::string text;
+        if (const auto owner = tree(notes.front().treeId))
+            text = owner->name;
+        for (const auto& each : notes)
+            text += " / " + each.title;
+        return text;
+    }
+
+    Note Store::createNote(Id treeId, std::optional<Id> parentId, const std::string& title, int position)
+    {
+        std::string name = trim(title);
+        if (name.empty())
+            name = "Untitled";
+        Transaction transaction(database_);
+        if (!tree(treeId))
+            throw ModelError("The tree does not exist.");
+        if (parentId)
+        {
+            const auto parent = info(*parentId);
+            if (!parent || parent->deleted)
+                throw ModelError("The parent note does not exist.");
+            if (parent->treeId != treeId)
+                throw ModelError("A parent note must be in the same tree as its children.");
+        }
+        auto siblings = siblingIds(treeId, parentId);
+        const auto now = nowMillis();
+        database_.run("INSERT INTO note(uuid, tree_id, parent_id, position, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", newUuid(), treeId, parentId,
+                      static_cast<int>(siblings.size()), name, now, now);
+        const Id id = database_.lastInsertId();
+        // Notes in the trash keep their numbers, so the others are numbered anew.
+        siblings.insert(position == AT_END || position >= static_cast<int>(siblings.size()) ? siblings.end() : siblings.begin() + std::max(0, position), id);
+        renumber(siblings);
+        transaction.commit();
+        return *note(id);
+    }
+
+    void Store::touch(Id noteId) { database_.run("UPDATE note SET updated_at = ? WHERE id = ?", nowMillis(), noteId); }
+
+    int Store::setTitle(Id id, const std::string& title, bool updateLinks)
+    {
+        std::string name = trim(title);
+        if (name.empty())
+            name = "Untitled";
+        Transaction transaction(database_);
+        const NoteInfo before = requireInfo(id);
+        if (before.title == name)
+            return 0;
+        int changedNotes = 0;
+        const std::string oldKey = foldCase(before.title);
+        if (updateLinks && oldKey != foldCase(name))
+        {
+            // Only when the old title meant this note alone: otherwise nobody knows which note a link meant.
+            auto same = database_.query("SELECT count(*) FROM note WHERE fold(title) = ? AND deleted_at IS NULL", oldKey);
+            same.step();
+            if (same.number(0) == 1)
+            {
+                const std::string target = isLinkableTitle(name) ? name : before.uuid;
+                std::vector<Id> sources;
+                auto rows = database_.query("SELECT DISTINCT source_id FROM link WHERE by_uuid = 0 AND target_key = ?", oldKey);
+                while (rows.step())
+                    sources.push_back(rows.integer(0));
+                for (const Id source : sources)
+                {
+                    auto row = database_.query("SELECT content FROM note WHERE id = ?", source);
+                    if (!row.step())
+                        continue;
+                    std::string content = row.text(0);
+                    if (retargetWikiLinks(content, before.title, target) > 0)
+                    {
+                        setContent(source, content);
+                        ++changedNotes;
+                    }
+                }
+            }
+        }
+        database_.run("UPDATE note SET title = ?, updated_at = ? WHERE id = ?", name, nowMillis(), id);
+        transaction.commit();
+        return changedNotes;
+    }
+
+    void Store::setContent(Id id, const std::string& content)
+    {
+        Transaction transaction(database_);
+        database_.run("UPDATE note SET content = ?, updated_at = ? WHERE id = ?", content, nowMillis(), id);
+        indexLinks(id, content);
+        transaction.commit();
+    }
+
+    void Store::indexLinks(Id noteId, const std::string& content)
+    {
+        database_.run("DELETE FROM link WHERE source_id = ?", noteId);
+        for (const auto& link : scanWikiLinks(content))
+            if (!link.embed)
+                database_.run("INSERT INTO link(source_id, target, target_key, by_uuid) VALUES (?, ?, ?, ?)", noteId, link.target, foldCase(link.target), link.byUuid());
+    }
+
+    void Store::setExpanded(Id id, bool expanded) { database_.run("UPDATE note SET expanded = ? WHERE id = ?", expanded, id); }
+
+    void Store::setFavorite(Id id, bool favorite)
+    {
+        if (favorite)
+            database_.run("UPDATE note SET favorite_at = coalesce(favorite_at, max(?1, (SELECT coalesce(max(favorite_at), 0) + 1 FROM note))) WHERE id = ?2", nowMillis(), id);
+        else
+            database_.run("UPDATE note SET favorite_at = NULL WHERE id = ?", id);
+    }
+
+    std::vector<NoteInfo> Store::favorites()
+    {
+        auto rows = database_.query(SELECT_INFO + "WHERE n.favorite_at IS NOT NULL AND n.deleted_at IS NULL ORDER BY n.favorite_at, n.id");
+        return infos(rows);
+    }
+
+    void Store::moveNote(Id id, Id treeId, std::optional<Id> parentId, int position)
+    {
+        Transaction transaction(database_);
+        const NoteInfo moved = requireInfo(id);
+        if (moved.deleted)
+            throw ModelError("A note in the trash cannot be moved.");
+        if (!tree(treeId))
+            throw ModelError("The tree does not exist.");
+        if (parentId)
+        {
+            const auto parent = info(*parentId);
+            if (!parent || parent->deleted)
+                throw ModelError("The parent note does not exist.");
+            if (parent->treeId != treeId)
+                throw ModelError("A parent note must be in the same tree as its children.");
+            for (const auto& above : path(*parentId))
+                if (above.id == id)
+                    throw ModelError("A note cannot be moved into itself or below itself.");
+        }
+        auto siblings = siblingIds(treeId, parentId);
+        std::erase(siblings, id);
+        const int index = position == AT_END ? static_cast<int>(siblings.size()) : std::clamp(position, 0, static_cast<int>(siblings.size()));
+        siblings.insert(siblings.begin() + index, id);
+        database_.run("UPDATE note SET tree_id = ?, parent_id = ? WHERE id = ?", treeId, parentId, id);
+        if (moved.treeId != treeId)
+            database_.run("WITH RECURSIVE sub(id) AS (SELECT id FROM note WHERE parent_id = ?1 UNION ALL SELECT n.id FROM note n JOIN sub ON n.parent_id = sub.id) "
+                          "UPDATE note SET tree_id = ?2 WHERE id IN (SELECT id FROM sub)",
+                          id, treeId);
+        renumber(siblings);
+        transaction.commit();
+    }
+
+    bool Store::moveAmongSiblings(Id id, int by)
+    {
+        Transaction transaction(database_);
+        const NoteInfo moved = requireInfo(id);
+        auto siblings = siblingIds(moved.treeId, moved.parentId);
+        const auto found = std::ranges::find(siblings, id);
+        if (found == siblings.end())
+            return false;
+        const auto index = found - siblings.begin();
+        const auto target = index + by;
+        if (target < 0 || target >= static_cast<std::ptrdiff_t>(siblings.size()) || by == 0)
+            return false;
+        siblings.erase(found);
+        siblings.insert(siblings.begin() + target, id);
+        renumber(siblings);
+        transaction.commit();
+        return true;
+    }
+
+    bool Store::indentNote(Id id)
+    {
+        Transaction transaction(database_);
+        const NoteInfo moved = requireInfo(id);
+        const auto siblings = siblingIds(moved.treeId, moved.parentId);
+        const auto found = std::ranges::find(siblings, id);
+        if (found == siblings.end() || found == siblings.begin())
+            return false;
+        const Id parent = *(found - 1);
+        moveNote(id, moved.treeId, parent, AT_END);
+        setExpanded(parent, true);
+        transaction.commit();
+        return true;
+    }
+
+    bool Store::outdentNote(Id id)
+    {
+        Transaction transaction(database_);
+        const NoteInfo moved = requireInfo(id);
+        if (!moved.parentId)
+            return false;
+        const NoteInfo parent = requireInfo(*moved.parentId);
+        const auto level = siblingIds(parent.treeId, parent.parentId);
+        const auto found = std::ranges::find(level, parent.id);
+        moveNote(id, moved.treeId, parent.parentId, static_cast<int>(found - level.begin()) + 1);
+        transaction.commit();
+        return true;
+    }
+
+    // --- the trash ------------------------------------------------------------------------------------------------
+
+    void Store::trashNote(Id id)
+    {
+        Transaction transaction(database_);
+        // The stamp tells which notes went into the trash together, so no two calls may share one.
+        auto last = database_.query("SELECT coalesce(max(deleted_at), 0) FROM note");
+        last.step();
+        const std::int64_t stamp = std::max(nowMillis(), last.integer(0) + 1);
+        database_.run(SUBTREE + "UPDATE note SET deleted_at = ?2 WHERE id IN (SELECT id FROM sub) AND deleted_at IS NULL", id, stamp);
+        transaction.commit();
+    }
+
+    void Store::restoreNote(Id id)
+    {
+        Transaction transaction(database_);
+        const NoteInfo restored = requireInfo(id);
+        if (!restored.deleted)
+            return;
+        if (restored.parentId)
+        {
+            const auto parent = info(*restored.parentId);
+            if (!parent || parent->deleted)
+                database_.run("UPDATE note SET parent_id = NULL, position = (SELECT coalesce(max(position), -1) + 1 FROM note WHERE tree_id = ?1 AND parent_id IS NULL AND deleted_at IS NULL) "
+                              "WHERE id = ?2",
+                              restored.treeId, id);
+        }
+        database_.run(SUBTREE + "UPDATE note SET deleted_at = NULL WHERE id IN (SELECT id FROM sub) AND deleted_at = ?2", id, restored.deletedAt);
+        transaction.commit();
+    }
+
+    std::vector<NoteInfo> Store::trash()
+    {
+        auto rows = database_.query(SELECT_INFO + "WHERE n.deleted_at IS NOT NULL AND (n.parent_id IS NULL OR (SELECT p.deleted_at FROM note p WHERE p.id = n.parent_id) IS NOT n.deleted_at) "
+                                                  "ORDER BY n.deleted_at DESC, n.id");
+        return infos(rows);
+    }
+
+    std::vector<std::string> Store::subtreeUuids(Id id)
+    {
+        std::vector<std::string> uuids;
+        auto rows = database_.query(SUBTREE + "SELECT uuid FROM note WHERE id IN (SELECT id FROM sub)", id);
+        while (rows.step())
+            uuids.push_back(rows.text(0));
+        return uuids;
+    }
+
+    std::vector<std::string> Store::purgeNote(Id id)
+    {
+        Transaction transaction(database_);
+        auto uuids = subtreeUuids(id);
+        database_.run("DELETE FROM note WHERE id = ?", id);
+        database_.run("DELETE FROM tag WHERE id NOT IN (SELECT tag_id FROM note_tag)");
+        transaction.commit();
+        return uuids;
+    }
+
+    std::vector<std::string> Store::emptyTrash()
+    {
+        Transaction transaction(database_);
+        std::vector<std::string> uuids;
+        for (const auto& each : trash())
+            for (auto& uuid : purgeNote(each.id))
+                uuids.push_back(std::move(uuid));
+        transaction.commit();
+        return uuids;
+    }
+
+    // --- tags -----------------------------------------------------------------------------------------------------
+
+    std::vector<std::string> Store::tags(Id noteId)
+    {
+        std::vector<std::string> names;
+        auto rows = database_.query("SELECT t.name FROM note_tag nt JOIN tag t ON t.id = nt.tag_id WHERE nt.note_id = ? ORDER BY t.key", noteId);
+        while (rows.step())
+            names.push_back(rows.text(0));
+        return names;
+    }
+
+    bool Store::addTag(Id noteId, const std::string& name)
+    {
+        const std::string text = tagName(name);
+        if (text.empty())
+            return false;
+        Transaction transaction(database_);
+        const std::string key = foldCase(text);
+        database_.run("INSERT OR IGNORE INTO tag(name, key) VALUES (?, ?)", text, key);
+        database_.run("INSERT OR IGNORE INTO note_tag(note_id, tag_id) VALUES (?, (SELECT id FROM tag WHERE key = ?))", noteId, key);
+        const bool added = database_.changes() > 0;
+        transaction.commit();
+        return added;
+    }
+
+    void Store::removeTag(Id noteId, const std::string& name)
+    {
+        Transaction transaction(database_);
+        database_.run("DELETE FROM note_tag WHERE note_id = ? AND tag_id = (SELECT id FROM tag WHERE key = ?)", noteId, foldCase(tagName(name)));
+        database_.run("DELETE FROM tag WHERE id NOT IN (SELECT tag_id FROM note_tag)");
+        transaction.commit();
+    }
+
+    std::vector<TagCount> Store::allTags()
+    {
+        std::vector<TagCount> result;
+        auto rows = database_.query("SELECT t.name, count(*) FROM tag t JOIN note_tag nt ON nt.tag_id = t.id JOIN note n ON n.id = nt.note_id "
+                                    "WHERE n.deleted_at IS NULL GROUP BY t.id ORDER BY t.key");
+        while (rows.step())
+            result.push_back({rows.text(0), rows.number(1)});
+        return result;
+    }
+
+    std::vector<NoteInfo> Store::notesWithTag(const std::string& name)
+    {
+        auto rows = database_.query(SELECT_INFO + "WHERE n.deleted_at IS NULL" + HAS_TAG + " ORDER BY skey(n.title), n.id", foldCase(tagName(name)));
+        return infos(rows);
+    }
+
+    // --- properties -----------------------------------------------------------------------------------------------
+
+    std::vector<Property> Store::properties(Id noteId)
+    {
+        std::vector<Property> result;
+        auto rows = database_.query("SELECT key, value FROM note_property WHERE note_id = ? ORDER BY position, key", noteId);
+        while (rows.step())
+            result.push_back({rows.text(0), rows.text(1)});
+        return result;
+    }
+
+    void Store::setProperty(Id noteId, const std::string& key, const std::string& value)
+    {
+        const std::string name = trim(key);
+        if (name.empty())
+            throw ModelError("A property needs a key.");
+        database_.run("INSERT INTO note_property(note_id, key, value, position) VALUES (?1, ?2, ?3, (SELECT coalesce(max(position), -1) + 1 FROM note_property WHERE note_id = ?1)) "
+                      "ON CONFLICT(note_id, key) DO UPDATE SET value = excluded.value",
+                      noteId, name, value);
+    }
+
+    void Store::removeProperty(Id noteId, const std::string& key) { database_.run("DELETE FROM note_property WHERE note_id = ? AND key = ?", noteId, trim(key)); }
+
+    bool Store::renameProperty(Id noteId, const std::string& key, const std::string& newKey)
+    {
+        const std::string name = trim(newKey);
+        if (name.empty())
+            return false;
+        if (name == trim(key))
+            return true;
+        Transaction transaction(database_);
+        auto taken = database_.query("SELECT 1 FROM note_property WHERE note_id = ? AND key = ?", noteId, name);
+        if (taken.step())
+            return false;
+        database_.run("UPDATE note_property SET key = ? WHERE note_id = ? AND key = ?", name, noteId, trim(key));
+        transaction.commit();
+        return true;
+    }
+
+    // --- links ----------------------------------------------------------------------------------------------------
+
+    std::vector<NoteInfo> Store::resolveLink(std::string_view target)
+    {
+        const std::string text = trim(target);
+        if (text.empty())
+            return {};
+        if (isUuid(text))
+        {
+            auto found = infoByUuid(text);
+            return found && !found->deleted ? std::vector{*found} : std::vector<NoteInfo>{};
+        }
+        auto exact = database_.query(SELECT_INFO + "WHERE n.title = ? AND n.deleted_at IS NULL ORDER BY n.tree_id, n.id", text);
+        auto result = infos(exact);
+        if (result.empty())
+        {
+            auto folded = database_.query(SELECT_INFO + "WHERE fold(n.title) = ? AND n.deleted_at IS NULL ORDER BY n.tree_id, n.id", foldCase(text));
+            result = infos(folded);
+        }
+        return result;
+    }
+
+    std::vector<NoteInfo> Store::backlinks(Id noteId)
+    {
+        const auto target = info(noteId);
+        if (!target)
+            return {};
+        auto rows = database_.query(SELECT_INFO + "WHERE n.deleted_at IS NULL AND n.id != ?1 AND n.id IN (SELECT source_id FROM link WHERE (by_uuid = 1 AND target_key = ?2) "
+                                                  "OR (by_uuid = 0 AND target_key = ?3)) ORDER BY skey(n.title), n.id",
+                                    noteId, target->uuid, foldCase(target->title));
+        return infos(rows);
+    }
+
+    std::string Store::linkTo(Id noteId)
+    {
+        const NoteInfo target = requireInfo(noteId);
+        if (isLinkableTitle(target.title))
+        {
+            auto same = database_.query("SELECT count(*) FROM note WHERE fold(title) = ? AND deleted_at IS NULL", foldCase(target.title));
+            same.step();
+            if (same.number(0) <= 1)
+                return formatWikiLink(target.title);
+        }
+        std::string label = target.title;
+        for (char& c : label)
+            if (c == '[' || c == ']' || c == '|' || c == '\n' || c == '\r')
+                c = ' ';
+        return formatWikiLink(target.uuid, trim(label));
+    }
+
+    // --- search ---------------------------------------------------------------------------------------------------
+
+    std::vector<SearchHit> Store::search(const std::string& text, int limit)
+    {
+        const Query query = parseQuery(text);
+        std::vector<SearchHit> hits;
+        if (query.terms.empty() && query.tags.empty())
+            return hits;
+        std::string tagClause;
+        for (std::size_t i = 0; i < query.tags.size(); ++i)
+            tagClause += HAS_TAG;
+        const auto seen = [&hits](Id id) { return std::ranges::any_of(hits, [id](const SearchHit& hit) { return hit.note.id == id; }); };
+
+        if (const std::string expression = ftsExpression(query); !expression.empty())
+        {
+            try
+            {
+                auto rows = database_.prepare("SELECT " + COLUMNS + ", snippet(note_fts, 1, char(1), char(2), '…', 14) FROM note_fts JOIN note n ON n.id = note_fts.rowid "
+                                              "WHERE note_fts MATCH ? AND n.deleted_at IS NULL" + tagClause + " ORDER BY bm25(note_fts, 8.0, 1.0), n.id LIMIT ?");
+                int index = 0;
+                rows.bind(++index, expression);
+                for (const auto& tag : query.tags)
+                    rows.bind(++index, tag);
+                rows.bind(++index, limit);
+                while (rows.step())
+                    hits.push_back({readInfo(rows), rows.text(COLUMN_COUNT)});
+            }
+            catch (const SqlError&)
+            {
+                // An expression that FTS5 cannot read finds nothing; the titles below are still searched.
+            }
+        }
+
+        // Titles that contain the terms anywhere, also inside of a word, which the index of words does not find.
+        std::string sql = SELECT_INFO + "WHERE n.deleted_at IS NULL";
+        for (std::size_t i = 0; i < query.terms.size(); ++i)
+            sql += " AND skey(n.title) LIKE ? ESCAPE '\\'";
+        sql += tagClause + " ORDER BY skey(n.title), n.id LIMIT ?";
+        auto rows = database_.prepare(sql);
+        int index = 0;
+        for (const auto& term : query.terms)
+            rows.bind(++index, containsPattern(searchKey(term.text)));
+        for (const auto& tag : query.tags)
+            rows.bind(++index, tag);
+        rows.bind(++index, limit);
+        while (rows.step() && static_cast<int>(hits.size()) < limit)
+            if (NoteInfo found = readInfo(rows); !seen(found.id))
+                hits.push_back({std::move(found), {}});
+        return hits;
+    }
+
+    std::vector<NoteInfo> Store::quickFind(const std::string& text, int limit)
+    {
+        std::vector<std::string> words;
+        for (const auto& word : split(searchKey(text), ' '))
+            if (!trim(word).empty())
+                words.push_back(trim(word));
+        std::string sql = SELECT_INFO + "WHERE n.deleted_at IS NULL";
+        for (std::size_t i = 0; i < words.size(); ++i)
+            sql += " AND skey(n.title) LIKE ? ESCAPE '\\'";
+        sql += words.empty() ? " ORDER BY n.updated_at DESC, n.id LIMIT ?" : " ORDER BY (skey(n.title) LIKE ? ESCAPE '\\') DESC, length(n.title), n.updated_at DESC, n.id LIMIT ?";
+        auto rows = database_.prepare(sql);
+        int index = 0;
+        for (const auto& word : words)
+            rows.bind(++index, containsPattern(word));
+        if (!words.empty())
+            rows.bind(++index, containsPattern(words.front()).substr(1)); // without the leading %: titles that start with it
+        rows.bind(++index, limit);
+        return infos(rows);
+    }
+
+    // --- attachments ----------------------------------------------------------------------------------------------
+
+    std::vector<Attachment> Store::attachments(Id noteId)
+    {
+        std::vector<Attachment> result;
+        auto rows = database_.query(std::string(SELECT_ATTACHMENT) + "WHERE note_id = ? ORDER BY skey(file_name), id", noteId);
+        while (rows.step())
+            result.push_back(readAttachment(rows));
+        return result;
+    }
+
+    std::optional<Attachment> Store::attachment(Id id)
+    {
+        auto row = database_.query(std::string(SELECT_ATTACHMENT) + "WHERE id = ?", id);
+        return row.step() ? std::optional(readAttachment(row)) : std::nullopt;
+    }
+
+    std::optional<Attachment> Store::attachmentByName(Id noteId, const std::string& fileName)
+    {
+        auto row = database_.query(std::string(SELECT_ATTACHMENT) + "WHERE note_id = ? AND file_name = ?", noteId, fileName);
+        return row.step() ? std::optional(readAttachment(row)) : std::nullopt;
+    }
+
+    Attachment Store::addAttachment(Id noteId, const std::string& fileName, std::int64_t size)
+    {
+        database_.run("INSERT INTO attachment(uuid, note_id, file_name, size, created_at) VALUES (?, ?, ?, ?, ?)", newUuid(), noteId, fileName, size, nowMillis());
+        return *attachment(database_.lastInsertId());
+    }
+
+    void Store::renameAttachment(Id id, const std::string& fileName) { database_.run("UPDATE attachment SET file_name = ? WHERE id = ?", fileName, id); }
+
+    void Store::removeAttachment(Id id) { database_.run("DELETE FROM attachment WHERE id = ?", id); }
+
+    // --- settings -------------------------------------------------------------------------------------------------
+
+    std::string Store::setting(const std::string& key, const std::string& fallback)
+    {
+        auto row = database_.query("SELECT value FROM setting WHERE key = ?", key);
+        return row.step() ? row.text(0) : fallback;
+    }
+
+    void Store::setSetting(const std::string& key, const std::string& value)
+    {
+        database_.run("INSERT INTO setting(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value);
+    }
+
+    int Store::noteCount()
+    {
+        auto row = database_.query("SELECT count(*) FROM note WHERE deleted_at IS NULL");
+        row.step();
+        return row.number(0);
+    }
+}
