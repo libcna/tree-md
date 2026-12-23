@@ -147,6 +147,8 @@ namespace treemd::ui
         virtual void openExternally(const std::string& address) = 0;
         /// The title, the place, the tags or the star of notes changed: every view of them is brought up to date.
         virtual void notesChanged() = 0;
+        /// Tasks or reminders changed.
+        virtual void tasksChanged() = 0;
         /// A text was saved; what depends on texts (backlinks, the search) may have changed.
         virtual void contentSaved(Id noteId) = 0;
         virtual void showStatus(const std::string& text) = 0;
@@ -190,6 +192,11 @@ namespace treemd::ui
             ExportWeb,       ///< writes the note and all below it as web pages
             History,         ///< shows the earlier states of a note
             ToggleProtected, ///< asks whether the notes below are meant too, if there are any
+            NewTask,     ///< for a note, or for the tree that is shown with 0
+            NewNoteTask, ///< for the note that is shown
+            EditTask,    ///< @p id is a task here and in the next one
+            DeleteTask,
+            NewReminder, ///< of a note
             NewTree,
             RenameTree,
             MoveTreeUp, ///< in the list of trees

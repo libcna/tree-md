@@ -119,6 +119,7 @@ namespace treemd::ui
         bool pastePicture();
         /// Brings the other side of the split view to the place that is shown on the side where the user scrolls or writes.
         void alignSides();
+        [[nodiscard]] NodePtr tasksPart();
         /// Lists the headings in the panel at the right, if they have changed.
         void updateContents();
         void askToAlign();

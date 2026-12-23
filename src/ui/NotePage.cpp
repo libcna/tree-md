@@ -7,6 +7,7 @@
 
 #include "core/WikiLink.hpp"
 #include "ui/Dialogs.hpp"
+#include "ui/TaskViews.hpp"
 
 namespace treemd::ui
 {
@@ -107,6 +108,8 @@ namespace treemd::ui
                                              std::make_shared<Separator>(geometry::Orientation::VERTICAL), detailsToggle_);
         header->getStyleClass().add("note-header");
         header->setAlignment(Pos::CENTER_LEFT);
+        for (const auto& button : {star_, lock_, editMode_, splitMode_, previewMode_, detailsToggle_})
+            button->setMinWidth(Region::USE_PREF_SIZE); // the title gives way
 
         markdownBar_ = buildMarkdownBar();
         auto findBar = buildFindBar();
@@ -1119,7 +1122,7 @@ namespace treemd::ui
     {
         commitFields();
         fields_.clear();
-        details_->getChildren().setAll(std::vector<NodePtr>{contentsPart_, tagsPart(), propertiesPart(), attachmentsPart(), backlinksPart(), infoPart()});
+        details_->getChildren().setAll(std::vector<NodePtr>{contentsPart_, tasksPart(), tagsPart(), propertiesPart(), attachmentsPart(), backlinksPart(), infoPart()});
     }
 
     NodePtr NotePage::tagsPart()
@@ -1302,6 +1305,36 @@ namespace treemd::ui
         }
         if (attachments.empty())
             box->getChildren().add(styledLabel(note_.isProtected ? "None" : "Drop files here or on the text.", "dim small"));
+        return box;
+    }
+
+    NodePtr NotePage::tasksPart()
+    {
+        Tasks tasks(store());
+        auto top = std::make_shared<FlowPane>(2.0, 0.0); // the buttons go to the next line in a narrow panel
+        top->getChildren().addAll(std::vector<NodePtr>{heading("Tasks"), toolButton("+ Task", "New task for this note", [this] { host_.command(Host::Command::NewTask, note_.id); }),
+                                          toolButton("+ Reminder", "Bring this note back to mind after some days (Ctrl+Shift+Y)", [this] { host_.command(Host::Command::NewReminder, note_.id); })});
+        top->setRowValignment(geometry::VPos::BASELINE);
+        auto box = std::make_shared<VBox>(1.0, top);
+        const std::string day = today();
+        for (const auto& task : tasks.ofNote(note_.id, false))
+            box->getChildren().add(taskRow(host_, task, day, false));
+        for (const auto& reminder : tasks.remindersOf(note_.id))
+        {
+            auto text = styledLabel("Reminder " + formatTime(reminder.dueAt) + (reminder.text.empty() ? "" : ": " + reminder.text), "small");
+            text->setMinWidth(0);
+            auto remove = std::make_shared<Button>("✕");
+            remove->getStyleClass().add("chip-remove");
+            remove->setFocusTraversable(false);
+            remove->setTooltip(std::make_shared<Tooltip>("Delete the reminder"));
+            remove->setOnAction([this, id = reminder.id] {
+                Tasks(store()).removeReminder(id);
+                host_.tasksChanged();
+            });
+            auto row = std::make_shared<HBox>(4.0, text, spring(), remove);
+            row->setAlignment(Pos::CENTER_LEFT);
+            box->getChildren().add(row);
+        }
         return box;
     }
 

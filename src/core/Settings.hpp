@@ -20,6 +20,7 @@ namespace treemd
         std::array<std::string, 6> darkHeadingColors{DEFAULT_DARK_HEADING_COLORS[0], DEFAULT_DARK_HEADING_COLORS[1], DEFAULT_DARK_HEADING_COLORS[2],
                                                      DEFAULT_DARK_HEADING_COLORS[3], DEFAULT_DARK_HEADING_COLORS[4], DEFAULT_DARK_HEADING_COLORS[5]};
         bool dark = false;
+        bool sound = true; ///< when a task is overdue or a reminder comes
         int scale = 100; ///< per cent: how large the whole user interface is
         int editorFontSize = 13, previewFontSize = 14;
         /// See Store::setHistoryRules().

@@ -38,6 +38,7 @@ add_library(treemd_core STATIC
     src/core/MarkdownExport.cpp
     src/core/Settings.cpp
     src/core/Store.cpp
+    src/core/Tasks.cpp
     src/core/Templates.cpp
     src/core/Util.cpp
     src/core/Vault.cpp
@@ -72,6 +73,8 @@ if(TREEMD_BUILD_APP)
         src/ui/NoteTree.cpp
         src/ui/SettingsDialog.cpp
         src/ui/SidePanels.cpp
+        src/ui/TaskDialogs.cpp
+        src/ui/TaskViews.cpp
         src/ui/Style.cpp)
     target_link_libraries(treemd_ui PUBLIC treemd_core cnaui::controls cnaui::application PRIVATE cnaui_harfbuzz treemd_flags)
     target_compile_definitions(treemd_ui PRIVATE TREEMD_FONTS="${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji")
@@ -115,6 +118,7 @@ if(TREEMD_BUILD_TESTS)
         tests/MarkdownTests.cpp
         tests/SettingsTests.cpp
         tests/StoreTests.cpp
+        tests/TaskTests.cpp
         tests/TemplateTests.cpp
         tests/VaultTests.cpp
         tests/WebExportTests.cpp

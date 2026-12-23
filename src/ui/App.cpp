@@ -1,11 +1,15 @@
 #include "ui/App.hpp"
 
+#include <cmath>
+#include <numbers>
 #include <algorithm>
 #include <cstdio>
 
 #include <CNAUI/stage/Screen.hpp>
 #if defined(TREEMD_HAS_SDL3)
+#include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_clipboard.h>
+#include <SDL3/SDL_init.h>
 #include <SDL3/SDL_stdinc.h>
 #endif
 
@@ -27,6 +31,34 @@ namespace treemd::ui
             return result;
         }
 
+        /// Two soft notes. They are made here, so that there is no file that could be missing.
+        void playChime()
+        {
+            static SDL_AudioStream* stream = nullptr;
+            if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
+                return; // a computer without sound
+            if (stream == nullptr)
+            {
+                const SDL_AudioSpec spec{SDL_AUDIO_F32, 1, 44100};
+                stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+            }
+            if (stream == nullptr)
+                return;
+            std::vector<float> samples(44100 * 9 / 10);
+            for (std::size_t i = 0; i < samples.size(); ++i)
+            {
+                const double time = static_cast<double>(i) / 44100;
+                const auto note = [time](double start, double pitch) {
+                    const double t = time - start;
+                    return t < 0 ? 0.0 : std::min(1.0, t * 200) * std::exp(-t * 6) * std::sin(2 * std::numbers::pi * pitch * t);
+                };
+                samples[i] = static_cast<float>(0.22 * (note(0, 659.26) + note(0.18, 880)));
+            }
+            SDL_ClearAudioStream(stream);
+            SDL_PutAudioStreamData(stream, samples.data(), static_cast<int>(samples.size() * sizeof(float)));
+            SDL_ResumeAudioStreamDevice(stream);
+        }
+
         Host::Pasted readClipboard()
         {
             Host::Pasted pasted;
@@ -44,6 +76,7 @@ namespace treemd::ui
         }
 #else
         Host::Pasted readClipboard() { return {}; }
+        void playChime() {}
 #endif
 
         double number(const std::string& text, double fallback)
@@ -116,6 +149,7 @@ namespace treemd::ui
                 config_.save();
             };
             environment.clipboard = readClipboard;
+            environment.playSound = playChime;
             environment.settings = Settings::read(config_);
             auto next = std::make_unique<MainWindow>(*stage_, std::move(vault), std::move(environment));
             stage_->getScene()->setRoot(next->root());

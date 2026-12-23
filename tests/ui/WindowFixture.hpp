@@ -54,6 +54,7 @@ namespace treemd::test
             environment.switchVault = [](const std::filesystem::path&) {};
             environment.saveSettings = [this](const Settings& changed) { settings = changed; };
             environment.clipboard = [this] { return pasted; };
+            environment.playSound = [this] { ++sounds; };
             environment.settings = settings;
             // No test speaks with a server: the answer is prepared, and the request is kept.
             environment.startAi = [this](const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) {
@@ -313,6 +314,7 @@ namespace treemd::test
         std::unique_ptr<stage::Stage> stage;
         std::unique_ptr<MainWindow> window;
         Settings settings;               ///< as the application keeps them from one start to the next
+        int sounds = 0; ///< how often something was heard
         Host::Pasted pasted;             ///< what the clipboard has besides text
         std::vector<ai::Request> aiRequests;
         ai::Result aiResult;             ///< what "Claude" answers

@@ -76,6 +76,9 @@ namespace treemd::ui::dialogs
         scale->setPrefWidth(px(80));
         look->add(std::make_shared<Label>("Size of the interface (%)"), 0, 10);
         look->add(scale, 1, 10);
+        auto sound = std::make_shared<CheckBox>("A sound when a task is overdue or a reminder comes");
+        sound->setSelected(before.sound);
+        look->add(sound, 0, 11, 3, 1);
         const auto editorSize = sizeSpinner(before.editorFontSize), previewSize = sizeSpinner(before.previewFontSize);
         look->add(std::make_shared<Label>("Size of letters in the source"), 0, 8);
         look->add(editorSize, 1, 8);
@@ -150,6 +153,7 @@ namespace treemd::ui::dialogs
         }
         after.dark = dark->isSelected();
         after.scale = scale->getValue();
+        after.sound = sound->isSelected();
         after.editorFontSize = editorSize->getValue();
         after.previewFontSize = previewSize->getValue();
         after.historyMinutes = minutes->getValue();

@@ -76,6 +76,7 @@ namespace treemd::ui
         for (const auto& open : pages_)
             open->page->close();
         messageTimer_.stop();
+        dueTimer_.stop();
         tabSelection_.unsubscribe();
         windows_.unsubscribe();
         keys_.clear();
@@ -88,7 +89,9 @@ namespace treemd::ui
         favorites_ = std::make_shared<FavoritesPanel>(*this);
         tags_ = std::make_shared<TagsPanel>(*this);
         searchTab_ = std::make_shared<Tab>("Search", search_);
-        side_ = std::make_shared<TabPane>(std::make_shared<Tab>("Notes", tree_), searchTab_, std::make_shared<Tab>("★", favorites_), std::make_shared<Tab>("Tags", tags_));
+        tasks_ = std::make_shared<TasksPanel>(*this, [this] { return tree_->treeId(); });
+        tasksTab_ = std::make_shared<Tab>("Tasks", tasks_);
+        side_ = std::make_shared<TabPane>(std::make_shared<Tab>("Notes", tree_), searchTab_, std::make_shared<Tab>("★", favorites_), std::make_shared<Tab>("Tags", tags_), tasksTab_);
         side_->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
         side_->setMinWidth(180);
 
@@ -117,12 +120,84 @@ namespace treemd::ui
         messageTimer_.setOnFinished([this] { message_->setText(""); });
 
         root_ = std::make_shared<BorderPane>();
-        root_->setTop(std::make_shared<VBox>(buildMenu(), crumbs_));
+        const auto badge = [this](const std::string& style) {
+            auto button = toolButton("", "Show the tasks (F9)", [this] { showTasks(); });
+            button->getStyleClass().setAll(std::vector<std::string>{style});
+            button->setMinWidth(Region::USE_PREF_SIZE);
+            return button;
+        };
+        overdueBadge_ = badge("overdue-badge");
+        todayBadge_ = badge("today-badge");
+        HBox::setHgrow(crumbs_, Priority::ALWAYS);
+        auto path = std::make_shared<HBox>(6.0, crumbs_, todayBadge_, overdueBadge_);
+        path->getStyleClass().add("path-line");
+        path->setAlignment(Pos::CENTER_LEFT);
+        reminders_ = std::make_shared<ReminderBar>(*this);
+        root_->setTop(std::make_shared<VBox>(buildMenu(), path, reminders_));
         root_->setCenter(split_);
         root_->setBottom(status);
         tree_->reload();
         favorites_->refresh();
         tags_->refresh();
+        checkDue();
+        dueTimer_.setOnFinished([this] {
+            checkDue();
+            dueTimer_.playFromStart();
+        });
+        dueTimer_.playFromStart();
+    }
+
+    void MainWindow::showTasks()
+    {
+        tasks_->showAll();
+        side_->getSelectionModel()->select(tasksTab_);
+    }
+
+    void MainWindow::tasksChanged()
+    {
+        // In the next frame: the caller may be a part that is made anew.
+        later([this] {
+            day_.clear();
+            checkDue();
+            if (const auto open = current())
+                open->page->rebuildDetails();
+        });
+    }
+
+    void MainWindow::checkDue()
+    {
+        Tasks tasks(vault_->store());
+        const std::string day = today();
+        const auto overdue = tasks.overdue(day);
+        const auto due = tasks.due(nowMillis());
+        reminders_->show(due);
+
+        const auto count = [](const std::shared_ptr<Button>& badge, std::size_t number, const std::string& text) {
+            badge->setText(text);
+            badge->setVisible(number > 0);
+            badge->setManaged(number > 0);
+        };
+        const auto open = tasks.all(false);
+        const auto now = static_cast<std::size_t>(std::ranges::count_if(open, [&](const Task& task) { return task.deadline == day; }));
+        count(overdueBadge_, overdue.size(), std::to_string(overdue.size()) + (overdue.size() == 1 ? " task overdue" : " tasks overdue"));
+        count(todayBadge_, now, std::to_string(now) + " due today");
+        tasksTab_->setText(overdue.empty() ? "Tasks" : "Tasks (" + std::to_string(overdue.size()) + ")");
+        if (day_ != day) // also when midnight has passed
+        {
+            day_ = day;
+            tasks_->refresh();
+        }
+
+        // Each is heard once: a task again after its next deadline, a reminder again when it was put off.
+        std::set<std::string> present;
+        for (const auto& task : overdue)
+            present.insert("task " + std::to_string(task.id) + " " + task.deadline);
+        for (const auto& reminder : due)
+            present.insert("reminder " + std::to_string(reminder.id) + " " + std::to_string(reminder.dueAt));
+        const bool news = !std::ranges::includes(announced_, present);
+        announced_ = std::move(present);
+        if (news && environment_.settings.sound && environment_.playSound)
+            environment_.playSound();
     }
 
     std::shared_ptr<MenuBar> MainWindow::buildMenu()
@@ -167,6 +242,8 @@ namespace treemd::ui
                                        item("Export as web pages…", "Shortcut+Shift+E", run(Command::ExportWeb)), item("Export as markdown files…", "Shortcut+Shift+K", run(Command::ExportMarkdown)), item("History…", "Shortcut+Shift+H", run(Command::History)), item("Protected", "Shortcut+Shift+P", run(Command::ToggleProtected)),
                                        separator(), item("Move up", "", run(Command::MoveUp)), item("Move down", "", run(Command::MoveDown)), item("Move one level up", "", run(Command::Outdent)),
                                        item("Move below the note before", "", run(Command::Indent)), item("Move to…", "F7", run(Command::MoveTo)), separator(), item("Delete", "", run(Command::Trash))});
+        auto tasks = menu("_Tasks", {item("New task…", "Shortcut+F9", run(Command::NewTask)), item("New task for this note…", "", run(Command::NewNoteTask)),
+                                     item("Remind me of this note…", "Shortcut+Shift+Y", run(Command::NewReminder)), separator(), item("Show the tasks", "F9", [this] { showTasks(); })});
         auto search = menu("_Search", {item("Go to a heading…", "Shortcut+Shift+O",
                                             [this] {
                                                 if (const auto open = current())
@@ -241,7 +318,7 @@ namespace treemd::ui
                                         }),
                                    item("Full screen", "F11", [this] { stage_.setFullScreen(!stage_.isFullScreen()); })});
         auto help = menu("_Help", {item("Keys", "F1", [this] { dialogs::showHelp(*this); })});
-        return std::make_shared<MenuBar>(file, noteMenu, formats, intelligence, search, view, help);
+        return std::make_shared<MenuBar>(file, noteMenu, formats, intelligence, tasks, search, view, help);
     }
 
     void MainWindow::installKeys(scene::Scene& scene)
@@ -597,6 +674,8 @@ namespace treemd::ui
             favorites_->refresh();
             tags_->refresh();
             search_->refresh();
+            day_.clear(); // a note of a task may have another title, or be in the trash
+            checkDue();
             for (const auto& open : pages_)
                 updateTab(*open);
             const auto open = current();
@@ -729,7 +808,7 @@ namespace treemd::ui
     void MainWindow::command(Command which, Id id)
     {
         // What is meant is what is shown now, not what is shown when it is done.
-        if (id == 0)
+        if (id == 0 && which != Command::NewTask) // which is for the tree then
         {
             const bool tree = which == Command::RenameTree || which == Command::DeleteTree || which == Command::MoveTreeUp || which == Command::MoveTreeDown;
             const auto open = current();
@@ -845,6 +924,46 @@ namespace treemd::ui
                 notesChanged();
             }
             return;
+        case Command::NewTask:
+        case Command::NewNoteTask:
+        case Command::EditTask:
+        {
+            Tasks tasks(store);
+            Task task;
+            if (which == Command::EditTask)
+            {
+                const auto found = tasks.task(id);
+                if (!found)
+                    throw ModelError("The task does not exist any more.");
+                task = *found;
+            }
+            else
+            {
+                if (tree_->treeId() == 0)
+                    runCommand(Command::NewTree, 0);
+                task.treeId = tree_->treeId();
+                if (task.treeId == 0)
+                    return;
+                if (id != 0)
+                    task.noteId = id;
+            }
+            if (const auto changed = dialogs::editTask(*this, task))
+            {
+                tasks.save(*changed);
+                tasksChanged();
+            }
+            return;
+        }
+        case Command::DeleteTask:
+        {
+            Tasks tasks(store);
+            if (const auto task = tasks.task(id); task && dialogs::confirm(*this, "Delete the task '" + task->title + "'?", "It cannot be brought back. A task that is done can also be ticked off.", "Delete"))
+            {
+                tasks.remove(id);
+                tasksChanged();
+            }
+            return;
+        }
         case Command::DailyNote:
         case Command::FromTemplate:
         {
@@ -962,6 +1081,15 @@ namespace treemd::ui
             }
             break;
         case Command::ToggleFavorite: store.setFavorite(id, !note->favorite); break;
+        case Command::NewReminder:
+            if (const auto choice = dialogs::askReminder(*this, note->title))
+            {
+                Tasks tasks(store);
+                const Id reminder = tasks.remind(id, choice->days, choice->text, nowMillis());
+                showStatus("'" + note->title + "' comes back to mind on " + formatTime(tasks.reminder(reminder)->dueAt) + ".");
+                tasksChanged();
+            }
+            return;
         case Command::ExportWeb:
         case Command::ExportMarkdown:
         {

@@ -12,6 +12,9 @@ Tree MD (`tree-md`) is a desktop editor for markdown notes that are kept in tree
 - **Templates**: any note with the tag `template`. `{{date}}`, `{{time}}`, `{{weekday}}` and `{{title}}` in it are filled in and the caret goes to `{{cursor}}`. `Ctrl+Shift+D` opens the note of today, made of
   the template with the title "Daily note" if there is one.
   The preview has headings in colours, emoji in colours and the common tags of HTML.
+- **Tasks** of a tree or of one note, with a deadline, a group, a description and "ASAP". A task may come again after a number of days. Those that are overdue are told in red at the
+  top of the window, with a sound.
+- **Reminders** bring a note back to mind after some days. They stay above the notes until they are put off or confirmed.
 - **Links** between notes, suggested while you type `[[`, with a list of the notes that link to the one you read.
 - **Search** in all titles and texts while you type (SQLite FTS5), without regard to case and accents.
 - **Protected** notes cannot be changed or deleted, and no note can be added directly below them. When a note with notes below it is protected, or its protection is taken
@@ -73,7 +76,7 @@ encrypted, but readable for your account only.
 
 ## Settings
 
-*File, Settings* (`Ctrl+,`): the colours of headings 1 to 6, the sizes of letters, the rules of the history, and Claude. They hold
+*File, Settings* (`Ctrl+,`): the colours of headings 1 to 6, the sizes of letters, the rules of the history, the sound, and Claude. They hold
 for all vaults and are kept in `~/.config/tree-md/config`.
 
 ## Building
@@ -97,7 +100,7 @@ program in a private X server and takes pictures.
 
 ## The code
 
-- `src/core` has no user interface: `Store` (the database), `Vault` (the directory with attachments), `WikiLink`, `Markdown` (a
+- `src/core` has no user interface: `Store` (the database), `Tasks` (tasks and reminders in it), `Vault` (the directory with attachments), `WikiLink`, `Markdown` (a
   text as a tree of blocks), `MarkdownEdit` (what the tool bar does to a text).
 - `src/ui` is the window. `Host` in `Ui.hpp` is what its parts ask of `MainWindow`.
 - `third_party/md4c` is [md4c](https://github.com/mity/md4c) 0.5.2 by Martin Mitáš, under the MIT license.

@@ -190,7 +190,7 @@ namespace treemd::ui
             menuItem("New note below this one", act(Host::Command::NewChild)), menuItem("New note behind this one", act(Host::Command::NewSibling)),
             std::make_shared<SeparatorMenuItem>(), menuItem("Rename", act(Host::Command::Rename)), menuItem("Favourite", act(Host::Command::ToggleFavorite)),
             menuItem("Export as web pages…", act(Host::Command::ExportWeb)), menuItem("Export as markdown files…", act(Host::Command::ExportMarkdown)), menuItem("History…", act(Host::Command::History)), menuItem("Protected", act(Host::Command::ToggleProtected)),
-            menuItem("Copy link", act(Host::Command::CopyLink)), std::make_shared<SeparatorMenuItem>(), menuItem("Move up", act(Host::Command::MoveUp)),
+            menuItem("Copy link", act(Host::Command::CopyLink)), menuItem("New task…", act(Host::Command::NewTask)), menuItem("Remind me…", act(Host::Command::NewReminder)), std::make_shared<SeparatorMenuItem>(), menuItem("Move up", act(Host::Command::MoveUp)),
             menuItem("Move down", act(Host::Command::MoveDown)), menuItem("Move one level up", act(Host::Command::Outdent)),
             menuItem("Move below the note before", act(Host::Command::Indent)), menuItem("Move to…", act(Host::Command::MoveTo)), std::make_shared<SeparatorMenuItem>(),
             menuItem("Delete", act(Host::Command::Trash))});

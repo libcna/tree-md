@@ -10,7 +10,7 @@ namespace treemd
 {
     namespace
     {
-        constexpr int SCHEMA_VERSION = 3;
+        constexpr int SCHEMA_VERSION = 4;
         constexpr std::int64_t APPLICATION_ID = 1416777060; // "TrMd"
 
         constexpr const char* SCHEMA_1 = R"sql(
@@ -125,6 +125,39 @@ CREATE TABLE note_version (
     kept_at INTEGER NOT NULL
 );
 CREATE INDEX note_version_note ON note_version(note_id, id);
+)sql";
+
+        // A task outlives its note, a reminder does not. deadline is a day as text, or empty; done_at is 0 while it is open.
+        constexpr const char* SCHEMA_4 = R"sql(
+CREATE TABLE task (
+    id INTEGER PRIMARY KEY,
+    uuid TEXT NOT NULL UNIQUE,
+    tree_id INTEGER NOT NULL REFERENCES tree(id) ON DELETE CASCADE,
+    note_id INTEGER REFERENCES note(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    group_name TEXT NOT NULL DEFAULT '',
+    deadline TEXT NOT NULL DEFAULT '',
+    repeat_days INTEGER NOT NULL DEFAULT 0,
+    asap INTEGER NOT NULL DEFAULT 0,
+    done_at INTEGER NOT NULL DEFAULT 0,
+    last_done_at INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX task_tree ON task(tree_id);
+CREATE INDEX task_note ON task(note_id);
+CREATE INDEX task_open ON task(done_at, deadline);
+CREATE TABLE reminder (
+    id INTEGER PRIMARY KEY,
+    uuid TEXT NOT NULL UNIQUE,
+    note_id INTEGER NOT NULL REFERENCES note(id) ON DELETE CASCADE,
+    text TEXT NOT NULL DEFAULT '',
+    days INTEGER NOT NULL DEFAULT 0,
+    due_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX reminder_note ON reminder(note_id);
+CREATE INDEX reminder_due ON reminder(due_at);
 )sql";
 
         const std::string COLUMNS = "n.id, n.uuid, n.tree_id, n.parent_id, n.position, n.title, n.expanded, n.favorite_at, n.deleted_at, n.created_at, n.updated_at, "
@@ -342,6 +375,8 @@ CREATE INDEX note_version_note ON note_version(note_id, id);
             database_.execute(SCHEMA_2);
         if (found < 3)
             database_.execute(SCHEMA_3);
+        if (found < 4)
+            database_.execute(SCHEMA_4);
         database_.execute("PRAGMA user_version = " + std::to_string(SCHEMA_VERSION));
         checkFormat();
         transaction.commit();
@@ -792,6 +827,8 @@ CREATE INDEX note_version_note ON note_version(note_id, id);
         const int index = position == AT_END ? static_cast<int>(siblings.size()) : std::clamp(position, 0, static_cast<int>(siblings.size()));
         siblings.insert(siblings.begin() + index, id);
         database_.run("UPDATE note SET tree_id = ?, parent_id = ? WHERE id = ?", treeId, parentId, id);
+        if (moved.treeId != treeId)
+            database_.run(SUBTREE + "UPDATE task SET tree_id = ?2 WHERE note_id IN (SELECT id FROM sub)", id, treeId);
         if (moved.treeId != treeId)
             database_.run("WITH RECURSIVE sub(id) AS (SELECT id FROM note WHERE parent_id = ?1 UNION ALL SELECT n.id FROM note n JOIN sub ON n.parent_id = sub.id) "
                           "UPDATE note SET tree_id = ?2 WHERE id IN (SELECT id FROM sub)",

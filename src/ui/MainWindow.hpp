@@ -1,5 +1,8 @@
 #pragma once
 
+#include <set>
+
+#include "ui/TaskViews.hpp"
 #include "ui/Breadcrumbs.hpp"
 #include "ui/NotePage.hpp"
 #include "ui/NoteTree.hpp"
@@ -27,6 +30,8 @@ namespace treemd::ui
             std::function<void(const Settings&)> saveSettings;
             /// Pictures and files in the clipboard; nothing if it is empty.
             std::function<Pasted()> clipboard;
+            /// The sound for overdue tasks and reminders.
+            std::function<void()> playSound;
             Settings settings;
             /// ai::start() if it is empty; the tests put something in its place.
             std::function<std::unique_ptr<ai::Job>(const ai::Request&, std::function<void(const std::string&)>, std::function<void(const ai::Result&)>)> startAi;
@@ -63,6 +68,10 @@ namespace treemd::ui
         [[nodiscard]] std::optional<Id> chooseNote(const std::string& prompt) override;
         void renameNote(Id noteId, const std::string& title) override;
         void pageChanged() override;
+        void tasksChanged() override;
+        /// Shows the reminders whose time has come and how many tasks are overdue, with a sound if there are new ones.
+        /// Called regularly.
+        void checkDue();
         [[nodiscard]] Pasted clipboard() override { return environment_.clipboard ? environment_.clipboard() : Pasted{}; }
         [[nodiscard]] std::unique_ptr<ai::Job> startAi(const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) override;
         void command(Command command, Id id = 0) override;
@@ -94,6 +103,7 @@ namespace treemd::ui
         void updateStatus();
         void saveSession();
         void create(Id reference, bool child);
+        void showTasks();
         /// Shows a note that has just been made and puts the caret into its text.
         void showCreated(Id noteId, std::optional<std::size_t> caret);
         /// Makes the letters of the source and the preview larger or smaller; 0 gives them their usual size.
@@ -125,6 +135,13 @@ namespace treemd::ui
         util::ScopedSubscription tabSelection_;
         std::vector<util::ScopedSubscription> keys_;
         util::ScopedSubscription windows_;
+        std::shared_ptr<TasksPanel> tasks_;
+        std::shared_ptr<Tab> tasksTab_;
+        std::shared_ptr<Button> overdueBadge_, todayBadge_;
+        std::shared_ptr<ReminderBar> reminders_;
+        std::set<std::string> announced_; ///< the overdue tasks and the reminders that have been heard
+        std::string day_;                 ///< when the tasks were shown
+        animation::PauseTransition dueTimer_{util::Duration::seconds(20)};
         animation::PauseTransition messageTimer_{util::Duration::seconds(6)};
     };
 }

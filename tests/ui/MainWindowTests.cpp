@@ -1,5 +1,7 @@
 #include "WindowFixture.hpp"
 
+#include <CNAUI/scene/control/ComboBox.hpp>
+#include <CNAUI/scene/control/DatePicker.hpp>
 #include <CNAUI/scene/control/Spinner.hpp>
 #include <CNAUI/scene/control/skin/TextAreaSkin.hpp>
 
@@ -1226,4 +1228,123 @@ TEST_F(WindowTest, HeadingsLeadToTheirPlaces)
         frames(1);
     EXPECT_NE(find(details, "New"), nullptr) << "the list follows the text";
     EXPECT_EQ(find(details, "Part 4"), nullptr);
+}
+
+TEST_F(WindowTest, TasksAreWrittenAndTickedOff)
+{
+    const Id note = add("Garden");
+    show(note);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        type("Water the plants");
+        lookup<DatePicker>(pane, ".date-picker")->getEditor()->setText("2020-01-01");
+        const auto repeat = lookup<ComboBox<std::string>>(pane, ".combo-box");
+        repeat->getSelectionModel()->select(1); // 30 days
+        clickText(pane, "ASAP: as soon as possible");
+        clickText(pane, "Create");
+    });
+    press(page(), "+ Task");
+    frames(4);
+    Tasks tasks(store());
+    ASSERT_EQ(tasks.all(true).size(), 1u);
+    const Task made = tasks.all(true)[0];
+    EXPECT_EQ(made.title, "Water the plants");
+    EXPECT_EQ(made.deadline, "2020-01-01");
+    EXPECT_EQ(made.repeatDays, 30);
+    EXPECT_TRUE(made.asap);
+    EXPECT_EQ(made.noteId, note);
+    EXPECT_TRUE(shows("1 task overdue"));
+    EXPECT_EQ(sounds, 1);
+    window->checkDue();
+    EXPECT_EQ(sounds, 1) << "it is heard once";
+    EXPECT_NE(find(page(), "Water the plants"), nullptr) << "at its note";
+
+    key(KeyCode::F9);
+    const auto panel = lookup<Region>(window->root(), ".tasks-panel");
+    ASSERT_NE(find(panel, "Water the plants"), nullptr);
+    EXPECT_NE(find(panel, "Overdue (1)"), nullptr);
+    click(*lookup<CheckBox>(panel, ".check-box"));
+    frames(4);
+    EXPECT_GE(tasks.all(true)[0].deadline, today()) << "it comes again";
+    EXPECT_FALSE(shows("1 task overdue"));
+    EXPECT_NE(find(panel, "Water the plants"), nullptr);
+}
+
+TEST_F(WindowTest, ATaskNeedsNoNoteAndARightDate)
+{
+    show(add("A"));
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_TRUE(find(pane, "Create")->isDisabled()) << "without a title";
+        type("Think");
+        lookup<DatePicker>(pane, ".date-picker")->getEditor()->setText("someday");
+        clickText(pane, "Create");
+        EXPECT_NE(find(pane, "The deadline is not a date. Choose one from the calendar."), nullptr);
+        lookup<DatePicker>(pane, ".date-picker")->getEditor()->setText("");
+        clickText(pane, "Create");
+    });
+    key(KeyCode::F9, ctrl());
+    frames(4);
+    Tasks tasks(store());
+    ASSERT_EQ(tasks.all(false).size(), 1u);
+    EXPECT_FALSE(tasks.all(false)[0].noteId.has_value());
+    EXPECT_EQ(tasks.all(false)[0].deadline, "");
+    const Id id = tasks.all(false)[0].id;
+    answerWith("Delete");
+    window->command(Host::Command::DeleteTask, id);
+    frames(4);
+    EXPECT_TRUE(tasks.all(true).empty());
+}
+
+TEST_F(WindowTest, RemindersStayUntilTheyAreSettled)
+{
+    const Id a = add("A"), b = add("B");
+    show(a);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        type("look again");
+        clickText(pane, "Remind me");
+    });
+    key(KeyCode::Y, ctrl(true));
+    frames(4);
+    Tasks tasks(store());
+    ASSERT_EQ(tasks.remindersOf(a).size(), 1u);
+    const Reminder made = tasks.remindersOf(a)[0];
+    EXPECT_EQ(made.days, 7);
+    const auto bar = lookup<Region>(window->root(), ".reminder-bar");
+    EXPECT_FALSE(bar->isVisible());
+
+    show(b);
+    tasks.snooze(made.id, nowMillis() - 1); // the week is over
+    window->checkDue();
+    frames(3);
+    ASSERT_TRUE(bar->isVisible());
+    EXPECT_NE(find(bar, "look again"), nullptr);
+    EXPECT_EQ(sounds, 1);
+    restart();
+    const auto again = lookup<Region>(window->root(), ".reminder-bar");
+    EXPECT_TRUE(again->isVisible()) << "also after a new start";
+    clickText(again, "A");
+    frames(3);
+    EXPECT_EQ(page()->noteId(), a);
+
+    clickText(again, "Later");
+    frames(3);
+    clickText(host.layers().back()->getScene()->getRoot(), "In 3 days");
+    frames(4);
+    EXPECT_FALSE(again->isVisible());
+    Tasks later(store());
+    EXPECT_NEAR(static_cast<double>(later.remindersOf(a)[0].dueAt - nowMillis()), 3 * 86'400'000.0, 60'000);
+    later.snooze(made.id, nowMillis() - 1);
+    window->checkDue();
+    frames(3);
+    clickText(again, "Done");
+    frames(4);
+    EXPECT_FALSE(again->isVisible());
+    EXPECT_TRUE(later.remindersOf(a).empty());
+
+    settings.sound = false;
+    restart();
+    const int before = sounds;
+    Tasks last(store());
+    last.snooze(last.remind(a, 1, "", nowMillis()), 1);
+    window->checkDue();
+    EXPECT_EQ(sounds, before) << "silent if the user wants";
 }

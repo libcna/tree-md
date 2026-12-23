@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Markdown.hpp"
+#include "core/Tasks.hpp"
 #include "ui/Ui.hpp"
 
 namespace treemd::ui::dialogs
@@ -59,6 +60,15 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<TemplateChoice> chooseTemplate(Host& host);
     /// Asks for one of the headings of a note; its number.
     [[nodiscard]] std::optional<std::size_t> chooseHeading(Host& host, const std::vector<md::Heading>& headings);
+    /// Lets the user write a task. What is to be saved, or nothing.
+    [[nodiscard]] std::optional<Task> editTask(Host& host, const Task& task);
+    struct ReminderChoice
+    {
+        int days = 0;
+        std::string text;
+    };
+    [[nodiscard]] std::optional<ReminderChoice> askReminder(Host& host, const std::string& noteTitle);
+    [[nodiscard]] std::optional<int> askDays(Host& host, const std::string& question, int initial);
     /// @p page is the name of the page that is shown first.
     void showSettings(Host& host, const std::string& page = {});
     /// Asks what is to be done with a text.

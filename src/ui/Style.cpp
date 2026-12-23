@@ -75,6 +75,8 @@ namespace treemd::ui
     -tm-head: #2d323a;
     -tm-target: #2f4a68;
 }
+.check-box > .box { -fx-background-color: #7b8492, -fx-control-inner-background; -fx-background-insets: 0, 1; -fx-background-radius: 3, 2; }
+.check-box:selected > .box { -fx-background-color: #7b8492, #e6e9ee; }
 )css";
         constexpr const char* CSS = R"css(
 .tool-button { -fx-background-color: transparent; -fx-background-insets: 0; -fx-background-radius: 3; -fx-border-color: transparent; -fx-padding: 3 7 3 7; }
@@ -138,6 +140,19 @@ namespace treemd::ui
 .md-cell { -fx-padding: 4 9 4 9; -fx-border-color: -tm-line; -fx-border-width: 0 1 1 0; }
 .md-cell-header { -fx-background-color: -tm-head; }
 .md-table { -fx-border-color: -tm-line; -fx-border-width: 1 0 0 1; }
+.link-button { -fx-background-color: transparent; -fx-padding: 0 2 0 2; -fx-text-fill: -tm-link; -fx-cursor: hand; -fx-alignment: center-left; }
+.link-button:hover { -fx-underline: true; }
+.task-title { -fx-background-color: transparent; -fx-padding: 0; -fx-cursor: hand; -fx-alignment: center-left; -fx-text-fill: -fx-text-background-color; }
+.task-title:hover { -fx-underline: true; }
+.task-done { -fx-text-fill: -tm-dim; }
+.task-row { -fx-padding: 3 0 3 0; }
+.overdue { -fx-text-fill: -tm-error; -fx-font-weight: bold; }
+.due-today { -fx-text-fill: -tm-lock; -fx-font-weight: bold; }
+.asap { -fx-text-fill: white; -fx-background-color: #c2410c; -fx-background-radius: 3; -fx-padding: 0 4 0 4; -fx-font-size: 10px; -fx-font-weight: bold; }
+.path-line { -fx-background-color: -tm-bar; -fx-padding: 0 8 0 0; }
+.overdue-badge { -fx-text-fill: white; -fx-background-color: #c62828; -fx-background-radius: 9; -fx-background-insets: 0; -fx-padding: 2 10 2 10; -fx-font-weight: bold; -fx-cursor: hand; }
+.today-badge { -fx-text-fill: white; -fx-background-color: #a16207; -fx-background-radius: 9; -fx-background-insets: 0; -fx-padding: 2 10 2 10; -fx-cursor: hand; }
+.reminder-bar { -fx-background-color: -tm-find-line, -tm-find; -fx-background-insets: 0, 0 0 1 0; -fx-padding: 5 10 6 10; }
 .contents-scroll { -fx-background-color: transparent; -fx-background: -tm-side; -fx-padding: 0; -fx-background-insets: 0; }
 .text-input { -fx-prompt-text-fill: -tm-dim; }
 .error-text { -fx-text-fill: -tm-error; }
