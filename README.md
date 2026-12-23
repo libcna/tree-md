@@ -1,0 +1,66 @@
+# tree-md
+
+A desktop editor for markdown notes that are kept in trees. Written in C++23 with
+[CNAUI](https://github.com/libcna/cna-ui), an implementation of the JavaFX API in C++; the notes are in a SQLite database.
+
+- **Trees.** A vault has any number of named trees. A note belongs to one tree and has a parent note in the same tree, or none.
+  Notes are moved by dragging, with the buttons below the tree or with `Alt` and the arrow keys, also to another tree.
+- **Tabs** with a history each. The open notes are there again at the next start.
+- **The path** of the note stands at the top; every part of it can be clicked.
+- **Editing** with a tool bar, a menu and keys; source, source with preview, or preview. Notes are saved by themselves.
+- **Links** between notes, with a list of the notes that link to the one you read.
+- **Search** in all titles and texts while you type (SQLite FTS5), without regard to case and accents.
+- **Tags, properties** (pairs of a key and a value), **favourites, attachments**, and a trash.
+
+`F1` shows all keys.
+
+## Links
+
+| Written | Leads to |
+|---|---|
+| `[[std::vector]]` | the note of this title; if there are several, tree-md asks which one; if there is none, it offers to create it |
+| `[[std::vector\|the class]]` | the same, shown with another text |
+| `[[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11]]` | the note with this identifier, shown with its title |
+| `[[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11\|vector]]` | the same, shown with this text |
+| `![[picture.png]]` | an attachment of the note; pictures are shown in place |
+
+*Copy link* and *Link to a note* write the title if only one note has it, else the identifier. When a note gets another title,
+the links to its old title are changed in all notes, unless several notes had that title.
+
+## The vault
+
+```
+<vault>/tree-md.sqlite3                       the notes
+<vault>/attachments/<identifier of a note>/   its attachments, as ordinary files
+```
+
+The first start makes a vault in `~/.local/share/tree-md/vault`. *File, Open another vault* or `tree-md <directory>` opens
+another one. To make a backup, close tree-md and copy the directory. The window and the last vault are remembered in
+`~/.config/tree-md/config`.
+
+## Search
+
+Words are found by their beginning and all of them must occur. `"several words"` in quotes must follow each other, and
+`tag:name` keeps only the notes with that tag.
+
+## Building
+
+Needed: CMake 3.25, Ninja, GCC 14, SQLite 3 with FTS5 (`libsqlite3-dev`), ccache for the preset, and
+[cna-ui](https://github.com/libcna/cna-ui) with what it needs (see its README) in the directory next to this one.
+
+```sh
+cmake --preset default
+cmake --build --preset default
+ctest --preset default
+./build/tree-md
+```
+
+`-DTREEMD_BUILD_APP=OFF` builds only the core library and its tests, without CNAUI. `tools/run_in_window.sh` plays input to the
+program in a private X server and takes pictures.
+
+## The code
+
+- `src/core` has no user interface: `Store` (the database), `Vault` (the directory with attachments), `WikiLink`, `Markdown` (a
+  text as a tree of blocks), `MarkdownEdit` (what the tool bar does to a text).
+- `src/ui` is the window. `Host` in `Ui.hpp` is what its parts ask of `MainWindow`.
+- `third_party/md4c` is [md4c](https://github.com/mity/md4c) 0.5.2 by Martin Mitáš, under the MIT license.

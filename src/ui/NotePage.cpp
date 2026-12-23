@@ -209,38 +209,26 @@ namespace treemd::ui
 
     NodePtr NotePage::buildMarkdownBar()
     {
-        const auto inlineButton = [this](const std::string& text, const std::string& tip, const char* marker) {
-            return toolButton(text, tip, [this, marker] { modify([marker](const std::string& t, int s, int e) { return edit::toggleInline(t, s, e, marker); }); });
-        };
-        const auto lineButton = [this](const std::string& text, const std::string& tip, edit::LineKind kind) {
-            return toolButton(text, tip, [this, kind] { modify([kind](const std::string& t, int s, int e) { return edit::toggleLines(t, s, e, kind); }); });
-        };
-        const auto headingButton = [this](int level) {
-            return toolButton("H" + std::to_string(level), "Heading of level " + std::to_string(level),
-                              [this, level] { modify([level](const std::string& t, int s, int e) { return edit::toggleHeading(t, s, e, level); }); });
-        };
+        const auto button = [this](const std::string& text, const std::string& tip, Format which) { return toolButton(text, tip, [this, which] { format(which); }); };
         const auto separator = [] { return std::make_shared<Separator>(geometry::Orientation::VERTICAL); };
 
-        auto bold = inlineButton("B", "Bold (Ctrl+B)", "**");
+        auto bold = button("B", "Bold (Ctrl+B)", Format::Bold);
         bold->setStyle("-fx-font-weight: bold;");
-        auto italic = inlineButton("I", "Italic (Ctrl+I)", "*");
+        auto italic = button("I", "Italic (Ctrl+I)", Format::Italic);
         italic->setStyle("-fx-font-style: italic;");
-        auto strike = inlineButton("S", "Strikethrough", "~~");
-        auto code = inlineButton("<>", "Code (Ctrl+`)", "`");
 
         auto bar = std::make_shared<HBox>();
         bar->getStyleClass().add("markdown-bar");
         bar->setAlignment(Pos::CENTER_LEFT);
-        bar->getChildren().addAll(
-            std::vector<NodePtr>{bold, italic, strike, code, separator(), headingButton(1), headingButton(2), headingButton(3), separator(),
-                                 lineButton("• List", "Bullet list", edit::LineKind::Bullet), lineButton("1. List", "Numbered list", edit::LineKind::Numbered),
-                                 lineButton("☑ Task", "Task list", edit::LineKind::Task), lineButton("❝ Quote", "Quotation", edit::LineKind::Quote), separator(),
-                                 toolButton("Link", "Link to an address (Ctrl+K)", [this] { modify(edit::insertLink); }),
-                                 toolButton("[[Note]]", "Link to another note (Ctrl+L)", [this] { insertNoteLink(); }),
-                                 toolButton("Attach", "Attach files to this note", [this] { chooseAttachments(); }), separator(),
-                                 toolButton("{ } Code", "Code block", [this] { modify(edit::insertCodeBlock); }),
-                                 toolButton("Table", "Table", [this] { modify(edit::insertTable); }),
-                                 toolButton("— Rule", "Horizontal line", [this] { modify(edit::insertRule); })});
+        bar->getChildren().addAll(std::vector<NodePtr>{
+            bold, italic, button("S", "Strikethrough (Ctrl+Shift+S)", Format::Strikethrough), button("<>", "Code (Ctrl+M)", Format::Code), separator(),
+            button("H1", "Heading 1 (Ctrl+1; Ctrl+H goes through the levels)", Format::Heading1), button("H2", "Heading 2 (Ctrl+2)", Format::Heading2),
+            button("H3", "Heading 3 (Ctrl+3)", Format::Heading3), separator(), button("• List", "Bullet list (Ctrl+U)", Format::BulletList),
+            button("1. List", "Numbered list (Ctrl+O)", Format::NumberedList), button("☑ Task", "Task list (Ctrl+T)", Format::TaskList),
+            button("❝ Quote", "Quotation (Ctrl+Shift+Q)", Format::Quote), separator(), button("Link", "Link to an address (Ctrl+K)", Format::Link),
+            button("[[Note]]", "Link to another note (Ctrl+L)", Format::NoteLink), button("Attach", "Attach files to this note (Ctrl+Shift+I)", Format::Attachment), separator(),
+            button("{ } Code", "Code block (Ctrl+Shift+M)", Format::CodeBlock), button("Table", "Table (Ctrl+Shift+T)", Format::Table),
+            button("— Rule", "Horizontal line (Ctrl+Shift+R)", Format::Rule)});
         return bar;
     }
 
@@ -471,21 +459,53 @@ namespace treemd::ui
             modify([shift](const std::string& t, int s, int e) { return edit::indent(t, s, e, shift); });
             return true;
         }
+        // The other keys are those of the menu Format.
         if (!shortcut || alt)
             return false;
-        if (code == KeyCode::B)
-            modify([](const std::string& t, int s, int e) { return edit::toggleInline(t, s, e, "**"); });
-        else if (code == KeyCode::I)
-            modify([](const std::string& t, int s, int e) { return edit::toggleInline(t, s, e, "*"); });
-        else if (code == KeyCode::BACK_QUOTE)
-            modify([](const std::string& t, int s, int e) { return edit::toggleInline(t, s, e, "`"); });
-        else if (code == KeyCode::K)
-            modify(edit::insertLink);
-        else if (code == KeyCode::L)
-            insertNoteLink();
+        if (code == KeyCode::BACK_QUOTE)
+            format(Format::Code);
+        else if (code == KeyCode::Y)
+            editor_->redo(); // the text area itself knows Ctrl+Shift+Z only
         else
             return false;
         return true;
+    }
+
+    void NotePage::format(Format which)
+    {
+        const auto inlined = [this](const char* marker) { modify([marker](const std::string& t, int s, int e) { return edit::toggleInline(t, s, e, marker); }); };
+        const auto lines = [this](edit::LineKind kind) { modify([kind](const std::string& t, int s, int e) { return edit::toggleLines(t, s, e, kind); }); };
+        const auto heading = [this](int level) { modify([level](const std::string& t, int s, int e) { return edit::toggleHeading(t, s, e, level); }); };
+        switch (which)
+        {
+        case Format::Bold: inlined("**"); break;
+        case Format::Italic: inlined("*"); break;
+        case Format::Strikethrough: inlined("~~"); break;
+        case Format::Code: inlined("`"); break;
+        case Format::Heading1:
+        case Format::Heading2:
+        case Format::Heading3:
+        case Format::Heading4:
+        case Format::Heading5:
+        case Format::Heading6: heading(static_cast<int>(which) - static_cast<int>(Format::Heading1) + 1); break;
+        case Format::NoHeading: heading(0); break;
+        case Format::NextHeading:
+        {
+            const int level = edit::headingLevel(editor_->getText(), editor_->getSelection().getStart());
+            heading(level >= 3 ? 0 : level + 1);
+            break;
+        }
+        case Format::BulletList: lines(edit::LineKind::Bullet); break;
+        case Format::NumberedList: lines(edit::LineKind::Numbered); break;
+        case Format::TaskList: lines(edit::LineKind::Task); break;
+        case Format::Quote: lines(edit::LineKind::Quote); break;
+        case Format::Link: modify(edit::insertLink); break;
+        case Format::NoteLink: insertNoteLink(); break;
+        case Format::Attachment: chooseAttachments(); break;
+        case Format::CodeBlock: modify(edit::insertCodeBlock); break;
+        case Format::Table: modify(edit::insertTable); break;
+        case Format::Rule: modify(edit::insertRule); break;
+        }
     }
 
     void NotePage::commitTitle()

@@ -62,6 +62,8 @@ TEST(MarkdownEdit, BoldWrapsAndUnwraps)
     EXPECT_EQ(run("a { word }b", inlineMarker("**")), "a  **[word]** b") << "blanks stay outside";
     EXPECT_EQ(run("a | b", inlineMarker("**")), "a **|** b");
     EXPECT_EQ(run("a **|** b", inlineMarker("**")), "a | b");
+    EXPECT_EQ(run("{- [ ] item}", inlineMarker("**")), "- [ ] **[item]**") << "the marker of a list stays outside too";
+    EXPECT_EQ(run("{# Title}", inlineMarker("*")), "# *[Title]*");
     EXPECT_EQ(run("{žluťoučký}", inlineMarker("~~")), "~~[žluťoučký]~~");
 }
 
@@ -101,6 +103,8 @@ TEST(MarkdownEdit, Headings)
     EXPECT_EQ(run("#| Title", heading(1)), "|Title") << "a caret inside of the marker goes to the text";
     EXPECT_EQ(run("### Ti|tle", heading(0)), "Ti|tle");
     EXPECT_EQ(run("- it|em", heading(1)), "- # it|em");
+    EXPECT_EQ(headingLevel("text\n## Two\nend", 8), 2);
+    EXPECT_EQ(headingLevel("text\n## Two\nend", 2), 0);
 }
 
 TEST(MarkdownEdit, LinksAndBlocks)

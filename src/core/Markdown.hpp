@@ -7,7 +7,7 @@
 
 /// A markdown text as a tree of blocks and spans, for showing it. The dialect is CommonMark with the additions of
 /// GitHub (tables, task lists, strikethrough, plain addresses as links) and links between notes in double brackets.
-/// Raw HTML is not understood; it stays text.
+/// Of HTML the common tags are understood: tables, lists, headings, styles, links, pictures. Other tags stay text.
 namespace treemd::md
 {
     enum class SpanKind

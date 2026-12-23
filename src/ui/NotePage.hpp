@@ -21,6 +21,33 @@ namespace treemd::ui
             Preview ///< the preview alone
         };
 
+        /// What the tool bar and the menu Format do to the text.
+        enum class Format
+        {
+            Bold,
+            Italic,
+            Strikethrough,
+            Code,
+            Heading1,
+            Heading2,
+            Heading3,
+            Heading4,
+            Heading5,
+            Heading6,
+            NoHeading,
+            NextHeading, ///< none, level 1, 2, 3, and none again
+            BulletList,
+            NumberedList,
+            TaskList,
+            Quote,
+            Link,
+            NoteLink,
+            Attachment,
+            CodeBlock,
+            Table,
+            Rule
+        };
+
         NotePage(Host& host, Id noteId);
         ~NotePage() override;
 
@@ -41,6 +68,7 @@ namespace treemd::ui
         void setDetailsShown(bool shown);
         [[nodiscard]] bool isDetailsShown() const { return detailsShown_; }
 
+        void format(Format format);
         void focusEditor();
         void focusTitle();
         void showFind();

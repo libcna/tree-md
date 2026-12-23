@@ -264,22 +264,25 @@ namespace treemd::ui::dialogs
     void showHelp(Host& host)
     {
         static constexpr const char* keys[][2] = {
-            {"Ctrl+N", "New note behind the selected one"},
-            {"Ctrl+Shift+N", "New note below the selected one"},
+            {"Ctrl+N, Ctrl+Shift+N", "New note behind the selected one, below it"},
             {"Ctrl+P", "Open a note by its title"},
-            {"Ctrl+Shift+F", "Search all notes"},
-            {"Ctrl+F", "Find in the note"},
-            {"Ctrl+E", "Source, split, preview"},
-            {"Ctrl+S", "Save now (notes are saved by themselves too)"},
+            {"Ctrl+Shift+F, Ctrl+F", "Search all notes, find in the note"},
             {"Ctrl+W", "Close the tab"},
-            {"Ctrl+Tab, Ctrl+Shift+Tab", "Next tab, previous tab"},
-            {"Ctrl+B, Ctrl+I, Ctrl+`", "Bold, italic, code"},
-            {"Ctrl+K, Ctrl+L", "Link to an address, link to a note"},
-            {"Ctrl+D", "Favourite"},
-            {"F2, Delete", "In the tree: rename, move to the trash"},
-            {"Alt+Up, Alt+Down", "Move the note among its siblings"},
-            {"Alt+Left, Alt+Right", "In the tree: change the level of the note; elsewhere: back and forward"},
+            {"Ctrl+Tab, Ctrl+Shift+Tab, Alt+1 to 9", "Next tab, previous tab, a tab by its number"},
             {"Ctrl+click, middle click", "Open in a new tab"},
+            {"Alt+Left, Alt+Right", "Back and forward; in the tree: change the level of the note"},
+            {"Alt+Up, Alt+Down", "Move the note among its siblings"},
+            {"F2, F7, Delete", "Rename, move elsewhere, move to the trash (in the tree)"},
+            {"Ctrl+D, Ctrl+Shift+L", "Favourite, copy a link to the note"},
+            {"Ctrl+E, F4, F6", "Source, split, preview; details; tree or text"},
+            {"Ctrl+S", "Save now (notes are saved by themselves too)"},
+            {"Ctrl+Z, Ctrl+Y", "Undo, redo"},
+            {"Ctrl+B, Ctrl+I, Ctrl+Shift+S, Ctrl+M", "Bold, italic, strikethrough, code"},
+            {"Ctrl+H, Ctrl+1 to 6, Ctrl+0", "Next level of heading, heading of a level, none"},
+            {"Ctrl+U, Ctrl+O, Ctrl+T, Ctrl+Shift+Q", "Bullets, numbers, tasks, quotation"},
+            {"Ctrl+K, Ctrl+L, Ctrl+Shift+I", "Link to an address, to a note; attachment"},
+            {"Ctrl+Shift+M, Ctrl+Shift+T, Ctrl+Shift+R", "Code block, table, horizontal line"},
+            {"Tab, Shift+Tab", "Move the lines right or left"},
         };
         Dialog<ButtonType> dialog;
         dialog.initOwner(&host.stage());

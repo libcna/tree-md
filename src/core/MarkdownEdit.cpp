@@ -228,6 +228,14 @@ namespace treemd::edit
             ++start;
         while (end > start && (text[static_cast<std::size_t>(end - 1)] == ' ' || text[static_cast<std::size_t>(end - 1)] == '\n'))
             --end;
+        // So does the marker of a list, a quotation or a heading: "**- item**" is no item any more.
+        if (start < end)
+        {
+            const int line = lineStart(text, start);
+            const int content = line + parseMarker(text.substr(static_cast<std::size_t>(line), static_cast<std::size_t>(lineEnd(text, line) - line))).contentStart();
+            if (start < content && content <= end)
+                start = content;
+        }
         const std::string_view selected = text.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(end - start));
 
         // The markers are right outside of the selection (or around the caret): take them away.
@@ -332,6 +340,12 @@ namespace treemd::edit
             lines.push_back(std::move(result));
         }
         return replaceLines(old, lines, start, end, oldContent, newContent);
+    }
+
+    int headingLevel(std::string_view text, int at)
+    {
+        const int start = lineStart(text, at);
+        return parseMarker(text.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(lineEnd(text, at) - start))).heading;
     }
 
     Change insertLink(std::string_view text, int start, int end)

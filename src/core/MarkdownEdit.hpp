@@ -39,6 +39,9 @@ namespace treemd::edit
     /// that level; level 0 always takes the heading away.
     [[nodiscard]] Change toggleHeading(std::string_view text, int start, int end, int level);
 
+    /// The level of the heading in the line at @p at; 0 if it is none.
+    [[nodiscard]] int headingLevel(std::string_view text, int at);
+
     /// "[selection](url)" with the address selected; a selected address becomes the address of a link without text.
     [[nodiscard]] Change insertLink(std::string_view text, int start, int end);
     /// A fenced code block around the selection.

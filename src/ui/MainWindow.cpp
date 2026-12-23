@@ -40,6 +40,13 @@ namespace treemd::ui
             }
         }
 
+        /// The number on a key, or 0.
+        int digit(const KeyCode& code)
+        {
+            const std::string name(code.getName());
+            return !name.empty() && name.back() >= '0' && name.back() <= '9' ? name.back() - '0' : 0;
+        }
+
         NotePage::Mode modeOf(int number) { return number == 0 ? NotePage::Mode::Edit : number == 2 ? NotePage::Mode::Preview : NotePage::Mode::Split; }
     }
 
@@ -136,14 +143,9 @@ namespace treemd::ui
                                                 if (const auto id = chooseNote("Open a note"))
                                                     openNote(*id, false);
                                             }),
-                                       separator(), item("Rename", "", run(Command::Rename)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "", run(Command::CopyLink)),
-                                       item("Attach files…", "",
-                                            [this] {
-                                                if (const auto open = current())
-                                                    open->page->chooseAttachments();
-                                            }),
+                                       separator(), item("Rename", "F2", run(Command::Rename)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "Shortcut+Shift+L", run(Command::CopyLink)),
                                        separator(), item("Move up", "", run(Command::MoveUp)), item("Move down", "", run(Command::MoveDown)), item("Move one level up", "", run(Command::Outdent)),
-                                       item("Move below the note before", "", run(Command::Indent)), item("Move to…", "", run(Command::MoveTo)), separator(), item("Delete", "", run(Command::Trash))});
+                                       item("Move below the note before", "", run(Command::Indent)), item("Move to…", "F7", run(Command::MoveTo)), separator(), item("Delete", "", run(Command::Trash))});
         auto search = menu("_Search", {item("Find in the note", "Shortcut+F",
                                             [this] {
                                                 if (const auto open = current())
@@ -153,7 +155,34 @@ namespace treemd::ui
                                            side_->getSelectionModel()->select(searchTab_);
                                            later(*root_, [this] { search_->focusField(); });
                                        })});
-        auto view = menu("_View", {item("Source, split, preview", "Shortcut+E", [this] { cycleMode(); }), item("Details of the note", "",
+        using Format = NotePage::Format;
+        const auto format = [this](const std::string& text, const char* keys, Format which) {
+            return item(text, keys, [this, which] {
+                if (const auto open = current())
+                    open->page->format(which);
+            });
+        };
+        auto headings = menu("Heading", {format("Next level", "Shortcut+H", Format::NextHeading), separator(), format("Heading 1", "Shortcut+1", Format::Heading1), format("Heading 2", "Shortcut+2", Format::Heading2),
+                                         format("Heading 3", "Shortcut+3", Format::Heading3), format("Heading 4", "Shortcut+4", Format::Heading4), format("Heading 5", "Shortcut+5", Format::Heading5),
+                                         format("Heading 6", "Shortcut+6", Format::Heading6), format("No heading", "Shortcut+0", Format::NoHeading)});
+        auto formats = menu("F_ormat", {format("Bold", "Shortcut+B", Format::Bold), format("Italic", "Shortcut+I", Format::Italic), format("Strikethrough", "Shortcut+Shift+S", Format::Strikethrough),
+                                        format("Code", "Shortcut+M", Format::Code), headings, separator(), format("Bullet list", "Shortcut+U", Format::BulletList),
+                                        format("Numbered list", "Shortcut+O", Format::NumberedList), format("Task list", "Shortcut+T", Format::TaskList), format("Quotation", "Shortcut+Shift+Q", Format::Quote), separator(),
+                                        format("Link to an address", "Shortcut+K", Format::Link), format("Link to a note…", "Shortcut+L", Format::NoteLink), format("Attachment…", "Shortcut+Shift+I", Format::Attachment),
+                                        separator(), format("Code block", "Shortcut+Shift+M", Format::CodeBlock), format("Table", "Shortcut+Shift+T", Format::Table), format("Horizontal line", "Shortcut+Shift+R", Format::Rule)});
+        auto view = menu("_View", {item("Source, split, preview", "Shortcut+E", [this] { cycleMode(); }),
+                                   item("Tree or text", "F6",
+                                        [this] {
+                                            const auto open = current();
+                                            if (!tree_->isFocusWithin() || !open)
+                                            {
+                                                side_->getSelectionModel()->select(0);
+                                                tree_->focusTree();
+                                            }
+                                            else
+                                                open->page->focusEditor();
+                                        }),
+                                   item("Details of the note", "F4",
                                                                                                               [this] {
                                                                                                                   if (const auto open = current())
                                                                                                                   {
@@ -163,7 +192,7 @@ namespace treemd::ui
                                                                                                               }),
                                    item("Full screen", "F11", [this] { stage_.setFullScreen(!stage_.isFullScreen()); })});
         auto help = menu("_Help", {item("Keys", "F1", [this] { dialogs::showHelp(*this); })});
-        return std::make_shared<MenuBar>(file, noteMenu, search, view, help);
+        return std::make_shared<MenuBar>(file, noteMenu, formats, search, view, help);
     }
 
     void MainWindow::installKeys(scene::Scene& scene)
@@ -185,6 +214,11 @@ namespace treemd::ui
                         command(left ? Command::Outdent : Command::Indent);
                     else
                         go(left ? -1 : 1);
+                }
+                else if (code.isDigitKey() && digit(code) >= 1)
+                {
+                    if (digit(code) <= tabs_->getTabs().size())
+                        tabs_->getSelectionModel()->select(digit(code) - 1);
                 }
                 else
                     return;
@@ -672,6 +706,9 @@ namespace treemd::ui
         const auto note = id != 0 ? store.info(id) : std::nullopt;
         if (!note || note->deleted)
             return;
+        const bool moves = which == Command::MoveUp || which == Command::MoveDown || which == Command::Indent || which == Command::Outdent;
+        if (moves && note->treeId != tree_->treeId())
+            return; // the tree at the left shows another tree, so nobody would see what moves
         switch (which)
         {
         case Command::OpenInNewTab: openNote(id, true); return;

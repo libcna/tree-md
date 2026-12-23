@@ -22,7 +22,9 @@ rm -f "$OUT"/shot-*.png
 xvfb-run -a -s "-screen 0 ${SCREEN:-1280x800}x24" bash -c '
 "$PROGRAM" "$OUT/vault" > "$OUT/log" 2>&1 & program=$!
 for i in $(seq 100); do window=$(xdotool search --onlyvisible --name "tree-md" 2>/dev/null | head -1); [ -n "$window" ] && break; sleep 0.1; done
-sleep 1; xdotool windowmove "$window" 0 0; xdotool windowfocus "$window"; sleep 0.4; n=0
+sleep 1.2
+for i in 1 2 3 4 5; do xdotool windowmove "$window" 0 0; sleep 0.2; xdotool getwindowgeometry "$window" | grep -q "Position: 0,0" && break; done
+xdotool windowfocus "$window"; sleep 0.4; n=0
 while IFS= read -r line; do
     case "$line" in
         ""|"#"*) ;;

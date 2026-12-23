@@ -266,7 +266,9 @@ namespace treemd::ui
         root->setExpanded(true);
         view_->setRoot(root);
         syncing_ = false;
-        select(keep);
+        // Not a note of the tree that was shown before: selecting it would bring that tree back.
+        if (keep && items_.contains(*keep))
+            select(keep);
     }
 
     void NoteTree::select(std::optional<Id> noteId)

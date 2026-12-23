@@ -18,7 +18,7 @@ tree-md keeps **markdown notes in trees**. Every note belongs to one tree and ma
 - The panel at the left shows the notes of the chosen tree. *Trees* are chosen in the box above it.
 - The bar at the top shows the path to the note you are reading; click a part of it to go there.
 - Notes open in tabs. The tabs are still there when you start tree-md the next time.
-- `Ctrl+P` opens a note by its title, `Ctrl+Shift+F` searches all texts.
+- `Ctrl+P` opens a note by its title, `Ctrl+Shift+F` searches all texts, `F1` shows all keys.
 
 ## Writing
 
@@ -49,7 +49,7 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
 
 ## More
 
-- **Attachments**: drop files on a note, or use the paper clip. They are kept in the folder `attachments` of
+- **Attachments**: drop files on a note, or press *Attach*. They are kept in the folder `attachments` of
   the vault, next to the database.
 - **Tags** and **properties** (pairs of a key and a value) are in the panel at the right of a note.
 - The star puts a note among your **favourites**.

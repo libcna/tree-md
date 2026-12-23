@@ -1,8 +1,14 @@
 #include "core/Markdown.hpp"
 
+#include <algorithm>
 #include <cstdlib>
+#include <map>
+#include <optional>
+#include <set>
 
 #include <md4c.h>
+
+#include "core/Util.hpp"
 
 namespace treemd::md
 {
@@ -75,6 +81,12 @@ namespace treemd::md
                 paragraph_ = nullptr;
                 if (type == MD_BLOCK_DOC)
                     return;
+                if (type == MD_BLOCK_HTML)
+                {
+                    inHtml_ = true;
+                    html_.clear();
+                    return;
+                }
                 if (type == MD_BLOCK_THEAD || type == MD_BLOCK_TBODY)
                 {
                     head_ = type == MD_BLOCK_THEAD;
@@ -111,7 +123,6 @@ namespace treemd::md
                     block.kind = BlockKind::CodeBlock;
                     block.info = attribute(static_cast<MD_BLOCK_CODE_DETAIL*>(detail)->lang);
                     break;
-                case MD_BLOCK_HTML: block.kind = BlockKind::CodeBlock; break; // not produced with MD_FLAG_NOHTML
                 case MD_BLOCK_P: block.kind = BlockKind::Paragraph; break;
                 case MD_BLOCK_TABLE:
                     block.kind = BlockKind::Table;
@@ -135,9 +146,7 @@ namespace treemd::md
                     break;
                 default: break;
                 }
-                auto& siblings = blocks_.back()->children;
-                siblings.push_back(std::move(block));
-                blocks_.push_back(&siblings.back());
+                open(std::move(block));
             }
 
             void leaveBlock(MD_BLOCKTYPE type)
@@ -145,6 +154,14 @@ namespace treemd::md
                 paragraph_ = nullptr;
                 if (type == MD_BLOCK_DOC || type == MD_BLOCK_THEAD || type == MD_BLOCK_TBODY)
                     return;
+                if (type == MD_BLOCK_HTML)
+                {
+                    inHtml_ = false;
+                    readHtml();
+                    return;
+                }
+                open_.clear(); // HTML tags that were never closed
+                tags_.clear();
                 Block& block = *blocks_.back();
                 if (block.kind == BlockKind::CodeBlock && !block.text.empty() && block.text.back() == '\n')
                     block.text.pop_back();
@@ -176,19 +193,24 @@ namespace treemd::md
                     break;
                 default: span.kind = SpanKind::Emphasis; break; // spans of extensions that are not switched on
                 }
-                auto& siblings = spans();
-                siblings.push_back(std::move(span));
-                open_.push_back(&siblings.back());
+                open(std::move(span), {});
             }
 
             void leaveSpan()
             {
-                if (!open_.empty())
-                    open_.pop_back();
+                // HTML tags that were opened inside of the span end with it.
+                while (!open_.empty() && !tags_.back().empty())
+                    closeSpan();
+                closeSpan();
             }
 
             void text(MD_TEXTTYPE type, std::string_view value)
             {
+                if (inHtml_)
+                {
+                    html_ += value;
+                    return;
+                }
                 Block& block = *blocks_.back();
                 if (block.kind == BlockKind::CodeBlock)
                 {
@@ -197,6 +219,10 @@ namespace treemd::md
                 }
                 switch (type)
                 {
+                case MD_TEXT_HTML:
+                    if (const auto tag = readTag(value, 0); value.substr(0, 4) != "<!--" && (!tag || !inlineTag(*tag)))
+                        append(value);
+                    break;
                 case MD_TEXT_BR: spans().push_back({SpanKind::LineBreak, {}, {}, {}, false, {}}); break;
                 case MD_TEXT_SOFTBR: spans().push_back({SpanKind::SoftBreak, {}, {}, {}, false, {}}); break;
                 case MD_TEXT_NULLCHAR: append("\uFFFD"); break;
@@ -206,6 +232,381 @@ namespace treemd::md
             }
 
         private:
+            void open(Block block)
+            {
+                auto& siblings = blocks_.back()->children;
+                siblings.push_back(std::move(block));
+                blocks_.push_back(&siblings.back());
+            }
+            /// @p tag is the name of the HTML tag that opens the span; empty for one of markdown.
+            void open(Span span, std::string tag)
+            {
+                auto& siblings = spans();
+                siblings.push_back(std::move(span));
+                open_.push_back(&siblings.back());
+                tags_.push_back(std::move(tag));
+            }
+            void closeSpan()
+            {
+                if (open_.empty())
+                    return;
+                open_.pop_back();
+                tags_.pop_back();
+            }
+
+            // --- HTML: what notes written elsewhere use most, above all tables. Anything else stays text, so that
+            // "vector<int>" is not taken for a tag.
+
+            struct Tag
+            {
+                std::string name; ///< in lower case
+                bool closing = false;
+                std::map<std::string, std::string> attributes;
+                std::size_t end = 0; ///< behind ">"
+
+                [[nodiscard]] std::string attribute(const std::string& key) const
+                {
+                    const auto found = attributes.find(key);
+                    return found != attributes.end() ? found->second : std::string();
+                }
+            };
+
+            /// "&lt;" and the like in a text as the characters they stand for.
+            static std::string decoded(std::string_view text)
+            {
+                std::string out;
+                for (std::size_t at = 0; at < text.size();)
+                {
+                    const auto end = text[at] == '&' ? text.find(';', at) : std::string_view::npos;
+                    if (end != std::string_view::npos && end - at >= 2 && end - at <= 10)
+                    {
+                        out += entity(text.substr(at, end - at + 1));
+                        at = end + 1;
+                    }
+                    else
+                        out += text[at++];
+                }
+                return out;
+            }
+
+            static std::optional<Tag> readTag(std::string_view text, std::size_t at)
+            {
+                const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+                const auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
+                if (at >= text.size() || text[at] != '<')
+                    return std::nullopt;
+                Tag tag;
+                ++at;
+                if (at < text.size() && text[at] == '/')
+                {
+                    tag.closing = true;
+                    ++at;
+                }
+                const std::size_t nameStart = at;
+                while (at < text.size() && (letter(text[at]) || (at > nameStart && text[at] >= '0' && text[at] <= '9')))
+                    ++at;
+                if (at == nameStart)
+                    return std::nullopt;
+                tag.name = foldCase(text.substr(nameStart, at - nameStart));
+                while (at < text.size())
+                {
+                    while (at < text.size() && (blank(text[at]) || text[at] == '/'))
+                        ++at;
+                    if (at < text.size() && text[at] == '>')
+                    {
+                        tag.end = at + 1;
+                        return tag;
+                    }
+                    const std::size_t keyStart = at;
+                    while (at < text.size() && !blank(text[at]) && text[at] != '=' && text[at] != '>' && text[at] != '/')
+                        ++at;
+                    if (at == keyStart)
+                        return std::nullopt;
+                    const std::string key = foldCase(text.substr(keyStart, at - keyStart));
+                    while (at < text.size() && blank(text[at]))
+                        ++at;
+                    std::string value;
+                    if (at < text.size() && text[at] == '=')
+                    {
+                        ++at;
+                        while (at < text.size() && blank(text[at]))
+                            ++at;
+                        if (at < text.size() && (text[at] == '"' || text[at] == '\''))
+                        {
+                            const auto close = text.find(text[at], at + 1);
+                            if (close == std::string_view::npos)
+                                return std::nullopt;
+                            value = decoded(text.substr(at + 1, close - at - 1));
+                            at = close + 1;
+                        }
+                        else
+                        {
+                            const std::size_t valueStart = at;
+                            while (at < text.size() && !blank(text[at]) && text[at] != '>')
+                                ++at;
+                            value = decoded(text.substr(valueStart, at - valueStart));
+                        }
+                    }
+                    tag.attributes.emplace(key, value);
+                }
+                return std::nullopt;
+            }
+
+            /// Does what a tag inside of a text means; false if it is not known.
+            bool inlineTag(const Tag& tag)
+            {
+                static const std::map<std::string, SpanKind> styles{{"b", SpanKind::Strong}, {"strong", SpanKind::Strong}, {"i", SpanKind::Emphasis}, {"em", SpanKind::Emphasis},
+                                                                    {"s", SpanKind::Strikethrough}, {"del", SpanKind::Strikethrough}, {"strike", SpanKind::Strikethrough},
+                                                                    {"code", SpanKind::Code}, {"kbd", SpanKind::Code}, {"tt", SpanKind::Code}, {"a", SpanKind::Link}};
+                static const std::set<std::string> ignored{"span", "u", "ins", "mark", "small", "big", "sub", "sup", "font", "abbr", "cite", "q", "label"};
+                if (tag.name == "br")
+                {
+                    spans().push_back({SpanKind::LineBreak, {}, {}, {}, false, {}});
+                    return true;
+                }
+                if (tag.name == "img" && !tag.closing)
+                {
+                    Span image{SpanKind::Image, {}, tag.attribute("src"), tag.attribute("title"), false, {}};
+                    if (const std::string alt = tag.attribute("alt"); !alt.empty())
+                        image.children.push_back({SpanKind::Text, alt, {}, {}, false, {}});
+                    spans().push_back(std::move(image));
+                    return true;
+                }
+                if (ignored.contains(tag.name))
+                    return true;
+                const auto style = styles.find(tag.name);
+                if (style == styles.end())
+                    return false;
+                if (!tag.closing)
+                    open({style->second, {}, tag.attribute("href"), tag.attribute("title"), false, {}}, tag.name);
+                else if (!tags_.empty() && tags_.back() == tag.name)
+                    closeSpan();
+                return true;
+            }
+
+            void closeBlock()
+            {
+                open_.clear();
+                tags_.clear();
+                paragraph_ = nullptr;
+                Block& block = *blocks_.back();
+                if (!block.spans.empty() && block.spans.back().kind == SpanKind::Text)
+                    while (!block.spans.back().text.empty() && block.spans.back().text.back() == ' ')
+                        block.spans.back().text.pop_back();
+                if (block.kind == BlockKind::Table)
+                    for (const auto& row : block.children)
+                        block.columns = std::max(block.columns, static_cast<unsigned>(row.children.size()));
+                blocks_.pop_back();
+            }
+            /// Whether a block of a kind is open that the HTML has opened itself.
+            [[nodiscard]] bool isOpen(BlockKind kind, std::size_t base) const
+            {
+                return std::any_of(blocks_.begin() + static_cast<std::ptrdiff_t>(base), blocks_.end(), [kind](const Block* block) { return block->kind == kind; });
+            }
+            /// Closes blocks until one of the kind is the innermost, or that one too.
+            void closeTo(BlockKind kind, std::size_t base, bool itToo)
+            {
+                if (!isOpen(kind, base))
+                    return;
+                while (blocks_.back()->kind != kind)
+                    closeBlock();
+                if (itToo)
+                    closeBlock();
+            }
+
+            bool blockTag(const Tag& tag, std::size_t base)
+            {
+                static const std::map<std::string, BlockKind> kinds{
+                    {"p", BlockKind::Paragraph},      {"h1", BlockKind::Heading},     {"h2", BlockKind::Heading},     {"h3", BlockKind::Heading}, {"h4", BlockKind::Heading},
+                    {"h5", BlockKind::Heading},       {"h6", BlockKind::Heading},     {"blockquote", BlockKind::Quote}, {"ul", BlockKind::BulletList}, {"ol", BlockKind::OrderedList},
+                    {"li", BlockKind::ListItem},      {"table", BlockKind::Table},    {"tr", BlockKind::TableRow},    {"td", BlockKind::TableCell}, {"th", BlockKind::TableCell},
+                    {"hr", BlockKind::Rule}};
+                static const std::set<std::string> containers{"div", "center", "section", "article", "header", "footer", "main", "nav", "aside", "figure", "figcaption", "details", "summary",
+                                                              "caption", "colgroup", "col", "tfoot", "dl", "dt", "dd"};
+                if (tag.name == "thead" || tag.name == "tbody")
+                {
+                    head_ = tag.name == "thead" && !tag.closing;
+                    return true;
+                }
+                if (containers.contains(tag.name))
+                {
+                    // They only end the paragraph before them.
+                    if (blocks_.size() > base && blocks_.back()->kind == BlockKind::Paragraph)
+                        closeBlock();
+                    paragraph_ = nullptr;
+                    return true;
+                }
+                const auto found = kinds.find(tag.name);
+                if (found == kinds.end())
+                    return false;
+                const BlockKind kind = found->second;
+                if (tag.closing)
+                {
+                    closeTo(kind, base, true);
+                    if (kind == BlockKind::Table)
+                        head_ = false;
+                    return true;
+                }
+                // Inside of a cell there is only text: other blocks become lines of it.
+                if (isOpen(BlockKind::TableCell, base) && kind != BlockKind::TableRow && kind != BlockKind::TableCell)
+                {
+                    if (!spans().empty())
+                        spans().push_back({SpanKind::LineBreak, {}, {}, {}, false, {}});
+                    return true;
+                }
+                if (blocks_.size() > base && (blocks_.back()->kind == BlockKind::Paragraph || blocks_.back()->kind == BlockKind::Heading))
+                    closeBlock();
+                Block block;
+                block.kind = kind;
+                switch (kind)
+                {
+                case BlockKind::Heading: block.level = tag.name[1] - '0'; break;
+                case BlockKind::OrderedList: block.start = static_cast<unsigned>(std::max(1, std::atoi(tag.attribute("start").c_str()))); break;
+                case BlockKind::ListItem:
+                    // An item without </li> ends where the next one of the same list begins.
+                    if (blocks_.size() > base && blocks_.back()->kind == BlockKind::ListItem)
+                        closeBlock();
+                    if (blocks_.size() == base)
+                        return true;
+                    break;
+                case BlockKind::TableRow:
+                    if (!isOpen(BlockKind::Table, base))
+                        return true;
+                    closeTo(BlockKind::Table, base, false);
+                    block.header = head_;
+                    break;
+                case BlockKind::TableCell:
+                {
+                    if (!isOpen(BlockKind::Table, base))
+                        return true;
+                    if (isOpen(BlockKind::TableRow, base))
+                        closeTo(BlockKind::TableRow, base, false);
+                    else
+                    {
+                        Block row;
+                        row.kind = BlockKind::TableRow;
+                        open(std::move(row));
+                    }
+                    block.header = tag.name == "th";
+                    const std::string align = foldCase(tag.attribute("align") + tag.attribute("style"));
+                    block.align = align.find("right") != std::string::npos ? Align::Right : align.find("center") != std::string::npos ? Align::Center : align.find("left") != std::string::npos ? Align::Left : Align::Default;
+                    break;
+                }
+                default: break;
+                }
+                paragraph_ = nullptr;
+                open(std::move(block));
+                if (kind == BlockKind::Rule)
+                    closeBlock();
+                return true;
+            }
+
+            /// Text between tags: blanks and line breaks count as one blank, and none at the start of a block.
+            void htmlText(std::string_view text)
+            {
+                std::string out;
+                for (const char c : text)
+                {
+                    if (c != ' ' && c != '\t' && c != '\n' && c != '\r')
+                        out += c;
+                    else if (out.empty() || out.back() != ' ')
+                        out += ' ';
+                }
+                const Block& block = *blocks_.back();
+                const bool holdsText = block.kind == BlockKind::Paragraph || block.kind == BlockKind::Heading || block.kind == BlockKind::TableCell;
+                const bool atStart = open_.empty() && (holdsText ? block.spans.empty() : paragraph_ == nullptr);
+                if (atStart && !out.empty() && out.front() == ' ')
+                    out.erase(0, 1);
+                if (out.empty() || (block.kind == BlockKind::Table || block.kind == BlockKind::TableRow))
+                    return;
+                append(decoded(out));
+            }
+
+            void readHtml()
+            {
+                const std::string text = std::move(html_);
+                const std::string lower = foldCase(text);
+                const std::size_t base = blocks_.size();
+                head_ = false;
+                std::size_t textStart = 0;
+                for (std::size_t at = 0; at < text.size();)
+                {
+                    if (text[at] != '<')
+                    {
+                        ++at;
+                        continue;
+                    }
+                    if (text.compare(at, 4, "<!--") == 0 || text.compare(at, 2, "<!") == 0 || text.compare(at, 2, "<?") == 0)
+                    {
+                        htmlText(std::string_view(text).substr(textStart, at - textStart));
+                        const bool comment = text.compare(at, 4, "<!--") == 0;
+                        const auto end = text.find(comment ? "-->" : ">", at);
+                        at = end == std::string::npos ? text.size() : end + (comment ? 3 : 1);
+                        textStart = at;
+                        continue;
+                    }
+                    const auto tag = readTag(text, at);
+                    if (!tag)
+                    {
+                        ++at;
+                        continue;
+                    }
+                    const std::string_view before = std::string_view(text).substr(textStart, at - textStart);
+                    if (!tag->closing && (tag->name == "pre" || tag->name == "script" || tag->name == "style"))
+                    {
+                        htmlText(before);
+                        const auto end = lower.find("</" + tag->name, tag->end);
+                        if (tag->name == "pre")
+                            preformatted(std::string_view(text).substr(tag->end, end == std::string::npos ? std::string::npos : end - tag->end), base);
+                        const auto close = end == std::string::npos ? std::string::npos : text.find('>', end);
+                        at = close == std::string::npos ? text.size() : close + 1;
+                        textStart = at;
+                        continue;
+                    }
+                    if (!before.empty())
+                        htmlText(before);
+                    textStart = blockTag(*tag, base) || inlineTag(*tag) ? tag->end : at; // an unknown tag stays text
+                    at = tag->end;
+                }
+                htmlText(std::string_view(text).substr(std::min(textStart, text.size())));
+                while (blocks_.size() > base)
+                    closeBlock();
+                open_.clear();
+                tags_.clear();
+                paragraph_ = nullptr;
+                head_ = false;
+            }
+
+            /// The contents of <pre>: a block of code without the tags in it.
+            void preformatted(std::string_view content, std::size_t base)
+            {
+                if (blocks_.size() > base && (blocks_.back()->kind == BlockKind::Paragraph || blocks_.back()->kind == BlockKind::Heading))
+                    closeBlock();
+                std::string code;
+                for (std::size_t at = 0; at < content.size();)
+                {
+                    if (const auto tag = readTag(content, at); tag && (tag->name == "code" || tag->name == "span" || tag->name == "b" || tag->name == "i"))
+                        at = tag->end;
+                    else
+                        code += content[at++];
+                }
+                code = decoded(code);
+                if (!code.empty() && code.front() == '\n')
+                    code.erase(0, 1);
+                while (!code.empty() && code.back() == '\n')
+                    code.pop_back();
+                if (blocks_.back()->kind == BlockKind::TableCell)
+                {
+                    spans().push_back({SpanKind::Code, code, {}, {}, false, {}});
+                    return;
+                }
+                Block block;
+                block.kind = BlockKind::CodeBlock;
+                block.text = std::move(code);
+                paragraph_ = nullptr;
+                blocks_.back()->children.push_back(std::move(block));
+            }
+
             /// Where the next span goes: into the innermost open span, else into the block.
             std::vector<Span>& spans()
             {
@@ -243,6 +644,9 @@ namespace treemd::md
             Block document_;
             std::vector<Block*> blocks_; ///< the open blocks, the innermost last
             std::vector<Span*> open_;    ///< the open spans of the innermost block
+            std::vector<std::string> tags_; ///< for each of them the HTML tag that opened it, or nothing
+            std::string html_;           ///< the block of HTML that is being read
+            bool inHtml_ = false;
             Block* paragraph_ = nullptr; ///< the paragraph made for loose text of the innermost block
             bool head_ = false;
         };
@@ -330,7 +734,7 @@ namespace treemd::md
     {
         Builder builder;
         MD_PARSER parser{};
-        parser.flags = MD_DIALECT_GITHUB | MD_FLAG_WIKILINKS | MD_FLAG_NOHTML;
+        parser.flags = MD_DIALECT_GITHUB | MD_FLAG_WIKILINKS;
         parser.enter_block = [](MD_BLOCKTYPE type, void* detail, void* user) {
             static_cast<Builder*>(user)->enterBlock(type, detail);
             return 0;

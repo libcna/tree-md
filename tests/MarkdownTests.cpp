@@ -95,14 +95,56 @@ TEST(Markdown, LinksBetweenNotes)
 
 TEST(Markdown, ImagesAndPlainAddresses)
 {
-    const Block document = parse("![a cat](attachment:cat.png) https://example.org <b>not html</b>");
+    const Block document = parse("![a cat](attachment:cat.png) https://example.org vector<int> <b>bold</b>");
     const auto& spans = document.children.at(0).spans;
     EXPECT_EQ(spans[0].kind, SpanKind::Image);
     EXPECT_EQ(spans[0].target, "attachment:cat.png");
     EXPECT_EQ(plainText(spans[0].children), "a cat");
     EXPECT_EQ(spans[2].kind, SpanKind::Link);
     EXPECT_EQ(spans[2].target, "https://example.org");
-    EXPECT_EQ(plainText(spans), "a cat https://example.org <b>not html</b>");
+    EXPECT_EQ(plainText(spans), "a cat https://example.org vector<int> bold");
+}
+
+TEST(Markdown, TablesInHtml)
+{
+    // What pandoc writes for a table; "~700" must not strike anything out.
+    const Block document = parse("#### Colours\n\n<table>\n<thead>\n<tr class=\"header\">\n<th>Color</th>\n<th align=\"right\">Wave</th>\n</tr>\n</thead>\n<tbody>\n"
+                                 "<tr class=\"odd\">\n<td>Red</td>\n<td>~700</td>\n</tr>\n<tr>\n<td>a &lt; <b>b</b> c</td>\n<td><p>~550</p></td>\n</tr>\n</tbody>\n</table>\n\n## After\n");
+    ASSERT_EQ(document.children.size(), 3u);
+    const Block& table = document.children[1];
+    ASSERT_EQ(table.kind, BlockKind::Table);
+    EXPECT_EQ(table.columns, 2u);
+    ASSERT_EQ(table.children.size(), 3u);
+    EXPECT_TRUE(table.children[0].header);
+    ASSERT_EQ(table.children[0].children.size(), 2u);
+    EXPECT_TRUE(table.children[0].children[0].header);
+    EXPECT_EQ(table.children[0].children[1].align, Align::Right);
+    EXPECT_FALSE(table.children[1].header);
+    ASSERT_EQ(table.children[1].children[1].spans.size(), 1u);
+    EXPECT_EQ(plainText(table.children[1].children[1].spans), "~700");
+    EXPECT_EQ(plainText(table.children[2].children[0].spans), "a < b c");
+    EXPECT_EQ(table.children[2].children[0].spans[1].kind, SpanKind::Strong);
+    EXPECT_EQ(document.children[2].kind, BlockKind::Heading);
+}
+
+TEST(Markdown, OtherHtml)
+{
+    Block document = parse("one<br>two <a href=\"http://x.org\">link *a* </a> *x <b>y* z</b>\n");
+    const auto& spans = document.children.at(0).spans;
+    EXPECT_EQ(spans[1].kind, SpanKind::LineBreak);
+    EXPECT_EQ(spans[3].kind, SpanKind::Link);
+    EXPECT_EQ(spans[3].target, "http://x.org");
+    EXPECT_EQ(plainText(spans), "one two link a  x y z") << "tags that cross each other lose no text";
+
+    document = parse("<ul><li>a<li>b <i>c</i></ul><pre>x &lt; y\n  z</pre><!-- gone --><script>gone</script><p>End<hr>");
+    ASSERT_EQ(document.children.size(), 4u);
+    EXPECT_EQ(document.children[0].children.size(), 2u);
+    EXPECT_EQ(document.children[1].text, "x < y\n  z");
+    EXPECT_EQ(plainText(document.children[2].spans), "End");
+    EXPECT_EQ(document.children[3].kind, BlockKind::Rule);
+
+    for (const char* broken : {"<table><td>x", "<table>", "</table></td>", "<td>x</td>", "<li>x", "<a href=\"x", "<div><b>x\n\n</b>y", "<table><tr><td><table><tr><td>x</table>y</table>", "<"})
+        EXPECT_NO_THROW((void)parse(broken)) << broken;
 }
 
 TEST(Markdown, Outline)
