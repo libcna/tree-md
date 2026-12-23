@@ -56,6 +56,9 @@ With a key of the [Claude API](https://platform.claude.com) in the settings (or 
 work on the text that is selected in the source: *Correct the selected text* (`Ctrl+Shift+G`) corrects it in its own language, and
 *Own instruction* (`Ctrl+Shift+J`) does what you write. The result is shown first and can be edited; nothing changes before you use it.
 
+Below the result stand the tokens that were used and what they cost, worked out from the list of prices of 2026-12-23; the
+[Claude Console](https://platform.claude.com) has the exact amounts.
+
 Only the selected text and the instruction are sent, to Anthropic, and only when you ask for it. The use is billed by Anthropic.
 Model, effort and the instructions for corrections are in the settings. The key is kept in the file of the configuration, not
 encrypted, but readable for your account only.

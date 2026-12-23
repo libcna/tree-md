@@ -87,14 +87,18 @@ namespace treemd::ui::dialogs
         auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Result", answer), std::make_shared<Tab>("Text before", before));
         pages->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
         pages->setPrefSize(640, 360);
-        auto content = std::make_shared<VBox>(8.0, line, pages);
+        auto cost = styledLabel("", "dim small");
+        auto content = std::make_shared<VBox>(8.0, line, pages, cost);
         VBox::setVgrow(pages, Priority::ALWAYS);
         dialog.getDialogPane()->setContent(content);
 
+        std::string used;
         // The job goes with this function; its calls stop then.
         const auto job = host.startAi(
             request, [answer = answer.get()](const std::string& partly) { answer->setText(partly); },
-            [&text, enable, answer = answer.get(), busy = busy.get(), state = state.get()](const ai::Result& result) {
+            [&text, enable, answer = answer.get(), busy = busy.get(), state = state.get(), cost = cost.get(), used = &used](const ai::Result& result) {
+                *used = result.usage.text();
+                cost->setText(*used);
                 busy->setVisible(false);
                 busy->setManaged(false);
                 if (!result.ok())
@@ -110,6 +114,8 @@ namespace treemd::ui::dialogs
                 enable(true);
             });
         const auto button = wait(dialog);
+        if (!used.empty())
+            host.showStatus("Claude: " + used); // also when the answer was not used: it was paid for
         if (button == replace)
             return AiAnswer{answer->getText(), false};
         if (button == below)

@@ -773,9 +773,14 @@ TEST_F(WindowTest, ClaudeCorrectsTheSelectedText)
 
     editor()->selectRange(11, 21);
     aiResult.text = "Hello, world.";
-    answerWith("Cancel");
+    aiResult.usage = {{{"claude-sonnet-5-6", 1000, 200, 0, 0}}};
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "1000 tokens in, 200 out, about $0.0040 (claude-sonnet-5-6)"), nullptr);
+        clickText(pane, "Cancel");
+    });
     key(KeyCode::G, ctrl(true));
     EXPECT_EQ(editor()->getText(), "keep this. helo wrld. and this") << "nothing happens without a yes";
+    EXPECT_TRUE(shows("Claude: 1000 tokens in, 200 out, about $0.0040 (claude-sonnet-5-6)")) << "it was paid for all the same";
 
     answerWith("Replace the text");
     key(KeyCode::G, ctrl(true));
@@ -816,7 +821,7 @@ TEST_F(WindowTest, ClaudeChangesNothingWhenItFails)
     restart();
     show(add("A", "text"));
     editor()->selectAll();
-    aiResult = {{}, "The API key was not accepted."};
+    aiResult = {{}, "The API key was not accepted.", {}};
     answer([this](const std::shared_ptr<scene::Parent>& pane) {
         EXPECT_NE(find(pane, "The API key was not accepted."), nullptr);
         EXPECT_TRUE(find(pane, "Replace the text")->isDisabled());

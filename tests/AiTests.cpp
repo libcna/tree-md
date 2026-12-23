@@ -246,3 +246,38 @@ TEST(Ai, SettingsOfSeveralLinesAreKept)
     EXPECT_EQ(read.aiInstructions[0], "instruction 11");
     std::filesystem::remove(file);
 }
+
+TEST(Ai, ThePriceIsWorkedOutFromTheTokens)
+{
+    const std::string start = "data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-6\",\"usage\":{\"input_tokens\":1000,\"output_tokens\":1}}}\n\n";
+    const auto end = [](const std::string& usage) { return "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":" + usage + "}\n\ndata: {\"type\":\"message_stop\"}\n\n"; };
+    {
+        ai::EventReader reader;
+        reader.feed(start + delta("x") + end("{\"output_tokens\":500}"));
+        const auto usage = reader.finish().usage;
+        ASSERT_TRUE(usage.cost().has_value());
+        EXPECT_NEAR(*usage.cost(), 0.014, 1e-9) << "1000 at 4 and 500 at 20 dollars for a million";
+        EXPECT_EQ(usage.text(), "1000 tokens in, 500 out, about $0.0140 (claude-opus-5-6)");
+    }
+    {
+        // Another model has taken over: every attempt has the price of its model.
+        ai::EventReader reader;
+        reader.feed(start + delta("x") +
+                    end("{\"input_tokens\":1000,\"output_tokens\":300,\"iterations\":[{\"type\":\"message\",\"model\":\"claude-opus-5-6\",\"input_tokens\":1000,\"output_tokens\":100},"
+                        "{\"type\":\"fallback_message\",\"model\":\"claude-opus-4-8\",\"input_tokens\":1000,\"output_tokens\":300}]}"));
+        const auto usage = reader.finish().usage;
+        EXPECT_NEAR(*usage.cost(), 0.006 + 0.0125, 1e-9);
+        EXPECT_EQ(usage.text(), "2000 tokens in, 400 out, about $0.0185 (claude-opus-5-6, claude-opus-4-8)");
+    }
+    {
+        ai::EventReader reader;
+        reader.feed(start);
+        EXPECT_FALSE(reader.finish().ok());
+        EXPECT_FALSE(reader.finish().usage.attempts.empty()) << "what was not finished is paid for too";
+    }
+    EXPECT_EQ((ai::Usage{{{"claude-new-9", 10, 20, 0, 0}}}.text()), "10 tokens in, 20 out, price not known (claude-new-9)");
+    EXPECT_EQ((ai::Usage{{{"claude-haiku-5-5", 100, 100, 0, 0}}}.text()), "100 tokens in, 100 out, less than $0.0001 (claude-haiku-5-5)");
+    EXPECT_NEAR(*(ai::Usage{{{"claude-haiku-5-5", 200'000, 1000, 0, 0}}}.cost()), 0.1 + 0.0025, 1e-9);
+    EXPECT_NEAR(*(ai::Usage{{{"claude-haiku-4-5-20251001", 1000, 0, 0, 0}}}.cost()), 0.001, 1e-9);
+    EXPECT_EQ(ai::Usage{}.text(), "");
+}

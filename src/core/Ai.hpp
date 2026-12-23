@@ -1,8 +1,10 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,10 +42,29 @@ namespace treemd::ai
     [[nodiscard]] std::string requestBody(const Request& request);
     [[nodiscard]] std::vector<std::string> requestHeaders(const Request& request);
 
+    /// What a request has used. The API tells the tokens and not the price, so that is worked out here.
+    struct Usage
+    {
+        /// One for the model that was asked, and more if it has handed the request over to another one.
+        struct Attempt
+        {
+            std::string model;
+            std::int64_t input = 0, output = 0;          ///< tokens; what the model thinks counts as output
+            std::int64_t cacheWritten = 0, cacheRead = 0; ///< further tokens of the input, with prices of their own
+        };
+        std::vector<Attempt> attempts;
+
+        /// In US dollars by the list of prices of 2026-12-23; nothing if a model is not in it.
+        [[nodiscard]] std::optional<double> cost() const;
+        /// "1234 tokens in, 567 out, about $0.0163 (claude-opus-5-6)"; empty if nothing is known.
+        [[nodiscard]] std::string text() const;
+    };
+
     struct Result
     {
         std::string text;
         std::string error; ///< what went wrong, for the user; empty if all is well
+        Usage usage;       ///< also of an answer that cannot be used
         [[nodiscard]] bool ok() const { return error.empty(); }
     };
 
@@ -58,7 +79,11 @@ namespace treemd::ai
 
     private:
         void event(const std::string& data);
+        [[nodiscard]] Result outcome() const;
+        [[nodiscard]] Usage usage() const;
         std::string line_, text_, error_, stopReason_;
+        Usage::Attempt last_;                  ///< of the model that has given the answer
+        std::vector<Usage::Attempt> attempts_; ///< all of them, if the answer names them
         bool complete_ = false;
     };
     /// What an answer with an HTTP status other than 200 means.

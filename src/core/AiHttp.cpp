@@ -61,7 +61,7 @@ namespace treemd::ai
         static std::once_flag once;
         std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
         if (request.apiKey.find_first_of("\r\n") != std::string::npos)
-            return {{}, "The API key has a line break in it. Check it in the settings."};
+            return {{}, "The API key has a line break in it. Check it in the settings.", {}};
 
         const std::string body = requestBody(request);
         for (int attempt = 0;; ++attempt)
@@ -69,7 +69,7 @@ namespace treemd::ai
             Transfer transfer;
             transfer.handle = curl_easy_init();
             if (transfer.handle == nullptr)
-                return {{}, "The connection cannot be made."};
+                return {{}, "The connection cannot be made.", {}};
             transfer.progress = &progress;
             transfer.cancelled = &cancelled;
             curl_slist* headers = nullptr;
@@ -104,7 +104,7 @@ namespace treemd::ai
             curl_easy_cleanup(handle);
 
             if (cancelled)
-                return {{}, "Cancelled."};
+                return {{}, "Cancelled.", {}};
             if (code == CURLE_OK && status == 200)
                 return transfer.reader.finish();
             const bool unreachable = code == CURLE_COULDNT_CONNECT || code == CURLE_COULDNT_RESOLVE_HOST;
@@ -114,13 +114,13 @@ namespace treemd::ai
             {
                 if (waitFor(pause, cancelled))
                     continue;
-                return {{}, "Cancelled."};
+                return {{}, "Cancelled.", {}};
             }
             if (code != CURLE_OK && status != 200)
-                return {{}, std::string("Claude cannot be reached: ") + (reason[0] != 0 ? reason : curl_easy_strerror(code))};
+                return {{}, std::string("Claude cannot be reached: ") + (reason[0] != 0 ? reason : curl_easy_strerror(code)), {}};
             if (code != CURLE_OK)
-                return {transfer.reader.text(), std::string("The connection was lost: ") + (reason[0] != 0 ? reason : curl_easy_strerror(code))};
-            return {{}, errorMessage(status, transfer.failure)};
+                return {transfer.reader.text(), std::string("The connection was lost: ") + (reason[0] != 0 ? reason : curl_easy_strerror(code)), transfer.reader.finish().usage};
+            return {{}, errorMessage(status, transfer.failure), {}};
         }
     }
 
