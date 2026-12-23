@@ -25,6 +25,8 @@ namespace treemd::ui
             std::function<void(std::filesystem::path)> switchVault;
             /// Stores the settings.
             std::function<void(const Settings&)> saveSettings;
+            /// Pictures and files in the clipboard; nothing if it is empty.
+            std::function<Pasted()> clipboard;
             Settings settings;
             /// ai::start() if it is empty; the tests put something in its place.
             std::function<std::unique_ptr<ai::Job>(const ai::Request&, std::function<void(const std::string&)>, std::function<void(const ai::Result&)>)> startAi;
@@ -36,7 +38,7 @@ namespace treemd::ui
         /// Adds the keys that are not in the menu to the scene that shows root().
         void installKeys(scene::Scene& scene);
         /// Writes a note and all below it as web pages into a new folder and offers to open them.
-        void exportTo(Id noteId, const std::filesystem::path& directory);
+        void exportTo(Id noteId, const std::filesystem::path& directory, bool asWeb = true);
         /// Opens the tabs of the last time.
         void restoreSession();
         /// The page of the tab that is shown; nullptr without one.
@@ -61,6 +63,7 @@ namespace treemd::ui
         [[nodiscard]] std::optional<Id> chooseNote(const std::string& prompt) override;
         void renameNote(Id noteId, const std::string& title) override;
         void pageChanged() override;
+        [[nodiscard]] Pasted clipboard() override { return environment_.clipboard ? environment_.clipboard() : Pasted{}; }
         [[nodiscard]] std::unique_ptr<ai::Job> startAi(const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) override;
         void command(Command command, Id id = 0) override;
 
@@ -91,6 +94,10 @@ namespace treemd::ui
         void updateStatus();
         void saveSession();
         void create(Id reference, bool child);
+        /// Shows a note that has just been made and puts the caret into its text.
+        void showCreated(Id noteId, std::optional<std::size_t> caret);
+        /// Makes the letters of the source and the preview larger or smaller; 0 gives them their usual size.
+        void zoom(int by);
         void runCommand(Command command, Id id);
         void chooseVault();
         void cycleMode();
@@ -117,6 +124,7 @@ namespace treemd::ui
         bool refreshing_ = false; ///< a refresh of all parts is waiting for the next frame
         util::ScopedSubscription tabSelection_;
         std::vector<util::ScopedSubscription> keys_;
+        util::ScopedSubscription windows_;
         animation::PauseTransition messageTimer_{util::Duration::seconds(6)};
     };
 }

@@ -34,9 +34,9 @@ namespace treemd::ui
                         return;
                     event.acceptTransferModes(TransferMode::MOVE);
                     const auto where = place(event);
-                    setStyle(where == NoteTree::Drop::Into     ? "-fx-background-color: #cfe3f7;"
-                             : where == NoteTree::Drop::Before ? "-fx-background-color: #1c5fb0, white; -fx-background-insets: 0, 2 0 0 0;"
-                                                               : "-fx-background-color: #1c5fb0, white; -fx-background-insets: 0, 0 0 2 0;");
+                    setStyle(where == NoteTree::Drop::Into     ? "-fx-background-color: -tm-target;"
+                             : where == NoteTree::Drop::Before ? "-fx-background-color: -tm-link, -fx-control-inner-background; -fx-background-insets: 0, 2 0 0 0;"
+                                                               : "-fx-background-color: -tm-link, -fx-control-inner-background; -fx-background-insets: 0, 0 0 2 0;");
                     event.consume();
                 });
                 setOnDragExited([this](DragEvent&) { setStyle(""); });
@@ -51,10 +51,17 @@ namespace treemd::ui
                 });
 
                 // Before the tree view selects the row: this click opens another tab and leaves the selection alone.
-                addEventFilter(MouseEvent::MOUSE_PRESSED, [this, &host](MouseEvent& event) {
+                addEventFilter(MouseEvent::MOUSE_PRESSED, [this, &host, &tree](MouseEvent& event) {
                     const auto& note = getItem();
                     if (isEmpty() || !note)
                         return;
+                    if (event.getButton() == MouseButton::SECONDARY)
+                    {
+                        // Selecting would open the note in the present tab, which is not what the menu is asked for.
+                        event.consume();
+                        tree.pointAt(note->id, shared_from_this());
+                        return;
+                    }
                     if (event.getButton() == MouseButton::MIDDLE || (event.getButton() == MouseButton::PRIMARY && event.isControlDown()))
                     {
                         event.consume();
@@ -151,20 +158,38 @@ namespace treemd::ui
         getChildren().addAll(std::vector<NodePtr>{top, view_, bottom});
     }
 
+    void NoteTree::pointAt(Id noteId, const std::shared_ptr<Node>& cell)
+    {
+        if (const auto before = pointedCell_.lock())
+            before->setStyle("");
+        pointed_ = noteId;
+        pointedCell_ = cell;
+        cell->setStyle("-fx-background-color: -tm-target;");
+    }
+
     std::shared_ptr<ContextMenu> NoteTree::noteMenu()
     {
         const auto act = [this](Host::Command command) {
             return [this, command] {
-                if (const auto note = selected())
-                    host_.command(command, *note);
+                if (menuNote_)
+                    host_.command(command, *menuNote_);
             };
         };
         auto menu = std::make_shared<ContextMenu>();
+        menu->setOnShowing([this](stage::WindowEvent&) {
+            menuNote_ = pointed_ ? pointed_ : selected(); // the key for the menu means the selected note
+            pointed_.reset();
+        });
+        menu->setOnHidden([this](stage::WindowEvent&) {
+            if (const auto cell = pointedCell_.lock())
+                cell->setStyle("");
+            pointedCell_.reset();
+        });
         menu->getItems().addAll(std::vector<std::shared_ptr<MenuItem>>{
             menuItem("Open in a new tab", act(Host::Command::OpenInNewTab)), std::make_shared<SeparatorMenuItem>(),
             menuItem("New note below this one", act(Host::Command::NewChild)), menuItem("New note behind this one", act(Host::Command::NewSibling)),
             std::make_shared<SeparatorMenuItem>(), menuItem("Rename", act(Host::Command::Rename)), menuItem("Favourite", act(Host::Command::ToggleFavorite)),
-            menuItem("Export as web pages…", act(Host::Command::ExportWeb)), menuItem("History…", act(Host::Command::History)), menuItem("Protected", act(Host::Command::ToggleProtected)),
+            menuItem("Export as web pages…", act(Host::Command::ExportWeb)), menuItem("Export as markdown files…", act(Host::Command::ExportMarkdown)), menuItem("History…", act(Host::Command::History)), menuItem("Protected", act(Host::Command::ToggleProtected)),
             menuItem("Copy link", act(Host::Command::CopyLink)), std::make_shared<SeparatorMenuItem>(), menuItem("Move up", act(Host::Command::MoveUp)),
             menuItem("Move down", act(Host::Command::MoveDown)), menuItem("Move one level up", act(Host::Command::Outdent)),
             menuItem("Move below the note before", act(Host::Command::Indent)), menuItem("Move to…", act(Host::Command::MoveTo)), std::make_shared<SeparatorMenuItem>(),

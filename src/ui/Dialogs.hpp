@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Markdown.hpp"
 #include "ui/Ui.hpp"
 
 namespace treemd::ui::dialogs
@@ -46,6 +47,18 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<bool> askWithDescendants(Host& host, const std::string& header, const std::string& text, int descendants);
     void showError(Host& host, const std::string& header, const std::string& text);
     void showHelp(Host& host);
+    /// Asks for a folder, or for files. @p start is where the user begins to look; empty for the home folder.
+    [[nodiscard]] std::optional<std::filesystem::path> chooseFolder(Host& host, const std::string& title, const std::filesystem::path& start = {});
+    [[nodiscard]] std::vector<std::filesystem::path> chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start = {});
+    struct TemplateChoice
+    {
+        Id templateId = 0;
+        std::string title;
+    };
+    /// Asks which template a new note is made of, and for its title.
+    [[nodiscard]] std::optional<TemplateChoice> chooseTemplate(Host& host);
+    /// Asks for one of the headings of a note; its number.
+    [[nodiscard]] std::optional<std::size_t> chooseHeading(Host& host, const std::vector<md::Heading>& headings);
     /// @p page is the name of the page that is shown first.
     void showSettings(Host& host, const std::string& page = {});
     /// Asks what is to be done with a text.

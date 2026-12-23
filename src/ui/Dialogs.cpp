@@ -1,5 +1,7 @@
 #include "ui/Dialogs.hpp"
 
+#include "core/Templates.hpp"
+
 #include <set>
 
 namespace treemd::ui::dialogs
@@ -56,7 +58,7 @@ namespace treemd::ui::dialogs
             auto list = std::make_shared<ListView<PickPtr>>();
             list->setCellFactory([](auto&) { return std::make_shared<PickCell>(); });
             list->setPlaceholder(styledLabel("Nothing found", "dim"));
-            list->setPrefSize(520, 320);
+            list->setPrefSize(px(520), px(320));
             return list;
         }
 
@@ -149,6 +151,44 @@ namespace treemd::ui::dialogs
             return picks;
         }, true);
         return chosen ? std::optional(chosen->noteId) : std::nullopt;
+    }
+
+    std::optional<std::size_t> chooseHeading(Host& host, const std::vector<md::Heading>& headings)
+    {
+        const auto chosen = pick(host, "Contents", "Which heading do you want to go to?", "Go", [&](const std::string& text) {
+            std::vector<PickPtr> picks;
+            for (std::size_t i = 0; i < headings.size(); ++i)
+                if (searchKey(headings[i].text).find(searchKey(trim(text))) != std::string::npos)
+                    picks.push_back(std::make_shared<Pick>(Pick{std::string(static_cast<std::size_t>(headings[i].level - 1) * 4, ' ') + headings[i].text, "H" + std::to_string(headings[i].level), static_cast<Id>(i), {}}));
+            return picks;
+        }, true);
+        return chosen ? std::optional(static_cast<std::size_t>(chosen->noteId)) : std::nullopt;
+    }
+
+    std::optional<TemplateChoice> chooseTemplate(Host& host)
+    {
+        const auto templates = host.vault().store().notesWithTag(TEMPLATE_TAG);
+        if (templates.empty())
+        {
+            Alert alert(Alert::AlertType::INFORMATION, "Give a note the tag 'template', and new notes can be made of it. {{date}}, {{time}}, {{weekday}} and {{title}} in it are filled in, and the caret goes to {{cursor}}. "
+                                                       "A template with the title 'Daily note' is used for daily notes.");
+            alert.initOwner(owner(host));
+            alert.setTitle(APP_NAME);
+            alert.setHeaderText("There is no template yet.");
+            (void)wait(alert);
+            return std::nullopt;
+        }
+        const auto chosen = pick(host, "Template", "Which template should the new note be made of?", "Next", [&](const std::string& text) {
+            std::vector<PickPtr> picks;
+            for (const auto& note : templates)
+                if (searchKey(note.title).find(searchKey(trim(text))) != std::string::npos)
+                    picks.push_back(std::make_shared<Pick>(Pick{note.title, place(host, note), note.id, {}}));
+            return picks;
+        }, true);
+        if (!chosen)
+            return std::nullopt;
+        const auto title = askText(host, "New note of the template '" + chosen->title + "'", "Title:");
+        return title ? std::optional(TemplateChoice{chosen->noteId, *title}) : std::nullopt;
     }
 
     std::optional<Id> chooseAmong(Host& host, const std::string& title, const std::vector<NoteInfo>& notes)
@@ -305,7 +345,9 @@ namespace treemd::ui::dialogs
     {
         static constexpr const char* keys[][2] = {
             {"Ctrl+N, Ctrl+Shift+N", "New note behind the selected one, below it"},
+            {"Ctrl+Shift+D, Ctrl+Shift+U", "Note of today, new note from a template"},
             {"Ctrl+P", "Open a note by its title"},
+            {"Ctrl+Shift+O", "Go to a heading of the note"},
             {"Ctrl+Shift+F, Ctrl+F", "Search all notes, find in the note"},
             {"Ctrl+W", "Close the tab"},
             {"Ctrl+Tab, Ctrl+Shift+Tab, Alt+1 to 9", "Next tab, previous tab, a tab by its number"},
@@ -314,13 +356,16 @@ namespace treemd::ui::dialogs
             {"Alt+Up, Alt+Down", "Move the note among its siblings"},
             {"F2, F7, Delete", "Rename, move elsewhere, move to the trash (in the tree)"},
             {"Ctrl+D, Ctrl+Shift+L", "Favourite, copy a link to the note"},
-            {"Ctrl+Shift+E", "Export the note and all below it as web pages"},
+            {"Ctrl+Shift+E, Ctrl+Shift+K", "Export the note and all below it as web pages, as markdown files"},
             {"Ctrl+Shift+H", "History: earlier states of the note, and back to one of them"},
             {"Ctrl+Shift+P", "Protect the note against changes, or take the protection away"},
             {"Ctrl+E, F4, F6", "Source, split, preview; details; tree or text"},
-            {"Ctrl+,", "Settings"},
+            {"Ctrl+,, F8", "Settings; light or dark"},
             {"Ctrl+S", "Save now (notes are saved by themselves too)"},
+            {"Ctrl++, Ctrl+-, Ctrl+wheel", "Larger letters, smaller letters"},
             {"Ctrl+Z, Ctrl+Y", "Undo, redo"},
+            {"Ctrl+V", "Paste, also a picture, which becomes an attachment"},
+            {"[[, ![[", "Suggest notes to link to, attachments to show"},
             {"Ctrl+B, Ctrl+I, Ctrl+Shift+S, Ctrl+M", "Bold, italic, strikethrough, code"},
             {"Ctrl+H, Ctrl+1 to 6, Ctrl+0", "Next level of heading, heading of a level, none"},
             {"Ctrl+U, Ctrl+O, Ctrl+T, Ctrl+Shift+Q", "Bullets, numbers, tasks, quotation"},

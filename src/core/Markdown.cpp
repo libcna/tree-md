@@ -1,5 +1,6 @@
 #include "core/Markdown.hpp"
 
+#include <functional>
 #include <algorithm>
 #include <cstdlib>
 #include <map>
@@ -72,7 +73,7 @@ namespace treemd::md
         class Builder
         {
         public:
-            Builder() { blocks_.push_back(&document_); }
+            explicit Builder(std::string_view source) : source_(source) { blocks_.push_back(&document_); }
 
             Block finish() { return std::move(document_); }
 
@@ -85,6 +86,7 @@ namespace treemd::md
                 {
                     inHtml_ = true;
                     html_.clear();
+                    htmlPlace_ = {};
                     return;
                 }
                 if (type == MD_BLOCK_THEAD || type == MD_BLOCK_TBODY)
@@ -157,7 +159,10 @@ namespace treemd::md
                 if (type == MD_BLOCK_HTML)
                 {
                     inHtml_ = false;
+                    const std::size_t count = document_.children.size();
                     readHtml();
+                    if (document_.children.size() > count)
+                        document_.children[count].place = htmlPlace_;
                     return;
                 }
                 open_.clear(); // HTML tags that were never closed
@@ -214,6 +219,17 @@ namespace treemd::md
 
             void text(MD_TEXTTYPE type, std::string_view value)
             {
+                // md4c hands over pieces of the source, but for line ends and the like.
+                const std::less_equal<const char*> ordered;
+                if (ordered(source_.data(), value.data()) && ordered(value.data() + value.size(), source_.data() + source_.size()))
+                {
+                    const auto begins = [offset = static_cast<std::size_t>(value.data() - source_.data())](SourcePlace& place) { place.offset = std::min(place.offset, offset); };
+                    if (inHtml_)
+                        begins(htmlPlace_);
+                    else
+                        for (std::size_t i = 1; i < blocks_.size(); ++i)
+                            begins(blocks_[i]->place);
+                }
                 if (inHtml_)
                 {
                     html_ += value;
@@ -240,6 +256,9 @@ namespace treemd::md
             }
 
         private:
+            std::string_view source_;
+            SourcePlace htmlPlace_;
+
             void open(Block block)
             {
                 auto& siblings = blocks_.back()->children;
@@ -730,18 +749,20 @@ namespace treemd::md
             }
         }
 
-        void collectHeadings(const Block& block, std::vector<Heading>& out)
+        void collectHeadings(const Block& block, std::vector<Heading>& out, std::size_t& last)
         {
+            if (block.place.offset != SourcePlace::UNKNOWN)
+                last = std::max(last, block.place.offset);
             if (block.kind == BlockKind::Heading)
-                out.push_back({block.level, plainText(block.spans)});
+                out.push_back({block.level, plainText(block.spans), last});
             for (const auto& child : block.children)
-                collectHeadings(child, out);
+                collectHeadings(child, out, last);
         }
     }
 
     Block parse(std::string_view markdown)
     {
-        Builder builder;
+        Builder builder(markdown);
         MD_PARSER parser{};
         parser.flags = MD_DIALECT_GITHUB | MD_FLAG_WIKILINKS;
         parser.enter_block = [](MD_BLOCKTYPE type, void* detail, void* user) {
@@ -780,7 +801,8 @@ namespace treemd::md
     std::vector<Heading> outline(const Block& document)
     {
         std::vector<Heading> headings;
-        collectHeadings(document, headings);
+        std::size_t last = 0;
+        collectHeadings(document, headings, last);
         return headings;
     }
 }

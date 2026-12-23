@@ -53,6 +53,7 @@ namespace treemd::test
             environment.openDocument = [this](const std::string& address) { opened.push_back(address); };
             environment.switchVault = [](const std::filesystem::path&) {};
             environment.saveSettings = [this](const Settings& changed) { settings = changed; };
+            environment.clipboard = [this] { return pasted; };
             environment.settings = settings;
             // No test speaks with a server: the answer is prepared, and the request is kept.
             environment.startAi = [this](const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) {
@@ -65,7 +66,7 @@ namespace treemd::test
             };
             window = std::make_unique<MainWindow>(*stage, std::move(vault), std::move(environment));
             auto scene = std::make_shared<scene::Scene>(window->root(), 1240, 780);
-            scene->getStylesheets().add(stylesheet());
+            scene->getStylesheets().add(stylesheet(settings));
             stage->setScene(scene);
             window->installKeys(*scene);
             window->restoreSession();
@@ -312,6 +313,7 @@ namespace treemd::test
         std::unique_ptr<stage::Stage> stage;
         std::unique_ptr<MainWindow> window;
         Settings settings;               ///< as the application keeps them from one start to the next
+        Host::Pasted pasted;             ///< what the clipboard has besides text
         std::vector<ai::Request> aiRequests;
         ai::Result aiResult;             ///< what "Claude" answers
         std::vector<std::string> opened; ///< what was given to the programs of the system

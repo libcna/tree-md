@@ -41,7 +41,7 @@ namespace treemd::ui::dialogs
         {
             auto label = std::make_shared<Label>(text);
             label->getStyleClass().addAll("diff-line", styleClass);
-            label->setFont(Font::font(monospaceFamily(), 12));
+            label->setFont(Font::font(monospaceFamily(), px(12)));
             label->setWrapText(true);
             label->setMaxWidth(Region::MAX_VALUE);
             return label;
@@ -103,7 +103,7 @@ namespace treemd::ui::dialogs
         auto list = std::make_shared<ListView<VersionPtr>>();
         list->setCellFactory([&note](auto&) { return std::make_shared<VersionCell>(*note); });
         list->setPlaceholder(styledLabel("No earlier states yet.", "dim"));
-        list->setPrefSize(230, 420);
+        list->setPrefSize(px(230), px(420));
         std::vector<VersionPtr> versions;
         for (auto& version : host.vault().store().versions(note->id))
             versions.push_back(std::make_shared<Version>(std::move(version)));
@@ -114,12 +114,12 @@ namespace treemd::ui::dialogs
         auto whole = std::make_shared<TextArea>();
         whole->setEditable(false);
         whole->setWrapText(true);
-        whole->setFont(Font::font(monospaceFamily(), 12));
+        whole->setFont(Font::font(monospaceFamily(), px(12)));
         auto scroll = std::make_shared<ScrollPane>(changes);
         scroll->setFitToWidth(true);
         auto view = std::make_shared<TabPane>(std::make_shared<Tab>("Changes since then", scroll), std::make_shared<Tab>("The text then", whole));
         view->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
-        view->setPrefSize(560, 420);
+        view->setPrefSize(px(560), px(420));
         HBox::setHgrow(view, Priority::ALWAYS);
 
         const auto selected = [list = list.get()]() -> VersionPtr {

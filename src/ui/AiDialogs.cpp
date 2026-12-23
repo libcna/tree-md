@@ -17,13 +17,13 @@ namespace treemd::ui::dialogs
         auto instruction = std::make_shared<TextArea>();
         instruction->setPromptText("For example: Translate to English. Make it shorter. Turn it into a list.");
         instruction->setWrapText(true);
-        instruction->setPrefSize(520, 90);
+        instruction->setPrefSize(px(520), px(90));
         auto content = std::make_shared<VBox>(8.0, instruction);
         if (const auto& known = host.settings().aiInstructions; !known.empty())
         {
             auto earlier = std::make_shared<ListView<std::string>>();
             earlier->getItems().setAll(known);
-            earlier->setPrefSize(520, 110);
+            earlier->setPrefSize(px(520), px(110));
             earlier->getSelectionModel()->selectedIndexProperty().addListener([list = earlier.get(), field = instruction.get()](const auto&, const int&, const int& index) {
                 if (index >= 0 && index < list->getItems().size())
                     field->setText(list->getItems().get(index));
@@ -33,7 +33,7 @@ namespace treemd::ui::dialogs
         auto shown = std::make_shared<TextArea>(text);
         shown->setEditable(false);
         shown->setWrapText(true);
-        shown->setPrefSize(520, 110);
+        shown->setPrefSize(px(520), px(110));
         content->getChildren().addAll(styledLabel("The selected text", "dim small"), shown);
         dialog.getDialogPane()->setContent(content);
 
@@ -69,7 +69,7 @@ namespace treemd::ui::dialogs
         enable(false);
 
         auto busy = std::make_shared<ProgressIndicator>();
-        busy->setMaxSize(22, 22);
+        busy->setMaxSize(px(22), px(22));
         auto state = std::make_shared<Label>("Claude is working…");
         state->setWrapText(true);
         state->setMinHeight(Region::USE_PREF_SIZE); // an error may have several lines
@@ -85,7 +85,7 @@ namespace treemd::ui::dialogs
         before->setEditable(false);
         auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Result", answer), std::make_shared<Tab>("Text before", before));
         pages->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
-        pages->setPrefSize(640, 360);
+        pages->setPrefSize(px(640), px(360));
         auto cost = styledLabel("", "dim small");
         auto content = std::make_shared<VBox>(8.0, line, pages, cost);
         VBox::setVgrow(pages, Priority::ALWAYS);
@@ -103,7 +103,7 @@ namespace treemd::ui::dialogs
                 if (!result.ok())
                 {
                     state->setText(result.error);
-                    state->setTextFill(Color::web("#b42318"));
+                    state->getStyleClass().add("error-text");
                     return;
                 }
                 const std::string fitting = ai::fitted(result.text, text);

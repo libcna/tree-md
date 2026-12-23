@@ -62,16 +62,31 @@ namespace treemd::ui
         void reset();
         /// The text that is shown.
         [[nodiscard]] const std::string& getMarkdown() const { return markdown_; }
-        /// The size of the letters of a paragraph, which headings and code follow, and the colours of headings of level 1
-        /// to 6.
-        void setLook(double fontSize, const std::array<Color, 6>& headingColors);
+        struct Look
+        {
+            double fontSize = 14; ///< of a paragraph; headings and code follow
+            Color text, link, missing, code, codeBlock;
+            std::array<Color, 6> headings;
+            friend bool operator==(const Look&, const Look&) = default;
+        };
+        /// The look for the settings.
+        [[nodiscard]] static Look lookOf(const Settings& settings);
+        void setLook(const Look& look);
+        /// A place in the source and how far down it is shown.
+        struct Anchor
+        {
+            std::size_t offset = 0;
+            double y = 0;
+        };
+        /// The beginnings of the blocks, from top to bottom.
+        [[nodiscard]] std::vector<Anchor> anchors() const;
 
     private:
         struct Style
         {
             bool bold = false, italic = false, strike = false, code = false;
             double size = 14;
-            Color color = Color::web("#1f2328");
+            Color color;
             std::function<void(bool newTab)> click; ///< what a click on the text does, if it is a link
             std::string tip;
         };
@@ -95,8 +110,7 @@ namespace treemd::ui
         std::map<std::string, std::optional<std::filesystem::path>> files_;
         std::vector<md::Block> blocks_; ///< what is shown
         std::vector<int> counts_;       ///< how many nodes each of them has
-        double fontSize_ = 14;
-        std::array<Color, 6> headingColors_{};
+        Look look_ = lookOf({});
         std::vector<std::weak_ptr<scene::image::ImageView>> pictures_;
         util::ScopedSubscription width_;
     };

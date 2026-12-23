@@ -1,84 +1,211 @@
 #include "ui/Ui.hpp"
 
+#include <cmath>
+#include <cstdio>
+#include <regex>
+
+#include <CNAUI/detail/UserAgentStyles.hpp>
+
 namespace treemd::ui
 {
     namespace
     {
+        // The colours have names, so that the rules below are the same for both looks. White and black are left to the names
+        // of CNAUI, such as -fx-control-inner-background.
+        constexpr const char* LIGHT = R"css(
+.root {
+    -tm-hover: #dde2e9;
+    -tm-pressed: #c6ced8;
+    -tm-selected: #cdd9ea;
+    -tm-field: #f3f6fa;
+    -tm-bar: #f3f5f7;
+    -tm-line: #d8dce2;
+    -tm-find: #fbf6dd;
+    -tm-find-line: #e5dca8;
+    -tm-lock: #8a6d1d;
+    -tm-lock-selected: #5c4a14;
+    -tm-soft: #4b5563;
+    -tm-link: #1c5fb0;
+    -tm-dim: #6b7280;
+    -tm-side: #f9fafc;
+    -tm-tag: #dfe9f9;
+    -tm-tag-hover: #c9daf5;
+    -tm-error: #b42318;
+    -tm-on-accent: #dbe7f7;
+    -tm-added: #e3f4e4;
+    -tm-removed: #fbe6e4;
+    -tm-code-back: #f3f4f6;
+    -tm-quote: #c3cad3;
+    -tm-head: #eceef2;
+    -tm-target: #cfe3f7;
+}
+)css";
+        constexpr const char* DARK = R"css(
+.root {
+    -fx-base: #383d46;
+    -fx-background: #23272e;
+    -fx-control-inner-background: #1b1e23;
+    -fx-control-inner-background-alt: #202429;
+    -fx-accent: #3478c0;
+    -fx-default-button: #2b5482;
+    -fx-focus-color: #5a9ae0;
+    -fx-selection-bar-non-focused: #3c4450;
+    -tm-hover: #3a404a;
+    -tm-pressed: #4a515d;
+    -tm-selected: #34506f;
+    -tm-field: #2a2f37;
+    -tm-bar: #262a31;
+    -tm-line: #3d434d;
+    -tm-find: #3a3622;
+    -tm-find-line: #575030;
+    -tm-lock: #d9b44a;
+    -tm-lock-selected: #e6c768;
+    -tm-soft: #b9c0ca;
+    -tm-link: #79b0f2;
+    -tm-dim: #98a1ad;
+    -tm-side: #20242a;
+    -tm-tag: #2c405a;
+    -tm-tag-hover: #38527a;
+    -tm-error: #ff8a7a;
+    -tm-on-accent: #dbe7f7;
+    -tm-added: #1f3a27;
+    -tm-removed: #472a2a;
+    -tm-code-back: #262b33;
+    -tm-quote: #59616d;
+    -tm-head: #2d323a;
+    -tm-target: #2f4a68;
+}
+)css";
         constexpr const char* CSS = R"css(
 .tool-button { -fx-background-color: transparent; -fx-background-insets: 0; -fx-background-radius: 3; -fx-border-color: transparent; -fx-padding: 3 7 3 7; }
-.tool-button:hover { -fx-background-color: #dde2e9; }
-.tool-button:armed { -fx-background-color: #c6ced8; }
-.tool-button:selected { -fx-background-color: #cdd9ea; }
+.tool-button:hover { -fx-background-color: -tm-hover; }
+.tool-button:armed { -fx-background-color: -tm-pressed; }
+.tool-button:selected { -fx-background-color: -tm-selected; }
 .tool-button:focused { -fx-background-color: transparent; -fx-background-insets: 0; }
-.tool-button:focused:hover { -fx-background-color: #dde2e9; }
+.tool-button:focused:hover { -fx-background-color: -tm-hover; }
 
-.note-header { -fx-padding: 6 8 2 8; -fx-background-color: white; }
+.note-header { -fx-padding: 6 8 2 8; -fx-background-color: -fx-control-inner-background; }
 .note-title { -fx-font-size: 20px; -fx-font-weight: bold; -fx-background-color: transparent; -fx-background-insets: 0; -fx-border-color: transparent; -fx-padding: 4 2 4 2; }
-.note-title:focused { -fx-background-color: #f3f6fa; }
-.markdown-bar { -fx-padding: 2 6 2 6; -fx-spacing: 1; -fx-background-color: #f6f7f9; -fx-border-color: #dcdfe4 transparent #dcdfe4 transparent; }
+.note-title:focused { -fx-background-color: -tm-field; }
+.markdown-bar { -fx-padding: 2 6 2 6; -fx-spacing: 1; -fx-background-color: -tm-bar; -fx-border-color: -tm-line transparent -tm-line transparent; }
 .editor { -fx-background-insets: 0; -fx-background-radius: 0; -fx-border-color: transparent; }
-.find-bar { -fx-padding: 4 8 4 8; -fx-spacing: 6; -fx-background-color: #fbf6dd; -fx-border-color: transparent transparent #e5dca8 transparent; }
+.find-bar { -fx-padding: 4 8 4 8; -fx-spacing: 6; -fx-background-color: -tm-find; -fx-border-color: transparent transparent -tm-find-line transparent; }
 
-.lock-icon { -fx-shape: "M2,5 L2,3.5 A3,3.5 0 0 1 8,3.5 L8,5 L9,5 L9,11 L1,11 L1,5 Z M3.4,5 L6.6,5 L6.6,3.5 A1.6,2 0 0 0 3.4,3.5 Z"; -fx-background-color: #8a6d1d;
+.lock-icon { -fx-shape: "M2,5 L2,3.5 A3,3.5 0 0 1 8,3.5 L8,5 L9,5 L9,11 L1,11 L1,5 Z M3.4,5 L6.6,5 L6.6,3.5 A1.6,2 0 0 0 3.4,3.5 Z"; -fx-background-color: -tm-lock;
     -fx-min-width: 8; -fx-pref-width: 8; -fx-max-width: 8; -fx-min-height: 11; -fx-pref-height: 11; -fx-max-height: 11; }
-.tree-cell:selected .lock-icon { -fx-background-color: #5c4a14; }
+.tree-cell:selected .lock-icon { -fx-background-color: -tm-lock-selected; }
 .tree-view:focused .tree-cell:selected .lock-icon { -fx-background-color: white; }
-.protected-text { -fx-text-fill: #4b5563; }
+.protected-text { -fx-text-fill: -tm-soft; }
 
-.breadcrumbs { -fx-padding: 3 8 3 8; -fx-spacing: 2; -fx-background-color: #f1f3f6; -fx-border-color: transparent transparent #d5d9df transparent; }
-.crumb { -fx-background-color: transparent; -fx-background-insets: 0; -fx-background-radius: 3; -fx-border-color: transparent; -fx-padding: 2 5 2 5; -fx-text-fill: #1c5fb0; }
-.crumb:hover { -fx-background-color: #dfe6f1; }
-.crumb-tree { -fx-text-fill: #4b5563; }
+.breadcrumbs { -fx-padding: 3 8 3 8; -fx-spacing: 2; -fx-background-color: -tm-bar; -fx-border-color: transparent transparent -tm-line transparent; }
+.crumb { -fx-background-color: transparent; -fx-background-insets: 0; -fx-background-radius: 3; -fx-border-color: transparent; -fx-padding: 2 5 2 5; -fx-text-fill: -tm-link; }
+.crumb:hover { -fx-background-color: -tm-hover; }
+.crumb-tree { -fx-text-fill: -tm-soft; }
 .crumb-current { -fx-font-weight: bold; -fx-padding: 2 5 2 5; }
-.crumb-separator { -fx-text-fill: #9aa1ab; }
+.crumb-separator { -fx-text-fill: -tm-dim; }
 
-.status-bar { -fx-padding: 3 10 3 10; -fx-spacing: 14; -fx-background-color: #f1f3f6; -fx-border-color: #d5d9df transparent transparent transparent; }
-.dim { -fx-text-fill: #6b7280; }
+.status-bar { -fx-padding: 3 10 3 10; -fx-spacing: 14; -fx-background-color: -tm-bar; -fx-border-color: -tm-line transparent transparent transparent; }
+.dim { -fx-text-fill: -tm-dim; }
 .small { -fx-font-size: 11px; }
 
-.side-bar { -fx-background-color: #f8f9fb; }
+.side-bar { -fx-background-color: -tm-side; }
 .side-tools { -fx-padding: 4 6 4 6; -fx-spacing: 2; }
-.side-heading { -fx-font-weight: bold; -fx-text-fill: #374151; -fx-padding: 8 0 2 0; }
-.details { -fx-padding: 4 10 12 10; -fx-spacing: 4; -fx-background-color: #fafbfc; }
-.tag-chip { -fx-background-color: #dfe9f9; -fx-background-radius: 9; -fx-padding: 0 2 0 8; -fx-spacing: 0; }
-.chip-remove { -fx-background-color: transparent; -fx-background-insets: 0; -fx-border-color: transparent; -fx-padding: 1 5 1 4; -fx-text-fill: #55607a; }
-.chip-remove:hover { -fx-text-fill: #b42318; }
-.tag-button { -fx-background-color: #dfe9f9; -fx-background-insets: 0; -fx-background-radius: 9; -fx-border-color: transparent; -fx-padding: 2 9 2 9; }
-.tag-button:hover { -fx-background-color: #c9daf5; }
-.link-button { -fx-background-color: transparent; -fx-background-insets: 0; -fx-border-color: transparent; -fx-padding: 1 0 1 0; -fx-text-fill: #1c5fb0; }
+.side-heading { -fx-font-weight: bold; -fx-text-fill: -tm-soft; -fx-padding: 8 0 2 0; }
+.details { -fx-padding: 4 10 12 10; -fx-spacing: 4; -fx-background-color: -tm-side; }
+.tag-chip { -fx-background-color: -tm-tag; -fx-background-radius: 9; -fx-padding: 0 2 0 8; -fx-spacing: 0; }
+.chip-remove { -fx-background-color: transparent; -fx-background-insets: 0; -fx-border-color: transparent; -fx-padding: 1 5 1 4; -fx-text-fill: -tm-soft; }
+.chip-remove:hover { -fx-text-fill: -tm-error; }
+.tag-button { -fx-background-color: -tm-tag; -fx-background-insets: 0; -fx-background-radius: 9; -fx-border-color: transparent; -fx-padding: 2 9 2 9; }
+.tag-button:hover { -fx-background-color: -tm-tag-hover; }
+.link-button { -fx-background-color: transparent; -fx-background-insets: 0; -fx-border-color: transparent; -fx-padding: 1 0 1 0; -fx-text-fill: -tm-link; }
 .link-button:hover { -fx-underline: true; }
-.snippet { -fx-fill: #374151; }
-.list-view:focused .list-cell:selected .dim { -fx-text-fill: #dbe7f7; }
+.snippet { -fx-fill: -tm-soft; }
+.list-view:focused .list-cell:selected .dim { -fx-text-fill: -tm-on-accent; }
 .list-view:focused .list-cell:selected .snippet { -fx-fill: white; }
 .hit-title { -fx-font-weight: bold; }
 
-.preview-scroll { -fx-background: white; }
-.details-scroll { -fx-background: #fafbfc; }
-.diff { -fx-background-color: white; -fx-padding: 6 0 6 0; }
+.preview-scroll { -fx-background: -fx-control-inner-background; }
+.details-scroll { -fx-background: -tm-side; }
+.diff { -fx-background-color: -fx-control-inner-background; -fx-padding: 6 0 6 0; }
 .diff-line { -fx-padding: 0 8 0 8; }
-.diff-added { -fx-background-color: #e3f4e4; }
-.diff-removed { -fx-background-color: #fbe6e4; }
-.diff-gap { -fx-background-color: #eef1f5; -fx-padding: 2 8 2 8; }
-.md-view { -fx-padding: 14 20 28 20; -fx-spacing: 10; -fx-background-color: white; }
-.md-code-block { -fx-background-color: #f3f4f6; -fx-background-radius: 4; -fx-border-color: #e0e3e8; -fx-border-radius: 4; -fx-padding: 8 10 8 10; }
-.md-quote { -fx-border-color: transparent transparent transparent #c3cad3; -fx-border-width: 0 0 0 3; -fx-padding: 1 0 1 12; -fx-spacing: 8; }
-.md-heading-rule { -fx-border-color: transparent transparent #dfe2e7 transparent; -fx-border-width: 0 0 1 0; -fx-padding: 0 0 4 0; }
-.md-cell { -fx-padding: 4 9 4 9; -fx-border-color: #cdd2d9; -fx-border-width: 0 1 1 0; }
-.md-cell-header { -fx-background-color: #eceef2; }
-.md-table { -fx-border-color: #cdd2d9; -fx-border-width: 1 0 0 1; }
+.diff-added { -fx-background-color: -tm-added; }
+.diff-removed { -fx-background-color: -tm-removed; }
+.diff-gap { -fx-background-color: -tm-bar; -fx-padding: 2 8 2 8; }
+.md-view { -fx-padding: 14 20 28 20; -fx-spacing: 10; -fx-background-color: -fx-control-inner-background; }
+.md-code-block { -fx-background-color: -tm-code-back; -fx-background-radius: 4; -fx-border-color: -tm-line; -fx-border-radius: 4; -fx-padding: 8 10 8 10; }
+.md-quote { -fx-border-color: transparent transparent transparent -tm-quote; -fx-border-width: 0 0 0 3; -fx-padding: 1 0 1 12; -fx-spacing: 8; }
+.md-heading-rule { -fx-border-color: transparent transparent -tm-line transparent; -fx-border-width: 0 0 1 0; -fx-padding: 0 0 4 0; }
+.md-cell { -fx-padding: 4 9 4 9; -fx-border-color: -tm-line; -fx-border-width: 0 1 1 0; }
+.md-cell-header { -fx-background-color: -tm-head; }
+.md-table { -fx-border-color: -tm-line; -fx-border-width: 1 0 0 1; }
+.contents-scroll { -fx-background-color: transparent; -fx-background: -tm-side; -fx-padding: 0; -fx-background-insets: 0; }
+.text-input { -fx-prompt-text-fill: -tm-dim; }
+.error-text { -fx-text-fill: -tm-error; }
+.completion { -fx-background-color: -tm-line, -fx-control-inner-background; -fx-background-insets: 0, 1; -fx-padding: 3; -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.3), 10, 0, 0, 2); }
+.completion-row { -fx-padding: 3 10 3 8; -fx-background-radius: 3; }
+.completion-chosen { -fx-background-color: -tm-selected; }
 )css";
     }
 
-    std::string stylesheet()
+    namespace
+    {
+        double scale = 1;
+
+        /// The rules with all lengths in them multiplied. Colours, insets and widths of lines stay.
+        std::string scaled(const std::string& css, double factor)
+        {
+            static const std::regex rule(R"((-fx-(?:padding|spacing|font-size|background-radius|border-radius|min-width|pref-width|max-width|min-height|pref-height|max-height)): ([0-9px. ]+);)");
+            static const std::regex number(R"([0-9]+(\.[0-9]+)?)");
+            std::string out;
+            auto from = css.begin();
+            for (std::sregex_iterator each(css.begin(), css.end(), rule), end; each != end; ++each)
+            {
+                out.append(from, css.begin() + each->position());
+                out += (*each)[1].str() + ": ";
+                const std::string lengths = (*each)[2].str();
+                auto at = lengths.begin();
+                for (std::sregex_iterator one(lengths.begin(), lengths.end(), number); one != end; ++one)
+                {
+                    out.append(at, lengths.begin() + one->position());
+                    char text[32];
+                    std::snprintf(text, sizeof text, "%.2f", std::stod(one->str()) * factor);
+                    out += text;
+                    at = lengths.begin() + one->position() + one->length();
+                }
+                out.append(at, lengths.end());
+                out += ";";
+                from = css.begin() + each->position() + each->length();
+            }
+            out.append(from, css.end());
+            return out;
+        }
+    }
+
+    double px(double length) { return std::round(length * scale); }
+    void applyScale(const Settings& settings)
+    {
+        const double wanted = settings.scale / 100.0;
+        if (wanted == scale)
+            return;
+        scale = wanted;
+        // Not in the style sheet of the application: the size would win over every font that is set in the program then.
+        // A later rule takes the place of an earlier one.
+        char letters[64];
+        std::snprintf(letters, sizeof letters, ".root { -fx-font-size: %.1fpx; }", Font().getSize() * scale);
+        cnaui::detail::addUserAgentStylesheet(letters);
+    }
+
+    std::string stylesheet(const Settings& settings)
     {
         // A data address is decoded by percent signs, so those of the text itself are written as %25.
         std::string address = "data:text/css,";
-        for (const char* c = CSS; *c != 0; ++c)
+        const double factor = settings.scale / 100.0;
+        for (const char c : std::string(settings.dark ? DARK : LIGHT) + scaled(CSS, factor))
         {
-            if (*c == '%')
+            if (c == '%')
                 address += "%25";
             else
-                address += *c;
+                address += c;
         }
         return address;
     }

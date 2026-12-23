@@ -14,7 +14,7 @@ namespace treemd::ui
                 if (run.empty())
                     return;
                 auto text = std::make_shared<Text>(run);
-                text->setFont(Font::font("System", found ? FontWeight::BOLD : FontWeight::NORMAL, 11));
+                text->setFont(Font::font("System", found ? FontWeight::BOLD : FontWeight::NORMAL, px(11)));
                 text->getStyleClass().add("snippet");
                 parts.push_back(text);
                 run.clear();

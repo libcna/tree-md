@@ -34,6 +34,8 @@ namespace treemd::ui
             Behind
         };
         void drop(Id moved, Id target, Drop where);
+        /// The menu that opens next means this note, whose row is @p cell. The note is neither selected nor opened.
+        void pointAt(Id noteId, const std::shared_ptr<Node>& cell);
 
     private:
         void rebuildTreeMenu();
@@ -42,6 +44,8 @@ namespace treemd::ui
 
         Host& host_;
         Id treeId_ = 0;
+        std::optional<Id> pointed_, menuNote_; ///< for the next menu, and of the menu that is open
+        std::weak_ptr<Node> pointedCell_;
         bool syncing_ = false; ///< the selection is being changed by the program
         std::shared_ptr<MenuButton> treeButton_;
         std::shared_ptr<TreeView<NotePtr>> view_;

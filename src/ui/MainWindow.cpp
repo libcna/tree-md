@@ -1,10 +1,9 @@
 #include "ui/MainWindow.hpp"
 
 #include <algorithm>
-#include <cstdlib>
 
-#include <CNAUI/stage/DirectoryChooser.hpp>
-
+#include "core/MarkdownExport.hpp"
+#include "core/Templates.hpp"
 #include "core/WebExport.hpp"
 #include "ui/Dialogs.hpp"
 #include "ui/Emoji.hpp"
@@ -56,8 +55,19 @@ namespace treemd::ui
     MainWindow::MainWindow(stage::Stage& stage, std::unique_ptr<Vault> vault, Environment environment) : stage_(stage), vault_(std::move(vault)), environment_(std::move(environment))
     {
         loadEmojiFont();
+        applyScale(environment_.settings);
         vault_->store().setHistoryRules(environment_.settings.historyMinutes, environment_.settings.historyCount);
         build();
+        // CNAUI gives a popup the style sheets of its window whenever it opens, but never takes back those of the time
+        // before. A menu that was open in the dark look would stay dark.
+        windows_ = stage::Window::getWindows().addListener([this](const collections::ListChangeListener<stage::Window*>::Change&) {
+            const std::string present = stylesheet(environment_.settings);
+            for (stage::Window* window : std::vector<stage::Window*>(stage::Window::getWindows().asVector()))
+                if (const auto scene = window->getScene(); scene && scene->getStylesheets().contains(present) && scene->getStylesheets().size() > 1)
+                    for (const std::string& sheet : std::vector<std::string>(scene->getStylesheets().asVector()))
+                        if (sheet != present && startsWith(sheet, STYLESHEET_PREFIX))
+                            scene->getStylesheets().remove(sheet);
+        });
     }
 
     MainWindow::~MainWindow()
@@ -67,6 +77,7 @@ namespace treemd::ui
             open->page->close();
         messageTimer_.stop();
         tabSelection_.unsubscribe();
+        windows_.unsubscribe();
         keys_.clear();
     }
 
@@ -123,7 +134,8 @@ namespace treemd::ui
             result->getItems().addAll(std::move(items));
             return result;
         };
-        auto file = menu("_File", {item("New note", "Shortcut+N", run(Command::NewSibling)), item("New note below", "Shortcut+Shift+N", run(Command::NewChild)), item("New tree…", "", run(Command::NewTree)),
+        auto file = menu("_File", {item("New note", "Shortcut+N", run(Command::NewSibling)), item("New note below", "Shortcut+Shift+N", run(Command::NewChild)), item("Note of today", "Shortcut+Shift+D", run(Command::DailyNote)),
+                                   item("New note from a template…", "Shortcut+Shift+U", run(Command::FromTemplate)), item("New tree…", "", run(Command::NewTree)),
                                    separator(), item("Save", "Shortcut+S",
                                                      [this] {
                                                          if (saveAll())
@@ -152,10 +164,15 @@ namespace treemd::ui
                                                     openNote(*id, false);
                                             }),
                                        separator(), item("Rename", "F2", run(Command::Rename)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "Shortcut+Shift+L", run(Command::CopyLink)),
-                                       item("Export as web pages…", "Shortcut+Shift+E", run(Command::ExportWeb)), item("History…", "Shortcut+Shift+H", run(Command::History)), item("Protected", "Shortcut+Shift+P", run(Command::ToggleProtected)),
+                                       item("Export as web pages…", "Shortcut+Shift+E", run(Command::ExportWeb)), item("Export as markdown files…", "Shortcut+Shift+K", run(Command::ExportMarkdown)), item("History…", "Shortcut+Shift+H", run(Command::History)), item("Protected", "Shortcut+Shift+P", run(Command::ToggleProtected)),
                                        separator(), item("Move up", "", run(Command::MoveUp)), item("Move down", "", run(Command::MoveDown)), item("Move one level up", "", run(Command::Outdent)),
                                        item("Move below the note before", "", run(Command::Indent)), item("Move to…", "F7", run(Command::MoveTo)), separator(), item("Delete", "", run(Command::Trash))});
-        auto search = menu("_Search", {item("Find in the note", "Shortcut+F",
+        auto search = menu("_Search", {item("Go to a heading…", "Shortcut+Shift+O",
+                                            [this] {
+                                                if (const auto open = current())
+                                                    open->page->chooseHeading();
+                                            }),
+                                       item("Find in the note", "Shortcut+F",
                                             [this] {
                                                 if (const auto open = current())
                                                     open->page->showFind();
@@ -187,6 +204,13 @@ namespace treemd::ui
         };
         auto intelligence = menu("_AI", {claude("Correct the selected text", "Shortcut+Shift+G", false), claude("Own instruction for the selected text…", "Shortcut+Shift+J", true), separator(),
                                          item("Settings of Claude…", "", [this] { dialogs::showSettings(*this, "Claude"); })});
+        std::vector<std::shared_ptr<MenuItem>> sizes;
+        for (const int percent : {80, 90, 100, 110, 125, 150, 175, 200, 250})
+            sizes.push_back(item(std::to_string(percent) + " %", "", [this, percent] {
+                Settings settings = environment_.settings;
+                settings.scale = percent;
+                setSettings(settings);
+            }));
         auto view = menu("_View", {item("Source, split, preview", "Shortcut+E", [this] { cycleMode(); }),
                                    item("Tree or text", "F6",
                                         [this] {
@@ -207,6 +231,14 @@ namespace treemd::ui
                                                 open->page->setDetailsShown(details_);
                                             }
                                         }),
+                                   separator(), item("Larger letters", "Shortcut+PLUS", [this] { zoom(1); }), item("Smaller letters", "Shortcut+MINUS", [this] { zoom(-1); }),
+                                   item("Letters of the usual size", "", [this] { zoom(0); }), separator(),
+                                   menu("Size of the whole interface", sizes), item("Light or dark", "F8",
+                                        [this] {
+                                            Settings settings = environment_.settings;
+                                            settings.dark = !settings.dark;
+                                            setSettings(settings);
+                                        }),
                                    item("Full screen", "F11", [this] { stage_.setFullScreen(!stage_.isFullScreen()); })});
         auto help = menu("_Help", {item("Keys", "F1", [this] { dialogs::showHelp(*this); })});
         return std::make_shared<MenuBar>(file, noteMenu, formats, intelligence, search, view, help);
@@ -216,7 +248,12 @@ namespace treemd::ui
     {
         keys_.emplace_back(scene.addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
             const KeyCode code = event.getCode();
-            if (event.isControlDown() && !event.isAltDown() && code == KeyCode::TAB)
+            // Plus and minus are at different places on different keyboards.
+            if (event.isShortcutDown() && !event.isAltDown() && (code == KeyCode::EQUALS || code == KeyCode::PLUS || code == KeyCode::ADD))
+                zoom(1);
+            else if (event.isShortcutDown() && !event.isAltDown() && (code == KeyCode::MINUS || code == KeyCode::SUBTRACT))
+                zoom(-1);
+            else if (event.isControlDown() && !event.isAltDown() && code == KeyCode::TAB)
                 selectTab(event.isShiftDown() ? -1 : 1);
             else if (event.isAltDown() && !event.isControlDown() && !event.isShiftDown() && !event.isMetaDown())
             {
@@ -607,6 +644,9 @@ namespace treemd::ui
 
     void MainWindow::setSettings(const Settings& settings)
     {
+        applyScale(settings);
+        if (const auto& scene = stage_.getScene(); scene && (environment_.settings.dark != settings.dark || environment_.settings.scale != settings.scale))
+            scene->getStylesheets().setAll(stylesheet(settings));
         environment_.settings = settings;
         vault_->store().setHistoryRules(settings.historyMinutes, settings.historyCount);
         for (const auto& open : pages_)
@@ -708,6 +748,31 @@ namespace treemd::ui
         });
     }
 
+    void MainWindow::zoom(int by)
+    {
+        Settings settings = environment_.settings;
+        settings.editorFontSize = by == 0 ? Settings().editorFontSize : std::clamp(settings.editorFontSize + by, 8, 40);
+        settings.previewFontSize = by == 0 ? Settings().previewFontSize : std::clamp(settings.previewFontSize + by, 8, 40);
+        setSettings(settings);
+        showStatus("Letters: " + std::to_string(settings.editorFontSize) + " in the source, " + std::to_string(settings.previewFontSize) + " in the preview.");
+    }
+
+    void MainWindow::showCreated(Id noteId, std::optional<std::size_t> caret)
+    {
+        side_->getSelectionModel()->select(0);
+        tree_->reload();
+        openNote(noteId, false);
+        notesChanged();
+        later([this, noteId, caret] {
+            const auto open = current();
+            if (!open || open->page->noteId() != noteId)
+                return;
+            if (open->page->mode() == NotePage::Mode::Preview)
+                open->page->setMode(NotePage::Mode::Split);
+            open->page->placeCaret(caret);
+        });
+    }
+
     void MainWindow::create(Id reference, bool child)
     {
         Store& store = vault_->store();
@@ -747,14 +812,25 @@ namespace treemd::ui
         });
     }
 
-    void MainWindow::exportTo(Id noteId, const std::filesystem::path& directory)
+    void MainWindow::exportTo(Id noteId, const std::filesystem::path& directory, bool asWeb)
     {
-        const auto result = exportWeb(*vault_, noteId, directory, environment_.settings.headingColors);
-        std::string text = std::to_string(result.notes) + (result.notes == 1 ? " note" : " notes") + " and " + std::to_string(result.files) + (result.files == 1 ? " file" : " files") + " are in " + result.directory.string() + ".";
-        if (result.missing > 0)
-            text += "\n" + std::to_string(result.missing) + " attachments are missing in the vault and could not be exported.";
-        if (dialogs::confirm(*this, "The web pages are ready.", text, "Open"))
-            environment_.openDocument(result.index.string());
+        const auto tell = [this](const std::string& header, int notes, int files, int missing, const std::filesystem::path& where, const std::string& more, const std::filesystem::path& toOpen) {
+            std::string text = std::to_string(notes) + (notes == 1 ? " note" : " notes") + " and " + std::to_string(files) + (files == 1 ? " file" : " files") + " are in " + where.string() + "." + more;
+            if (missing > 0)
+                text += "\n" + std::to_string(missing) + " attachments are missing in the vault and could not be exported.";
+            if (dialogs::confirm(*this, header, text, "Open"))
+                environment_.openDocument(toOpen.string());
+        };
+        if (asWeb)
+        {
+            const auto made = exportWeb(*vault_, noteId, directory, environment_.settings.headingColors);
+            tell("The web pages are ready.", made.notes, made.files, made.missing, made.directory, {}, made.index);
+            return;
+        }
+        const auto made = exportMarkdown(*vault_, noteId, directory);
+        tell("The markdown files are ready.", made.notes, made.files, made.missing, made.path,
+             made.outside == 0 ? std::string() : "\n" + std::to_string(made.outside) + (made.outside == 1 ? " link leads" : " links lead") + " to no single exported note and stayed as written.",
+             std::filesystem::is_directory(made.path) ? made.path : made.path.parent_path());
     }
 
     void MainWindow::runCommand(Command which, Id id)
@@ -769,6 +845,38 @@ namespace treemd::ui
                 notesChanged();
             }
             return;
+        case Command::DailyNote:
+        case Command::FromTemplate:
+        {
+            for (const auto& each : pages_)
+                if (!each->page->finish())
+                    return;
+            if (tree_->treeId() == 0)
+                runCommand(Command::NewTree, 0);
+            if (tree_->treeId() == 0)
+                return;
+            if (which == Command::DailyNote)
+            {
+                const auto day = dailyNote(*vault_, tree_->treeId(), Moment::now());
+                showCreated(day.id, day.caret);
+                return;
+            }
+            const auto chosen = dialogs::chooseTemplate(*this);
+            if (!chosen)
+                return;
+            // Behind the note that is shown, as any new note.
+            std::optional<Id> parent;
+            int position = Store::AT_END;
+            if (const auto shown = id != 0 ? store.info(id) : std::nullopt; shown && !shown->deleted && shown->treeId == tree_->treeId())
+            {
+                parent = shown->parentId;
+                const auto siblings = store.children(shown->treeId, parent);
+                position = static_cast<int>(std::ranges::find_if(siblings, [&](const NoteInfo& each) { return each.id == shown->id; }) - siblings.begin()) + 1;
+            }
+            const auto made = createFromTemplate(*vault_, chosen->templateId, tree_->treeId(), parent, chosen->title, position, Moment::now());
+            showCreated(made.id, made.caret);
+            return;
+        }
         case Command::RenameTree:
         {
             const auto tree = store.tree(id);
@@ -819,7 +927,12 @@ namespace treemd::ui
             return; // the tree at the left shows another tree, so nobody would see what moves
         switch (which)
         {
-        case Command::OpenInNewTab: openNote(id, true); return;
+        case Command::OpenInNewTab:
+            if (const auto shown = current(); shown && shown->page->noteId() == id)
+                showStatus("'" + note->title + "' is open in this tab already.");
+            else
+                openNote(id, true);
+            return;
         case Command::Rename:
             openNote(id, false);
             if (const auto page = current())
@@ -850,20 +963,14 @@ namespace treemd::ui
             break;
         case Command::ToggleFavorite: store.setFavorite(id, !note->favorite); break;
         case Command::ExportWeb:
+        case Command::ExportMarkdown:
         {
             for (const auto& each : pages_)
                 if (!each->page->finish())
                     return;
-            stage::DirectoryChooser chooser;
-            chooser.setTitle("Where should the folder with the web pages go?");
-            const char* home = std::getenv("HOME");
-            chooser.setInitialDirectory(home != nullptr ? home : "/");
-            const auto directory = [&] {
-                const dialogs::Scope scope;
-                return chooser.showDialog(dialogs::owner(*this));
-            }();
+            const auto directory = dialogs::chooseFolder(*this, which == Command::ExportWeb ? "Where should the folder with the web pages go?" : "Where should the markdown files go?");
             if (directory)
-                exportTo(id, *directory);
+                exportTo(id, *directory, which == Command::ExportWeb);
             return;
         }
         case Command::History:
@@ -912,13 +1019,7 @@ namespace treemd::ui
 
     void MainWindow::chooseVault()
     {
-        stage::DirectoryChooser chooser;
-        chooser.setTitle("Choose the folder of a vault");
-        chooser.setInitialDirectory(vault_->directory().parent_path());
-        const auto directory = [&] {
-            const dialogs::Scope scope;
-            return chooser.showDialog(dialogs::owner(*this));
-        }();
+        const auto directory = dialogs::chooseFolder(*this, "Which folder is the vault?", vault_->directory().parent_path());
         if (!directory)
             return;
         if (!Vault::exists(*directory) &&

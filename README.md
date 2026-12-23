@@ -7,18 +7,23 @@ Tree MD (`tree-md`) is a desktop editor for markdown notes that are kept in tree
   Notes are moved by dragging, with the buttons below the tree or with `Alt` and the arrow keys, also to another tree.
 - **Tabs** with a history each. The open notes are there again at the next start.
 - **The path** of the note stands at the top; every part of it can be clicked.
-- **Editing** with a tool bar, a menu and keys; source, source with preview, or preview. Notes are saved by themselves.
+- **Editing** with a tool bar, a menu and keys; source, source with preview, or preview. Both sides scroll together. Notes are saved by themselves.
+- **Contents**: the headings of the note in the panel at the right; a click, or `Ctrl+Shift+O`, goes to one.
+- **Templates**: any note with the tag `template`. `{{date}}`, `{{time}}`, `{{weekday}}` and `{{title}}` in it are filled in and the caret goes to `{{cursor}}`. `Ctrl+Shift+D` opens the note of today, made of
+  the template with the title "Daily note" if there is one.
   The preview has headings in colours, emoji in colours and the common tags of HTML.
-- **Links** between notes, with a list of the notes that link to the one you read.
+- **Links** between notes, suggested while you type `[[`, with a list of the notes that link to the one you read.
 - **Search** in all titles and texts while you type (SQLite FTS5), without regard to case and accents.
 - **Protected** notes cannot be changed or deleted, and no note can be added directly below them. When a note with notes below it is protected, or its protection is taken
   away, tree-md asks whether the notes below are meant too.
 - **History.** Earlier titles and texts of a note are kept, by default one every ten minutes of writing and the last hundred. The
   history shows what has changed since and brings a state back. Tags, properties and attachments have no history.
 - **Claude** can correct the language of a selected text, or do with it what you write. See below.
-- **Export** of a note with all notes below it as web pages: the tree, tags, properties, attachments and links between the notes.
+- **Export** of a note with all notes below it as web pages (the tree, tags, properties, attachments and links between the notes), or as markdown files whose folders are the
+  tree, with tags and properties as YAML front matter and with links that lead to the files.
   The pages need no server and no scripts. Links to notes that are not exported become plain text.
-- **Tags, properties** (pairs of a key and a value), **favourites, attachments**, and a trash.
+- **Tags, properties** (pairs of a key and a value), **favourites, attachments** (a picture can be pasted from the clipboard), and a trash.
+- **Looks**: light or dark (`F8`), the size of the letters (`Ctrl++`, `Ctrl+-`, `Ctrl` and the wheel) and of the whole interface.
 
 `F1` shows all keys.
 

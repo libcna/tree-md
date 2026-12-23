@@ -35,8 +35,10 @@ add_library(treemd_core STATIC
     src/core/EmojiText.cpp
     src/core/Markdown.cpp
     src/core/MarkdownEdit.cpp
+    src/core/MarkdownExport.cpp
     src/core/Settings.cpp
     src/core/Store.cpp
+    src/core/Templates.cpp
     src/core/Util.cpp
     src/core/Vault.cpp
     src/core/WebExport.cpp
@@ -59,8 +61,10 @@ if(TREEMD_BUILD_APP)
     add_library(treemd_ui STATIC
         src/ui/AiDialogs.cpp
         src/ui/Breadcrumbs.cpp
+        src/ui/Completion.cpp
         src/ui/Dialogs.cpp
         src/ui/Emoji.cpp
+        src/ui/FileBrowser.cpp
         src/ui/HistoryDialog.cpp
         src/ui/MainWindow.cpp
         src/ui/MarkdownView.cpp
@@ -75,6 +79,14 @@ if(TREEMD_BUILD_APP)
     add_executable(tree-md src/ui/App.cpp src/main.cpp)
     target_link_libraries(tree-md PRIVATE treemd_ui cnaui::cnaui treemd_flags)
     cna_deploy_runtime(tree-md)
+    # CNAUI hands over plain text of the clipboard only. Pictures are asked of SDL, which CNA has made known by now.
+    find_package(SDL3 CONFIG QUIET)
+    if(TARGET SDL3::SDL3)
+        target_link_libraries(tree-md PRIVATE SDL3::SDL3)
+        target_compile_definitions(tree-md PRIVATE TREEMD_HAS_SDL3=1)
+    else()
+        message(STATUS "tree-md: SDL3 was not found, so pictures cannot be pasted")
+    endif()
     add_custom_command(TARGET tree-md POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji/NotoEmoji-Regular.ttf" "$<TARGET_FILE_DIR:tree-md>/fonts/NotoEmoji-Regular.ttf")
 endif()
@@ -99,9 +111,11 @@ if(TREEMD_BUILD_TESTS)
         tests/AiTests.cpp
         tests/DiffTests.cpp
         tests/MarkdownEditTests.cpp
+        tests/MarkdownExportTests.cpp
         tests/MarkdownTests.cpp
         tests/SettingsTests.cpp
         tests/StoreTests.cpp
+        tests/TemplateTests.cpp
         tests/VaultTests.cpp
         tests/WebExportTests.cpp
         tests/WikiLinkTests.cpp)

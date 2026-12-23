@@ -1,5 +1,8 @@
 #include "WindowFixture.hpp"
 
+#include <CNAUI/scene/control/Spinner.hpp>
+#include <CNAUI/scene/control/skin/TextAreaSkin.hpp>
+
 #include "ui/Dialogs.hpp"
 
 using namespace treemd;
@@ -332,7 +335,7 @@ TEST_F(WindowTest, AllModesShowTheNote)
         key(KeyCode::E, ctrl());
         key(KeyCode::F4);
         const bool preview = page()->mode() != NotePage::Mode::Edit;
-        EXPECT_EQ(find(page(), "Heading") != nullptr, preview) << i;
+        EXPECT_EQ((lookup<Region>(page(), ".md-view") != nullptr && find(lookup<Region>(page(), ".md-view"), "Heading") != nullptr), preview) << i;
         if (preview)
         {
             const auto heading = find(page(), "Heading");
@@ -869,4 +872,358 @@ TEST_F(WindowTest, ANoteIsExportedAndOpened)
     ASSERT_EQ(opened.size(), 1u);
     EXPECT_EQ(opened[0], (directory / "parent" / "index.html").string());
     EXPECT_TRUE(std::filesystem::exists(directory / "parent" / "pages" / "child.html"));
+}
+
+TEST_F(WindowTest, TheMenuOfTheTreeMeansTheNoteBelowThePointer)
+{
+    const Id a = add("A"), b = add("B");
+    show(a);
+    const auto cells = lookup<Region>(window->root(), ".side-bar");
+    click(*find(cells, "B"), MouseButton::SECONDARY);
+    EXPECT_EQ(page()->noteId(), a) << "the menu does not open the note";
+    EXPECT_EQ(tabs(), (Titles{"A"}));
+    const auto menu = [this] { return host.layers().back()->getScene()->getRoot(); };
+    clickText(menu(), "Open in a new tab");
+    frames(4);
+    EXPECT_EQ(tabs(), (Titles{"A", "B"}));
+    EXPECT_EQ(page()->noteId(), b);
+
+    show(a);
+    click(*find(cells, "B"), MouseButton::SECONDARY);
+    clickText(menu(), "Favourite");
+    frames(4);
+    EXPECT_TRUE(store().info(b)->favorite);
+    EXPECT_FALSE(store().info(a)->favorite);
+    EXPECT_EQ(page()->noteId(), a);
+
+    click(*find(cells, "A"), MouseButton::SECONDARY);
+    clickText(menu(), "Open in a new tab");
+    frames(4);
+    EXPECT_TRUE(shows("'A' is open in this tab already.")) << "it says why nothing happens";
+}
+
+TEST_F(WindowTest, TheLookCanBeDark)
+{
+    show(add("A", "# one\n\ntext [[A]]"));
+    const auto fill = [this](const std::string& text) { return std::dynamic_pointer_cast<Text>(find(lookup<Region>(page(), ".md-view"), text))->getFill(); };
+    const auto lightText = fill("text ");
+    key(KeyCode::F8);
+    EXPECT_TRUE(settings.dark) << "it is kept";
+    EXPECT_NE(fill("text "), lightText);
+    EXPECT_EQ(fill("one"), scene::paint::Paint(Color::web(Settings::DEFAULT_DARK_HEADING_COLORS[0])));
+    restart();
+    EXPECT_NE(fill("text "), lightText);
+    key(KeyCode::F8);
+    EXPECT_EQ(fill("text "), lightText);
+}
+
+TEST_F(WindowTest, LinksAreSuggestedWhileTheyAreTyped)
+{
+    add("std::vector");
+    add("std::map");
+    show(add("A"));
+    editor()->requestFocus();
+    type("see [[std");
+    frames(3);
+    const auto popup = [this] { return host.layers().empty() ? nullptr : lookup<VBox>(host.layers().back()->getScene()->getRoot(), ".completion"); };
+    ASSERT_NE(popup(), nullptr);
+    EXPECT_NE(find(popup(), "std::map"), nullptr);
+    EXPECT_NE(find(popup(), "std::vector"), nullptr);
+    type("::ve");
+    frames(3);
+    ASSERT_NE(popup(), nullptr);
+    EXPECT_EQ(find(popup(), "std::map"), nullptr) << "the list follows the typing";
+    key(KeyCode::ENTER);
+    EXPECT_EQ(editor()->getText(), "see [[std::vector]]");
+    type(" and");
+    frames(3);
+    EXPECT_EQ(editor()->getText(), "see [[std::vector]] and") << "the typing goes on behind the link";
+    EXPECT_EQ(popup(), nullptr);
+
+    type(" [[");
+    frames(3);
+    ASSERT_NE(popup(), nullptr);
+    key(KeyCode::ESCAPE);
+    type("s");
+    frames(3);
+    EXPECT_EQ(popup(), nullptr) << "it stays closed for this link";
+    key(KeyCode::ENTER);
+    EXPECT_EQ(editor()->getText(), "see [[std::vector]] and [[s\n") << "Enter is a new line again";
+
+    type("[[std::");
+    frames(3);
+    ASSERT_NE(popup(), nullptr);
+    click(*find(popup(), "std::map"));
+    frames(3);
+    EXPECT_EQ(editor()->getText(), "see [[std::vector]] and [[s\n[[std::map]]") << "with the mouse too";
+}
+
+TEST_F(WindowTest, SuggestionsStayInsideOfTheWindow)
+{
+    for (int i = 0; i < 10; ++i)
+        add("Note " + std::to_string(i));
+    std::string text;
+    for (int i = 0; i < 100; ++i)
+        text += "line\n";
+    show(add("A", text));
+    editor()->requestFocus();
+    editor()->end();
+    type("[[Note");
+    frames(4);
+    const auto& scene = *host.layers().back()->getScene();
+    const auto popup = lookup<VBox>(scene.getRoot(), ".completion");
+    ASSERT_NE(popup, nullptr);
+    const auto box = popup->localToScreen(popup->getBoundsInLocal());
+    const auto whole = window->root()->localToScreen(window->root()->getBoundsInLocal());
+    EXPECT_LE(box.getMaxY(), whole.getMaxY()) << "a part outside would take the keyboard away";
+    EXPECT_GE(box.getMinY(), whole.getMinY());
+    EXPECT_LE(box.getMaxX(), whole.getMaxX());
+}
+
+TEST_F(WindowTest, APictureIsPasted)
+{
+    const Id a = add("A", "text ");
+    show(a);
+    editor()->requestFocus();
+    editor()->end();
+    scene::input::Clipboard::getSystemClipboard().clear();
+    pasted.picture = "PNG";
+    pasted.pictureExtension = ".png";
+    key(KeyCode::V, ctrl());
+    ASSERT_EQ(store().attachments(a).size(), 1u);
+    const std::string name = store().attachments(a)[0].fileName;
+    EXPECT_EQ(editor()->getText(), "text ![[" + name + "]]");
+    EXPECT_TRUE(name.ends_with(".png"));
+
+    scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString("words"));
+    key(KeyCode::V, ctrl());
+    EXPECT_EQ(editor()->getText(), "text ![[" + name + "]]words") << "text comes first";
+    store().setProtected(a, true, false);
+    window->notesChanged();
+    frames(3);
+    scene::input::Clipboard::getSystemClipboard().clear();
+    key(KeyCode::V, ctrl());
+    EXPECT_EQ(store().attachments(a).size(), 1u);
+}
+
+TEST_F(WindowTest, TheNoteOfTodayIsOneKeyAway)
+{
+    key(KeyCode::D, ctrl(true));
+    frames(5);
+    const Id day = page()->noteId();
+    EXPECT_EQ(title()->getText().size(), 10u);
+    type("written at once");
+    show(add("A"));
+    key(KeyCode::D, ctrl(true));
+    frames(5);
+    EXPECT_EQ(page()->noteId(), day);
+    EXPECT_EQ(editor()->getText(), "written at once");
+}
+
+TEST_F(WindowTest, ANoteIsMadeOfATemplate)
+{
+    answerWith("OK"); // it tells what a template is
+    key(KeyCode::U, ctrl(true));
+    frames(3);
+    const Id model = add("Meeting", "# {{title}}\n\nAgenda: {{cursor}}\n");
+    store().addTag(model, "template");
+    answerWith("Next");
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        type("Team");
+        clickText(pane, "OK");
+    });
+    key(KeyCode::U, ctrl(true));
+    frames(5);
+    EXPECT_EQ(title()->getText(), "Team");
+    type("budget");
+    EXPECT_EQ(editor()->getText(), "# Team\n\nAgenda: budget\n");
+}
+
+TEST_F(WindowTest, LettersGrowAndShrink)
+{
+    show(add("A", "text"));
+    const auto size = [this] { return std::dynamic_pointer_cast<Text>(find(lookup<Region>(page(), ".md-view"), "text"))->getFont().getSize(); };
+    key(KeyCode::EQUALS, ctrl());
+    key(KeyCode::ADD, ctrl());
+    EXPECT_EQ(size(), 16);
+    EXPECT_EQ(editor()->getFont().getSize(), 15);
+    EXPECT_EQ(settings.previewFontSize, 16) << "it is kept";
+    key(KeyCode::MINUS, ctrl());
+    EXPECT_EQ(size(), 15);
+    host.mouseMoved(center(*editor()));
+    host.scrolled(center(*editor()), 0, 40, ctrl());
+    frames(3);
+    EXPECT_EQ(editor()->getFont().getSize(), 15);
+    EXPECT_EQ(size(), 15) << "the wheel changes what is below the pointer";
+}
+
+TEST_F(WindowTest, FoldersAreChosenAndMade)
+{
+    std::filesystem::create_directories(directory / "start" / "inner");
+    std::ofstream(directory / "start" / "file.txt") << "x";
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "▸ inner"), nullptr);
+        EXPECT_EQ(find(pane, "    file.txt"), nullptr) << "only folders";
+        answer([this](const std::shared_ptr<scene::Parent>& question) {
+            type("web");
+            clickText(question, "OK");
+        });
+        press(pane, "New folder…");
+        clickText(pane, "Select this folder");
+    });
+    const auto folder = dialogs::chooseFolder(*window, "Where?", directory / "start");
+    ASSERT_TRUE(folder.has_value());
+    EXPECT_EQ(*folder, std::filesystem::canonical(directory / "start") / "web");
+    EXPECT_TRUE(std::filesystem::is_directory(*folder));
+
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_TRUE(find(pane, "Choose")->isDisabled());
+        clickText(pane, "    file.txt");
+        clickText(pane, "Choose");
+    });
+    EXPECT_EQ(dialogs::chooseFiles(*window, "Which?", directory / "start").size(), 1u);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        const auto place = std::dynamic_pointer_cast<TextField>(pane->lookup(".text-field"));
+        place->requestFocus();
+        place->setText("/no/such/folder");
+        key(KeyCode::ENTER);
+        EXPECT_NE(find(pane, "'/no/such/folder' cannot be opened: No such file or directory"), nullptr) << "said here, not in a window of its own";
+        clickText(pane, "Cancel");
+    });
+    EXPECT_FALSE(dialogs::chooseFolder(*window, "Where?", directory / "start").has_value());
+}
+
+TEST_F(WindowTest, TheWholeInterfaceGrows)
+{
+    show(add("A", "text"));
+    const auto height = [this] { return std::dynamic_pointer_cast<Region>(find(page(), "Details"))->getHeight(); };
+    const double before = height();
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        lookup<Spinner<int>>(pane, ".spinner")->getValueFactory()->setValue(200); // the first one
+        clickText(pane, "OK");
+    });
+    key(KeyCode::COMMA, ctrl());
+    frames(3);
+    EXPECT_EQ(settings.scale, 200);
+    EXPECT_NEAR(height(), 2 * before, 4);
+    EXPECT_EQ(std::dynamic_pointer_cast<Text>(find(lookup<Region>(page(), ".md-view"), "text"))->getFont().getSize(), 28);
+    settings.scale = 100;
+    restart();
+    EXPECT_NEAR(height(), before, 1);
+}
+
+TEST_F(WindowTest, BothSidesOfTheSplitViewScrollTogether)
+{
+    // Tall on one side and short on the other: a table of many short lines, then long paragraphs.
+    std::string text = "# Start\n\n";
+    for (int i = 0; i < 40; ++i)
+        text += "<!-- a comment that the preview does not show -->\n\n";
+    for (int i = 0; i < 40; ++i)
+        text += "## Part " + std::to_string(i) + "\n\nWords of the part.\n\n";
+    show(add("A", text));
+    page()->setMode(NotePage::Mode::Split);
+    frames(6);
+    const auto preview = std::dynamic_pointer_cast<ScrollPane>(lookup<Region>(page(), ".preview-scroll"));
+    ASSERT_NE(preview, nullptr);
+    EXPECT_EQ(preview->getVvalue(), 0);
+    const auto partInPreview = [&](const std::string& part) { return find(preview, part)->localToScene(geometry::Point2D(0, 0)).getY() - preview->localToScene(geometry::Point2D(0, 0)).getY(); };
+    const auto partInSource = [&](const std::string& part) {
+        const auto skin = std::dynamic_pointer_cast<scene::control::skin::TextAreaSkin>(editor()->getSkin());
+        return skin->getCharacterBounds(static_cast<int>(text.find(part + "\n"))).getMinY();
+    };
+    const auto wheel = [this](Node& over, double by) {
+        host.mouseMoved(center(over));
+        host.scrolled(center(over), 0, by);
+        frames(6);
+    };
+
+    for (int i = 0; i < 200 && partInSource("Part 15") > 150; ++i)
+        wheel(*editor(), -40);
+    EXPECT_GT(preview->getVvalue(), 0.1);
+    EXPECT_NEAR(partInPreview("Part 15"), partInSource("Part 15"), 40) << "the same part is seen on both sides";
+    wheel(*editor(), -100000);
+    EXPECT_NEAR(preview->getVvalue(), 1, 0.001) << "both reach the end";
+    wheel(*editor(), 100000);
+    EXPECT_NEAR(preview->getVvalue(), 0, 0.001);
+
+    wheel(*preview, -100000);
+    const double end = editor()->getScrollTop();
+    EXPECT_GT(end, 500) << "the preview leads the source too";
+    wheel(*preview, 300);
+    EXPECT_LT(editor()->getScrollTop(), end);
+    const double place = preview->getVvalue();
+    frames(10);
+    EXPECT_EQ(preview->getVvalue(), place) << "and nothing moves by itself";
+    wheel(*preview, 100000);
+    EXPECT_NEAR(editor()->getScrollTop(), 0, 0.5);
+}
+
+TEST_F(WindowTest, ANoteIsExportedAsMarkdown)
+{
+    const Id a = add("Parent", "to [[Child]] and [[Nobody]]");
+    add("Child", {}, a);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "The markdown files are ready."), nullptr);
+        clickText(pane, "Open");
+    });
+    window->exportTo(a, directory, false);
+    EXPECT_EQ(opened, (std::vector<std::string>{(directory / "Parent").string()}));
+    EXPECT_TRUE(std::filesystem::exists(directory / "Parent" / "Child.md"));
+}
+
+TEST_F(WindowTest, MenusFollowTheLook)
+{
+    show(add("A"));
+    const auto sheets = [this] {
+        clickText(window->root(), "Note");
+        frames(3);
+        const auto found = host.layers().back()->getScene()->getStylesheets().asVector();
+        key(KeyCode::ESCAPE);
+        key(KeyCode::ESCAPE);
+        frames(3);
+        return found;
+    };
+    const auto light = sheets();
+    ASSERT_EQ(light, (std::vector<std::string>{stylesheet(settings)}));
+    key(KeyCode::F8);
+    EXPECT_EQ(sheets(), (std::vector<std::string>{stylesheet(settings)}));
+    key(KeyCode::F8);
+    EXPECT_EQ(sheets(), light) << "nothing of the dark look is left";
+}
+
+TEST_F(WindowTest, HeadingsLeadToTheirPlaces)
+{
+    std::string text;
+    for (int i = 0; i < 30; ++i)
+        text += "## Part " + std::to_string(i) + "\n\nWords.\n\nMore words.\n\n";
+    show(add("A", text));
+    page()->setMode(NotePage::Mode::Split);
+    frames(6);
+    const auto details = lookup<Region>(page(), ".contents-scroll");
+    ASSERT_NE(details, nullptr);
+    const auto preview = std::dynamic_pointer_cast<ScrollPane>(lookup<Region>(page(), ".preview-scroll"));
+    const auto top = [&](Node& node) { return node.localToScene(geometry::Point2D(0, 0)).getY() - preview->localToScene(geometry::Point2D(0, 0)).getY(); };
+    clickText(details, "Part 4");
+    frames(6);
+    EXPECT_EQ(editor()->getCaretPosition(), static_cast<int>(text.find("Part 4")));
+    EXPECT_GT(editor()->getScrollTop(), 0);
+    EXPECT_NEAR(top(*find(preview, "Part 4")), 10, 25) << "in the preview too";
+
+    page()->setMode(NotePage::Mode::Preview);
+    frames(6);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        type("part 17");
+        frames(2);
+        clickText(pane, "Go");
+    });
+    key(KeyCode::O, ctrl(true));
+    frames(6);
+    EXPECT_NEAR(top(*find(preview, "Part 17")), 10, 25);
+
+    page()->setMode(NotePage::Mode::Edit);
+    editor()->setText("# New\n");
+    for (int i = 0; i < 40 && find(details, "New") == nullptr; ++i)
+        frames(1);
+    EXPECT_NE(find(details, "New"), nullptr) << "the list follows the text";
+    EXPECT_EQ(find(details, "Part 4"), nullptr);
 }

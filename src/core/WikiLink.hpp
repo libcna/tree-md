@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,6 +35,16 @@ namespace treemd
     /// Finds the links of a markdown text: exactly those that the preview shows as links, because the same parser
     /// finds them. What stands in code or in HTML comments is no link.
     [[nodiscard]] std::vector<WikiLink> scanWikiLinks(std::string_view markdown);
+
+    /// A link that is being typed: "[[" stands before the caret on the same line and is not closed yet.
+    struct TypedLink
+    {
+        std::size_t begin = 0; ///< behind "[["
+        std::string query;     ///< from there to the caret
+        bool embed = false;    ///< after "!": an attachment is meant
+    };
+    /// Nothing in code, where "[[" means something else, and nothing behind "|".
+    [[nodiscard]] std::optional<TypedLink> linkBeingTyped(const std::string& text, std::size_t caret);
 
     /// "[[target]]" or "[[target|label]]"; a label that says the same as the target is left out.
     [[nodiscard]] std::string formatWikiLink(std::string_view target, std::string_view label = {});

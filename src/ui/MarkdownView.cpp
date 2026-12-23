@@ -12,10 +12,6 @@ namespace treemd::ui
 {
     namespace
     {
-        const Color LINK = Color::web("#1c5fb0");
-        const Color MISSING = Color::web("#b4541a");
-        const Color CODE = Color::web("#8a2c52");
-
         double headingSize(int level, double size)
         {
             static constexpr double factors[] = {1.85, 1.5, 1.25, 1.1, 1.0, 0.95};
@@ -80,7 +76,7 @@ namespace treemd::ui
         for (std::size_t i = before; i < blocks.size() - after; ++i)
         {
             VBox holder;
-            addBlock(blocks[i], holder, fontSize_);
+            addBlock(blocks[i], holder, look_.fontSize);
             const std::vector<NodePtr> made(holder.getChildren().begin(), holder.getChildren().end());
             holder.getChildren().clear();
             counts.push_back(static_cast<int>(made.size()));
@@ -144,14 +140,40 @@ namespace treemd::ui
         return files_[source] = callbacks_.resolveFile(source);
     }
 
-    void MarkdownView::setLook(double fontSize, const std::array<Color, 6>& headingColors)
+    MarkdownView::Look MarkdownView::lookOf(const Settings& settings)
     {
-        if (fontSize == fontSize_ && headingColors == headingColors_)
+        Look look;
+        look.fontSize = std::round(settings.previewFontSize * settings.scale / 100.0);
+        look.text = Color::web(settings.dark ? "#dfe3e8" : "#1f2328");
+        look.link = Color::web(settings.dark ? "#79b0f2" : "#1c5fb0");
+        look.missing = Color::web(settings.dark ? "#f0a070" : "#b4541a");
+        look.code = Color::web(settings.dark ? "#f0a0c0" : "#8a2c52");
+        look.codeBlock = Color::web(settings.dark ? "#d5dae1" : "#24292f");
+        for (std::size_t i = 0; i < look.headings.size(); ++i)
+            look.headings[i] = Color::web((settings.dark ? settings.darkHeadingColors : settings.headingColors)[i]);
+        return look;
+    }
+
+    void MarkdownView::setLook(const Look& look)
+    {
+        if (look == look_)
             return;
-        fontSize_ = fontSize;
-        headingColors_ = headingColors;
+        look_ = look;
         if (!blocks_.empty())
             renderAgain();
+    }
+
+    std::vector<MarkdownView::Anchor> MarkdownView::anchors() const
+    {
+        std::vector<Anchor> result;
+        int node = 0;
+        for (std::size_t i = 0; i < blocks_.size() && i < counts_.size(); node += counts_[i++])
+        {
+            const std::size_t offset = blocks_[i].place.offset;
+            if (counts_[i] > 0 && offset != md::SourcePlace::UNKNOWN && (result.empty() || offset > result.back().offset))
+                result.push_back({offset, getChildren().get(node)->getBoundsInParent().getMinY()});
+        }
+        return result;
     }
 
     void MarkdownView::addBlocks(const std::vector<md::Block>& blocks, Pane& into, double size)
@@ -164,6 +186,7 @@ namespace treemd::ui
     {
         Style style;
         style.size = size;
+        style.color = look_.text;
         switch (block.kind)
         {
         case md::BlockKind::Paragraph: addInline(block.spans, into, style); break;
@@ -171,7 +194,7 @@ namespace treemd::ui
         {
             style.bold = true;
             style.size = headingSize(block.level, size);
-            style.color = headingColors_[static_cast<std::size_t>(std::clamp(block.level, 1, 6) - 1)];
+            style.color = look_.headings[static_cast<std::size_t>(std::clamp(block.level, 1, 6) - 1)];
             auto box = std::make_shared<VBox>();
             if (block.level <= 2)
                 box->getStyleClass().add("md-heading-rule");
@@ -194,7 +217,7 @@ namespace treemd::ui
         {
             auto text = std::make_shared<Text>(block.text);
             text->setFont(Font::font(monospaceFamily(), std::round(size * 0.93)));
-            text->setFill(Color::web("#24292f"));
+            text->setFill(look_.codeBlock);
             auto flow = std::make_shared<TextFlow>(text);
             flow->setLineSpacing(2);
             auto box = std::make_shared<VBox>(flow);
@@ -230,6 +253,7 @@ namespace treemd::ui
             {
                 auto label = std::make_shared<Label>(block.kind == md::BlockKind::OrderedList ? std::to_string(number) + "." : "•");
                 label->setFont(Font::font(size));
+                label->setTextFill(look_.text);
                 label->setMinWidth(block.kind == md::BlockKind::OrderedList ? size * 1.7 : size * 0.9);
                 label->setAlignment(block.kind == md::BlockKind::OrderedList ? Pos::TOP_RIGHT : Pos::TOP_CENTER);
                 marker = label;
@@ -258,6 +282,7 @@ namespace treemd::ui
             {
                 Style style;
                 style.size = size;
+                style.color = look_.text;
                 style.bold = cell.header;
                 auto box = std::make_shared<VBox>();
                 box->getStyleClass().add("md-cell");
@@ -296,7 +321,7 @@ namespace treemd::ui
             case md::SpanKind::Code:
                 inner.code = true;
                 if (!inner.click)
-                    inner.color = CODE;
+                    inner.color = look_.code;
                 addText(span.text, inner, *flow);
                 break;
             case md::SpanKind::Emphasis:
@@ -315,7 +340,7 @@ namespace treemd::ui
             case md::SpanKind::SoftBreak: addText(" ", style, *flow); break;
             case md::SpanKind::Link:
             {
-                inner.color = LINK;
+                inner.color = look_.link;
                 inner.tip = span.target;
                 inner.click = [this, address = span.target](bool) {
                     if (callbacks_.openLink)
@@ -336,7 +361,7 @@ namespace treemd::ui
                     break;
                 }
                 // A picture that cannot be shown here is a link to it.
-                inner.color = LINK;
+                inner.color = look_.link;
                 inner.tip = span.target;
                 inner.click = [this, address = span.target](bool) {
                     if (callbacks_.openLink)
@@ -357,7 +382,7 @@ namespace treemd::ui
                         addPicture(*file, flow, into);
                         break;
                     }
-                    inner.color = file ? LINK : MISSING;
+                    inner.color = file ? look_.link : look_.missing;
                     inner.tip = file ? file->string() : "No attachment of this name";
                     inner.click = [this, address = "attachment:" + span.target](bool) {
                         if (callbacks_.openLink)
@@ -367,7 +392,7 @@ namespace treemd::ui
                     break;
                 }
                 const Target target = lookUp(span.target);
-                inner.color = target.state == Target::State::Missing ? MISSING : LINK;
+                inner.color = target.state == Target::State::Missing ? look_.missing : look_.link;
                 inner.tip = target.state == Target::State::Missing     ? "No note of this title yet; click to create it"
                             : target.state == Target::State::Ambiguous ? "Several notes have this title"
                                                                        : std::string();

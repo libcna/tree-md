@@ -15,6 +15,12 @@ namespace treemd
         static constexpr std::array<const char*, 6> DEFAULT_HEADING_COLORS{"#1f2328", "#1c5fb0", "#2e7d32", "#c26a00", "#7b3fa0", "#00838f"};
         std::array<std::string, 6> headingColors{DEFAULT_HEADING_COLORS[0], DEFAULT_HEADING_COLORS[1], DEFAULT_HEADING_COLORS[2],
                                                  DEFAULT_HEADING_COLORS[3], DEFAULT_HEADING_COLORS[4], DEFAULT_HEADING_COLORS[5]};
+        /// The same for the dark look, where other colours can be read.
+        static constexpr std::array<const char*, 6> DEFAULT_DARK_HEADING_COLORS{"#e6e9ee", "#79b0f2", "#7fce8a", "#f0a85a", "#c79be8", "#5fd0d6"};
+        std::array<std::string, 6> darkHeadingColors{DEFAULT_DARK_HEADING_COLORS[0], DEFAULT_DARK_HEADING_COLORS[1], DEFAULT_DARK_HEADING_COLORS[2],
+                                                     DEFAULT_DARK_HEADING_COLORS[3], DEFAULT_DARK_HEADING_COLORS[4], DEFAULT_DARK_HEADING_COLORS[5]};
+        bool dark = false;
+        int scale = 100; ///< per cent: how large the whole user interface is
         int editorFontSize = 13, previewFontSize = 14;
         /// See Store::setHistoryRules().
         int historyMinutes = 10, historyCount = 100;

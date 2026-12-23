@@ -74,6 +74,30 @@ namespace treemd
         return links;
     }
 
+    std::optional<TypedLink> linkBeingTyped(const std::string& text, std::size_t caret)
+    {
+        const auto lineStart = caret == 0 ? std::string::npos : text.rfind('\n', caret - 1);
+        const std::size_t from = lineStart == std::string::npos ? 0 : lineStart + 1;
+        const std::string line = text.substr(from, caret - from);
+        const auto open = line.rfind("[[");
+        if (open == std::string::npos)
+            return std::nullopt;
+        TypedLink link;
+        link.begin = from + open + 2;
+        link.query = line.substr(open + 2);
+        link.embed = open > 0 && line[open - 1] == '!';
+        if (link.query.find_first_of("]|[") != std::string::npos)
+            return std::nullopt;
+        // Would a link be one at this place? The parser knows what is code.
+        const std::size_t begin = from + open;
+        std::string probe = text;
+        probe.replace(link.embed ? begin - 1 : begin, caret - (link.embed ? begin - 1 : begin), "[[x]]");
+        for (const auto& found : scanWikiLinks(probe))
+            if (found.begin == (link.embed ? begin - 1 : begin))
+                return link;
+        return std::nullopt;
+    }
+
     std::string formatWikiLink(std::string_view target, std::string_view label)
     {
         std::string out = "[[";

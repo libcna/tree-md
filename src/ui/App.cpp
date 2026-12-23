@@ -4,6 +4,10 @@
 #include <cstdio>
 
 #include <CNAUI/stage/Screen.hpp>
+#if defined(TREEMD_HAS_SDL3)
+#include <SDL3/SDL_clipboard.h>
+#include <SDL3/SDL_stdinc.h>
+#endif
 
 #include "ui/Dialogs.hpp"
 
@@ -11,6 +15,37 @@ namespace treemd::ui
 {
     namespace
     {
+#if defined(TREEMD_HAS_SDL3)
+        std::string clipboardData(const char* type)
+        {
+            if (!SDL_HasClipboardData(type))
+                return {};
+            std::size_t size = 0;
+            void* data = SDL_GetClipboardData(type, &size);
+            std::string result = data != nullptr && size <= 64 * 1024 * 1024 ? std::string(static_cast<const char*>(data), size) : std::string();
+            SDL_free(data);
+            return result;
+        }
+
+        Host::Pasted readClipboard()
+        {
+            Host::Pasted pasted;
+            for (const auto& line : split(clipboardData("text/uri-list"), '\n'))
+                if (const std::string address = trim(line); startsWith(address, "file://"))
+                    pasted.files.emplace_back(percentDecoded(address.substr(7)));
+            static constexpr std::pair<const char*, const char*> types[] = {{"image/png", ".png"}, {"image/jpeg", ".jpg"}, {"image/gif", ".gif"}, {"image/bmp", ".bmp"}};
+            for (const auto& [type, extension] : types)
+                if (pasted.picture = clipboardData(type); !pasted.picture.empty())
+                {
+                    pasted.pictureExtension = extension;
+                    break;
+                }
+            return pasted;
+        }
+#else
+        Host::Pasted readClipboard() { return {}; }
+#endif
+
         double number(const std::string& text, double fallback)
         {
             try
@@ -42,7 +77,7 @@ namespace treemd::ui
         const double width = std::clamp(number(config_.get("window.width"), 1240), 480.0, std::max(480.0, screen.getWidth()));
         const double height = std::clamp(number(config_.get("window.height"), 780), 320.0, std::max(320.0, screen.getHeight()));
         auto scene = std::make_shared<scene::Scene>(std::make_shared<BorderPane>(), width, height);
-        scene->getStylesheets().add(stylesheet());
+        scene->getStylesheets().add(stylesheet(Settings::read(config_)));
         stage.setScene(scene);
         stage.setMinWidth(480);
         stage.setMinHeight(320);
@@ -80,6 +115,7 @@ namespace treemd::ui
                 settings.write(config_);
                 config_.save();
             };
+            environment.clipboard = readClipboard;
             environment.settings = Settings::read(config_);
             auto next = std::make_unique<MainWindow>(*stage_, std::move(vault), std::move(environment));
             stage_->getScene()->setRoot(next->root());

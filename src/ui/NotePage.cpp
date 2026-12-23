@@ -1,8 +1,9 @@
 #include "ui/NotePage.hpp"
 
-#include <cstdlib>
+#include <algorithm>
+#include <cmath>
 
-#include <CNAUI/stage/FileChooser.hpp>
+#include <CNAUI/scene/control/skin/TextAreaSkin.hpp>
 
 #include "core/WikiLink.hpp"
 #include "ui/Dialogs.hpp"
@@ -59,6 +60,8 @@ namespace treemd::ui
     {
         retire();
         fields_.clear();
+        if (completion_)
+            completion_->hide();
         saveTimer_.stop();
         longestTimer_.stop();
         retryTimer_.stop();
@@ -113,6 +116,33 @@ namespace treemd::ui
         editor_->getStyleClass().add("editor");
         editor_->setWrapText(true);
         editor_->setPromptText("Write markdown here");
+        completion_ = std::make_unique<Completion>([this](const Completion::Choice& choice) { later([this, choice] { complete(choice); }); });
+        editor_->caretPositionProperty().addListener([this, alive = lifetime()](const auto&, const int&, const int&) {
+            // Once a frame, when the place of the caret is known.
+            if (alive.expired() || loading_ || completionAsked_)
+                return;
+            completionAsked_ = true;
+            later([this] {
+                completionAsked_ = false;
+                updateCompletion();
+            });
+        });
+        editor_->focusedProperty().addListener([this, alive = lifetime()](const auto&, const bool&, const bool& focused) {
+            if (!focused && !alive.expired())
+                completion_->hide();
+        });
+        // Ctrl and the wheel change the size of the letters.
+        const auto zoomable = [this](Node& node, int Settings::*size) {
+            node.addEventFilter(scene::input::ScrollEvent::SCROLL, [this, size](scene::input::ScrollEvent& event) {
+                if (!event.isShortcutDown() || event.getDeltaY() == 0)
+                    return;
+                Settings settings = host_.settings();
+                settings.*size = std::clamp(settings.*size + (event.getDeltaY() > 0 ? 1 : -1), 8, 40);
+                host_.setSettings(settings);
+                event.consume();
+            });
+        };
+        zoomable(*editor_, &Settings::editorFontSize);
         editor_->textProperty().addListener([this](const auto&, const std::string&, const std::string&) { textChanged(); });
         editor_->addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
             if (editorKey(event))
@@ -176,9 +206,31 @@ namespace treemd::ui
             return result;
         };
         preview_->setCallbacks(std::move(callbacks));
+        auto contentsScroll = std::make_shared<ScrollPane>(contents_);
+        contentsScroll->getStyleClass().add("contents-scroll");
+        contentsScroll->setFitToWidth(true);
+        contentsScroll->setHbarPolicy(ScrollPane::ScrollBarPolicy::NEVER);
+        contentsScroll->setMaxHeight(px(260)); // the tags and the others below it stay in sight
+        contentsPart_ = std::make_shared<VBox>(1.0, heading("Contents"), contentsScroll);
         previewScroll_ = std::make_shared<ScrollPane>(preview_);
         previewScroll_->getStyleClass().add("preview-scroll");
+        zoomable(*previewScroll_, &Settings::previewFontSize);
         previewScroll_->setFitToWidth(true);
+        // The two sides of the split view move together. Whichever the user touches leads the other one.
+        const auto leads = [this](Node& node, bool preview) {
+            node.addEventFilter(scene::input::ScrollEvent::SCROLL, [this, preview](scene::input::ScrollEvent&) { previewLeads_ = preview; });
+            node.addEventFilter(MouseEvent::MOUSE_PRESSED, [this, preview](MouseEvent&) { previewLeads_ = preview; });
+            node.addEventFilter(KeyEvent::KEY_PRESSED, [this, preview](KeyEvent&) { previewLeads_ = preview; });
+        };
+        leads(*editor_, false);
+        leads(*previewScroll_, true);
+        const auto align = [this, alive = lifetime()](const auto&, const double&, const double&) {
+            if (!alive.expired() && !aligning_)
+                askToAlign();
+        };
+        editor_->scrollTopProperty().addListener(align);
+        previewScroll_->vvalueProperty().addListener(align);
+        preview_->heightProperty().addListener(align); // the text has changed, or a picture is there now
         previewScroll_->setHbarPolicy(ScrollPane::ScrollBarPolicy::NEVER);
 
         details_ = std::make_shared<VBox>();
@@ -213,7 +265,11 @@ namespace treemd::ui
                 (void)commitTitle();
             save();
         });
-        previewTimer_.setOnFinished([this] { updatePreview(); });
+        previewTimer_.setOnFinished([this] {
+            if (mode_ != Mode::Edit)
+                updatePreview();
+            updateContents();
+        });
         applySettings();
         layoutContent();
     }
@@ -221,17 +277,18 @@ namespace treemd::ui
     void NotePage::applySettings()
     {
         const Settings& settings = host_.settings();
-        editor_->setFont(Font::font(monospaceFamily(), settings.editorFontSize));
-        std::array<Color, 6> colors;
-        for (std::size_t i = 0; i < colors.size(); ++i)
-            colors[i] = Color::web(settings.headingColors[i]);
-        preview_->setLook(settings.previewFontSize, colors);
+        editor_->setFont(Font::font(monospaceFamily(), px(settings.editorFontSize)));
+        preview_->setLook(MarkdownView::lookOf(settings));
     }
 
     NodePtr NotePage::buildMarkdownBar()
     {
         const auto button = [this](const std::string& text, const std::string& tip, Format which) { return toolButton(text, tip, [this, which] { format(which); }); };
-        const auto separator = [] { return std::make_shared<Separator>(geometry::Orientation::VERTICAL); };
+        const auto separator = [] {
+            auto line = std::make_shared<Separator>(geometry::Orientation::VERTICAL);
+            line->setPrefHeight(px(20));
+            return line;
+        };
 
         auto bold = button("B", "Bold (Ctrl+B)", Format::Bold);
         bold->setStyle("-fx-font-weight: bold;");
@@ -249,7 +306,7 @@ namespace treemd::ui
         intelligence->setTooltip(std::make_shared<Tooltip>("Have Claude work on the selected text"));
         intelligence->getItems().addAll(std::vector<std::shared_ptr<MenuItem>>{claude("Correct the selected text", false), claude("Own instruction…", true)});
 
-        auto bar = std::make_shared<HBox>();
+        auto bar = std::make_shared<FlowPane>(1.0, 1.0); // what has no room goes to the next line
         bar->getStyleClass().add("markdown-bar");
         bar->setAlignment(Pos::CENTER_LEFT);
         bar->getChildren().addAll(std::vector<NodePtr>{
@@ -323,9 +380,11 @@ namespace treemd::ui
         longestTimer_.stop();
         retryTimer_.stop();
         preview_->reset();
+        previewLeads_ = false;
         showState();
         fields_.clear(); // those of the note before were taken over by finish()
         rebuildDetails();
+        updateContents();
         if (mode_ != Mode::Edit)
             updatePreview();
         previewScroll_->setVvalue(0);
@@ -421,6 +480,7 @@ namespace treemd::ui
             loading_ = true;
             editor_->setText(note_.content);
             loading_ = false;
+            previewLeads_ = false;
             editor_->positionCaret(at);
         }
         rebuildDetails();
@@ -482,6 +542,7 @@ namespace treemd::ui
         setCenter(center);
         if (mode_ != Mode::Edit)
             updatePreview();
+        askToAlign();
     }
 
     void NotePage::textChanged()
@@ -492,8 +553,7 @@ namespace treemd::ui
             longestTimer_.playFromStart();
         modified_ = true;
         saveTimer_.playFromStart();
-        if (mode_ != Mode::Edit)
-            previewTimer_.playFromStart();
+        previewTimer_.playFromStart();
         host_.pageChanged();
     }
 
@@ -501,6 +561,130 @@ namespace treemd::ui
     {
         previewTimer_.stop();
         preview_->setMarkdown(editor_->getText());
+    }
+
+    void NotePage::updateContents()
+    {
+        auto headings = md::outline(md::parse(editor_->getText()));
+        const auto same = [](const md::Heading& a, const md::Heading& b) { return a.level == b.level && a.text == b.text; };
+        if (headings_ && std::ranges::equal(headings, *headings_, same))
+            return;
+        std::vector<NodePtr> rows;
+        int least = 6;
+        for (const auto& each : headings)
+            least = std::min(least, each.level);
+        for (std::size_t i = 0; i < headings.size(); ++i)
+        {
+            auto row = linkButton(headings[i].text.empty() ? "…" : headings[i].text, [this, i] { goToHeading(i); });
+            row->getStyleClass().add("contents-row");
+            VBox::setMargin(row, geometry::Insets(0, 0, 0, px(12) * (headings[i].level - least)));
+            rows.push_back(row);
+        }
+        contents_->getChildren().setAll(rows);
+        contentsPart_->setVisible(!rows.empty());
+        contentsPart_->setManaged(!rows.empty());
+        headings_ = std::move(headings);
+    }
+
+    void NotePage::chooseHeading()
+    {
+        const auto headings = md::outline(md::parse(editor_->getText()));
+        if (headings.empty())
+        {
+            host_.showStatus("This note has no headings.");
+            return;
+        }
+        if (const auto chosen = dialogs::chooseHeading(host_, headings))
+            later([this, number = *chosen] { goToHeading(number); }); // the window has the keyboard again then
+    }
+
+    void NotePage::goToHeading(std::size_t number)
+    {
+        const auto headings = md::outline(md::parse(editor_->getText())); // the list may be a moment behind the text
+        if (number >= headings.size())
+            return;
+        const std::size_t offset = headings[number].offset;
+        if (mode_ == Mode::Preview)
+        {
+            updatePreview();
+            previewScroll_->layout();
+            double y = 0;
+            for (const auto& anchor : preview_->anchors())
+                if (anchor.offset <= offset)
+                    y = anchor.y;
+            const double room = preview_->getHeight() - previewScroll_->getViewportBounds().getHeight();
+            previewScroll_->setVvalue(room > 0 ? std::clamp(y / room, 0.0, 1.0) : 0);
+            previewScroll_->requestFocus();
+            return;
+        }
+        previewLeads_ = false;
+        editor_->requestFocus();
+        editor_->positionCaret(static_cast<int>(offset));
+        // The caret alone would come into sight at the lower edge only.
+        later([this, offset] {
+            if (const auto skin = std::dynamic_pointer_cast<scene::control::skin::TextAreaSkin>(editor_->getSkin()); skin && offset <= editor_->getText().size())
+                editor_->setScrollTop(std::max(0.0, editor_->getScrollTop() + skin->getCharacterBounds(static_cast<int>(offset)).getMinY() - px(6)));
+            askToAlign();
+        });
+    }
+
+    void NotePage::askToAlign()
+    {
+        if (alignAsked_ || mode_ != Mode::Split)
+            return;
+        alignAsked_ = true;
+        later([this] {
+            alignAsked_ = false;
+            alignSides();
+        });
+    }
+
+    void NotePage::alignSides()
+    {
+        const auto skin = std::dynamic_pointer_cast<scene::control::skin::TextAreaSkin>(editor_->getSkin());
+        const double previewHeight = preview_->getHeight(), previewShown = previewScroll_->getViewportBounds().getHeight();
+        if (mode_ != Mode::Split || !skin || editor_->getHeight() <= 0 || previewShown <= 0)
+            return;
+        const double top = editor_->getScrollTop();
+        const auto sourceY = [&](std::size_t offset) { return skin->getCharacterBounds(static_cast<int>(offset)).getMinY() + top; };
+        const auto content = std::dynamic_pointer_cast<ScrollPane>(editor_->lookup(".scroll-pane"));
+        if (!content)
+            return;
+        const double sourceShown = content->getViewportBounds().getHeight();
+        const double sourceHeight = std::max(sourceShown, content->getContent()->getBoundsInParent().getHeight());
+        const double sourceRoom = sourceHeight - sourceShown, previewRoom = previewHeight - previewShown;
+        if (sourceRoom < 1 || previewRoom < 1)
+            return;
+
+        // What is at the upper edge of one side comes to the upper edge of the other one; between the beginnings of two
+        // blocks it goes evenly. On the last page the edge goes over into the end, so that both reach it together.
+        auto anchors = preview_->anchors();
+        const std::size_t length = editor_->getText().size();
+        std::erase_if(anchors, [&](const auto& anchor) { return anchor.offset > length; }); // the preview is a little late
+        const double from = previewLeads_ ? previewScroll_->getVvalue() * previewRoom : top;
+        const auto lead = [&](const MarkdownView::Anchor& anchor) { return previewLeads_ ? anchor.y : sourceY(anchor.offset); };
+        const auto next = std::ranges::partition_point(anchors, [&](const auto& anchor) { return lead(anchor) <= from; });
+        std::pair<double, double> before{0, 0}, after{sourceHeight, previewHeight}; // in the source and in the preview
+        if (next != anchors.begin())
+            before = {sourceY(std::prev(next)->offset), std::prev(next)->y};
+        if (next != anchors.end())
+            after = {sourceY(next->offset), next->y};
+        if (previewLeads_)
+        {
+            std::swap(before.first, before.second);
+            std::swap(after.first, after.second);
+        }
+        const double span = after.first - before.first;
+        const double place = span < 0.5 ? before.second : std::lerp(before.second, after.second, std::clamp((from - before.first) / span, 0.0, 1.0));
+        const double room = previewLeads_ ? previewRoom : sourceRoom, page = std::min(room, previewLeads_ ? previewShown : sourceShown), target = previewLeads_ ? sourceRoom : previewRoom;
+        const double end = std::clamp(1 - (room - from) / page, 0.0, 1.0);
+        const double to = std::lerp(std::clamp(place, 0.0, target), target, end);
+        aligning_ = true;
+        if (previewLeads_)
+            editor_->setScrollTop(to);
+        else
+            previewScroll_->setVvalue(to / previewRoom);
+        aligning_ = false;
     }
 
     void NotePage::apply(const edit::Change& change)
@@ -528,6 +712,22 @@ namespace treemd::ui
         const KeyCode code = event.getCode();
         if (note_.isProtected)
             return false;
+        if (completion_->isShown() && !event.isShortcutDown() && !event.isAltDown())
+        {
+            if (code == KeyCode::DOWN || code == KeyCode::UP)
+                completion_->move(code == KeyCode::DOWN ? 1 : -1);
+            else if (code == KeyCode::ENTER || code == KeyCode::TAB)
+                complete(Completion::Choice(completion_->chosen()));
+            else if (code == KeyCode::ESCAPE)
+            {
+                if (const auto typed = linkBeingTyped(editor_->getText(), static_cast<std::size_t>(editor_->getCaretPosition())))
+                    completionRefused_ = typed->begin;
+                completion_->hide();
+            }
+            else
+                return false;
+            return true;
+        }
         const bool shortcut = event.isShortcutDown(), shift = event.isShiftDown(), alt = event.isAltDown();
         if (code == KeyCode::ENTER && !shortcut && !shift && !alt)
         {
@@ -552,9 +752,104 @@ namespace treemd::ui
             format(Format::Code);
         else if (code == KeyCode::Y)
             editor_->redo(); // the text area itself knows Ctrl+Shift+Z only
+        else if (code == KeyCode::V)
+            return pastePicture();
         else
             return false;
         return true;
+    }
+
+    bool NotePage::pastePicture()
+    {
+        if (!scene::input::Clipboard::getSystemClipboard().getString().empty())
+        {
+            // A file manager gives the names as text too; only pictures are meant to be put in.
+            const auto pasted = host_.clipboard();
+            const auto isPicture = [](const std::filesystem::path& file) {
+                const std::string extension = foldCase(file.extension().string());
+                return extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".gif" || extension == ".bmp";
+            };
+            if (pasted.files.empty() || !std::ranges::all_of(pasted.files, isPicture))
+                return false;
+            attachFiles(pasted.files);
+            return true;
+        }
+        const auto pasted = host_.clipboard();
+        if (!pasted.files.empty())
+        {
+            attachFiles(pasted.files);
+            return true;
+        }
+        if (pasted.picture.empty())
+            return false;
+        try
+        {
+            std::string name = "picture " + formatTime(nowMillis()) + pasted.pictureExtension;
+            std::ranges::replace(name, ':', '-'); // not every system takes it in a name
+            const Attachment attachment = host_.vault().attachData(note_.id, name, pasted.picture);
+            modify([&](const std::string& t, int s, int e) { return edit::insertText(t, s, e, "![[" + attachment.fileName + "]]"); });
+            rebuildDetails();
+            preview_->refreshLinks();
+            host_.showStatus("The picture was attached as '" + attachment.fileName + "'.");
+        }
+        catch (const std::exception& error)
+        {
+            host_.showStatus(std::string("The picture could not be attached: ") + error.what());
+        }
+        return true;
+    }
+
+    void NotePage::updateCompletion()
+    {
+        const auto caret = static_cast<std::size_t>(editor_->getCaretPosition());
+        const auto typed = editor_->isFocused() && !note_.isProtected && editor_->getSelection().getLength() == 0 ? linkBeingTyped(editor_->getText(), caret) : std::nullopt;
+        if (!typed || completionRefused_ != typed->begin)
+            completionRefused_.reset();
+        const auto skin = std::dynamic_pointer_cast<scene::control::skin::TextAreaSkin>(editor_->getSkin());
+        if (!typed || completionRefused_ || !skin)
+        {
+            completion_->hide();
+            return;
+        }
+        std::vector<Completion::Choice> choices;
+        if (typed->embed)
+        {
+            for (const auto& attachment : store().attachments(note_.id))
+                if (searchKey(attachment.fileName).find(searchKey(typed->query)) != std::string::npos && choices.size() < 8)
+                    choices.push_back({attachment.fileName, formatSize(attachment.size), attachment.fileName});
+        }
+        else
+            for (const auto& note : store().quickFind(typed->query, 8))
+            {
+                const std::string link = store().linkTo(note.id);
+                std::string path = store().pathText(note.id);
+                path.erase(path.size() - std::min(path.size(), note.title.size() + 3)); // without the note itself
+                choices.push_back({note.title, path, link.substr(2, link.size() - 4)});
+            }
+        // Below the beginning of the link, so that the list stands still while the user types.
+        const auto letter = skin->getCharacterBounds(static_cast<int>(typed->begin) - 1);
+        const auto place = editor_->localToScene(geometry::Bounds(letter.getMinX(), letter.getMinY(), letter.getWidth(), letter.getHeight()));
+        completion_->show(*editor_, place, std::move(choices), host_.settings());
+    }
+
+    void NotePage::complete(const Completion::Choice& choice)
+    {
+        completion_->hide();
+        const std::string text = editor_->getText();
+        const auto caret = static_cast<std::size_t>(editor_->getCaretPosition());
+        const auto typed = linkBeingTyped(text, caret);
+        if (!typed || refuseChange())
+            return;
+        const bool closed = text.compare(caret, 2, "]]") == 0;
+        editor_->replaceText(static_cast<int>(typed->begin), static_cast<int>(caret), choice.insertion + (closed ? "" : "]]"));
+        editor_->positionCaret(static_cast<int>(typed->begin + choice.insertion.size() + 2));
+        editor_->requestFocus();
+    }
+
+    void NotePage::placeCaret(std::optional<std::size_t> place)
+    {
+        focusEditor();
+        editor_->positionCaret(static_cast<int>(std::min(place.value_or(editor_->getText().size()), editor_->getText().size())));
     }
 
     void NotePage::format(Format which)
@@ -761,6 +1056,7 @@ namespace treemd::ui
                 index = count;
         }
         findStatus_->setText(std::to_string(index) + " of " + std::to_string(count));
+        previewLeads_ = false;
         editor_->selectRange(static_cast<int>(at), static_cast<int>(at + wanted.size()));
     }
 
@@ -797,18 +1093,8 @@ namespace treemd::ui
     {
         if (refuseChange())
             return;
-        stage::FileChooser chooser;
-        chooser.setTitle("Attach files to '" + note_.title + "'");
-        // Where files were taken from the last time, else the home directory.
-        static std::filesystem::path last = [] {
-            const char* home = std::getenv("HOME");
-            return std::filesystem::path(home != nullptr ? home : "/");
-        }();
-        chooser.setInitialDirectory(last);
-        const auto files = [&] {
-            const dialogs::Scope scope;
-            return chooser.showOpenMultipleDialog(dialogs::owner(host_));
-        }();
+        static std::filesystem::path last; // where files were taken from the last time
+        const auto files = dialogs::chooseFiles(host_, "Attach files to '" + note_.title + "'", last);
         if (files.empty())
             return;
         last = files.front().parent_path();
@@ -833,7 +1119,7 @@ namespace treemd::ui
     {
         commitFields();
         fields_.clear();
-        details_->getChildren().setAll(std::vector<NodePtr>{tagsPart(), propertiesPart(), attachmentsPart(), backlinksPart(), infoPart()});
+        details_->getChildren().setAll(std::vector<NodePtr>{contentsPart_, tagsPart(), propertiesPart(), attachmentsPart(), backlinksPart(), infoPart()});
     }
 
     NodePtr NotePage::tagsPart()

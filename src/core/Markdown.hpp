@@ -59,6 +59,14 @@ namespace treemd::md
         Right
     };
 
+    /// Where something begins in the source. It does not make blocks different: a paragraph that has only moved is the same.
+    struct SourcePlace
+    {
+        static constexpr std::size_t UNKNOWN = static_cast<std::size_t>(-1);
+        std::size_t offset = UNKNOWN;
+        friend bool operator==(const SourcePlace&, const SourcePlace&) { return true; }
+    };
+
     struct Block
     {
         BlockKind kind = BlockKind::Document;
@@ -75,6 +83,7 @@ namespace treemd::md
         std::string text;
         std::vector<Span> spans;
         std::vector<Block> children;
+        SourcePlace place; ///< of its first letter; unknown for blocks without letters and for those that HTML has made
         friend bool operator==(const Block&, const Block&) = default;
     };
 
@@ -87,6 +96,8 @@ namespace treemd::md
     {
         int level = 1;
         std::string text;
+        std::size_t offset = 0; ///< where it is in the source, or what stands before it if that is not known
+        friend bool operator==(const Heading&, const Heading&) = default;
     };
     /// The headings of a document in their order: its outline.
     [[nodiscard]] std::vector<Heading> outline(const Block& document);

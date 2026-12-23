@@ -90,7 +90,13 @@ namespace treemd::ui
     using cnaui::scene::text::TextFlow;
 
     /// The style sheet of the application, as an address that a scene takes.
-    [[nodiscard]] std::string stylesheet();
+    [[nodiscard]] std::string stylesheet(const Settings& settings);
+    inline constexpr const char* STYLESHEET_PREFIX = "data:text/css";
+    /// A length in the size that the user has chosen for the interface. Set by applyScale(); 1 at first.
+    [[nodiscard]] double px(double length);
+    /// Controls of CNAUI measure themselves by their letters, so everything grows with the letters of all windows, which
+    /// are set here. The style sheets of the scenes have to be set again after it.
+    void applyScale(const Settings& settings);
 
     /// The family of the font with letters of one width.
     [[nodiscard]] const std::string& monospaceFamily();
@@ -153,6 +159,13 @@ namespace treemd::ui
         /// The text of the page that is shown was edited or saved: the status line tells it.
         virtual void pageChanged() = 0;
 
+        /// What the clipboard has besides text.
+        struct Pasted
+        {
+            std::string pictureExtension, picture;    ///< ".png" and the contents of such a file; empty without a picture
+            std::vector<std::filesystem::path> files; ///< files that were copied in a file manager
+        };
+        [[nodiscard]] virtual Pasted clipboard() = 0;
         /// Has Claude work on a request; see ai::start().
         [[nodiscard]] virtual std::unique_ptr<ai::Job> startAi(const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) = 0;
 
@@ -160,6 +173,8 @@ namespace treemd::ui
         enum class Command
         {
             OpenInNewTab,
+            FromTemplate, ///< a note made of a template that the user chooses
+            DailyNote,    ///< the note of today, which is made if it is not there
             NewSibling, ///< a note behind this one
             NewChild,   ///< a note below this one
             Rename,
@@ -171,6 +186,7 @@ namespace treemd::ui
             MoveTo,  ///< to a parent or a tree that the user chooses
             ToggleFavorite,
             CopyLink,
+            ExportMarkdown,  ///< writes the note and all below it as markdown files
             ExportWeb,       ///< writes the note and all below it as web pages
             History,         ///< shows the earlier states of a note
             ToggleProtected, ///< asks whether the notes below are meant too, if there are any

@@ -31,7 +31,7 @@ namespace treemd::ui::dialogs
         std::shared_ptr<Spinner<int>> sizeSpinner(int value)
         {
             auto spinner = std::make_shared<Spinner<int>>(8, 40, value);
-            spinner->setPrefWidth(80);
+            spinner->setPrefWidth(px(80));
             return spinner;
         }
     }
@@ -47,35 +47,47 @@ namespace treemd::ui::dialogs
 
         // --- how the preview and the editor look
         auto look = form();
-        std::array<std::shared_ptr<ColorPicker>, 6> colors;
+        auto dark = std::make_shared<CheckBox>("Dark look (F8)");
+        dark->setSelected(before.dark);
+        look->add(dark, 0, 0);
+        look->add(styledLabel("light", "dim"), 1, 0);
+        look->add(styledLabel("dark", "dim"), 2, 0);
+        using Pickers = std::array<std::shared_ptr<ColorPicker>, 6>;
+        Pickers lightColors, darkColors;
         for (std::size_t i = 0; i < 6; ++i)
         {
-            colors[i] = std::make_shared<ColorPicker>(Color::web(before.headingColors[i]));
-            auto sample = std::make_shared<Label>("Heading " + std::to_string(i + 1));
-            sample->setStyle("-fx-font-weight: bold;");
-            sample->setTextFill(colors[i]->getValue());
-            colors[i]->valueProperty().addListener([sample = sample.get()](const auto&, const Color&, const Color& color) { sample->setTextFill(color); });
-            look->add(sample, 0, static_cast<int>(i));
-            look->add(colors[i], 1, static_cast<int>(i));
+            const int row = static_cast<int>(i) + 1;
+            look->add(std::make_shared<Label>("Colour of heading " + std::to_string(i + 1)), 0, row);
+            lightColors[i] = std::make_shared<ColorPicker>(Color::web(before.headingColors[i]));
+            darkColors[i] = std::make_shared<ColorPicker>(Color::web(before.darkHeadingColors[i]));
+            look->add(lightColors[i], 1, row);
+            look->add(darkColors[i], 2, row);
         }
         auto defaults = std::make_shared<Button>("Default colours");
-        defaults->setOnAction([colors] {
+        defaults->setOnAction([lightColors, darkColors] {
             for (std::size_t i = 0; i < 6; ++i)
-                colors[i]->setValue(Color::web(Settings::DEFAULT_HEADING_COLORS[i]));
+            {
+                lightColors[i]->setValue(Color::web(Settings::DEFAULT_HEADING_COLORS[i]));
+                darkColors[i]->setValue(Color::web(Settings::DEFAULT_DARK_HEADING_COLORS[i]));
+            }
         });
-        look->add(defaults, 1, 6);
+        look->add(defaults, 1, 7);
+        auto scale = std::make_shared<Spinner<int>>(70, 300, before.scale, 5);
+        scale->setPrefWidth(px(80));
+        look->add(std::make_shared<Label>("Size of the interface (%)"), 0, 10);
+        look->add(scale, 1, 10);
         const auto editorSize = sizeSpinner(before.editorFontSize), previewSize = sizeSpinner(before.previewFontSize);
-        look->add(std::make_shared<Label>("Size of letters in the source"), 0, 7);
-        look->add(editorSize, 1, 7);
-        look->add(std::make_shared<Label>("Size of letters in the preview"), 0, 8);
-        look->add(previewSize, 1, 8);
+        look->add(std::make_shared<Label>("Size of letters in the source"), 0, 8);
+        look->add(editorSize, 1, 8);
+        look->add(std::make_shared<Label>("Size of letters in the preview"), 0, 9);
+        look->add(previewSize, 1, 9);
 
         // --- the history of notes
         auto history = form();
         auto minutes = std::make_shared<Spinner<int>>(0, 24 * 60, before.historyMinutes), count = std::make_shared<Spinner<int>>(0, 1000, before.historyCount);
         for (const auto& spinner : {minutes, count})
         {
-            spinner->setPrefWidth(90);
+            spinner->setPrefWidth(px(90));
             spinner->setEditable(true);
         }
         history->add(std::make_shared<Label>("Keep an earlier state at most every … minutes"), 0, 0);
@@ -100,13 +112,13 @@ namespace treemd::ui::dialogs
         effort->setValue(before.aiEffort);
         auto prompt = std::make_shared<TextArea>(before.aiCorrectionPrompt.empty() ? std::string(ai::CORRECTION_PROMPT) : before.aiCorrectionPrompt);
         prompt->setWrapText(true);
-        prompt->setPrefSize(360, 170);
+        prompt->setPrefSize(px(360), px(170));
         auto usual = std::make_shared<Button>("Default instructions");
         usual->setOnAction([prompt = prompt.get()] { prompt->setText(ai::CORRECTION_PROMPT); });
         auto note = styledLabel("The text that you select is sent to Anthropic when you use this. The key is kept in " + AppConfig::defaultFile().string() + ", which only you can read. "
                                 "Its use is billed by Anthropic; models and effort differ in price.", "dim small");
         note->setWrapText(true);
-        note->setPrefWidth(520);
+        note->setPrefWidth(px(520));
         claude->add(std::make_shared<Label>("API key"), 0, 0);
         claude->add(key, 1, 0);
         claude->add(std::make_shared<Label>("Model"), 0, 1);
@@ -125,14 +137,19 @@ namespace treemd::ui::dialogs
         if (page == "Claude")
             pages->getSelectionModel()->select(claudeTab);
         pages->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
-        pages->setPrefWidth(560);
+        pages->setPrefWidth(px(560));
         dialog.getDialogPane()->setContent(pages);
         if (wait(dialog) != ButtonType::OK)
             return;
 
         Settings after = before;
         for (std::size_t i = 0; i < 6; ++i)
-            after.headingColors[i] = webColor(colors[i]->getValue());
+        {
+            after.headingColors[i] = webColor(lightColors[i]->getValue());
+            after.darkHeadingColors[i] = webColor(darkColors[i]->getValue());
+        }
+        after.dark = dark->isSelected();
+        after.scale = scale->getValue();
         after.editorFontSize = editorSize->getValue();
         after.previewFontSize = previewSize->getValue();
         after.historyMinutes = minutes->getValue();

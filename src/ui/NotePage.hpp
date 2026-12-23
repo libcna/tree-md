@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/MarkdownEdit.hpp"
+#include "ui/Completion.hpp"
 #include "ui/MarkdownView.hpp"
 #include "ui/Ui.hpp"
 
@@ -81,6 +82,12 @@ namespace treemd::ui
         void askClaude(bool ownInstruction);
         void focusEditor();
         void focusTitle();
+        /// Asks for a heading and goes there.
+        void chooseHeading();
+        /// Shows the heading of this number in the source and in the preview, whichever are there.
+        void goToHeading(std::size_t number);
+        /// Goes into the text, to a place of it or to its end.
+        void placeCaret(std::optional<std::size_t> place);
         void showFind();
         /// Copies files into the vault as attachments of the note and writes them into the text at the caret.
         void attachFiles(const std::vector<std::filesystem::path>& files);
@@ -108,6 +115,16 @@ namespace treemd::ui
         bool commitTitle();
         void insertNoteLink();
         void closeFind();
+        /// Puts a picture or picture files of the clipboard into the note. False if there are none, or text beside them.
+        bool pastePicture();
+        /// Brings the other side of the split view to the place that is shown on the side where the user scrolls or writes.
+        void alignSides();
+        /// Lists the headings in the panel at the right, if they have changed.
+        void updateContents();
+        void askToAlign();
+        /// Shows what the link that is being typed could mean, or hides the list.
+        void updateCompletion();
+        void complete(const Completion::Choice& choice);
         /// The file of the attachment of this name; if there is none, "%20" and the like are read as in an address.
         [[nodiscard]] std::optional<std::filesystem::path> attachmentNamed(const std::string& name);
         /// Whether the note is protected; tells the user so if it is.
@@ -136,6 +153,14 @@ namespace treemd::ui
         std::shared_ptr<ToggleButton> star_, lock_;
         std::shared_ptr<ToggleButton> editMode_, splitMode_, previewMode_, detailsToggle_;
         std::shared_ptr<TextArea> editor_;
+        std::shared_ptr<VBox> contents_ = std::make_shared<VBox>(); ///< the headings
+        std::shared_ptr<VBox> contentsPart_;
+        std::optional<std::vector<md::Heading>> headings_; ///< those that are listed
+        bool previewLeads_ = false; ///< the user has scrolled in the preview last, not in the source
+        bool aligning_ = false, alignAsked_ = false;
+        std::unique_ptr<Completion> completion_;
+        bool completionAsked_ = false;                ///< updateCompletion() comes in the next frame
+        std::optional<std::size_t> completionRefused_; ///< the user has closed the list for the link that begins here
         std::shared_ptr<MarkdownView> preview_;
         std::shared_ptr<ScrollPane> previewScroll_, detailsScroll_;
         std::shared_ptr<SplitPane> content_, outer_; ///< missing while they would hold one part only
