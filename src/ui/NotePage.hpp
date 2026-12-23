@@ -11,7 +11,7 @@ namespace treemd::ui
     ///
     /// The text is saved by itself a moment after the last change, and whenever the page shows another note, is
     /// closed or the application ends.
-    class NotePage : public BorderPane
+    class NotePage : public BorderPane, public Deferred
     {
     public:
         enum class Mode
@@ -61,6 +61,8 @@ namespace treemd::ui
         /// Takes over the title and the properties that are being typed and saves the text: before the page goes away.
         /// False if something could not be saved.
         bool finish();
+        /// Ends timers and listeners: the page is closed or its window goes away.
+        void close();
         /// Reads again what other parts of the window may have changed: the title, the star, tags and the rest.
         /// The text of the editor is kept if it has unsaved changes.
         void refresh();
@@ -79,7 +81,9 @@ namespace treemd::ui
         void chooseAttachments();
         /// "120 words, 800 characters".
         [[nodiscard]] std::string countsText() const;
-        [[nodiscard]] bool isModified() const { return modified_; }
+        [[nodiscard]] bool isModified() const { return modified_ || titlePending_; }
+        /// Makes the part at the right anew.
+        void rebuildDetails();
 
     private:
         void build();
@@ -94,9 +98,12 @@ namespace treemd::ui
         template <typename Edit>
         void modify(Edit&& make);
         bool editorKey(KeyEvent& event);
-        void commitTitle();
+        /// Takes over the title that was typed; false if it could not be stored, which is tried again later.
+        bool commitTitle();
         void insertNoteLink();
         void closeFind();
+        /// The file of the attachment of this name; if there is none, "%20" and the like are read as in an address.
+        [[nodiscard]] std::optional<std::filesystem::path> attachmentNamed(const std::string& name);
         /// Whether the note is protected; tells the user so if it is.
         bool refuseChange();
         /// Shows the star, the lock and what can be edited.
@@ -104,7 +111,6 @@ namespace treemd::ui
         /// Takes over what stands in the fields for properties.
         void commitFields();
         void find(bool forward);
-        void rebuildDetails();
         [[nodiscard]] NodePtr tagsPart();
         [[nodiscard]] NodePtr propertiesPart();
         [[nodiscard]] NodePtr attachmentsPart();
@@ -117,6 +123,7 @@ namespace treemd::ui
         Mode mode_ = Mode::Split;
         bool detailsShown_ = true;
         bool modified_ = false; ///< the editor has text that is not saved
+        bool titlePending_ = false; ///< the field has a title that could not be stored
         bool loading_ = false;  ///< the editor is being filled by the program
 
         std::shared_ptr<TextField> title_;
@@ -134,6 +141,7 @@ namespace treemd::ui
         NodePtr markdownBar_;
         animation::PauseTransition saveTimer_{util::Duration::millis(900)};
         std::vector<std::function<void()>> fields_; ///< each takes over what stands in one field of the details
+        animation::PauseTransition longestTimer_{util::Duration::seconds(10)}; ///< who types without a pause is saved too
         animation::PauseTransition retryTimer_{util::Duration::seconds(5)};
         animation::PauseTransition previewTimer_{util::Duration::millis(250)};
     };

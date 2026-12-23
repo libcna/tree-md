@@ -24,7 +24,14 @@ namespace treemd::ui
         bool isPicture(const std::filesystem::path& file)
         {
             const std::string extension = foldCase(file.extension().string());
-            return extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".gif" || extension == ".bmp";
+            if (extension != ".png" && extension != ".jpg" && extension != ".jpeg" && extension != ".gif" && extension != ".bmp")
+                return false;
+            // It is read at once while the text is shown, so it must be an ordinary file of a size that can be read.
+            std::error_code error;
+            if (std::filesystem::symlink_status(file, error).type() != std::filesystem::file_type::regular)
+                return false;
+            const auto size = std::filesystem::file_size(file, error);
+            return !error && size <= 64ULL * 1024 * 1024;
         }
 
         std::shared_ptr<TextFlow> newFlow()
@@ -96,13 +103,44 @@ namespace treemd::ui
         fitPictures();
     }
 
+    void MarkdownView::reset()
+    {
+        markdown_.clear();
+        blocks_.clear();
+        counts_.clear();
+        pictures_.clear();
+        targets_.clear();
+        files_.clear();
+        getChildren().clear();
+    }
+
     void MarkdownView::renderAgain()
     {
-        blocks_.clear();
-        const std::string text = std::move(markdown_);
-        markdown_.clear();
-        getChildren().clear();
+        const std::string text = markdown_;
+        reset();
         setMarkdown(text);
+    }
+
+    void MarkdownView::refreshLinks()
+    {
+        const bool same = std::ranges::all_of(targets_, [this](const auto& each) { return callbacks_.lookUp && callbacks_.lookUp(each.first) == each.second; }) &&
+                          std::ranges::all_of(files_, [this](const auto& each) { return callbacks_.resolveFile && callbacks_.resolveFile(each.first) == each.second; });
+        if (!same)
+            renderAgain();
+    }
+
+    MarkdownView::Target MarkdownView::lookUp(const std::string& target)
+    {
+        if (!callbacks_.lookUp)
+            return {};
+        return targets_[target] = callbacks_.lookUp(target);
+    }
+
+    std::optional<std::filesystem::path> MarkdownView::resolveFile(const std::string& source)
+    {
+        if (!callbacks_.resolveFile)
+            return std::nullopt;
+        return files_[source] = callbacks_.resolveFile(source);
     }
 
     void MarkdownView::setFontSize(double size)
@@ -289,7 +327,7 @@ namespace treemd::ui
             }
             case md::SpanKind::Image:
             {
-                const auto file = callbacks_.resolveFile ? callbacks_.resolveFile(span.target) : std::nullopt;
+                const auto file = resolveFile(span.target);
                 if (file && isPicture(*file))
                 {
                     addPicture(*file, flow, into);
@@ -311,7 +349,7 @@ namespace treemd::ui
                 const std::string label = md::plainText(span.children);
                 if (span.embed)
                 {
-                    const auto file = callbacks_.resolveFile ? callbacks_.resolveFile("attachment:" + span.target) : std::nullopt;
+                    const auto file = resolveFile("attachment:" + span.target);
                     if (file && isPicture(*file))
                     {
                         addPicture(*file, flow, into);
@@ -326,7 +364,7 @@ namespace treemd::ui
                     addText(label.empty() ? span.target : label, inner, *flow);
                     break;
                 }
-                const Target target = callbacks_.lookUp ? callbacks_.lookUp(span.target) : Target{};
+                const Target target = lookUp(span.target);
                 inner.color = target.state == Target::State::Missing ? MISSING : LINK;
                 inner.tip = target.state == Target::State::Missing     ? "No note of this title yet; click to create it"
                             : target.state == Target::State::Ambiguous ? "Several notes have this title"

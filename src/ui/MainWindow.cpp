@@ -58,6 +58,9 @@ namespace treemd::ui
 
     MainWindow::~MainWindow()
     {
+        retire();
+        for (const auto& open : pages_)
+            open->page->close();
         messageTimer_.stop();
         tabSelection_.unsubscribe();
         keys_.clear();
@@ -154,7 +157,7 @@ namespace treemd::ui
                                             }),
                                        item("Search all notes", "Shortcut+Shift+F", [this] {
                                            side_->getSelectionModel()->select(searchTab_);
-                                           later(*root_, [this] { search_->focusField(); });
+                                           later([this] { search_->focusField(); });
                                        })});
         using Format = NotePage::Format;
         const auto format = [this](const std::string& text, const char* keys, Format which) {
@@ -259,11 +262,11 @@ namespace treemd::ui
         open->page->setMode(mode_);
         open->page->setDetailsShown(details_);
         open->tab = std::make_shared<Tab>("", open->page);
-        open->history = {noteId};
+        open->history = {vault_->store().info(noteId)->uuid};
         const std::weak_ptr<Tab> weak = open->tab;
         open->tab->setOnCloseRequest([this, weak](event::Event& event) {
             event.consume(); // closePage() takes the tab away itself, after saving
-            later(*root_, [this, weak] {
+            later([this, weak] {
                 if (const auto tab = weak.lock())
                     closePage(tab);
             });
@@ -304,10 +307,11 @@ namespace treemd::ui
             tree_->select(open.page->noteId()); // the status line tells why
             return false;
         }
-        if (remember && open.history[open.at] != noteId)
+        const std::string uuid = vault_->store().info(noteId)->uuid;
+        if (remember && open.history[open.at] != uuid)
         {
             open.history.resize(open.at + 1);
-            open.history.push_back(noteId);
+            open.history.push_back(uuid);
             open.at = open.history.size() - 1;
         }
         updateTab(open);
@@ -346,14 +350,12 @@ namespace treemd::ui
             return;
         for (auto at = static_cast<std::ptrdiff_t>(open->at) + by; at >= 0 && at < static_cast<std::ptrdiff_t>(open->history.size()); at += by)
         {
-            const Id id = open->history[static_cast<std::size_t>(at)];
-            const auto note = vault_->store().info(id);
-            const bool elsewhere = std::ranges::any_of(pages_, [&](const OpenPagePtr& each) { return each != open && each->page->noteId() == id; });
-            if (!note || note->deleted || elsewhere)
+            const auto note = vault_->store().infoByUuid(open->history[static_cast<std::size_t>(at)]);
+            if (!note || note->deleted || std::ranges::any_of(pages_, [&](const OpenPagePtr& each) { return each != open && each->page->noteId() == note->id; }))
                 continue; // it was deleted, or another tab shows it now
             const std::size_t before = open->at;
             open->at = static_cast<std::size_t>(at);
-            if (!showIn(*open, id, false))
+            if (!showIn(*open, note->id, false))
                 open->at = before;
             return;
         }
@@ -366,6 +368,7 @@ namespace treemd::ui
             return;
         if (!open->page->finish())
             return; // the status line tells why; the text is only in this page
+        open->page->close();
         std::erase(pages_, open);
         tabs_->getTabs().remove(tab);
         currentChanged();
@@ -381,6 +384,7 @@ namespace treemd::ui
                 gone.push_back(open);
         for (const auto& open : gone)
         {
+            open->page->close();
             std::erase(pages_, open);
             tabs_->getTabs().remove(open->tab);
             application::Platform::runLater([open] {});
@@ -392,6 +396,10 @@ namespace treemd::ui
         if (restoring_)
             return;
         const auto open = current();
+        // What was written in the tab before counts now, for the links to the note of this one.
+        for (const auto& each : std::vector(pages_))
+            if (each != open)
+                each->page->save();
         const auto id = open ? std::optional(open->page->noteId()) : std::nullopt;
         crumbs_->show(id);
         crumbs_->setHistory(open && open->at > 0, open && open->at + 1 < open->history.size());
@@ -401,9 +409,15 @@ namespace treemd::ui
             if (refresh)
                 open->page->refresh();
         }
-        stage_.setTitle(open ? open->page->title() + " – tree-md" : std::string("tree-md"));
+        updateTitle();
         updateStatus();
         saveSession();
+    }
+
+    void MainWindow::updateTitle()
+    {
+        const auto open = current();
+        stage_.setTitle(open ? open->page->title() + " – " + APP_NAME : std::string(APP_NAME));
     }
 
     void MainWindow::selectTab(int by)
@@ -524,9 +538,7 @@ namespace treemd::ui
             return;
         // In the next frame, and once for all changes until then: the caller may be a part that is made anew.
         refreshing_ = true;
-        application::Platform::runLater([this, weak = std::weak_ptr(root_)] {
-            if (!weak.lock())
-                return;
+        later([this] {
             refreshing_ = false;
             closeMissingPages();
             tree_->reload();
@@ -543,14 +555,17 @@ namespace treemd::ui
                 open->page->refresh();
             if (note && note->treeId == tree_->treeId())
                 tree_->select(note->id);
-            stage_.setTitle(open ? open->page->title() + " – tree-md" : std::string("tree-md"));
+            updateTitle();
             updateStatus();
             saveSession();
         });
     }
 
-    void MainWindow::contentSaved(Id)
+    void MainWindow::contentSaved(Id noteId)
     {
+        if (const auto open = current(); open && !restoring_ && open->page->noteId() != noteId)
+            open->page->rebuildDetails(); // the notes that link to it
+
         if (side_->getSelectionModel()->getSelectedItem() == searchTab_)
             search_->refresh();
     }
@@ -586,7 +601,8 @@ namespace treemd::ui
     {
         // Links are rewritten in the stored texts, so these must be the newest ones.
         for (const auto& open : pages_)
-            open->page->save();
+            if (!open->page->save())
+                throw ModelError("the text of '" + open->page->title() + "' could not be saved, and links in it may have to change.");
         const auto links = vault_->store().setTitle(noteId, title);
         if (links.changed > 0 || links.untouched > 0)
         {
@@ -615,7 +631,7 @@ namespace treemd::ui
     void MainWindow::followLink(Id from, const std::string& target, bool newTab)
     {
         // The preview that was clicked may be made anew by what follows.
-        later(*root_, [this, from, target, newTab] {
+        later([this, from, target, newTab] {
             Store& store = vault_->store();
             const auto found = store.resolveLink(target);
             if (found.size() == 1)
@@ -641,8 +657,15 @@ namespace treemd::ui
 
     void MainWindow::command(Command which, Id id)
     {
+        // What is meant is what is shown now, not what is shown when it is done.
+        if (id == 0)
+        {
+            const bool tree = which == Command::RenameTree || which == Command::DeleteTree || which == Command::MoveTreeUp || which == Command::MoveTreeDown;
+            const auto open = current();
+            id = tree ? tree_->treeId() : open ? open->page->noteId() : tree_->selected().value_or(0);
+        }
         // Later, because the menus and buttons that call this may be made anew by it.
-        later(*root_, [this, which, id] {
+        later([this, which, id] {
             try
             {
                 runCommand(which, id);
@@ -683,7 +706,7 @@ namespace treemd::ui
         openNote(created, false);
         notesChanged();
         // After the refresh, which would take the focus away from the title.
-        later(*root_, [this] {
+        later([this] {
             if (const auto open = current())
             {
                 if (open->page->mode() == NotePage::Mode::Preview)
@@ -707,7 +730,7 @@ namespace treemd::ui
             return;
         case Command::RenameTree:
         {
-            const auto tree = store.tree(id != 0 ? id : tree_->treeId());
+            const auto tree = store.tree(id);
             if (!tree)
                 return;
             if (const auto name = dialogs::askText(*this, "Rename the tree", "Name:", tree->name))
@@ -721,7 +744,7 @@ namespace treemd::ui
         case Command::MoveTreeDown:
         {
             const auto trees = store.trees();
-            const auto at = std::ranges::find_if(trees, [&](const Tree& each) { return each.id == (id != 0 ? id : tree_->treeId()); });
+            const auto at = std::ranges::find_if(trees, [&](const Tree& each) { return each.id == id; });
             const auto to = (at - trees.begin()) + (which == Command::MoveTreeUp ? -1 : 1);
             if (at == trees.end() || to < 0 || to >= static_cast<std::ptrdiff_t>(trees.size()))
                 return;
@@ -731,7 +754,7 @@ namespace treemd::ui
         }
         case Command::DeleteTree:
         {
-            const auto tree = store.tree(id != 0 ? id : tree_->treeId());
+            const auto tree = store.tree(id);
             if (!tree)
                 return;
             const auto count = store.treeNotes(tree->id).size();
@@ -745,9 +768,6 @@ namespace treemd::ui
         default: break;
         }
 
-        const auto open = current();
-        if (id == 0)
-            id = open ? open->page->noteId() : tree_->selected().value_or(0);
         if (which == Command::NewSibling || which == Command::NewChild)
             return create(id, which == Command::NewChild);
         const auto note = id != 0 ? store.info(id) : std::nullopt;
@@ -805,7 +825,7 @@ namespace treemd::ui
                     break; // the button has switched itself already; the refresh puts it right
                 descendants = *answer;
             }
-            store.setProtected(id, protect, descendants);
+            vault_->setProtected(id, protect, descendants);
             showStatus(protect ? "Protected." : "Not protected any more.");
             break;
         }
@@ -823,7 +843,10 @@ namespace treemd::ui
         stage::DirectoryChooser chooser;
         chooser.setTitle("Choose the folder of a vault");
         chooser.setInitialDirectory(vault_->directory().parent_path());
-        const auto directory = chooser.showDialog(&stage_);
+        const auto directory = [&] {
+            const dialogs::Scope scope;
+            return chooser.showDialog(dialogs::owner(*this));
+        }();
         if (!directory)
             return;
         if (!Vault::exists(*directory) &&

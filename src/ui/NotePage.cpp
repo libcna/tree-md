@@ -5,6 +5,7 @@
 #include <CNAUI/stage/FileChooser.hpp>
 
 #include "core/WikiLink.hpp"
+#include "ui/Dialogs.hpp"
 
 namespace treemd::ui
 {
@@ -35,11 +36,12 @@ namespace treemd::ui
         }
 
         /// A text field that tells when the user is done with it: Enter, or the focus went elsewhere.
-        void onCommit(const std::shared_ptr<TextField>& field, std::function<void()> commit)
+        /// A field may live longer than its page, and it loses the focus last of all; @p alive tells.
+        void onCommit(const std::shared_ptr<TextField>& field, const std::weak_ptr<int>& alive, std::function<void()> commit)
         {
             field->setOnAction([commit] { commit(); });
-            field->focusedProperty().addListener([commit](const auto&, const bool&, const bool& focused) {
-                if (!focused)
+            field->focusedProperty().addListener([commit, alive](const auto&, const bool&, const bool& focused) {
+                if (!focused && !alive.expired())
                     commit();
             });
         }
@@ -51,9 +53,14 @@ namespace treemd::ui
         load(noteId);
     }
 
-    NotePage::~NotePage()
+    NotePage::~NotePage() { close(); }
+
+    void NotePage::close()
     {
+        retire();
+        fields_.clear();
         saveTimer_.stop();
+        longestTimer_.stop();
         retryTimer_.stop();
         previewTimer_.stop();
     }
@@ -65,12 +72,12 @@ namespace treemd::ui
         title_->setPromptText("Title");
         HBox::setHgrow(title_, Priority::ALWAYS);
         title_->setOnAction([this] {
-            commitTitle();
-            focusEditor();
+            if (commitTitle())
+                focusEditor();
         });
-        title_->focusedProperty().addListener([this](const auto&, const bool&, const bool& focused) {
-            if (!focused)
-                commitTitle();
+        title_->focusedProperty().addListener([this, alive = lifetime()](const auto&, const bool&, const bool& focused) {
+            if (!focused && !alive.expired())
+                (void)commitTitle();
         });
 
         star_ = toggle("☆", "Favourite");
@@ -118,10 +125,10 @@ namespace treemd::ui
         callbacks.openLink = [this](const std::string& address) {
             if (startsWith(address, "attachment:"))
             {
-                if (const auto file = host_.vault().attachmentFile(note_.id, percentDecoded(address.substr(11))))
+                if (const auto file = attachmentNamed(address.substr(11)))
                     host_.openExternally(file->string());
                 else
-                    host_.showStatus("This note has no attachment '" + percentDecoded(address.substr(11)) + "'.");
+                    host_.showStatus("This note has no attachment '" + address.substr(11) + "'.");
             }
             else
                 host_.openExternally(address);
@@ -132,7 +139,16 @@ namespace treemd::ui
         };
         callbacks.toggleTask = [this](std::size_t offset) {
             if (refuseChange())
-                later(*preview_, [this] { preview_->renderAgain(); }); // the box has switched itself already
+                later([this] { preview_->renderAgain(); }); // the box has switched itself already
+            else if (preview_->getMarkdown() != editor_->getText())
+            {
+                // The preview is a moment behind the text, so the place of the box may be that of another one now.
+                later([this] {
+                    updatePreview();
+                    preview_->renderAgain();
+                });
+                host_.showStatus("The text has just changed. Click the box again.");
+            }
             else if (const auto change = edit::toggleTask(editor_->getText(), offset))
             {
                 const auto selection = editor_->getSelection();
@@ -142,14 +158,14 @@ namespace treemd::ui
         };
         callbacks.resolveFile = [this](const std::string& source) -> std::optional<std::filesystem::path> {
             if (startsWith(source, "attachment:"))
-                return host_.vault().attachmentFile(note_.id, percentDecoded(source.substr(11)));
+                return attachmentNamed(source.substr(11));
             std::filesystem::path path = startsWith(source, "file://") ? percentDecoded(source.substr(7)) : source;
             std::error_code error;
             if (path.is_absolute() && std::filesystem::is_regular_file(path, error))
                 return path;
             // A plain name is taken as an attachment of the note.
             if (source.find(':') == std::string::npos && source.find('/') == std::string::npos)
-                return host_.vault().attachmentFile(note_.id, percentDecoded(source));
+                return attachmentNamed(source);
             return std::nullopt;
         };
         callbacks.lookUp = [this](const std::string& target) {
@@ -192,7 +208,12 @@ namespace treemd::ui
         });
 
         saveTimer_.setOnFinished([this] { save(); });
-        retryTimer_.setOnFinished([this] { save(); });
+        longestTimer_.setOnFinished([this] { save(); });
+        retryTimer_.setOnFinished([this] {
+            if (titlePending_)
+                (void)commitTitle();
+            save();
+        });
         previewTimer_.setOnFinished([this] { updatePreview(); });
         layoutContent();
     }
@@ -249,6 +270,13 @@ namespace treemd::ui
         return findBar_;
     }
 
+    std::optional<std::filesystem::path> NotePage::attachmentNamed(const std::string& name)
+    {
+        if (auto file = host_.vault().attachmentFile(note_.id, name))
+            return file;
+        return host_.vault().attachmentFile(note_.id, percentDecoded(name));
+    }
+
     void NotePage::closeFind()
     {
         findBar_->setVisible(false);
@@ -264,11 +292,16 @@ namespace treemd::ui
         note_ = *found;
         loading_ = true;
         title_->setText(note_.title);
+        // A text area forgets its history when it gets another text, but not when it gets the same one. Undoing must never
+        // bring back the text of the note before.
+        editor_->setText(note_.content + "\n");
         editor_->setText(note_.content);
         loading_ = false;
-        modified_ = false;
+        modified_ = titlePending_ = false;
         saveTimer_.stop();
+        longestTimer_.stop();
         retryTimer_.stop();
+        preview_->reset();
         showState();
         fields_.clear(); // those of the note before were taken over by finish()
         rebuildDetails();
@@ -310,7 +343,9 @@ namespace treemd::ui
     bool NotePage::save()
     {
         saveTimer_.stop();
-        retryTimer_.stop();
+        longestTimer_.stop();
+        if (!titlePending_)
+            retryTimer_.stop();
         if (!modified_)
             return true;
         try
@@ -332,10 +367,9 @@ namespace treemd::ui
 
     bool NotePage::finish()
     {
+        const bool titleStored = commitTitle();
         try
         {
-            if (title_->isFocused())
-                commitTitle();
             commitFields();
         }
         catch (const std::exception& error)
@@ -343,7 +377,7 @@ namespace treemd::ui
             host_.showStatus(std::string("The note could not be saved: ") + error.what());
             return false;
         }
-        return save();
+        return save() && titleStored;
     }
 
     void NotePage::refresh()
@@ -353,7 +387,7 @@ namespace treemd::ui
             return;
         const std::string shown = editor_->getText();
         note_ = *found;
-        if (!title_->isFocused() || trim(title_->getText()).empty() || note_.isProtected)
+        if ((!title_->isFocused() && !titlePending_) || trim(title_->getText()).empty() || note_.isProtected)
             title_->setText(note_.title);
         showState();
         // The text changes below the editor when links are rewritten after another note was renamed.
@@ -372,7 +406,7 @@ namespace treemd::ui
         if (mode_ != Mode::Edit)
         {
             updatePreview();
-            preview_->renderAgain(); // links may lead elsewhere now
+            preview_->refreshLinks(); // they may lead elsewhere now
         }
     }
 
@@ -433,6 +467,8 @@ namespace treemd::ui
     {
         if (loading_)
             return;
+        if (!modified_)
+            longestTimer_.playFromStart();
         modified_ = true;
         saveTimer_.playFromStart();
         if (mode_ != Mode::Edit)
@@ -537,18 +573,31 @@ namespace treemd::ui
         }
     }
 
-    void NotePage::commitTitle()
+    bool NotePage::commitTitle()
     {
         if (loading_ || note_.isProtected)
-            return;
+            return true;
         const std::string text = trim(title_->getText());
         if (text.empty())
-        {
             title_->setText(note_.title);
-            return;
+        if (text.empty() || text == note_.title)
+        {
+            titlePending_ = false;
+            return true;
         }
-        if (text != note_.title)
+        try
+        {
+            titlePending_ = false;
             host_.renameNote(note_.id, text);
+        }
+        catch (const std::exception& error)
+        {
+            titlePending_ = true;
+            retryTimer_.playFromStart();
+            host_.showStatus(std::string("The title could not be saved: ") + error.what());
+            host_.pageChanged();
+        }
+        return !titlePending_;
     }
 
     void NotePage::insertNoteLink()
@@ -664,7 +713,7 @@ namespace treemd::ui
             return;
         modify([&links](const std::string& t, int s, int e) { return edit::insertText(t, s, e, links); });
         rebuildDetails();
-        preview_->renderAgain(); // the text may have named the files before they were there
+        preview_->refreshLinks(); // the text may have named the files before they were there
         host_.showStatus(attached == 1 ? "1 file attached." : std::to_string(attached) + " files attached.");
     }
 
@@ -680,7 +729,10 @@ namespace treemd::ui
             return std::filesystem::path(home != nullptr ? home : "/");
         }();
         chooser.setInitialDirectory(last);
-        const auto files = chooser.showOpenMultipleDialog(&host_.stage());
+        const auto files = [&] {
+            const dialogs::Scope scope;
+            return chooser.showOpenMultipleDialog(dialogs::owner(host_));
+        }();
         if (files.empty())
             return;
         last = files.front().parent_path();
@@ -720,7 +772,7 @@ namespace treemd::ui
             remove->setFocusTraversable(false);
             remove->setOnAction([this, tag] {
                 store().removeTag(note_.id, tag);
-                later(*this, [this] {
+                later([this] {
                     rebuildDetails();
                     host_.notesChanged();
                 });
@@ -743,7 +795,7 @@ namespace treemd::ui
                 added = store().addTag(note_.id, name) || added;
             field->clear();
             if (added)
-                later(*this, [this] {
+                later([this] {
                     rebuildDetails();
                     host_.notesChanged();
                 });
@@ -779,18 +831,22 @@ namespace treemd::ui
                 field->setText(*name);
                 return false;
             };
-            const auto takeValue = [this, id = note_.id, name, field = value.get()] {
+            // Only what was changed in this field: the value may have been given a new one elsewhere.
+            const auto takeValue = [this, id = note_.id, name, known = std::make_shared<std::string>(property.value), field = value.get()] {
+                if (field->getText() == *known)
+                    return;
                 for (const auto& stored : store().properties(id))
-                    if (stored.key == *name && stored.value != field->getText())
+                    if (stored.key == *name)
                         store().setProperty(id, *name, field->getText());
+                *known = field->getText();
             };
             if (!note_.isProtected)
             {
-                onCommit(key, [this, takeKey] {
+                onCommit(key, lifetime(), [this, takeKey] {
                     if (takeKey())
-                        later(*this, [this] { rebuildDetails(); });
+                        later([this] { rebuildDetails(); });
                 });
-                onCommit(value, takeValue);
+                onCommit(value, lifetime(), takeValue);
                 fields_.emplace_back([key, takeKey] { (void)takeKey(); });
                 fields_.emplace_back([value, takeValue] { takeValue(); });
             }
@@ -799,7 +855,7 @@ namespace treemd::ui
             remove->setFocusTraversable(false);
             remove->setOnAction([this, id = note_.id, name] {
                 store().removeProperty(id, *name);
-                later(*this, [this] { rebuildDetails(); });
+                later([this] { rebuildDetails(); });
             });
             grid->add(key, 0, row);
             grid->add(value, 1, row);
@@ -825,7 +881,7 @@ namespace treemd::ui
         };
         const auto add = [this, take, key = newKey.get()] {
             if (take())
-                later(*this, [this] { rebuildDetails(); });
+                later([this] { rebuildDetails(); });
             else
                 key->requestFocus();
         };
@@ -864,13 +920,17 @@ namespace treemd::ui
             remove->setFocusTraversable(false);
             remove->setTooltip(std::make_shared<Tooltip>("Remove the attachment and its file"));
             remove->setOnAction([this, attachment] {
-                Alert alert(Alert::AlertType::CONFIRMATION, "Remove the attachment '" + attachment.fileName + "' and delete its file?");
-                alert.initOwner(&host_.stage());
-                alert.setHeaderText("");
-                if (alert.showAndWait() != ButtonType::OK)
+                if (!dialogs::confirm(host_, "Remove '" + attachment.fileName + "'?", "The file in the vault is deleted.", "Remove"))
                     return;
-                host_.vault().removeAttachment(attachment.id);
-                later(*this, [this] { refresh(); });
+                try
+                {
+                    host_.vault().removeAttachment(attachment.id);
+                }
+                catch (const std::exception& error)
+                {
+                    dialogs::showError(host_, "That did not work.", error.what());
+                }
+                later([this] { refresh(); });
             });
             auto row = std::make_shared<HBox>(2.0, name, spring());
             if (!note_.isProtected)

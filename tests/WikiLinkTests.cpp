@@ -47,13 +47,11 @@ TEST(WikiLinks, NeedATargetOnOneLine)
     EXPECT_EQ(links[0].target, "b");
 }
 
-TEST(WikiLinks, WithAMarkEmbedTheirTarget)
+TEST(WikiLinks, AreNotTheAttachmentsShownInPlace)
 {
     const auto links = scanWikiLinks("![[diagram.png]] and [[note]]!");
-    ASSERT_EQ(links.size(), 2u);
-    EXPECT_TRUE(links[0].embed);
-    EXPECT_EQ(links[0].begin, 0u);
-    EXPECT_FALSE(links[1].embed);
+    ASSERT_EQ(links.size(), 1u);
+    EXPECT_EQ(links[0].target, "note");
 }
 
 TEST(WikiLinks, AreWrittenAndRetargeted)

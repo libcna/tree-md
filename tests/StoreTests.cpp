@@ -409,7 +409,6 @@ TEST_F(StoreTest, NothingOfAProtectedNoteCanBeChanged)
     EXPECT_THROW(store.removeProperty(a, "key"), ModelError);
     EXPECT_THROW(store.renameProperty(a, "key", "other"), ModelError);
     EXPECT_THROW(store.addAttachment(a, "other.txt", 1), ModelError);
-    EXPECT_THROW(store.renameAttachment(file.id, "other.txt"), ModelError);
     EXPECT_THROW(store.removeAttachment(file.id), ModelError);
     EXPECT_THROW(store.trashNote(a), ModelError);
     EXPECT_THROW(store.deleteTree(cpp.id), ModelError);
@@ -425,7 +424,15 @@ TEST_F(StoreTest, NothingOfAProtectedNoteCanBeChanged)
     EXPECT_NO_THROW(store.setFavorite(a, true));
     EXPECT_NO_THROW(store.setExpanded(a, true));
     EXPECT_NO_THROW(store.moveNote(a, work.id, std::nullopt));
-    EXPECT_NO_THROW(add(work, a, "Child"));
+    // No new note directly below it, neither made nor moved there; deeper down that is no matter of this note.
+    store.setProtected(a, false, false);
+    const Id one = add(work, a, "One"), two = add(work, a, "Two"), other = add(work, std::nullopt, "Other");
+    store.setProtected(a, true, false);
+    EXPECT_THROW(add(work, a, "Child"), ModelError);
+    EXPECT_THROW(store.moveNote(other, work.id, a), ModelError);
+    EXPECT_NO_THROW(store.moveAmongSiblings(two, -1));
+    EXPECT_NO_THROW(add(work, one, "Grandchild"));
+    EXPECT_THROW(store.indentNote(other), ModelError) << "below the protected note before it";
 
     store.setProtected(a, false, false);
     EXPECT_NO_THROW(store.setContent(a, "other"));
@@ -521,4 +528,69 @@ TEST(Store, VaultsOfTheFirstFormatAreUpgraded)
     EXPECT_THROW(Store{file}, ModelError) << "a newer format is not touched";
     for (const char* suffix : {"", "-wal", "-shm"})
         std::filesystem::remove(file.string() + suffix);
+}
+
+TEST_F(StoreTest, OnlyNotesOfTheTrashThatAreNotProtectedArePurged)
+{
+    const Id a = add(cpp, std::nullopt, "A"), b = add(cpp, a, "B");
+    EXPECT_THROW((void)store.purgeNote(a), ModelError) << "not in the trash";
+    store.trashNote(a);
+    // As a vault from elsewhere may be; any number but 0 means protected.
+    store.database().run("UPDATE note SET protected = 2 WHERE id = ?", b);
+    EXPECT_TRUE(store.info(b)->isProtected);
+    EXPECT_THROW((void)store.purgeNote(a), ModelError);
+    EXPECT_THROW((void)store.emptyTrash(), ModelError);
+    store.restoreNote(a);
+    EXPECT_THROW(store.trashNote(b), ModelError);
+    EXPECT_THROW(store.setContent(b, "x"), ModelError);
+    EXPECT_THROW((void)store.deleteTree(cpp.id), ModelError);
+}
+
+TEST_F(StoreTest, RenamingLeavesCodeAlone)
+{
+    const Id old = add(cpp, std::nullopt, "Old");
+    const std::string text = "text [[Old]]\n\n    [[Old]] indented\n\n> ```\n> [[Old]] quoted\n> ```\n\n<!-- [[Old]] comment -->\n\n- item\n\n    [[Old]] in the item\n";
+    const Id source = add(cpp, std::nullopt, "Source", text);
+    store.setTitle(old, "New");
+    EXPECT_EQ(store.note(source)->content, "text [[New]]\n\n    [[Old]] indented\n\n> ```\n> [[Old]] quoted\n> ```\n\n<!-- [[Old]] comment -->\n\n- item\n\n    [[New]] in the item\n");
+}
+
+TEST_F(StoreTest, TitlesThatDifferInCaseOnlyAreToldApart)
+{
+    const Id upper = add(cpp, std::nullopt, "Example"), lower = add(cpp, std::nullopt, "example");
+    const Id source = add(cpp, std::nullopt, "Source", "[[Example]] [[EXAMPLE]]");
+    ASSERT_EQ(store.resolveLink("Example").size(), 1u);
+    const Id other = add(cpp, std::nullopt, "Other", "[[Example]]");
+    (void)other;
+    EXPECT_EQ(titles(store.backlinks(upper)), (Titles{"Other", "Source"}));
+    EXPECT_EQ(titles(store.backlinks(lower)), (Titles{"Source"})) << "only the link that may mean both";
+    store.setTitle(upper, "Renamed");
+    EXPECT_EQ(store.note(source)->content, "[[Renamed]] [[EXAMPLE]]") << "a link that means one note follows it";
+}
+
+TEST(Store, OtherDatabasesAreRefused)
+{
+    const auto file = std::filesystem::temp_directory_path() / ("treemd-store-" + newUuid() + ".sqlite3");
+    const auto clean = [&] {
+        for (const char* suffix : {"", "-wal", "-shm"})
+            std::filesystem::remove(file.string() + suffix);
+    };
+    {
+        Database other(file);
+        other.execute("CREATE TABLE something (id INTEGER)");
+    }
+    EXPECT_THROW(Store{file}, std::exception) << "a database of another program";
+    {
+        Database other(file);
+        auto tables = other.query("SELECT count(*) FROM sqlite_master WHERE type = 'table'");
+        tables.step();
+        EXPECT_EQ(tables.number(0), 1) << "nothing was written into it";
+    }
+    clean();
+    {
+        Store store(file);
+        store.database().execute("DROP TABLE note_property");
+    }
+    EXPECT_THROW(Store{file}, std::exception) << "a damaged one";
+    clean();
 }

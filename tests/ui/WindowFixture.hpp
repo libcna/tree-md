@@ -145,6 +145,15 @@ namespace treemd::test
             ASSERT_NE(node, nullptr) << "nothing shows '" << text << "'";
             click(*node, MouseButton::PRIMARY, modifiers);
         }
+        /// Fires a button. For one that opens a dialog from inside of a dialog: with a single host the click on the inner
+        /// one would come while that on the outer one is still being worked on.
+        static void press(const std::shared_ptr<scene::Parent>& in, const std::string& text)
+        {
+            const auto button = std::dynamic_pointer_cast<Button>(find(in, text));
+            ASSERT_NE(button, nullptr) << text;
+            ASSERT_FALSE(button->isDisabled()) << text;
+            button->fire();
+        }
         void drag(const Node& from, geometry::Point2D to)
         {
             const auto start = center(from);
@@ -209,7 +218,7 @@ namespace treemd::test
         [[nodiscard]] std::vector<std::string> tabs() const
         {
             std::vector<std::string> names;
-            const auto pane = std::dynamic_pointer_cast<TabPane>(page()->lookup(".note-title") ? tabPane(window->root()) : nullptr);
+            const auto pane = std::dynamic_pointer_cast<TabPane>(tabPane(window->root()));
             for (const auto& tab : pane->getTabs())
                 names.push_back(tab->getText());
             return names;
@@ -224,6 +233,13 @@ namespace treemd::test
             return nullptr;
         }
 
+        static std::vector<std::string> titlesOf(const std::vector<NoteInfo>& notes)
+        {
+            std::vector<std::string> names;
+            for (const auto& note : notes)
+                names.push_back(note.title);
+            return names;
+        }
         [[nodiscard]] Store& store() const { return window->vault().store(); }
         [[nodiscard]] Id treeId() const { return store().trees().front().id; }
         Id add(const std::string& name, const std::string& content = {}, std::optional<Id> parent = std::nullopt)
@@ -262,6 +278,14 @@ namespace treemd::test
                 ADD_FAILURE() << "a dialog came that the test does not expect";
                 return false;
             }
+            // Every dialog must belong to the one below it; otherwise they block each other as windows of their own.
+            const stage::Stage* below = stage.get();
+            for (const auto* layer : host.layers())
+                if (const auto* dialog = dynamic_cast<const stage::Stage*>(layer); dialog && dialog != stage.get() && dialog->getModality() != stage::Modality::NONE)
+                {
+                    EXPECT_EQ(dialog->getOwner(), below) << "the dialog '" << dialog->getTitle() << "' blocks another one";
+                    below = dialog;
+                }
             const auto action = std::move(answers.front());
             answers.pop_front();
             action(host.layers().back()->getScene()->getRoot());

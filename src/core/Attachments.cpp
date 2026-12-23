@@ -11,7 +11,8 @@ namespace treemd
         const std::string name = sanitizeFileName(wanted);
         const auto taken = [&](const std::string& candidate) {
             std::error_code error;
-            return store_->attachmentByName(noteId, candidate).has_value() || std::filesystem::exists(directory / candidate, error);
+            return store_->attachmentByName(noteId, candidate).has_value() ||
+                   std::filesystem::symlink_status(directory / candidate, error).type() != std::filesystem::file_type::not_found; // also a link to nothing
         };
         if (!taken(name))
             return name;
@@ -31,7 +32,7 @@ namespace treemd
         store_->requireWritable(noteId);
         if (!std::filesystem::is_regular_file(source))
             throw ModelError("'" + source.string() + "' is not a file.");
-        const auto directory = noteDirectory(note->uuid);
+        const auto directory = ownDirectory(note->uuid);
         std::filesystem::create_directories(directory);
         const std::string name = freeName(noteId, directory, source.filename().string());
         std::filesystem::copy_file(source, directory / name);
@@ -53,7 +54,7 @@ namespace treemd
         if (!note)
             throw ModelError("The note does not exist.");
         store_->requireWritable(noteId);
-        const auto directory = noteDirectory(note->uuid);
+        const auto directory = ownDirectory(note->uuid);
         std::filesystem::create_directories(directory);
         const std::string name = freeName(noteId, directory, fileName);
         {
@@ -63,7 +64,16 @@ namespace treemd
             if (!out)
                 throw ModelError("'" + (directory / name).string() + "' could not be written.");
         }
-        return store_->addAttachment(noteId, name, static_cast<std::int64_t>(data.size()));
+        try
+        {
+            return store_->addAttachment(noteId, name, static_cast<std::int64_t>(data.size()));
+        }
+        catch (...)
+        {
+            std::error_code error;
+            std::filesystem::remove(directory / name, error);
+            throw;
+        }
     }
 
     std::filesystem::path Vault::attachmentFile(const Attachment& attachment)
@@ -80,30 +90,32 @@ namespace treemd
         return attachmentFile(*found);
     }
 
-    std::string Vault::renameAttachment(Id attachmentId, const std::string& fileName)
-    {
-        const auto found = store_->attachment(attachmentId);
-        if (!found)
-            throw ModelError("The attachment does not exist.");
-        if (sanitizeFileName(fileName) == found->fileName)
-            return found->fileName;
-        store_->requireWritable(found->noteId);
-        const auto file = attachmentFile(*found);
-        const std::string name = freeName(found->noteId, file.parent_path(), fileName);
-        std::filesystem::rename(file, file.parent_path() / name);
-        store_->renameAttachment(attachmentId, name);
-        return name;
-    }
-
     void Vault::removeAttachment(Id attachmentId)
     {
         const auto found = store_->attachment(attachmentId);
         if (!found)
             return;
+        store_->requireWritable(found->noteId);
+        const auto note = store_->info(found->noteId);
+        const auto directory = ownDirectory(note ? note->uuid : std::string());
         const auto file = attachmentFile(*found);
-        store_->removeAttachment(attachmentId);
+        // The file is put aside first, so that it can come back if the record cannot be removed.
+        const auto aside = directory / (".removed-" + found->uuid);
         std::error_code error;
-        std::filesystem::remove(file, error);
-        std::filesystem::remove(file.parent_path(), error); // the directory of the note, if it is empty now
+        const bool moved = (std::filesystem::rename(file, aside, error), !error);
+        if (!moved && std::filesystem::exists(file))
+            throw ModelError("The file " + file.string() + " cannot be removed: " + error.message());
+        try
+        {
+            store_->removeAttachment(attachmentId);
+        }
+        catch (...)
+        {
+            if (moved)
+                std::filesystem::rename(aside, file, error);
+            throw;
+        }
+        std::filesystem::remove(aside, error);
+        std::filesystem::remove(directory, error); // if it is empty now
     }
 }

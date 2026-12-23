@@ -5,6 +5,7 @@
 
 #if !defined(_WIN32)
 #include <cerrno>
+#include <cstring>
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
@@ -16,15 +17,15 @@ namespace treemd
 {
     namespace
     {
-        constexpr const char* WELCOME = R"md(# Welcome to tree-md
+        constexpr const char* WELCOME = R"md(# Welcome to Tree MD
 
-tree-md keeps **markdown notes in trees**. Every note belongs to one tree and may have notes below it.
+Tree MD keeps **markdown notes in trees**. Every note belongs to one tree and may have notes below it.
 
 ## Finding your way
 
 - The panel at the left shows the notes of the chosen tree. *Trees* are chosen in the box above it.
 - The bar at the top shows the path to the note you are reading; click a part of it to go there.
-- Notes open in tabs. The tabs are still there when you start tree-md the next time.
+- Notes open in tabs. The tabs are still there when you start Tree MD the next time.
 - `Ctrl+P` opens a note by its title, `Ctrl+Shift+F` searches all texts, `F1` shows all keys.
 
 ## Writing
@@ -51,7 +52,7 @@ std::vector<int> numbers{1, 2, 3};
 ## Links between notes
 
 Write the title of another note in double brackets: `[[Another note]]`. If several notes have that title,
-tree-md asks which one you mean when you follow the link. `[[Another note|shown text]]` shows another text.
+Tree MD asks which one you mean when you follow the link. `[[Another note|shown text]]` shows another text.
 A link by the identifier of a note, as *Copy link* in the menu of a note writes it, survives renaming.
 
 ## More
@@ -86,11 +87,12 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
         // The system gives the lock back when the program ends, also after a crash, so the file itself may stay.
         descriptor_ = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
         if (descriptor_ < 0)
-            return; // a place where nothing can be written; the database will tell
-        if (::flock(descriptor_, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK)
+            throw ModelError("The file " + file.string() + " cannot be opened: " + std::strerror(errno));
+        if (::flock(descriptor_, LOCK_EX | LOCK_NB) != 0)
         {
+            const int error = errno;
             ::close(descriptor_);
-            throw ModelError("The vault is open in another window of tree-md.");
+            throw ModelError(error == EWOULDBLOCK ? std::string("The vault is open in another window of Tree MD.") : "The file " + file.string() + " cannot be locked: " + std::strerror(error));
         }
     }
     Vault::Lock::~Lock()
@@ -126,6 +128,30 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
         store_->setContent(welcome.id, WELCOME);
     }
 
+    std::filesystem::path Vault::ownDirectory(const std::string& noteUuid) const
+    {
+        if (!isUuid(noteUuid))
+            throw ModelError("The note has a broken identifier.");
+        std::error_code error;
+        const auto directory = noteDirectory(noteUuid);
+        for (const auto& path : {attachmentsDirectory(), directory})
+            if (std::filesystem::is_symlink(std::filesystem::symlink_status(path, error)))
+                throw ModelError(path.string() + " is a symbolic link; files there are not changed.");
+        return directory;
+    }
+
+    void Vault::setProtected(Id noteId, bool isProtected, bool descendants)
+    {
+        store_->setProtected(noteId, isProtected, descendants);
+        for (const Id id : descendants ? store_->withDescendants(noteId) : std::vector{noteId})
+            for (const auto& attachment : store_->attachments(id))
+            {
+                using std::filesystem::perm_options;
+                std::error_code error; // a file system without permissions, or a file that is not there
+                std::filesystem::permissions(attachmentFile(attachment), std::filesystem::perms::owner_write, (isProtected ? perm_options::remove : perm_options::add) | perm_options::nofollow, error);
+            }
+    }
+
     void Vault::purgeNote(Id noteId) { removeFiles(store_->purgeNote(noteId)); }
     void Vault::emptyTrash() { removeFiles(store_->emptyTrash()); }
     void Vault::deleteTree(Id treeId) { removeFiles(store_->deleteTree(treeId)); }
@@ -134,10 +160,15 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
     {
         for (const auto& uuid : noteUuids)
         {
-            if (!isUuid(uuid)) // never remove anything but a directory of a note
-                continue;
-            std::error_code error;
-            std::filesystem::remove_all(noteDirectory(uuid), error);
+            try
+            {
+                std::error_code error;
+                std::filesystem::remove_all(ownDirectory(uuid), error);
+            }
+            catch (const ModelError&)
+            {
+                // Not a directory of this vault: it is left alone.
+            }
         }
     }
 

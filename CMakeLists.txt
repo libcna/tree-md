@@ -91,7 +91,7 @@ if(TREEMD_BUILD_TESTS)
 
     if(TREEMD_BUILD_APP)
         # The whole window in a host of CNAUI that has no display; the test plays the user.
-        add_executable(treemd_ui_tests tests/ui/MainWindowTests.cpp tests/ui/MarkdownViewTests.cpp)
+        add_executable(treemd_ui_tests src/ui/App.cpp tests/ui/AppTests.cpp tests/ui/MainWindowTests.cpp tests/ui/MarkdownViewTests.cpp)
         target_link_libraries(treemd_ui_tests PRIVATE treemd_ui GTest::gtest_main treemd_flags)
         add_test(NAME treemd_ui_tests COMMAND treemd_ui_tests)
     endif()

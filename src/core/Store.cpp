@@ -1,6 +1,7 @@
 #include "core/Store.hpp"
 
 #include <algorithm>
+#include <map>
 
 #include "core/Util.hpp"
 #include "core/WikiLink.hpp"
@@ -10,6 +11,7 @@ namespace treemd
     namespace
     {
         constexpr int SCHEMA_VERSION = 2;
+        constexpr std::int64_t APPLICATION_ID = 1416777060; // "TrMd"
 
         constexpr const char* SCHEMA_1 = R"sql(
 CREATE TABLE tree (
@@ -277,24 +279,47 @@ CREATE INDEX note_title_key ON note(title_key);
 
     void Store::migrate()
     {
-        database_.execute("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
-        auto version = database_.query("PRAGMA user_version");
-        version.step();
-        const int found = version.number(0);
+        const auto number = [this](const char* sql) {
+            auto row = database_.query(sql);
+            row.step();
+            return row.integer(0);
+        };
+        // Before anything is written: is this one of ours?
+        const auto found = static_cast<int>(number("PRAGMA user_version"));
+        if (found == 0 ? number("SELECT count(*) FROM sqlite_master") != 0 : number("PRAGMA application_id") != APPLICATION_ID)
+            throw ModelError("The file is a database of another program.");
         if (found > SCHEMA_VERSION)
-            throw ModelError("This vault was written by a newer version of tree-md (format " + std::to_string(found) + ").");
+            throw ModelError("This vault was written by a newer version of Tree MD (format " + std::to_string(found) + ").");
+        database_.execute("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
         if (found == SCHEMA_VERSION)
-            return;
+            return checkFormat();
         Transaction transaction(database_);
         if (found < 1)
         {
             database_.execute(SCHEMA_1);
-            database_.execute("PRAGMA application_id = 1416777060;"); // "TrMd"
+            database_.execute("PRAGMA application_id = " + std::to_string(APPLICATION_ID));
         }
         if (found < 2)
             database_.execute(SCHEMA_2);
         database_.execute("PRAGMA user_version = " + std::to_string(SCHEMA_VERSION));
+        checkFormat();
         transaction.commit();
+    }
+
+    void Store::checkFormat()
+    {
+        try
+        {
+            for (const std::string& sql : {"SELECT " + COLUMNS + ", n.content, n.title_key FROM note n", std::string("SELECT id, uuid, name, position FROM tree"), std::string("SELECT id, name, key FROM tag"),
+                                           std::string("SELECT note_id, tag_id FROM note_tag"), std::string("SELECT note_id, key, value, position FROM note_property"),
+                                           std::string("SELECT id, uuid, note_id, file_name, size, created_at FROM attachment"), std::string("SELECT source_id, target, target_key, by_uuid FROM link"),
+                                           std::string("SELECT key, value FROM setting"), std::string("SELECT rowid, title, content FROM note_fts")})
+                (void)database_.prepare(sql);
+        }
+        catch (const SqlError& error)
+        {
+            throw ModelError(std::string("The database of the vault is damaged: ") + error.what());
+        }
     }
 
     // --- trees --------------------------------------------------------------------------------------------------
@@ -349,7 +374,7 @@ CREATE INDEX note_title_key ON note(title_key);
     std::vector<std::string> Store::deleteTree(Id id)
     {
         Transaction transaction(database_);
-        auto locked = database_.query("SELECT count(*), min(title) FROM note WHERE tree_id = ? AND protected = 1", id);
+        auto locked = database_.query("SELECT count(*), min(title) FROM note WHERE tree_id = ? AND protected != 0", id);
         locked.step();
         if (locked.number(0) > 0)
             throw ModelError("The tree has protected notes, such as '" + locked.text(1) + "'. Take their protection away first.");
@@ -475,22 +500,29 @@ CREATE INDEX note_title_key ON note(title_key);
                 throw ModelError("The parent note does not exist.");
             if (parent->treeId != treeId)
                 throw ModelError("A parent note must be in the same tree as its children.");
+            if (parent->isProtected)
+                throw ModelError("The note '" + parent->title + "' is protected, so no note can be added below it.");
         }
-        auto siblings = siblingIds(treeId, parentId);
         const auto now = nowMillis();
-        database_.run("INSERT INTO note(uuid, tree_id, parent_id, position, title, title_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", newUuid(), treeId, parentId,
-                      static_cast<int>(siblings.size()), name, foldCase(name), now, now);
+        // Behind the last one; notes in the trash keep their numbers, so these may have gaps.
+        database_.run("INSERT INTO note(uuid, tree_id, parent_id, position, title, title_key, created_at, updated_at) VALUES (?1, ?2, ?3, "
+                      "(SELECT coalesce(max(position), -1) + 1 FROM note WHERE tree_id = ?2 AND parent_id IS ?3), ?4, ?5, ?6, ?6)",
+                      newUuid(), treeId, parentId, name, foldCase(name), now);
         const Id id = database_.lastInsertId();
-        // Notes in the trash keep their numbers, so the others are numbered anew.
-        siblings.insert(position == AT_END || position >= static_cast<int>(siblings.size()) ? siblings.end() : siblings.begin() + std::max(0, position), id);
-        renumber(siblings);
+        if (position != AT_END)
+        {
+            auto siblings = siblingIds(treeId, parentId);
+            siblings.pop_back(); // the new one
+            siblings.insert(siblings.begin() + std::clamp(position, 0, static_cast<int>(siblings.size())), id);
+            renumber(siblings);
+        }
         transaction.commit();
         return *note(id);
     }
 
     void Store::requireWritable(Id id)
     {
-        auto row = database_.query("SELECT title FROM note WHERE id = ? AND protected = 1", id);
+        auto row = database_.query("SELECT title FROM note WHERE id = ? AND protected != 0", id);
         if (row.step())
             throw ModelError("The note '" + row.text(0) + "' is protected.");
     }
@@ -503,11 +535,38 @@ CREATE INDEX note_title_key ON note(title_key);
             database_.run("UPDATE note SET protected = ? WHERE id = ? AND deleted_at IS NULL", isProtected, id);
     }
 
+    std::vector<Id> Store::withDescendants(Id id)
+    {
+        std::vector<Id> ids;
+        auto rows = database_.query(SUBTREE + "SELECT id FROM sub", id);
+        while (rows.step())
+            ids.push_back(rows.integer(0));
+        return ids;
+    }
+
     int Store::descendantCount(Id id)
     {
         auto row = database_.query(SUBTREE + "SELECT count(*) FROM note WHERE id IN (SELECT id FROM sub) AND id != ?1 AND deleted_at IS NULL", id);
         row.step();
         return row.number(0);
+    }
+
+    std::function<bool(const std::string&)> Store::meansOnly(Id id, const std::string& titleKey)
+    {
+        // The rule of resolveLink(): notes of exactly this title, else those that differ in case only.
+        std::vector<std::pair<Id, std::string>> called;
+        auto rows = database_.query("SELECT id, title FROM note WHERE title_key = ? AND deleted_at IS NULL", titleKey);
+        while (rows.step())
+            called.emplace_back(rows.integer(0), rows.text(1));
+        return [id, titleKey, called](const std::string& target) {
+            if (foldCase(target) != titleKey)
+                return false;
+            std::vector<Id> exact;
+            for (const auto& [each, title] : called)
+                if (title == target)
+                    exact.push_back(each);
+            return exact.empty() ? called.size() == 1 && called.front().first == id : exact == std::vector<Id>{id};
+        };
     }
 
     RenameResult Store::setTitle(Id id, const std::string& title, bool updateLinks)
@@ -527,10 +586,12 @@ CREATE INDEX note_title_key ON note(title_key);
             row.step();
             return row.number(0);
         };
-        // Only when the old title meant this note alone: otherwise nobody knows which note a link meant.
-        if (updateLinks && oldKey != newKey && notesCalled(oldKey) == 1)
+        // A title that only changes its case is still found, unless another note has it too.
+        if (updateLinks && (oldKey != newKey || notesCalled(oldKey) > 1))
         {
-            const std::string target = isLinkableTitle(name) && notesCalled(newKey) == 0 ? name : before.uuid;
+            const bool taken = notesCalled(newKey) > (oldKey == newKey && !before.deleted ? 1 : 0);
+            const std::string target = isLinkableTitle(name) && !taken ? name : before.uuid;
+            const auto meant = meansOnly(id, oldKey);
             std::vector<Id> sources;
             auto rows = database_.query("SELECT DISTINCT source_id FROM link WHERE by_uuid = 0 AND target_key = ?", oldKey);
             while (rows.step())
@@ -541,7 +602,7 @@ CREATE INDEX note_title_key ON note(title_key);
                 if (!row.step())
                     continue;
                 std::string content = row.text(0);
-                if (retargetWikiLinks(content, before.title, target) == 0)
+                if (retargetWikiLinks(content, meant, target) == 0)
                     continue;
                 if (row.flag(1))
                 {
@@ -571,8 +632,7 @@ CREATE INDEX note_title_key ON note(title_key);
     {
         database_.run("DELETE FROM link WHERE source_id = ?", noteId);
         for (const auto& link : scanWikiLinks(content))
-            if (!link.embed)
-                database_.run("INSERT INTO link(source_id, target, target_key, by_uuid) VALUES (?, ?, ?, ?)", noteId, link.target, foldCase(link.target), link.byUuid());
+            database_.run("INSERT INTO link(source_id, target, target_key, by_uuid) VALUES (?, ?, ?, ?)", noteId, link.target, foldCase(link.target), link.byUuid());
     }
 
     void Store::setExpanded(Id id, bool expanded) { database_.run("UPDATE note SET expanded = ? WHERE id = ?", expanded, id); }
@@ -606,6 +666,8 @@ CREATE INDEX note_title_key ON note(title_key);
                 throw ModelError("The parent note does not exist.");
             if (parent->treeId != treeId)
                 throw ModelError("A parent note must be in the same tree as its children.");
+            if (parent->isProtected && moved.parentId != parentId)
+                throw ModelError("The note '" + parent->title + "' is protected, so no note can be moved below it.");
             for (const auto& above : path(*parentId))
                 if (above.id == id)
                     throw ModelError("A note cannot be moved into itself or below itself.");
@@ -676,7 +738,7 @@ CREATE INDEX note_title_key ON note(title_key);
     void Store::trashNote(Id id)
     {
         Transaction transaction(database_);
-        auto locked = database_.query(SUBTREE + "SELECT id, title FROM note WHERE id IN (SELECT id FROM sub) AND protected = 1 ORDER BY id != ?1, id", id);
+        auto locked = database_.query(SUBTREE + "SELECT id, title FROM note WHERE id IN (SELECT id FROM sub) AND protected != 0 ORDER BY id != ?1, id", id);
         if (locked.step())
             throw ModelError(locked.integer(0) == id ? "The note '" + locked.text(1) + "' is protected. Take the protection away first."
                                                      : "The note '" + locked.text(1) + "' below it is protected. Take its protection away first.");
@@ -725,6 +787,11 @@ CREATE INDEX note_title_key ON note(title_key);
     std::vector<std::string> Store::purgeNote(Id id)
     {
         Transaction transaction(database_);
+        if (!requireInfo(id).deleted)
+            throw ModelError("Only a note in the trash can be deleted for good.");
+        auto locked = database_.query(SUBTREE + "SELECT title FROM note WHERE id IN (SELECT id FROM sub) AND protected != 0", id);
+        if (locked.step())
+            throw ModelError("The note '" + locked.text(0) + "' is protected. Restore it and take the protection away first.");
         auto uuids = subtreeUuids(id);
         database_.run("DELETE FROM note WHERE id = ?", id);
         database_.run("DELETE FROM tag WHERE id NOT IN (SELECT tag_id FROM note_tag)");
@@ -866,10 +933,31 @@ CREATE INDEX note_title_key ON note(title_key);
         const auto target = info(noteId);
         if (!target)
             return {};
-        auto rows = database_.query(SELECT_INFO + "WHERE n.deleted_at IS NULL AND n.id != ?1 AND n.id IN (SELECT source_id FROM link WHERE (by_uuid = 1 AND target_key = ?2) "
-                                                  "OR (by_uuid = 0 AND target_key = ?3)) ORDER BY skey(n.title), n.id",
-                                    noteId, target->uuid, foldCase(target->title));
-        return infos(rows);
+        // By UUID, or by a title that leads to this note, if only to choose it among others.
+        const std::string key = foldCase(target->title);
+        std::vector<Id> sources;
+        auto links = database_.query("SELECT DISTINCT source_id, target, by_uuid FROM link WHERE (by_uuid = 1 AND target_key = ?1) OR (by_uuid = 0 AND target_key = ?2)", target->uuid, key);
+        std::map<std::string, bool> leadsHere;
+        while (links.step())
+        {
+            const std::string text = links.text(1);
+            auto known = leadsHere.find(text);
+            if (known == leadsHere.end())
+                known = leadsHere.emplace(text, links.flag(2) || std::ranges::any_of(resolveLink(text), [noteId](const NoteInfo& each) { return each.id == noteId; })).first;
+            if (known->second)
+                sources.push_back(links.integer(0));
+        }
+        std::ranges::sort(sources);
+        sources.erase(std::ranges::unique(sources).begin(), sources.end());
+        std::vector<std::pair<std::string, NoteInfo>> found;
+        for (const Id source : sources)
+            if (auto note = info(source); note && !note->deleted && source != noteId)
+                found.emplace_back(searchKey(note->title), std::move(*note));
+        std::ranges::stable_sort(found, {}, [](const auto& each) { return each.first; });
+        std::vector<NoteInfo> result;
+        for (auto& each : found)
+            result.push_back(std::move(each.second));
+        return result;
     }
 
     std::string Store::linkTo(Id noteId)
@@ -922,6 +1010,9 @@ CREATE INDEX note_title_key ON note(title_key);
                 // An expression that FTS5 cannot read finds nothing; the titles below are still searched.
             }
         }
+
+        if (static_cast<int>(hits.size()) >= limit)
+            return hits;
 
         // Titles that contain the terms anywhere, also inside of a word, which the index of words does not find.
         std::string sql = SELECT_INFO + "WHERE n.deleted_at IS NULL";
@@ -989,13 +1080,6 @@ CREATE INDEX note_title_key ON note(title_key);
         requireWritable(noteId);
         database_.run("INSERT INTO attachment(uuid, note_id, file_name, size, created_at) VALUES (?, ?, ?, ?, ?)", newUuid(), noteId, fileName, size, nowMillis());
         return *attachment(database_.lastInsertId());
-    }
-
-    void Store::renameAttachment(Id id, const std::string& fileName)
-    {
-        if (const auto found = attachment(id))
-            requireWritable(found->noteId);
-        database_.run("UPDATE attachment SET file_name = ? WHERE id = ?", fileName, id);
     }
 
     void Store::removeAttachment(Id id)

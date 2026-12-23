@@ -6,6 +6,19 @@ namespace treemd::ui::dialogs
 {
     namespace
     {
+        std::vector<DialogPane*>& scopes()
+        {
+            static std::vector<DialogPane*> open;
+            return open;
+        }
+
+        template <typename D>
+        auto wait(D& dialog)
+        {
+            const Scope scope(dialog.getDialogPane().get());
+            return dialog.showAndWait();
+        }
+
         struct Pick
         {
             std::string title, detail;
@@ -68,7 +81,7 @@ namespace treemd::ui::dialogs
         PickPtr pick(Host& host, const std::string& title, const std::string& header, const std::string& action, const std::function<std::vector<PickPtr>(const std::string&)>& find, bool searchable)
         {
             Dialog<PickPtr> dialog;
-            dialog.initOwner(&host.stage());
+            dialog.initOwner(owner(host));
             dialog.setTitle(title);
             dialog.setHeaderText(header);
             dialog.setResizable(true);
@@ -117,8 +130,21 @@ namespace treemd::ui::dialogs
             dialog.getDialogPane()->setContent(content);
             NodePtr first = searchable ? NodePtr(field) : NodePtr(list);
             dialog.setOnShown([first](DialogEvent&) { application::Platform::runLater([first] { first->requestFocus(); }); });
-            return dialog.showAndWait().value_or(nullptr);
+            return wait(dialog).value_or(nullptr);
         }
+    }
+
+    Scope::Scope(DialogPane* pane) { scopes().push_back(pane); }
+    Scope::~Scope() { scopes().pop_back(); }
+
+    bool isOpen() { return !scopes().empty(); }
+
+    stage::Window* owner(Host& host)
+    {
+        for (auto pane = scopes().rbegin(); pane != scopes().rend(); ++pane)
+            if (*pane != nullptr && (*pane)->getScene() != nullptr && (*pane)->getScene()->getWindow() != nullptr)
+                return (*pane)->getScene()->getWindow();
+        return &host.stage();
     }
 
     std::optional<Id> quickOpen(Host& host, const std::string& header)
@@ -178,7 +204,7 @@ namespace treemd::ui::dialogs
     {
         bool changed = false;
         Dialog<ButtonType> dialog;
-        dialog.initOwner(&host.stage());
+        dialog.initOwner(owner(host));
         dialog.setTitle("Trash");
         dialog.setHeaderText("Deleted notes stay here until they are removed for good.");
         dialog.setResizable(true);
@@ -190,53 +216,60 @@ namespace treemd::ui::dialogs
             for (const auto& note : host.vault().store().trash())
                 picks.push_back(std::make_shared<Pick>(Pick{note.title, "Deleted " + formatTime(note.deletedAt) + " from " + place(host, note), note.id, {}}));
             list->getItems().setAll(picks);
+            if (!picks.empty())
+                list->getSelectionModel()->select(0);
         };
         update();
         const auto selected = [list = list.get()]() -> Id {
             const int index = list->getSelectionModel()->getSelectedIndex();
             return index >= 0 && index < list->getItems().size() ? list->getItems().get(index)->noteId : 0;
         };
-        auto restore = std::make_shared<Button>("Restore");
-        restore->setOnAction([&, update, selected] {
-            if (const Id id = selected())
+        const auto act = [&host, &changed, update](const std::function<void()>& action) {
+            try
             {
-                host.vault().store().restoreNote(id);
+                action();
                 changed = true;
-                update();
             }
+            catch (const std::exception& error)
+            {
+                showError(host, "That did not work.", error.what());
+            }
+            update();
+        };
+        auto restore = std::make_shared<Button>("Restore");
+        restore->setOnAction([&host, act, selected] {
+            if (const Id id = selected())
+                act([&] { host.vault().store().restoreNote(id); });
         });
         auto remove = std::make_shared<Button>("Delete for good");
-        remove->setOnAction([&, update, selected] {
+        remove->setOnAction([&host, act, selected] {
             const Id id = selected();
-            if (id == 0 || !confirm(host, "Delete this note for good?", "The note, the notes below it and their attachments cannot be brought back.", "Delete"))
-                return;
-            host.vault().purgeNote(id);
-            changed = true;
-            update();
+            if (id != 0 && confirm(host, "Delete this note for good?", "The note, the notes below it and their attachments cannot be brought back.", "Delete"))
+                act([&] { host.vault().purgeNote(id); });
         });
         auto empty = std::make_shared<Button>("Empty the trash");
-        empty->setOnAction([&, update, list = list.get()] {
-            if (list->getItems().isEmpty() || !confirm(host, "Delete all notes in the trash for good?", "The notes and their attachments cannot be brought back.", "Delete all"))
-                return;
-            host.vault().emptyTrash();
-            changed = true;
-            update();
+        empty->setOnAction([&host, act, list = list.get()] {
+            if (!list->getItems().isEmpty() && confirm(host, "Delete all notes in the trash for good?", "The notes and their attachments cannot be brought back.", "Delete all"))
+                act([&] { host.vault().emptyTrash(); });
         });
+        // Nothing to do without a selected note, or without any.
+        restore->disableProperty().bind(list->getSelectionModel()->selectedIndexProperty().lessThan(0));
+        remove->disableProperty().bind(list->getSelectionModel()->selectedIndexProperty().lessThan(0));
         auto content = std::make_shared<VBox>(8.0, list, std::make_shared<HBox>(6.0, restore, remove, spring(), empty));
         VBox::setVgrow(list, Priority::ALWAYS);
         dialog.getDialogPane()->setContent(content);
-        (void)dialog.showAndWait();
+        (void)wait(dialog);
         return changed;
     }
 
     std::optional<std::string> askText(Host& host, const std::string& header, const std::string& label, const std::string& initial)
     {
         TextInputDialog dialog(initial);
-        dialog.initOwner(&host.stage());
-        dialog.setTitle("tree-md");
+        dialog.initOwner(owner(host));
+        dialog.setTitle(APP_NAME);
         dialog.setHeaderText(header);
         dialog.setContentText(label);
-        const auto answer = dialog.showAndWait();
+        const auto answer = wait(dialog);
         if (!answer || trim(*answer).empty())
             return std::nullopt;
         return trim(*answer);
@@ -246,10 +279,10 @@ namespace treemd::ui::dialogs
     {
         const ButtonType accept(action, ButtonBar::ButtonData::OK_DONE);
         Alert alert(Alert::AlertType::CONFIRMATION, text, accept, ButtonType::CANCEL);
-        alert.initOwner(&host.stage());
-        alert.setTitle("tree-md");
+        alert.initOwner(owner(host));
+        alert.setTitle(APP_NAME);
         alert.setHeaderText(header);
-        return alert.showAndWait() == accept;
+        return wait(alert) == accept;
     }
 
     std::optional<bool> askWithDescendants(Host& host, const std::string& header, const std::string& text, int descendants)
@@ -257,10 +290,10 @@ namespace treemd::ui::dialogs
         const ButtonType one("This note only", ButtonBar::ButtonData::NO);
         const ButtonType all(descendants == 1 ? "Also the note below it" : "Also all " + std::to_string(descendants) + " notes below it", ButtonBar::ButtonData::YES);
         Alert alert(Alert::AlertType::CONFIRMATION, text, all, one, ButtonType::CANCEL);
-        alert.initOwner(&host.stage());
-        alert.setTitle("tree-md");
+        alert.initOwner(owner(host));
+        alert.setTitle(APP_NAME);
         alert.setHeaderText(header);
-        const auto answer = alert.showAndWait();
+        const auto answer = wait(alert);
         if (answer == all)
             return true;
         return answer == one ? std::optional(false) : std::nullopt;
@@ -269,10 +302,10 @@ namespace treemd::ui::dialogs
     void showError(Host& host, const std::string& header, const std::string& text)
     {
         Alert alert(Alert::AlertType::ERROR, text);
-        alert.initOwner(&host.stage());
-        alert.setTitle("tree-md");
+        alert.initOwner(owner(host));
+        alert.setTitle(APP_NAME);
         alert.setHeaderText(header);
-        (void)alert.showAndWait();
+        (void)wait(alert);
     }
 
     void showHelp(Host& host)
@@ -300,9 +333,9 @@ namespace treemd::ui::dialogs
             {"Tab, Shift+Tab", "Move the lines right or left"},
         };
         Dialog<ButtonType> dialog;
-        dialog.initOwner(&host.stage());
+        dialog.initOwner(owner(host));
         dialog.setTitle("Keys");
-        dialog.setHeaderText("Keys of tree-md");
+        dialog.setHeaderText(std::string("Keys of ") + APP_NAME);
         dialog.getDialogPane()->getButtonTypes().add(ButtonType::CLOSE);
         auto grid = std::make_shared<GridPane>();
         grid->setHgap(18);
@@ -314,6 +347,6 @@ namespace treemd::ui::dialogs
             grid->add(std::make_shared<Label>(meaning), 1, row++);
         }
         dialog.getDialogPane()->setContent(grid);
-        (void)dialog.showAndWait();
+        (void)wait(dialog);
     }
 }

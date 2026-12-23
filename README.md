@@ -10,7 +10,7 @@ A desktop editor for markdown notes that are kept in trees. Written in C++23 wit
 - **Editing** with a tool bar, a menu and keys; source, source with preview, or preview. Notes are saved by themselves.
 - **Links** between notes, with a list of the notes that link to the one you read.
 - **Search** in all titles and texts while you type (SQLite FTS5), without regard to case and accents.
-- **Protected** notes cannot be changed or deleted. When a note with notes below it is protected, or its protection is taken
+- **Protected** notes cannot be changed or deleted, and no note can be added directly below them. When a note with notes below it is protected, or its protection is taken
   away, tree-md asks whether the notes below are meant too.
 - **Tags, properties** (pairs of a key and a value), **favourites, attachments**, and a trash.
 

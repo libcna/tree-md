@@ -69,10 +69,6 @@ TEST_F(VaultTest, AttachmentsAreCopiedNextToTheDatabase)
     EXPECT_EQ(data.fileName, "_evil_name.bin") << "a name cannot leave the directory of the note";
     EXPECT_EQ(vault.attachmentFile(data).parent_path(), vault.directory() / "attachments" / note.uuid);
 
-    EXPECT_EQ(vault.renameAttachment(first.id, "plan (2).txt"), "plan (2) (2).txt");
-    EXPECT_EQ(vault.renameAttachment(first.id, "renamed.txt"), "renamed.txt");
-    EXPECT_EQ(read(vault.directory() / "attachments" / note.uuid / "renamed.txt"), "one");
-
     vault.removeAttachment(second.id);
     EXPECT_FALSE(fs::exists(vault.directory() / "attachments" / note.uuid / "plan (2).txt"));
     EXPECT_EQ(vault.store().attachments(note.id).size(), 2u);
@@ -140,13 +136,18 @@ TEST_F(VaultTest, FilesOfProtectedNotesAreLeftAlone)
     Vault vault(root / "vault");
     const Note note = vault.store().createNote(vault.store().createTree("T").id, std::nullopt, "N");
     const Attachment kept = vault.attach(note.id, file("a.txt", "a"));
-    vault.store().setProtected(note.id, true, false);
+    const auto writable = [&] { return (fs::status(vault.attachmentFile(kept)).permissions() & fs::perms::owner_write) != fs::perms::none; };
+    vault.setProtected(note.id, true, false);
+    EXPECT_FALSE(writable()) << "other programs cannot change it by accident";
     EXPECT_THROW(vault.attach(note.id, file("b.txt", "b")), ModelError);
-    EXPECT_THROW(vault.renameAttachment(kept.id, "c.txt"), ModelError);
     EXPECT_THROW(vault.removeAttachment(kept.id), ModelError);
     const auto directory = vault.attachmentFile(kept).parent_path();
     EXPECT_EQ(std::distance(fs::directory_iterator(directory), fs::directory_iterator()), 1);
     EXPECT_EQ(read(vault.attachmentFile(kept)), "a");
+    vault.setProtected(note.id, false, false);
+    EXPECT_TRUE(writable());
+    EXPECT_NO_THROW(vault.removeAttachment(kept.id));
+    EXPECT_FALSE(fs::exists(directory)) << "nothing is left";
 }
 
 TEST_F(VaultTest, NamesOfFilesCanStandInALink)
@@ -159,4 +160,55 @@ TEST_F(VaultTest, NamesOfFilesCanStandInALink)
     vault.store().database().execute("UPDATE attachment SET file_name = '../../../secret'");
     const auto path = vault.attachmentFile(vault.store().attachments(note.id).front());
     EXPECT_EQ(path.parent_path().parent_path(), vault.attachmentsDirectory());
+}
+
+TEST_F(VaultTest, WithoutALockItIsNotOpened)
+{
+    { Vault vault(root / "vault"); }
+    fs::remove(root / "vault" / "tree-md.lock");
+    fs::create_directory(root / "vault" / "tree-md.lock"); // something that cannot be locked as a file
+    EXPECT_THROW(Vault{root / "vault"}, ModelError);
+}
+
+TEST_F(VaultTest, NothingOutsideIsRemovedThroughLinks)
+{
+    fs::create_directories(root / "elsewhere");
+    Vault vault(root / "vault");
+    const Tree tree = vault.store().createTree("T");
+    const Note a = vault.store().createNote(tree.id, std::nullopt, "A");
+    fs::create_directories(root / "elsewhere" / a.uuid);
+    std::ofstream(root / "elsewhere" / a.uuid / "precious.txt") << "x";
+    std::error_code error;
+    fs::remove(vault.attachmentsDirectory());
+    fs::create_directory_symlink(root / "elsewhere", vault.attachmentsDirectory());
+
+    vault.store().addAttachment(a.id, "precious.txt", 1);
+    EXPECT_THROW(vault.attach(a.id, file("b.txt", "b")), ModelError);
+    try
+    {
+        vault.removeAttachment(vault.store().attachments(a.id).front().id);
+    }
+    catch (const ModelError&)
+    {
+    }
+    EXPECT_TRUE(fs::exists(root / "elsewhere" / a.uuid / "precious.txt"));
+    vault.store().trashNote(a.id);
+    vault.emptyTrash();
+    EXPECT_TRUE(fs::exists(root / "elsewhere" / a.uuid / "precious.txt"));
+}
+
+TEST_F(VaultTest, FailuresLeaveFilesAndRecordsTogether)
+{
+    Vault vault(root / "vault");
+    const Note note = vault.store().createNote(vault.store().createTree("T").id, std::nullopt, "N");
+    const Attachment kept = vault.attach(note.id, file("a.txt", "a"));
+    const auto directory = vault.attachmentFile(kept).parent_path();
+    const auto files = [&] { return std::distance(fs::directory_iterator(directory), fs::directory_iterator()); };
+    vault.store().database().execute("CREATE TEMP TRIGGER no_insert BEFORE INSERT ON attachment BEGIN SELECT RAISE(FAIL, 'full'); END;"
+                                     "CREATE TEMP TRIGGER no_delete BEFORE DELETE ON attachment BEGIN SELECT RAISE(FAIL, 'full'); END;");
+    EXPECT_ANY_THROW(vault.attachData(note.id, "b.txt", "b"));
+    EXPECT_ANY_THROW(vault.attach(note.id, file("c.txt", "c")));
+    EXPECT_ANY_THROW(vault.removeAttachment(kept.id));
+    EXPECT_EQ(files(), 1);
+    EXPECT_EQ(read(vault.attachmentFile(kept)), "a");
 }

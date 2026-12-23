@@ -110,10 +110,10 @@ namespace treemd::ui
         return icon;
     }
 
-    void later(Node& node, std::function<void()> action)
+    void Deferred::later(std::function<void()> action)
     {
-        application::Platform::runLater([weak = node.weak_from_this(), action = std::move(action)] {
-            if (weak.lock())
+        application::Platform::runLater([alive = lifetime(), action = std::move(action)] {
+            if (!alive.expired())
                 action();
         });
     }

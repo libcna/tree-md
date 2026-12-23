@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -32,7 +33,8 @@ namespace treemd
         bool favorite = false;
         bool deleted = false; ///< in the trash
         /// Nothing of the note can be changed: title, text, tags, properties, attachments. It cannot be put into the
-        /// trash either. It can still be moved, as this does not change the note itself.
+        /// trash either, and no note can be added directly below it. It can still be moved, and the notes below it can be
+        /// ordered, as this does not change the note itself.
         bool isProtected = false;
         int childCount = 0;
         std::int64_t createdAt = 0, updatedAt = 0, deletedAt = 0;
@@ -141,6 +143,8 @@ namespace treemd
         void requireWritable(Id id);
         /// How many notes are below a note, on all levels, without those in the trash.
         [[nodiscard]] int descendantCount(Id id);
+        /// The note and everything below it, also what is in the trash.
+        [[nodiscard]] std::vector<Id> withDescendants(Id id);
         [[nodiscard]] std::vector<NoteInfo> favorites();
 
         /// Puts a note, with everything below it, under another parent or among the roots of a tree.
@@ -163,6 +167,7 @@ namespace treemd
         /// The notes that were put into the trash themselves, not those that went with a parent; the newest first.
         [[nodiscard]] std::vector<NoteInfo> trash();
         /// Removes a note of the trash for good, with everything below it. Returns the UUIDs of the removed notes.
+        /// Throws ModelError if the note is not in the trash or one of the notes is protected.
         std::vector<std::string> purgeNote(Id id);
         std::vector<std::string> emptyTrash();
         /// @}
@@ -214,7 +219,6 @@ namespace treemd
         [[nodiscard]] std::optional<Attachment> attachment(Id id);
         [[nodiscard]] std::optional<Attachment> attachmentByName(Id noteId, const std::string& fileName);
         Attachment addAttachment(Id noteId, const std::string& fileName, std::int64_t size);
-        void renameAttachment(Id id, const std::string& fileName);
         void removeAttachment(Id id);
         /// @}
 
@@ -229,6 +233,10 @@ namespace treemd
 
     private:
         void migrate();
+        /// Throws if something of the format is missing, before the user works with a damaged vault.
+        void checkFormat();
+        /// Tells which targets of links lead to the note and to no other; @p id must not be in the trash.
+        [[nodiscard]] std::function<bool(const std::string& target)> meansOnly(Id id, const std::string& titleKey);
         [[nodiscard]] NoteInfo requireInfo(Id id);
         [[nodiscard]] std::vector<NoteInfo> infos(Statement& statement);
         /// The siblings that are not in the trash, in their order.

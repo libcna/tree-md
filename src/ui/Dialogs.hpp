@@ -4,6 +4,23 @@
 
 namespace treemd::ui::dialogs
 {
+    /// Exists while a dialog waits for its answer. A dialog that opens above another one must belong to that one: two
+    /// modal windows of the same owner would keep the mouse and the keys away from each other, and neither could be
+    /// closed.
+    class Scope
+    {
+    public:
+        /// Without a pane for a window that is not made here, such as that of a file chooser.
+        explicit Scope(DialogPane* pane = nullptr);
+        ~Scope();
+        Scope(const Scope&) = delete;
+        Scope& operator=(const Scope&) = delete;
+    };
+    /// Whether a dialog is waiting. The window must not be replaced then.
+    [[nodiscard]] bool isOpen();
+    /// The window that a new dialog belongs to: that of the dialog above all others, else that of the application.
+    [[nodiscard]] stage::Window* owner(Host& host);
+
     /// Lets the user find a note by its title; the list follows the typing.
     [[nodiscard]] std::optional<Id> quickOpen(Host& host, const std::string& header);
 

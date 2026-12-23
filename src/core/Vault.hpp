@@ -27,7 +27,7 @@ namespace treemd
         static constexpr const char* ATTACHMENTS_DIRECTORY = "attachments";
 
         /// Opens the vault in a directory and creates what is missing, the directory included. Throws ModelError if
-        /// another program has it open: two editors would write over each other's texts.
+        /// another program has it open, or if that cannot be found out: two editors would write over each other's texts.
         explicit Vault(std::filesystem::path directory);
 
         [[nodiscard]] const std::filesystem::path& directory() const { return directory_; }
@@ -49,11 +49,13 @@ namespace treemd
         [[nodiscard]] std::filesystem::path attachmentFile(const Attachment& attachment);
         /// The file of the attachment of that name, if the note has it.
         [[nodiscard]] std::optional<std::filesystem::path> attachmentFile(Id noteId, const std::string& fileName);
-        /// Gives an attachment another name. Returns the name it got, which has a number if the wanted one was taken.
-        std::string renameAttachment(Id attachmentId, const std::string& fileName);
         /// Removes the record and the file.
         void removeAttachment(Id attachmentId);
         /// @}
+
+        /// Store::setProtected(), which also makes the files of the notes read-only, so that programs that open them do not
+        /// change them by accident.
+        void setProtected(Id noteId, bool isProtected, bool descendants);
 
         /// @name Removing for good, files included
         /// @{
@@ -64,6 +66,9 @@ namespace treemd
 
     private:
         [[nodiscard]] std::filesystem::path noteDirectory(const std::string& noteUuid) const { return attachmentsDirectory() / noteUuid; }
+        /// The same for changing something there. Throws ModelError if it is a symbolic link or lies behind one: what is
+        /// changed would be somewhere else.
+        [[nodiscard]] std::filesystem::path ownDirectory(const std::string& noteUuid) const;
         [[nodiscard]] std::string freeName(Id noteId, const std::filesystem::path& directory, const std::string& wanted);
         void removeFiles(const std::vector<std::string>& noteUuids);
 

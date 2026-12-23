@@ -100,8 +100,29 @@ namespace treemd::ui
     /// A label with a style class.
     [[nodiscard]] std::shared_ptr<Label> styledLabel(const std::string& text, const std::string& styleClass);
 
+    /// The name of the application as the user sees it.
+    inline constexpr const char* APP_NAME = "Tree MD";
+
+    /// Runs actions in the next frame, but only as long as the object that asked for them is there. For handlers that
+    /// make the part of the window anew that they belong to.
+    class Deferred
+    {
+    public:
+        void later(std::function<void()> action);
+        /// For listeners that may be called after the object is gone: expired then.
+        [[nodiscard]] std::weak_ptr<int> lifetime() const { return lifetime_; }
+
+    protected:
+        ~Deferred() = default;
+        /// What was asked for is forgotten, although the object still exists: it is on its way out.
+        void retire() { lifetime_.reset(); }
+
+    private:
+        std::shared_ptr<int> lifetime_ = std::make_shared<int>();
+    };
+
     /// What the parts of the window ask of the window: going to notes and telling that something has changed.
-    class Host
+    class Host : public Deferred
     {
     public:
         virtual ~Host() = default;
@@ -155,8 +176,4 @@ namespace treemd::ui
 
     /// The picture of a lock, for what is protected.
     [[nodiscard]] std::shared_ptr<Region> lockIcon();
-
-    /// Runs an action in the next frame if the node still exists then. For handlers that rebuild the part of the
-    /// window they belong to.
-    void later(Node& node, std::function<void()> action);
 }

@@ -54,7 +54,7 @@ namespace treemd::ui
         {
             std::shared_ptr<Tab> tab;
             std::shared_ptr<NotePage> page;
-            std::vector<Id> history;
+            std::vector<std::string> history; ///< UUIDs: the number of a note that is gone may be given to another one
             std::size_t at = 0; ///< the place in the history
         };
         using OpenPagePtr = std::shared_ptr<OpenPage>;
@@ -71,6 +71,7 @@ namespace treemd::ui
         /// @p refresh: the page was made before, so what it shows may be old.
         void currentChanged(bool refresh = true);
         void updateTab(OpenPage& open);
+        void updateTitle();
         void updateStatus();
         void saveSession();
         void create(Id reference, bool child);

@@ -12,8 +12,8 @@ TEST_F(WindowTest, StartsWithTheFirstNote)
     ASSERT_NE(window->currentPage(), nullptr);
     EXPECT_EQ(title()->getText(), "Welcome");
     EXPECT_EQ(tabs(), (Titles{"Welcome"}));
-    EXPECT_TRUE(shows("Welcome to tree-md")) << "the heading of the preview";
-    EXPECT_EQ(stage->getTitle(), "Welcome – tree-md");
+    EXPECT_TRUE(shows("Welcome to Tree MD")) << "the heading of the preview";
+    EXPECT_EQ(stage->getTitle(), "Welcome – Tree MD");
 }
 
 TEST_F(WindowTest, ANewNoteIsWrittenAndSavedByItself)
@@ -534,4 +534,211 @@ TEST_F(WindowTest, OpenWebAddressesOnly)
     clickText(page(), "bad");
     clickText(page(), "gone");
     EXPECT_EQ(opened, (Titles{"https://example.org"}));
+}
+
+// --- found by the review of 2026-12-23 ------------------------------------------------------------------------------
+
+TEST_F(WindowTest, UndoStaysWithinTheNote)
+{
+    const Id a = add("A", "original"), b = add("B", "shared");
+    show(a);
+    editor()->replaceText(0, editor()->getLength(), "shared");
+    show(b);
+    editor()->requestFocus();
+    key(KeyCode::Z, ctrl());
+    EXPECT_EQ(editor()->getText(), "shared");
+    wait(1200);
+    EXPECT_EQ(store().note(b)->content, "shared");
+}
+
+TEST_F(WindowTest, ATitleThatCannotBeSavedIsNotLost)
+{
+    const Id a = add("A"), b = add("B");
+    show(a);
+    store().database().execute("CREATE TEMP TRIGGER broken BEFORE UPDATE OF title ON note BEGIN SELECT RAISE(FAIL, 'disk full'); END");
+    title()->requestFocus();
+    title()->selectAll();
+    type("New title");
+    editor()->requestFocus();
+    frames(3);
+    EXPECT_EQ(title()->getText(), "New title");
+    show(b);
+    EXPECT_EQ(page()->noteId(), a);
+    answerWith("Cancel");
+    EXPECT_FALSE(window->mayClose());
+    store().database().execute("DROP TRIGGER broken");
+    wait(6000);
+    EXPECT_EQ(store().info(a)->title, "New title") << "it is tried again";
+}
+
+TEST_F(WindowTest, NothingIsRenamedWhileAnOpenTextCannotBeSaved)
+{
+    const Id old = add("Old"), source = add("Source", "[[Old]]");
+    show(source);
+    editor()->appendText(" and a long text that has no room");
+    store().database().execute("CREATE TEMP TRIGGER broken BEFORE UPDATE OF content ON note WHEN length(new.content) > 20 BEGIN SELECT RAISE(FAIL, 'disk full'); END");
+    show(old, true);
+    title()->requestFocus();
+    title()->selectAll();
+    type("New");
+    key(KeyCode::ENTER);
+    EXPECT_EQ(store().info(old)->title, "Old");
+    store().database().execute("DROP TRIGGER broken");
+    wait(6000);
+    wait(6000);
+    EXPECT_EQ(store().info(old)->title, "New");
+    EXPECT_EQ(store().note(source)->content, "[[New]] and a long text that has no room");
+}
+
+TEST_F(WindowTest, ATabWithAFocusedFieldCanBeClosed)
+{
+    const Id a = add("A");
+    store().setProperty(a, "status", "draft");
+    show(a);
+    const auto value = fieldWith(page(), "draft"); // keeps the field alive, as the scene does
+    value->requestFocus();
+    frames(2);
+    key(KeyCode::W, ctrl());
+    frames(5);
+    value->setText("changed");
+    EXPECT_EQ(window->currentPage(), nullptr);
+    EXPECT_EQ(store().properties(a)[0].value, "draft");
+}
+
+TEST_F(WindowTest, AddingAPropertyThatIsThereChangesIt)
+{
+    const Id a = add("A");
+    store().setProperty(a, "status", "draft");
+    show(a);
+    field(page(), "Key")->setText("status");
+    field(page(), "Value")->requestFocus();
+    type("done");
+    key(KeyCode::ENTER);
+    frames(3);
+    EXPECT_EQ(store().properties(a), (std::vector<Property>{{"status", "done"}}));
+    EXPECT_NE(fieldWith(page(), "done"), nullptr);
+}
+
+TEST_F(WindowTest, AnOldCheckBoxDoesNotChangeAnotherTask)
+{
+    show(add("A", "- [ ] first\n- [ ] second"));
+    editor()->insertText(0, "- [ ] new\n"); // the preview follows a moment later
+    click(*lookup<CheckBox>(page(), ".check-box"));
+    EXPECT_NE(editor()->getText().substr(0, 9), "- [x] new");
+    wait(400);
+    click(*lookup<CheckBox>(page(), ".check-box"));
+    EXPECT_EQ(editor()->getText(), "- [x] new\n- [ ] first\n- [ ] second");
+}
+
+TEST_F(WindowTest, PicturesOfTheSameNameBelongToTheirNote)
+{
+    const Id a = add("A", "![[f.txt]]"), b = add("B", "![[f.txt]]");
+    window->vault().attachData(a, "f.txt", "a");
+    window->vault().attachData(b, "f.txt", "b");
+    show(a);
+    const auto before = find(lookup<Region>(page(), ".md-view"), "f.txt");
+    show(b);
+    EXPECT_NE(find(lookup<Region>(page(), ".md-view"), "f.txt"), before) << "the node of the other note is still shown";
+}
+
+TEST_F(WindowTest, NamesOfAttachmentsAreTakenLiterally)
+{
+    const Id a = add("A", "![[report%20final.pdf]]");
+    const auto literal = window->vault().attachData(a, "report%20final.pdf", "1");
+    window->vault().attachData(a, "report final.pdf", "2");
+    show(a);
+    clickText(lookup<Region>(page(), ".md-view"), "report%20final.pdf");
+    EXPECT_EQ(opened, (Titles{window->vault().attachmentFile(literal).string()}));
+}
+
+TEST_F(WindowTest, BackDoesNotLeadToANoteThatTookTheNumberOfAnother)
+{
+    const Id a = add("A"), b = add("B");
+    show(a);
+    show(b);
+    show(a);
+    store().trashNote(b);
+    window->vault().emptyTrash();
+    const Id c = add("C");
+    show(a);
+    key(KeyCode::LEFT, alt());
+    EXPECT_NE(page()->noteId(), c);
+}
+
+TEST_F(WindowTest, ACommandMeansTheNoteThatWasShown)
+{
+    const Id a = add("A"), b = add("B");
+    show(a);
+    window->command(Host::Command::Trash);
+    window->openNote(b, false);
+    frames(4);
+    EXPECT_TRUE(store().info(a)->deleted);
+    EXPECT_FALSE(store().info(b)->deleted);
+}
+
+TEST_F(WindowTest, LongTypingWithoutAPauseIsSavedToo)
+{
+    const Id a = add("A");
+    show(a);
+    editor()->requestFocus();
+    for (int i = 0; i < 60; ++i)
+    {
+        type("x");
+        wait(300);
+    }
+    EXPECT_GT(store().note(a)->content.size(), 20u);
+}
+
+TEST_F(WindowTest, BacklinksKnowTheTextOfOtherTabs)
+{
+    const Id a = add("A"), b = add("B");
+    show(b);
+    show(a, true);
+    editor()->appendText("[[B]]");
+    show(b);
+    EXPECT_NE(find(page(), "Linked from"), nullptr);
+    EXPECT_EQ(titlesOf(store().backlinks(b)), (Titles{"A"}));
+    EXPECT_NE(find(lookup<Region>(page(), ".details"), "A"), nullptr);
+}
+
+TEST_F(WindowTest, TheTrashIsEmptied)
+{
+    const Id a = add("A"), b = add("B"), kept = add("Kept");
+    store().trashNote(a);
+    store().trashNote(b);
+    answer([this, a, b](const std::shared_ptr<scene::Parent>& pane) {
+        clickText(pane, "A");
+        answerWith("Delete");
+        press(pane, "Delete for good");
+        EXPECT_FALSE(store().info(a).has_value());
+        answerWith("Cancel");
+        press(pane, "Empty the trash");
+        EXPECT_TRUE(store().info(b).has_value());
+        answerWith("Delete all");
+        press(pane, "Empty the trash");
+        EXPECT_FALSE(store().info(b).has_value());
+        clickText(pane, "Close");
+    });
+    EXPECT_TRUE(dialogs::showTrash(*window));
+    EXPECT_FALSE(dialogs::isOpen());
+    EXPECT_TRUE(store().info(kept).has_value());
+}
+
+TEST_F(WindowTest, NothingIsAddedBelowAProtectedNote)
+{
+    const Id a = add("A"), b = add("B");
+    store().setProtected(a, true, false);
+    show(a);
+    const int before = store().noteCount();
+    answerWith("OK"); // it says why
+    key(KeyCode::N, ctrl(true));
+    EXPECT_EQ(store().noteCount(), before);
+
+    const auto cells = lookup<Region>(window->root(), ".side-bar");
+    const auto from = find(cells, "B"), to = find(cells, "A");
+    ASSERT_TRUE(from && to);
+    drag(*from, center(*to));
+    EXPECT_FALSE(store().info(b)->parentId.has_value());
+    key(KeyCode::N, ctrl());
+    EXPECT_EQ(store().noteCount(), before + 1) << "next to it is allowed";
 }

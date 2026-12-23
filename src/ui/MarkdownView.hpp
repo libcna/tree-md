@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
 
 #include "core/Markdown.hpp"
 #include "ui/Ui.hpp"
@@ -28,6 +29,7 @@ namespace treemd::ui
             };
             State state = State::Missing;
             std::string title; ///< of the note that was found, to show a link that has no text of its own
+            friend bool operator==(const Target&, const Target&) = default;
         };
 
         /// What the view asks of its owner. Every function may be missing.
@@ -49,8 +51,15 @@ namespace treemd::ui
         /// Shows a text. Blocks at its beginning and end that are as before stay as they are, so that typing into a long
         /// text is quick and the pictures are not read again.
         void setMarkdown(std::string_view markdown);
-        /// Makes everything anew: links may lead elsewhere now, and files may be there or gone.
+        /// Makes everything anew.
         void renderAgain();
+        /// Asks again where the links lead and which files are there, and makes everything anew if that has changed.
+        void refreshLinks();
+        /// Forgets the text. The next one may be that of another note, whose files are others although they have the
+        /// same names.
+        void reset();
+        /// The text that is shown.
+        [[nodiscard]] const std::string& getMarkdown() const { return markdown_; }
         /// The size of the letters of a paragraph; headings and code follow.
         void setFontSize(double size);
         [[nodiscard]] double getFontSize() const { return fontSize_; }
@@ -64,6 +73,9 @@ namespace treemd::ui
             std::function<void(bool newTab)> click; ///< what a click on the text does, if it is a link
             std::string tip;
         };
+        /// The callbacks of these names; the answers are remembered for refreshLinks().
+        [[nodiscard]] Target lookUp(const std::string& target);
+        [[nodiscard]] std::optional<std::filesystem::path> resolveFile(const std::string& source);
         void addBlocks(const std::vector<md::Block>& blocks, Pane& into, double size);
         void addBlock(const md::Block& block, Pane& into, double size);
         /// The spans as paragraphs of text, with pictures between them.
@@ -77,6 +89,8 @@ namespace treemd::ui
 
         Callbacks callbacks_;
         std::string markdown_;
+        std::map<std::string, Target> targets_;
+        std::map<std::string, std::optional<std::filesystem::path>> files_;
         std::vector<md::Block> blocks_; ///< what is shown
         std::vector<int> counts_;       ///< how many nodes each of them has
         double fontSize_ = 14;

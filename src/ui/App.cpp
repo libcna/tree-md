@@ -46,8 +46,10 @@ namespace treemd::ui
         stage.setScene(scene);
         stage.setMinWidth(480);
         stage.setMinHeight(320);
-        stage.setTitle("tree-md");
+        stage.setTitle(APP_NAME);
         openVault(directory);
+        if (!window_ && arguments.empty() && directory != AppConfig::defaultVaultDirectory())
+            openVault(AppConfig::defaultVaultDirectory()); // or nobody could ever start the program again
         if (config_.get("window.maximized") == "1")
             stage.setMaximized(true);
         stage.setOnCloseRequest([this](stage::WindowEvent& event) {
@@ -64,37 +66,53 @@ namespace treemd::ui
         std::error_code error;
         if (window_ && std::filesystem::equivalent(directory, window_->vault().directory(), error))
             return; // it is open already
-        std::unique_ptr<Vault> vault;
+        // The old window goes only when the new one stands.
+        const auto before = stage_->getScene()->getRoot();
         try
         {
-            vault = std::make_unique<Vault>(directory);
+            auto vault = std::make_unique<Vault>(directory);
             vault->createFirstContent();
+            const std::string opened = vault->directory().string();
+            auto next = std::make_unique<MainWindow>(*stage_, std::move(vault), [this](const std::string& address) { getHostServices().showDocument(address); },
+                                                     [this](const std::filesystem::path& other) { openVaultLater(other); });
+            stage_->getScene()->setRoot(next->root());
+            next->installKeys(*stage_->getScene());
+            next->restoreSession();
+            std::swap(window_, next);
+            next.reset();
+            config_.set("vault", opened);
+            config_.save();
         }
         catch (const std::exception& failure)
         {
+            if (stage_->getScene()->getRoot() != before)
+                stage_->getScene()->setRoot(before);
             std::fprintf(stderr, "tree-md: the vault '%s' cannot be opened: %s\n", directory.string().c_str(), failure.what());
             const std::string text = directory.string() + "\n" + failure.what();
-            application::Platform::runLater([this, text, first = window_ == nullptr] {
+            application::Platform::runLater([this, text] {
                 Alert alert(Alert::AlertType::ERROR, text);
                 alert.initOwner(stage_);
+                alert.setTitle(APP_NAME);
                 alert.setHeaderText("The vault cannot be opened.");
-                (void)alert.showAndWait();
-                if (first)
+                {
+                    const dialogs::Scope scope(alert.getDialogPane().get());
+                    (void)alert.showAndWait();
+                }
+                if (!window_)
                     application::Platform::exit();
             });
-            return;
         }
-        config_.set("vault", vault->directory().string());
-        config_.save();
-        // The old window goes only after its root has left the scene.
-        auto next = std::make_unique<MainWindow>(*stage_, std::move(vault), [this](const std::string& address) { getHostServices().showDocument(address); }, [this](std::filesystem::path other) {
-            application::Platform::runLater([this, other = std::move(other)] { openVault(other); });
+    }
+
+    void App::openVaultLater(const std::filesystem::path& directory)
+    {
+        // Not while a dialog waits for its answer: it belongs to the window that would go.
+        application::Platform::runLater([this, directory] {
+            if (dialogs::isOpen())
+                openVaultLater(directory);
+            else
+                openVault(directory);
         });
-        stage_->getScene()->setRoot(next->root());
-        next->installKeys(*stage_->getScene());
-        std::swap(window_, next);
-        next.reset();
-        window_->restoreSession();
     }
 
     void App::stop()
