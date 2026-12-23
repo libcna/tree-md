@@ -3,6 +3,13 @@
 #include <cstdlib>
 #include <fstream>
 
+#if !defined(_WIN32)
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
+
 #include "core/Util.hpp"
 
 namespace treemd
@@ -53,6 +60,7 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
   the vault, next to the database.
 - **Tags** and **properties** (pairs of a key and a value) are in the panel at the right of a note.
 - The star puts a note among your **favourites**.
+- *Protected* locks a note, if you want also with all notes below it, so that nothing of it can be changed.
 - `Alt+Up` and `Alt+Down` move a note among its siblings, `Alt+Right` and `Alt+Left` change its level.
 )md";
 
@@ -69,11 +77,35 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
         }
     }
 
+#if defined(_WIN32)
+    Vault::Lock::Lock(const std::filesystem::path&) {}
+    Vault::Lock::~Lock() = default;
+#else
+    Vault::Lock::Lock(const std::filesystem::path& file)
+    {
+        // The system gives the lock back when the program ends, also after a crash, so the file itself may stay.
+        descriptor_ = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+        if (descriptor_ < 0)
+            return; // a place where nothing can be written; the database will tell
+        if (::flock(descriptor_, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK)
+        {
+            ::close(descriptor_);
+            throw ModelError("The vault is open in another window of tree-md.");
+        }
+    }
+    Vault::Lock::~Lock()
+    {
+        if (descriptor_ >= 0)
+            ::close(descriptor_);
+    }
+#endif
+
     Vault::Vault(std::filesystem::path directory) : directory_(std::move(directory))
     {
         std::filesystem::create_directories(directory_);
         directory_ = std::filesystem::canonical(directory_);
         std::filesystem::create_directories(attachmentsDirectory());
+        lock_ = std::make_unique<Lock>(directory_ / "tree-md.lock");
         store_ = std::make_unique<Store>(directory_ / DATABASE_FILE);
     }
 
@@ -85,8 +117,10 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
 
     void Vault::createFirstContent()
     {
-        if (!store_->trees().empty())
+        // Once only: who deletes all trees does not want this one back.
+        if (!store_->trees().empty() || store_->setting("welcomed") == "1")
             return;
+        store_->setSetting("welcomed", "1");
         const Tree tree = store_->createTree("Notes");
         const Note welcome = store_->createNote(tree.id, std::nullopt, "Welcome");
         store_->setContent(welcome.id, WELCOME);
@@ -131,11 +165,19 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
     {
         std::error_code error;
         std::filesystem::create_directories(file_.parent_path(), error);
-        std::ofstream out(file_, std::ios::trunc);
-        for (const auto& [key, value] : values_)
-            out << key << '=' << value << '\n';
-        out.close();
-        return static_cast<bool>(out);
+        // Written next to the old one and put in its place, so that there is always a whole file.
+        std::filesystem::path next = file_;
+        next += ".new";
+        {
+            std::ofstream out(next, std::ios::trunc);
+            for (const auto& [key, value] : values_)
+                out << key << '=' << value << '\n';
+            out.close();
+            if (!out)
+                return false;
+        }
+        std::filesystem::rename(next, file_, error);
+        return !error;
     }
 
     std::filesystem::path AppConfig::defaultFile() { return xdg("XDG_CONFIG_HOME", ".config") / "tree-md" / "config"; }

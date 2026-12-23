@@ -24,6 +24,9 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<std::string> askText(Host& host, const std::string& header, const std::string& label, const std::string& initial = {});
     /// @p action is the text of the button that agrees.
     [[nodiscard]] bool confirm(Host& host, const std::string& header, const std::string& text, const std::string& action);
+    /// Whether something is meant for a note alone (false) or also for the notes below it (true); nothing if the user
+    /// gave up.
+    [[nodiscard]] std::optional<bool> askWithDescendants(Host& host, const std::string& header, const std::string& text, int descendants);
     void showError(Host& host, const std::string& header, const std::string& text);
     void showHelp(Host& host);
 }

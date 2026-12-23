@@ -116,3 +116,47 @@ TEST_F(VaultTest, TheConfigurationIsAFileOfKeysAndValues)
     EXPECT_EQ(config.get("vault"), "/some/where with blanks");
     EXPECT_EQ(config.get("window"), "1200x800");
 }
+
+TEST_F(VaultTest, IsOpenInOneProgramOnly)
+{
+    {
+        Vault vault(root / "vault");
+        EXPECT_THROW(Vault{root / "vault"}, ModelError);
+    }
+    EXPECT_NO_THROW(Vault{root / "vault"});
+}
+
+TEST_F(VaultTest, TheFirstContentDoesNotComeBack)
+{
+    Vault vault(root / "vault");
+    vault.createFirstContent();
+    vault.deleteTree(vault.store().trees().front().id);
+    vault.createFirstContent();
+    EXPECT_TRUE(vault.store().trees().empty());
+}
+
+TEST_F(VaultTest, FilesOfProtectedNotesAreLeftAlone)
+{
+    Vault vault(root / "vault");
+    const Note note = vault.store().createNote(vault.store().createTree("T").id, std::nullopt, "N");
+    const Attachment kept = vault.attach(note.id, file("a.txt", "a"));
+    vault.store().setProtected(note.id, true, false);
+    EXPECT_THROW(vault.attach(note.id, file("b.txt", "b")), ModelError);
+    EXPECT_THROW(vault.renameAttachment(kept.id, "c.txt"), ModelError);
+    EXPECT_THROW(vault.removeAttachment(kept.id), ModelError);
+    const auto directory = vault.attachmentFile(kept).parent_path();
+    EXPECT_EQ(std::distance(fs::directory_iterator(directory), fs::directory_iterator()), 1);
+    EXPECT_EQ(read(vault.attachmentFile(kept)), "a");
+}
+
+TEST_F(VaultTest, NamesOfFilesCanStandInALink)
+{
+    Vault vault(root / "vault");
+    const Note note = vault.store().createNote(vault.store().createTree("T").id, std::nullopt, "N");
+    EXPECT_EQ(vault.attach(note.id, file("a [1]|b.txt", "a")).fileName, "a (1)-b.txt");
+    EXPECT_EQ(percentDecoded("a%20b%2"), "a b%2");
+    // A database that somebody has tampered with does not lead out of the vault.
+    vault.store().database().execute("UPDATE attachment SET file_name = '../../../secret'");
+    const auto path = vault.attachmentFile(vault.store().attachments(note.id).front());
+    EXPECT_EQ(path.parent_path().parent_path(), vault.attachmentsDirectory());
+}

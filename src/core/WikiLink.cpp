@@ -112,10 +112,12 @@ namespace treemd
                 }
                 WikiLink link;
                 const auto bar = content.find('|');
-                link.target = trim(content.substr(0, bar));
+                // Inside of a table the bar is written as "\|".
+                const bool escaped = bar != std::string_view::npos && bar > 0 && content[bar - 1] == '\\';
+                link.target = trim(content.substr(0, escaped ? bar - 1 : bar));
                 if (bar != std::string_view::npos)
                     link.label = trim(content.substr(bar + 1));
-                if (!link.target.empty())
+                if (!link.target.empty() && link.target.size() <= MAX_LINK_TARGET)
                 {
                     link.embed = at > 0 && text[at - 1] == '!' && (at < 2 || text[at - 2] != '\\');
                     link.begin = link.embed ? at - 1 : at;
@@ -145,7 +147,7 @@ namespace treemd
 
     bool isLinkableTitle(std::string_view title)
     {
-        return !trim(title).empty() && title.find_first_of("[]|\n\r") == std::string_view::npos && !isUuid(trim(title));
+        return !trim(title).empty() && title.size() <= MAX_LINK_TARGET && title.back() != '\\' && title.find_first_of("[]|\n\r") == std::string_view::npos && !isUuid(trim(title));
     }
 
     int retargetWikiLinks(std::string& markdown, std::string_view from, std::string_view to)
@@ -158,7 +160,10 @@ namespace treemd
         {
             if (link->embed || link->byUuid() || foldCase(link->target) != wanted)
                 continue;
-            markdown.replace(link->begin, link->end - link->begin, formatWikiLink(to, link->label));
+            std::string written = formatWikiLink(to, link->label);
+            if (const auto bar = written.find('|'); bar != std::string::npos && markdown.substr(link->begin, link->end - link->begin).find("\\|") != std::string::npos)
+                written.insert(bar, 1, '\\'); // it stands in a table
+            markdown.replace(link->begin, link->end - link->begin, written);
             ++changed;
         }
         return changed;

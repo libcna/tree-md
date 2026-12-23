@@ -35,8 +35,11 @@ namespace treemd
     /// Counts characters (code points), not bytes.
     [[nodiscard]] int countCharacters(std::string_view text);
 
-    /// A file name without what file systems refuse: path separators, control characters, leading dots and blanks.
-    /// Never empty.
+    /// "%20" and the like as the characters they stand for.
+    [[nodiscard]] std::string percentDecoded(std::string_view text);
+
+    /// A file name without what file systems refuse (path separators, control characters, leading dots and blanks) and
+    /// without "[", "]" and "|", which cannot stand in a link. Never empty.
     [[nodiscard]] std::string sanitizeFileName(std::string_view name);
     /// "12 kB", "3.4 MB".
     [[nodiscard]] std::string formatSize(std::int64_t bytes);

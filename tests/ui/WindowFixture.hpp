@@ -1,0 +1,281 @@
+#pragma once
+
+#include <gtest/gtest.h>
+
+#include <deque>
+#include <fstream>
+
+#include <CNAUI/detail/UiHost.hpp>
+#include <CNAUI/detail/UiThread.hpp>
+
+#include "ui/MainWindow.hpp"
+
+namespace treemd::test
+{
+    using namespace treemd::ui;
+    using scene::input::Modifiers;
+
+    /// The window of tree-md in a host of CNAUI without a display. The functions of the fixture play the user:
+    /// they send keys and the mouse to the host as the window system would, and look for nodes by their text.
+    class WindowTest : public ::testing::Test
+    {
+    protected:
+        /// Runs the frames of a dialog that waits for its answer, and gives the answers of the test.
+        struct Platform : detail::HostPlatform
+        {
+            explicit Platform(WindowTest& test) : test_(test) {}
+            bool runNestedFrame() override { return test_.nestedFrame(); }
+            WindowTest& test_;
+        };
+
+        void SetUp() override
+        {
+            detail::UiThread::instance().attach();
+            stage = std::make_unique<stage::Stage>();
+            stage->makePrimary(host);
+            open();
+        }
+        void TearDown() override
+        {
+            EXPECT_TRUE(answers.empty()) << "a dialog was expected and did not come";
+            close();
+            stage.reset();
+            detail::UiThread::instance().detach();
+            std::filesystem::remove_all(directory);
+        }
+
+        /// Starts the application with the vault of the test, as at a new start.
+        void open()
+        {
+            auto vault = std::make_unique<Vault>(directory / "vault");
+            vault->createFirstContent();
+            window = std::make_unique<MainWindow>(*stage, std::move(vault), [this](const std::string& address) { opened.push_back(address); }, [](const std::filesystem::path&) {});
+            auto scene = std::make_shared<scene::Scene>(window->root(), 1240, 780);
+            scene->getStylesheets().add(stylesheet());
+            stage->setScene(scene);
+            window->installKeys(*scene);
+            window->restoreSession();
+            stage->show();
+            host.resize(1240, 780);
+            host.setFocused(true);
+            frames(3);
+        }
+        void close()
+        {
+            if (!window)
+                return;
+            window->saveAll();
+            stage->setScene(nullptr);
+            window.reset();
+        }
+        void restart()
+        {
+            close();
+            open();
+        }
+
+        void frame(int milliseconds = 16)
+        {
+            now += std::chrono::milliseconds(milliseconds);
+            detail::UiThread::instance().pump(now);
+            host.pulse();
+            (void)host.frame();
+        }
+        void frames(int count)
+        {
+            for (int i = 0; i < count; ++i)
+                frame();
+        }
+        /// Lets time pass, so that timers end.
+        void wait(int milliseconds)
+        {
+            for (int passed = 0; passed < milliseconds; passed += 50)
+                frame(50);
+        }
+
+        // --- the user ---------------------------------------------------------------------------------------------
+
+        static Modifiers ctrl(bool shift = false)
+        {
+            Modifiers modifiers;
+            modifiers.control = true;
+            modifiers.shift = shift;
+            return modifiers;
+        }
+        static Modifiers alt()
+        {
+            Modifiers modifiers;
+            modifiers.alt = true;
+            return modifiers;
+        }
+        void key(KeyCode code, const Modifiers& modifiers = {})
+        {
+            host.keyPressed(code, modifiers);
+            host.keyReleased(code, modifiers);
+            frames(2);
+        }
+        void type(const std::string& text)
+        {
+            for (std::size_t at = 0; at < text.size();)
+            {
+                const auto length = static_cast<std::size_t>(utf8Length(text, at));
+                host.keyTyped(text.substr(at, length));
+                at += length;
+            }
+            frame();
+        }
+        static geometry::Point2D center(const Node& node)
+        {
+            const auto bounds = node.localToScreen(node.getLayoutBounds());
+            return {bounds.getCenterX(), bounds.getCenterY()};
+        }
+        void click(geometry::Point2D place, MouseButton button = MouseButton::PRIMARY, const Modifiers& modifiers = {})
+        {
+            host.mouseMoved(place, modifiers);
+            host.mousePressed(place, button, modifiers);
+            frame();
+            host.mouseReleased(place, button, modifiers);
+            frames(3);
+        }
+        void click(const Node& node, MouseButton button = MouseButton::PRIMARY, const Modifiers& modifiers = {}) { click(center(node), button, modifiers); }
+        /// Clicks what shows this text inside of @p in.
+        void clickText(const std::shared_ptr<scene::Parent>& in, const std::string& text, const Modifiers& modifiers = {})
+        {
+            const auto node = find(in, text);
+            ASSERT_NE(node, nullptr) << "nothing shows '" << text << "'";
+            click(*node, MouseButton::PRIMARY, modifiers);
+        }
+        void drag(const Node& from, geometry::Point2D to)
+        {
+            const auto start = center(from);
+            host.mouseMoved(start);
+            host.mousePressed(start);
+            frame();
+            for (int step = 1; step <= 4; ++step)
+            {
+                host.mouseMoved({start.getX() + (to.getX() - start.getX()) * step / 4, start.getY() + (to.getY() - start.getY()) * step / 4});
+                frame();
+            }
+            host.mouseReleased(to);
+            frames(3);
+        }
+
+        // --- what is shown -----------------------------------------------------------------------------------------
+
+        /// The first visible node that shows this text: a label, a button, a cell or a piece of text.
+        static NodePtr find(const NodePtr& in, const std::string& text)
+        {
+            if (!in || !in->isVisible())
+                return nullptr;
+            if (const auto labeled = std::dynamic_pointer_cast<Labeled>(in); labeled && labeled->getText() == text)
+                return in;
+            if (const auto piece = std::dynamic_pointer_cast<Text>(in); piece && piece->getText() == text)
+                return in;
+            for (const auto& child : in->childNodes())
+                if (auto found = find(child, text))
+                    return found;
+            return nullptr;
+        }
+        [[nodiscard]] bool shows(const std::string& text) const { return find(window->root(), text) != nullptr; }
+        template <typename T>
+        static std::shared_ptr<T> lookup(const std::shared_ptr<scene::Parent>& in, const std::string& selector)
+        {
+            return std::dynamic_pointer_cast<T>(in->lookup(selector));
+        }
+        /// The field with this prompt.
+        static std::shared_ptr<TextField> field(const NodePtr& in, const std::string& prompt)
+        {
+            if (const auto found = std::dynamic_pointer_cast<TextField>(in); found && found->getPromptText() == prompt)
+                return found;
+            for (const auto& child : in->childNodes())
+                if (auto found = field(child, prompt))
+                    return found;
+            return nullptr;
+        }
+        /// The field that has this text.
+        static std::shared_ptr<TextField> fieldWith(const NodePtr& in, const std::string& text)
+        {
+            if (const auto found = std::dynamic_pointer_cast<TextField>(in); found && found->getText() == text)
+                return found;
+            for (const auto& child : in->childNodes())
+                if (auto found = fieldWith(child, text))
+                    return found;
+            return nullptr;
+        }
+
+        [[nodiscard]] std::shared_ptr<NotePage> page() const { return std::static_pointer_cast<NotePage>(window->currentPage()->shared_from_this()); }
+        [[nodiscard]] std::shared_ptr<TextArea> editor() const { return lookup<TextArea>(page(), ".editor"); }
+        [[nodiscard]] std::shared_ptr<TextField> title() const { return lookup<TextField>(page(), ".note-title"); }
+        [[nodiscard]] std::vector<std::string> tabs() const
+        {
+            std::vector<std::string> names;
+            const auto pane = std::dynamic_pointer_cast<TabPane>(page()->lookup(".note-title") ? tabPane(window->root()) : nullptr);
+            for (const auto& tab : pane->getTabs())
+                names.push_back(tab->getText());
+            return names;
+        }
+        static NodePtr tabPane(const NodePtr& in)
+        {
+            if (const auto pane = std::dynamic_pointer_cast<TabPane>(in); pane && pane->getTabClosingPolicy() == TabPane::TabClosingPolicy::ALL_TABS)
+                return pane;
+            for (const auto& child : in->childNodes())
+                if (auto found = tabPane(child))
+                    return found;
+            return nullptr;
+        }
+
+        [[nodiscard]] Store& store() const { return window->vault().store(); }
+        [[nodiscard]] Id treeId() const { return store().trees().front().id; }
+        Id add(const std::string& name, const std::string& content = {}, std::optional<Id> parent = std::nullopt)
+        {
+            const Id id = store().createNote(treeId(), parent, name).id;
+            if (!content.empty())
+                store().setContent(id, content);
+            if (parent)
+                store().setExpanded(*parent, true);
+            window->notesChanged();
+            frames(3);
+            return id;
+        }
+        void show(Id note, bool newTab = false)
+        {
+            window->openNote(note, newTab);
+            frames(3);
+        }
+
+        // --- dialogs -------------------------------------------------------------------------------------------------
+
+        /// What the user does in the next dialog; it gets the pane of the dialog.
+        void answer(std::function<void(const std::shared_ptr<scene::Parent>&)> action) { answers.push_back(std::move(action)); }
+        void answerWith(const std::string& button)
+        {
+            answer([this, button](const std::shared_ptr<scene::Parent>& pane) { clickText(pane, button); });
+        }
+        bool nestedFrame()
+        {
+            frame();
+            if (++waiting < 5) // the dialog is laid out first
+                return true;
+            waiting = 0;
+            if (answers.empty())
+            {
+                ADD_FAILURE() << "a dialog came that the test does not expect";
+                return false;
+            }
+            const auto action = std::move(answers.front());
+            answers.pop_front();
+            action(host.layers().back()->getScene()->getRoot());
+            return true;
+        }
+
+        std::filesystem::path directory = std::filesystem::temp_directory_path() / ("treemd-ui-" + newUuid());
+        Platform platform{*this};
+        detail::UiHost host{platform};
+        std::unique_ptr<stage::Stage> stage;
+        std::unique_ptr<MainWindow> window;
+        std::vector<std::string> opened; ///< what was given to the programs of the system
+        std::deque<std::function<void(const std::shared_ptr<scene::Parent>&)>> answers;
+        int waiting = 0;
+        detail::UiThread::Clock::time_point now = detail::UiThread::Clock::now();
+    };
+}

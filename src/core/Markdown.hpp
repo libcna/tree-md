@@ -32,6 +32,7 @@ namespace treemd::md
         std::string title;
         bool embed = false; ///< a WikiLink written with a leading "!": the target is to be shown in place
         std::vector<Span> children;
+        friend bool operator==(const Span&, const Span&) = default;
     };
 
     enum class BlockKind
@@ -74,6 +75,7 @@ namespace treemd::md
         std::string text;
         std::vector<Span> spans;
         std::vector<Block> children;
+        friend bool operator==(const Block&, const Block&) = default;
     };
 
     [[nodiscard]] Block parse(std::string_view markdown);

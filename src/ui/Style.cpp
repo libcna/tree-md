@@ -19,6 +19,12 @@ namespace treemd::ui
 .editor { -fx-background-insets: 0; -fx-background-radius: 0; -fx-border-color: transparent; }
 .find-bar { -fx-padding: 4 8 4 8; -fx-spacing: 6; -fx-background-color: #fbf6dd; -fx-border-color: transparent transparent #e5dca8 transparent; }
 
+.lock-icon { -fx-shape: "M2,5 L2,3.5 A3,3.5 0 0 1 8,3.5 L8,5 L9,5 L9,11 L1,11 L1,5 Z M3.4,5 L6.6,5 L6.6,3.5 A1.6,2 0 0 0 3.4,3.5 Z"; -fx-background-color: #8a6d1d;
+    -fx-min-width: 8; -fx-pref-width: 8; -fx-max-width: 8; -fx-min-height: 11; -fx-pref-height: 11; -fx-max-height: 11; }
+.tree-cell:selected .lock-icon { -fx-background-color: #5c4a14; }
+.tree-view:focused .tree-cell:selected .lock-icon { -fx-background-color: white; }
+.protected-text { -fx-text-fill: #4b5563; }
+
 .breadcrumbs { -fx-padding: 3 8 3 8; -fx-spacing: 2; -fx-background-color: #f1f3f6; -fx-border-color: transparent transparent #d5d9df transparent; }
 .crumb { -fx-background-color: transparent; -fx-background-insets: 0; -fx-background-radius: 3; -fx-border-color: transparent; -fx-padding: 2 5 2 5; -fx-text-fill: #1c5fb0; }
 .crumb:hover { -fx-background-color: #dfe6f1; }
@@ -94,6 +100,14 @@ namespace treemd::ui
         if (action)
             button->setOnAction([action = std::move(action)] { action(); });
         return button;
+    }
+
+    std::shared_ptr<Region> lockIcon()
+    {
+        auto icon = std::make_shared<Region>();
+        icon->getStyleClass().add("lock-icon");
+        icon->setMouseTransparent(true);
+        return icon;
     }
 
     void later(Node& node, std::function<void()> action)

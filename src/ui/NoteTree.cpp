@@ -68,6 +68,7 @@ namespace treemd::ui
             {
                 TreeCell::updateItem(note, empty);
                 setText(empty || !note ? std::string() : (note->favorite ? "★ " : "") + note->title);
+                setGraphic(!empty && note && note->isProtected ? NodePtr(lock_) : nullptr);
             }
 
         private:
@@ -83,6 +84,7 @@ namespace treemd::ui
                 const double at = event.getY() / std::max(1.0, getHeight());
                 return at < 0.28 ? NoteTree::Drop::Before : at > 0.72 ? NoteTree::Drop::Behind : NoteTree::Drop::Into;
             }
+            std::shared_ptr<Region> lock_ = lockIcon();
         };
 
         std::shared_ptr<MenuItem> menuItem(const std::string& text, std::function<void()> action, const char* keys = nullptr)
@@ -104,8 +106,8 @@ namespace treemd::ui
         treeButton_->setMaxWidth(Region::MAX_VALUE);
         treeButton_->setTooltip(std::make_shared<Tooltip>("Choose the tree whose notes are shown; make, rename and delete trees"));
         HBox::setHgrow(treeButton_, Priority::ALWAYS);
-        auto top = std::make_shared<HBox>(2.0, treeButton_, toolButton("+ Note", "New note behind the selected one (Ctrl+N)", [this] { host_.command(Host::Command::NewSibling); }),
-                                          toolButton("+ Child", "New note below the selected one (Ctrl+Shift+N)", [this] { host_.command(Host::Command::NewChild); }));
+        auto top = std::make_shared<HBox>(2.0, treeButton_, toolButton("+", "New note behind the selected one (Ctrl+N)", [this] { host_.command(Host::Command::NewSibling); }),
+                                          toolButton("+↳", "New note below the selected one (Ctrl+Shift+N)", [this] { host_.command(Host::Command::NewChild); }));
         top->getStyleClass().add("side-tools");
         top->setAlignment(Pos::CENTER_LEFT);
 
@@ -162,6 +164,7 @@ namespace treemd::ui
             menuItem("Open in a new tab", act(Host::Command::OpenInNewTab)), std::make_shared<SeparatorMenuItem>(),
             menuItem("New note below this one", act(Host::Command::NewChild)), menuItem("New note behind this one", act(Host::Command::NewSibling)),
             std::make_shared<SeparatorMenuItem>(), menuItem("Rename", act(Host::Command::Rename)), menuItem("Favourite", act(Host::Command::ToggleFavorite)),
+            menuItem("Protected", act(Host::Command::ToggleProtected)),
             menuItem("Copy link", act(Host::Command::CopyLink)), std::make_shared<SeparatorMenuItem>(), menuItem("Move up", act(Host::Command::MoveUp)),
             menuItem("Move down", act(Host::Command::MoveDown)), menuItem("Move one level up", act(Host::Command::Outdent)),
             menuItem("Move below the note before", act(Host::Command::Indent)), menuItem("Move to…", act(Host::Command::MoveTo)), std::make_shared<SeparatorMenuItem>(),
@@ -230,6 +233,8 @@ namespace treemd::ui
         items.push_back(std::make_shared<SeparatorMenuItem>());
         items.push_back(menuItem("New tree…", [this] { host_.command(Host::Command::NewTree); }));
         items.push_back(menuItem("Rename this tree…", [this] { host_.command(Host::Command::RenameTree, treeId_); }));
+        items.push_back(menuItem("Move this tree up", [this] { host_.command(Host::Command::MoveTreeUp, treeId_); }));
+        items.push_back(menuItem("Move this tree down", [this] { host_.command(Host::Command::MoveTreeDown, treeId_); }));
         items.push_back(menuItem("Delete this tree…", [this] { host_.command(Host::Command::DeleteTree, treeId_); }));
         treeButton_->getItems().setAll(items);
         treeButton_->setText(current);
@@ -237,13 +242,34 @@ namespace treemd::ui
 
     void NoteTree::rebuildNotes()
     {
+        std::vector<NoteInfo> notes = host_.vault().store().treeNotes(treeId_);
+        // Where the notes are the same ones at the same places, only what the rows show is changed, so that the view
+        // stays where it is scrolled to.
+        std::vector<std::pair<Id, Id>> places;
+        for (const auto& note : notes)
+            places.emplace_back(note.id, note.parentId.value_or(0));
+        if (view_->getRoot() && places == places_)
+        {
+            syncing_ = true;
+            for (auto& note : notes)
+            {
+                const auto& item = items_.at(note.id);
+                if (item->isExpanded() != note.expanded && note.childCount > 0)
+                    item->setExpanded(note.expanded);
+                if (item->getValue()->title != note.title || item->getValue()->favorite != note.favorite || item->getValue()->isProtected != note.isProtected)
+                    item->setValue(std::make_shared<NoteInfo>(std::move(note)));
+            }
+            syncing_ = false;
+            return;
+        }
+        places_ = std::move(places);
         const auto keep = selected();
         syncing_ = true;
         watched_.clear();
         items_.clear();
         auto root = std::make_shared<TreeItem<NotePtr>>(nullptr);
         std::map<Id, std::vector<NotePtr>> children; // by parent; 0 for the roots
-        for (auto& note : host_.vault().store().treeNotes(treeId_))
+        for (auto& note : notes)
             children[note.parentId.value_or(0)].push_back(std::make_shared<NoteInfo>(std::move(note)));
         const std::function<void(const Item&, Id)> fill = [&](const Item& parent, Id parentId) {
             const auto found = children.find(parentId);

@@ -13,24 +13,6 @@ namespace treemd::ui
         using scene::input::DragEvent;
         using scene::input::TransferMode;
 
-        /// "%20" and the like as the characters they stand for.
-        std::string percentDecoded(std::string_view text)
-        {
-            const auto digit = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
-            std::string out;
-            for (std::size_t i = 0; i < text.size(); ++i)
-            {
-                if (text[i] == '%' && i + 2 < text.size() && digit(text[i + 1]) >= 0 && digit(text[i + 2]) >= 0)
-                {
-                    out += static_cast<char>(digit(text[i + 1]) * 16 + digit(text[i + 2]));
-                    i += 2;
-                }
-                else
-                    out += text[i];
-            }
-            return out;
-        }
-
         std::shared_ptr<ToggleButton> toggle(const std::string& text, const std::string& tip)
         {
             auto button = std::make_shared<ToggleButton>(text);
@@ -72,6 +54,7 @@ namespace treemd::ui
     NotePage::~NotePage()
     {
         saveTimer_.stop();
+        retryTimer_.stop();
         previewTimer_.stop();
     }
 
@@ -97,6 +80,10 @@ namespace treemd::ui
             host_.notesChanged();
         });
 
+        lock_ = toggle("Protected", "Protected: nothing of the note can be changed (Ctrl+Shift+P)");
+        lock_->setGraphic(lockIcon());
+        lock_->setOnAction([this] { host_.command(Host::Command::ToggleProtected, note_.id); });
+
         editMode_ = toggle("Source", "Show the markdown source (Ctrl+E switches)");
         splitMode_ = toggle("Split", "Show the source and the preview (Ctrl+E switches)");
         previewMode_ = toggle("Preview", "Show the preview (Ctrl+E switches)");
@@ -106,7 +93,7 @@ namespace treemd::ui
         detailsToggle_ = toggle("Details", "Tags, properties, attachments and links to this note");
         detailsToggle_->setOnAction([this] { setDetailsShown(detailsToggle_->isSelected()); });
 
-        auto header = std::make_shared<HBox>(2.0, title_, star_, std::make_shared<Separator>(geometry::Orientation::VERTICAL), editMode_, splitMode_, previewMode_,
+        auto header = std::make_shared<HBox>(2.0, title_, star_, lock_, std::make_shared<Separator>(geometry::Orientation::VERTICAL), editMode_, splitMode_, previewMode_,
                                              std::make_shared<Separator>(geometry::Orientation::VERTICAL), detailsToggle_);
         header->getStyleClass().add("note-header");
         header->setAlignment(Pos::CENTER_LEFT);
@@ -144,7 +131,9 @@ namespace treemd::ui
             host_.followLink(note_.id, target, newTab);
         };
         callbacks.toggleTask = [this](std::size_t offset) {
-            if (const auto change = edit::toggleTask(editor_->getText(), offset))
+            if (refuseChange())
+                later(*preview_, [this] { preview_->renderAgain(); }); // the box has switched itself already
+            else if (const auto change = edit::toggleTask(editor_->getText(), offset))
             {
                 const auto selection = editor_->getSelection();
                 editor_->replaceText(change->start, change->end, change->replacement);
@@ -203,6 +192,7 @@ namespace treemd::ui
         });
 
         saveTimer_.setOnFinished([this] { save(); });
+        retryTimer_.setOnFinished([this] { save(); });
         previewTimer_.setOnFinished([this] { updatePreview(); });
         layoutContent();
     }
@@ -240,12 +230,12 @@ namespace treemd::ui
         findField_->setOnAction([this] { find(true); });
         findField_->addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
             if (event.getCode() == KeyCode::ESCAPE)
-            {
-                findBar_->setVisible(false);
-                findBar_->setManaged(false);
-                focusEditor();
-                event.consume();
-            }
+                closeFind();
+            else if (event.getCode() == KeyCode::ENTER && event.isShiftDown())
+                find(false);
+            else
+                return;
+            event.consume();
         });
         findStatus_ = styledLabel("", "dim");
         findBar_ = std::make_shared<HBox>();
@@ -253,14 +243,17 @@ namespace treemd::ui
         findBar_->setAlignment(Pos::CENTER_LEFT);
         findBar_->getChildren().addAll(std::vector<NodePtr>{std::make_shared<Label>("Find:"), findField_, toolButton("Previous", "The match before (Shift+Enter)", [this] { find(false); }),
                                                             toolButton("Next", "The next match (Enter)", [this] { find(true); }), findStatus_, spring(),
-                                                            toolButton("✕", "Close (Esc)", [this] {
-                                                                findBar_->setVisible(false);
-                                                                findBar_->setManaged(false);
-                                                                focusEditor();
-                                                            })});
+                                                            toolButton("✕", "Close (Esc)", [this] { closeFind(); })});
         findBar_->setVisible(false);
         findBar_->setManaged(false);
         return findBar_;
+    }
+
+    void NotePage::closeFind()
+    {
+        findBar_->setVisible(false);
+        findBar_->setManaged(false);
+        focusEditor();
     }
 
     void NotePage::load(Id noteId)
@@ -275,27 +268,51 @@ namespace treemd::ui
         loading_ = false;
         modified_ = false;
         saveTimer_.stop();
-        star_->setSelected(note_.favorite);
-        star_->setText(note_.favorite ? "★" : "☆");
+        retryTimer_.stop();
+        showState();
+        fields_.clear(); // those of the note before were taken over by finish()
         rebuildDetails();
         if (mode_ != Mode::Edit)
             updatePreview();
         previewScroll_->setVvalue(0);
     }
 
-    void NotePage::showNote(Id noteId)
+    void NotePage::showState()
     {
-        if (noteId == note_.id)
-            return;
-        finish();
-        load(noteId);
+        star_->setSelected(note_.favorite);
+        star_->setText(note_.favorite ? "★" : "☆");
+        lock_->setSelected(note_.isProtected);
+        title_->setEditable(!note_.isProtected);
+        editor_->setEditable(!note_.isProtected);
+        markdownBar_->setDisable(note_.isProtected);
+        editor_->getStyleClass().remove("protected-text");
+        if (note_.isProtected)
+            editor_->getStyleClass().add("protected-text");
     }
 
-    void NotePage::save()
+    bool NotePage::refuseChange()
+    {
+        if (note_.isProtected)
+            host_.showStatus("The note is protected. The button Protected or Ctrl+Shift+P takes the protection away.");
+        return note_.isProtected;
+    }
+
+    bool NotePage::showNote(Id noteId)
+    {
+        if (noteId == note_.id)
+            return true;
+        if (!finish())
+            return false;
+        load(noteId);
+        return true;
+    }
+
+    bool NotePage::save()
     {
         saveTimer_.stop();
+        retryTimer_.stop();
         if (!modified_)
-            return;
+            return true;
         try
         {
             const std::string text = editor_->getText();
@@ -307,15 +324,26 @@ namespace treemd::ui
         catch (const std::exception& error)
         {
             host_.showStatus(std::string("The note could not be saved: ") + error.what());
+            retryTimer_.playFromStart();
         }
         host_.pageChanged();
+        return !modified_;
     }
 
-    void NotePage::finish()
+    bool NotePage::finish()
     {
-        if (title_->isFocused())
-            commitTitle();
-        save();
+        try
+        {
+            if (title_->isFocused())
+                commitTitle();
+            commitFields();
+        }
+        catch (const std::exception& error)
+        {
+            host_.showStatus(std::string("The note could not be saved: ") + error.what());
+            return false;
+        }
+        return save();
     }
 
     void NotePage::refresh()
@@ -325,29 +353,26 @@ namespace treemd::ui
             return;
         const std::string shown = editor_->getText();
         note_ = *found;
-        if (!title_->isFocused() || trim(title_->getText()).empty())
+        if (!title_->isFocused() || trim(title_->getText()).empty() || note_.isProtected)
             title_->setText(note_.title);
-        star_->setSelected(note_.favorite);
-        star_->setText(note_.favorite ? "★" : "☆");
+        showState();
         // The text changes below the editor when links are rewritten after another note was renamed.
         if (!modified_ && shown != note_.content)
         {
-            const int caret = std::min(editor_->getCaretPosition(), static_cast<int>(note_.content.size()));
+            // A caret inside of a character would be refused; go back to the start of it.
+            int at = std::min(editor_->getCaretPosition(), static_cast<int>(note_.content.size()));
+            while (at > 0 && at < static_cast<int>(note_.content.size()) && (static_cast<unsigned char>(note_.content[static_cast<std::size_t>(at)]) & 0xC0) == 0x80)
+                --at;
             loading_ = true;
             editor_->setText(note_.content);
             loading_ = false;
-            // A caret inside of a character would be refused; go back to the start of it.
-            int at = caret;
-            while (at > 0 && (static_cast<unsigned char>(note_.content[static_cast<std::size_t>(at)]) & 0xC0) == 0x80)
-                --at;
             editor_->positionCaret(at);
         }
         rebuildDetails();
         if (mode_ != Mode::Edit)
         {
-            // Links may lead elsewhere now, so the preview is made again even if the text is the same.
-            preview_->setMarkdown("");
             updatePreview();
+            preview_->renderAgain(); // links may lead elsewhere now
         }
     }
 
@@ -431,6 +456,8 @@ namespace treemd::ui
     template <typename Edit>
     void NotePage::modify(Edit&& make)
     {
+        if (refuseChange())
+            return;
         if (mode_ == Mode::Preview)
             setMode(Mode::Split);
         const std::string text = editor_->getText();
@@ -442,6 +469,8 @@ namespace treemd::ui
     bool NotePage::editorKey(KeyEvent& event)
     {
         const KeyCode code = event.getCode();
+        if (note_.isProtected)
+            return false;
         const bool shortcut = event.isShortcutDown(), shift = event.isShiftDown(), alt = event.isAltDown();
         if (code == KeyCode::ENTER && !shortcut && !shift && !alt)
         {
@@ -510,7 +539,7 @@ namespace treemd::ui
 
     void NotePage::commitTitle()
     {
-        if (loading_)
+        if (loading_ || note_.isProtected)
             return;
         const std::string text = trim(title_->getText());
         if (text.empty())
@@ -524,6 +553,8 @@ namespace treemd::ui
 
     void NotePage::insertNoteLink()
     {
+        if (refuseChange())
+            return;
         const auto chosen = host_.chooseNote("Link to a note");
         if (!chosen)
         {
@@ -567,9 +598,13 @@ namespace treemd::ui
 
     void NotePage::find(bool forward)
     {
-        const std::string wanted = foldCase(findField_->getText());
-        const std::string text = foldCase(editor_->getText());
-        if (wanted.empty() || text.size() != editor_->getText().size())
+        std::string wanted = foldCase(findField_->getText()), text = foldCase(editor_->getText());
+        if (text.size() != editor_->getText().size()) // places would not be those of the text; then the case counts
+        {
+            wanted = findField_->getText();
+            text = editor_->getText();
+        }
+        if (wanted.empty())
         {
             findStatus_->setText("");
             return;
@@ -606,6 +641,8 @@ namespace treemd::ui
 
     void NotePage::attachFiles(const std::vector<std::filesystem::path>& files)
     {
+        if (refuseChange())
+            return;
         std::string links;
         int attached = 0;
         for (const auto& file : files)
@@ -627,11 +664,14 @@ namespace treemd::ui
             return;
         modify([&links](const std::string& t, int s, int e) { return edit::insertText(t, s, e, links); });
         rebuildDetails();
+        preview_->renderAgain(); // the text may have named the files before they were there
         host_.showStatus(attached == 1 ? "1 file attached." : std::to_string(attached) + " files attached.");
     }
 
     void NotePage::chooseAttachments()
     {
+        if (refuseChange())
+            return;
         stage::FileChooser chooser;
         chooser.setTitle("Attach files to '" + note_.title + "'");
         // Where files were taken from the last time, else the home directory.
@@ -655,8 +695,16 @@ namespace treemd::ui
 
     // --- the details at the right -----------------------------------------------------------------------------
 
+    void NotePage::commitFields()
+    {
+        for (const auto& commit : std::vector(fields_))
+            commit();
+    }
+
     void NotePage::rebuildDetails()
     {
+        commitFields();
+        fields_.clear();
         details_->getChildren().setAll(std::vector<NodePtr>{tagsPart(), propertiesPart(), attachmentsPart(), backlinksPart(), infoPart()});
     }
 
@@ -665,7 +713,7 @@ namespace treemd::ui
         auto chips = std::make_shared<FlowPane>(4.0, 4.0);
         for (const auto& tag : store().tags(note_.id))
         {
-            auto name = linkButton(tag, [this, tag] { host_.searchFor("tag:" + tag); });
+            auto name = linkButton(tag, [this, tag] { host_.searchFor(tag.find(' ') == std::string::npos ? "tag:" + tag : "tag:\"" + tag + "\""); });
             name->setTooltip(std::make_shared<Tooltip>("Show the notes with this tag"));
             auto remove = std::make_shared<Button>("✕");
             remove->getStyleClass().add("chip-remove");
@@ -677,11 +725,15 @@ namespace treemd::ui
                     host_.notesChanged();
                 });
             });
-            auto chip = std::make_shared<HBox>(name, remove);
+            auto chip = std::make_shared<HBox>(name);
+            if (!note_.isProtected)
+                chip->getChildren().add(remove);
             chip->getStyleClass().add("tag-chip");
             chip->setAlignment(Pos::CENTER_LEFT);
             chips->getChildren().add(chip);
         }
+        if (note_.isProtected)
+            return std::make_shared<VBox>(4.0, heading("Tags"), chips);
         auto add = std::make_shared<TextField>();
         add->setPromptText("Add a tag");
         add->setOnAction([this, field = add.get()] {
@@ -711,46 +763,77 @@ namespace treemd::ui
             key->setPrefColumnCount(7);
             auto value = std::make_shared<TextField>(property.value);
             GridPane::setHgrow(*value, Priority::ALWAYS);
-            onCommit(key, [this, field = key.get(), old = property.key] {
-                const std::string name = trim(field->getText());
-                if (name == old)
-                    return;
-                if (name.empty() || !store().renameProperty(note_.id, old, name))
-                    field->setText(old);
-                else
-                    later(*this, [this] { rebuildDetails(); });
-            });
-            onCommit(value, [this, field = value.get(), name = property.key, old = property.value] {
-                if (field->getText() != old)
-                    store().setProperty(note_.id, name, field->getText());
-            });
+            key->setEditable(!note_.isProtected);
+            value->setEditable(!note_.isProtected);
+            // The fields belong to this note, also when the page shows another one by the time they lose the focus.
+            const auto name = std::make_shared<std::string>(property.key);
+            const auto takeKey = [this, id = note_.id, name, field = key.get()] {
+                const std::string wanted = trim(field->getText());
+                if (wanted == *name)
+                    return false;
+                if (store().renameProperty(id, *name, wanted))
+                {
+                    *name = wanted;
+                    return true;
+                }
+                field->setText(*name);
+                return false;
+            };
+            const auto takeValue = [this, id = note_.id, name, field = value.get()] {
+                for (const auto& stored : store().properties(id))
+                    if (stored.key == *name && stored.value != field->getText())
+                        store().setProperty(id, *name, field->getText());
+            };
+            if (!note_.isProtected)
+            {
+                onCommit(key, [this, takeKey] {
+                    if (takeKey())
+                        later(*this, [this] { rebuildDetails(); });
+                });
+                onCommit(value, takeValue);
+                fields_.emplace_back([key, takeKey] { (void)takeKey(); });
+                fields_.emplace_back([value, takeValue] { takeValue(); });
+            }
             auto remove = std::make_shared<Button>("✕");
             remove->getStyleClass().add("chip-remove");
             remove->setFocusTraversable(false);
-            remove->setOnAction([this, name = property.key] {
-                store().removeProperty(note_.id, name);
+            remove->setOnAction([this, id = note_.id, name] {
+                store().removeProperty(id, *name);
                 later(*this, [this] { rebuildDetails(); });
             });
             grid->add(key, 0, row);
             grid->add(value, 1, row);
-            grid->add(remove, 2, row);
+            if (!note_.isProtected)
+                grid->add(remove, 2, row);
             ++row;
         }
+        if (note_.isProtected)
+            return std::make_shared<VBox>(4.0, heading("Properties"), grid);
         auto newKey = std::make_shared<TextField>();
         newKey->setPromptText("Key");
         newKey->setPrefColumnCount(7);
         auto newValue = std::make_shared<TextField>();
         newValue->setPromptText("Value");
         GridPane::setHgrow(*newValue, Priority::ALWAYS);
-        const auto add = [this, key = newKey.get(), value = newValue.get()] {
+        const auto take = [this, id = note_.id, key = newKey.get(), value = newValue.get()] {
             if (trim(key->getText()).empty())
-            {
-                key->requestFocus();
-                return;
-            }
-            store().setProperty(note_.id, key->getText(), value->getText());
-            later(*this, [this] { rebuildDetails(); });
+                return false;
+            store().setProperty(id, key->getText(), value->getText());
+            key->clear();
+            value->clear();
+            return true;
         };
+        const auto add = [this, take, key = newKey.get()] {
+            if (take())
+                later(*this, [this] { rebuildDetails(); });
+            else
+                key->requestFocus();
+        };
+        // Without Enter it counts when both are there.
+        fields_.emplace_back([newKey, newValue, take] {
+            if (!newValue->getText().empty())
+                (void)take();
+        });
         newKey->setOnAction([value = newValue.get()] { value->requestFocus(); });
         newValue->setOnAction(add);
         grid->add(newKey, 0, row);
@@ -762,7 +845,9 @@ namespace treemd::ui
     {
         auto box = std::make_shared<VBox>(2.0);
         auto attach = toolButton("Attach…", "Copy files into the vault as attachments of this note", [this] { chooseAttachments(); });
-        auto top = std::make_shared<HBox>(heading("Attachments"), spring(), attach);
+        auto top = std::make_shared<HBox>(heading("Attachments"), spring());
+        if (!note_.isProtected)
+            top->getChildren().add(attach);
         top->setAlignment(Pos::BOTTOM_LEFT);
         box->getChildren().add(top);
         const auto attachments = store().attachments(note_.id);
@@ -785,17 +870,16 @@ namespace treemd::ui
                 if (alert.showAndWait() != ButtonType::OK)
                     return;
                 host_.vault().removeAttachment(attachment.id);
-                later(*this, [this] {
-                    rebuildDetails();
-                    refresh();
-                });
+                later(*this, [this] { refresh(); });
             });
-            auto row = std::make_shared<HBox>(2.0, name, spring(), insert, remove);
+            auto row = std::make_shared<HBox>(2.0, name, spring());
+            if (!note_.isProtected)
+                row->getChildren().addAll(insert, remove);
             row->setAlignment(Pos::CENTER_LEFT);
             box->getChildren().add(row);
         }
         if (attachments.empty())
-            box->getChildren().add(styledLabel("Drop files here or on the text.", "dim small"));
+            box->getChildren().add(styledLabel(note_.isProtected ? "None" : "Drop files here or on the text.", "dim small"));
         return box;
     }
 

@@ -201,6 +201,14 @@ namespace treemd::md
                 // HTML tags that were opened inside of the span end with it.
                 while (!open_.empty() && !tags_.back().empty())
                     closeSpan();
+                // In a table the bar is written as "\|", which md4c takes for a part of the target.
+                if (!open_.empty() && open_.back()->kind == SpanKind::WikiLink)
+                    if (const auto bar = open_.back()->target.find('|'); bar != std::string::npos)
+                    {
+                        Span& link = *open_.back();
+                        link.children = {{SpanKind::Text, link.target.substr(bar + 1), {}, {}, false, {}}};
+                        link.target.resize(bar);
+                    }
                 closeSpan();
             }
 
@@ -295,6 +303,7 @@ namespace treemd::md
                 const auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
                 if (at >= text.size() || text[at] != '<')
                     return std::nullopt;
+                text = text.substr(0, at + 8192); // no tag is that long; without a limit many "<" would take forever
                 Tag tag;
                 ++at;
                 if (at < text.size() && text[at] == '/')

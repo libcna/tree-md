@@ -46,6 +46,7 @@ namespace treemd::ui
         std::shared_ptr<MenuButton> treeButton_;
         std::shared_ptr<TreeView<NotePtr>> view_;
         std::map<Id, Item> items_;
+        std::vector<std::pair<Id, Id>> places_; ///< the notes that are shown, in their order, each with its parent
         std::vector<util::ScopedSubscription> watched_;
     };
 }

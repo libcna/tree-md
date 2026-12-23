@@ -71,3 +71,20 @@ TEST(WikiLinks, AreWrittenAndRetargeted)
     EXPECT_EQ(retargetWikiLinks(text, "Old", "New name"), 2);
     EXPECT_EQ(text, "[[New name]], [[New name|label]], `[[Old]]`, ![[Old]], [[Older]]");
 }
+
+TEST(WikiLinks, InTablesHaveAnEscapedBar)
+{
+    std::string text = "| [[Old\\|label]] | [[Old]] |";
+    const auto links = scanWikiLinks(text);
+    ASSERT_EQ(links.size(), 2u);
+    EXPECT_EQ(links[0].target, "Old");
+    EXPECT_EQ(links[0].label, "label");
+    EXPECT_EQ(retargetWikiLinks(text, "old", "New"), 2);
+    EXPECT_EQ(text, "| [[New\\|label]] | [[New]] |");
+}
+
+TEST(WikiLinks, HaveTheLongestTargetOfTheParser)
+{
+    EXPECT_EQ(scanWikiLinks("[[" + std::string(100, 'x') + "]]").size(), 1u);
+    EXPECT_TRUE(scanWikiLinks("[[" + std::string(101, 'x') + "]]").empty());
+}

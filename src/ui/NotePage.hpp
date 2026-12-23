@@ -53,12 +53,14 @@ namespace treemd::ui
 
         [[nodiscard]] Id noteId() const { return note_.id; }
         [[nodiscard]] const std::string& title() const { return note_.title; }
-        /// Shows another note in this page.
-        void showNote(Id noteId);
-        /// Writes the text to the vault if it has changed.
-        void save();
-        /// Takes over a title that is being typed and saves the text: before the page goes away.
-        void finish();
+        /// Shows another note in this page. False if the text of the note before could not be saved; the page then stays
+        /// with it.
+        bool showNote(Id noteId);
+        /// Writes the text to the vault if it has changed. False if that failed; it is tried again a little later.
+        bool save();
+        /// Takes over the title and the properties that are being typed and saves the text: before the page goes away.
+        /// False if something could not be saved.
+        bool finish();
         /// Reads again what other parts of the window may have changed: the title, the star, tags and the rest.
         /// The text of the editor is kept if it has unsaved changes.
         void refresh();
@@ -94,6 +96,13 @@ namespace treemd::ui
         bool editorKey(KeyEvent& event);
         void commitTitle();
         void insertNoteLink();
+        void closeFind();
+        /// Whether the note is protected; tells the user so if it is.
+        bool refuseChange();
+        /// Shows the star, the lock and what can be edited.
+        void showState();
+        /// Takes over what stands in the fields for properties.
+        void commitFields();
         void find(bool forward);
         void rebuildDetails();
         [[nodiscard]] NodePtr tagsPart();
@@ -111,7 +120,7 @@ namespace treemd::ui
         bool loading_ = false;  ///< the editor is being filled by the program
 
         std::shared_ptr<TextField> title_;
-        std::shared_ptr<ToggleButton> star_;
+        std::shared_ptr<ToggleButton> star_, lock_;
         std::shared_ptr<ToggleButton> editMode_, splitMode_, previewMode_, detailsToggle_;
         std::shared_ptr<TextArea> editor_;
         std::shared_ptr<MarkdownView> preview_;
@@ -124,6 +133,8 @@ namespace treemd::ui
         std::shared_ptr<Label> findStatus_;
         NodePtr markdownBar_;
         animation::PauseTransition saveTimer_{util::Duration::millis(900)};
+        std::vector<std::function<void()>> fields_; ///< each takes over what stands in one field of the details
+        animation::PauseTransition retryTimer_{util::Duration::seconds(5)};
         animation::PauseTransition previewTimer_{util::Duration::millis(250)};
     };
 }

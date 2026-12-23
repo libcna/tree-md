@@ -252,6 +252,20 @@ namespace treemd::ui::dialogs
         return alert.showAndWait() == accept;
     }
 
+    std::optional<bool> askWithDescendants(Host& host, const std::string& header, const std::string& text, int descendants)
+    {
+        const ButtonType one("This note only", ButtonBar::ButtonData::NO);
+        const ButtonType all(descendants == 1 ? "Also the note below it" : "Also all " + std::to_string(descendants) + " notes below it", ButtonBar::ButtonData::YES);
+        Alert alert(Alert::AlertType::CONFIRMATION, text, all, one, ButtonType::CANCEL);
+        alert.initOwner(&host.stage());
+        alert.setTitle("tree-md");
+        alert.setHeaderText(header);
+        const auto answer = alert.showAndWait();
+        if (answer == all)
+            return true;
+        return answer == one ? std::optional(false) : std::nullopt;
+    }
+
     void showError(Host& host, const std::string& header, const std::string& text)
     {
         Alert alert(Alert::AlertType::ERROR, text);
@@ -274,6 +288,7 @@ namespace treemd::ui::dialogs
             {"Alt+Up, Alt+Down", "Move the note among its siblings"},
             {"F2, F7, Delete", "Rename, move elsewhere, move to the trash (in the tree)"},
             {"Ctrl+D, Ctrl+Shift+L", "Favourite, copy a link to the note"},
+            {"Ctrl+Shift+P", "Protect the note against changes, or take the protection away"},
             {"Ctrl+E, F4, F6", "Source, split, preview; details; tree or text"},
             {"Ctrl+S", "Save now (notes are saved by themselves too)"},
             {"Ctrl+Z, Ctrl+Y", "Undo, redo"},

@@ -147,6 +147,19 @@ TEST(Markdown, OtherHtml)
         EXPECT_NO_THROW((void)parse(broken)) << broken;
 }
 
+TEST(Markdown, LinksInTables)
+{
+    const Block document = parse("| A | B |\n| --- | --- |\n| [[Old\\|label]] | x |\n");
+    const auto& row = document.children.at(0).children.at(1);
+    ASSERT_EQ(row.children.size(), 2u);
+    const auto& link = row.children[0].spans.at(0);
+    EXPECT_EQ(link.kind, SpanKind::WikiLink);
+    EXPECT_EQ(link.target, "Old");
+    EXPECT_EQ(plainText(link.children), "label");
+    EXPECT_EQ(parse("[[" + std::string(100, 'x') + "]]").children.at(0).spans.at(0).kind, SpanKind::WikiLink);
+    EXPECT_EQ(parse("[[" + std::string(101, 'x') + "]]").children.at(0).spans.at(0).kind, SpanKind::Text);
+}
+
 TEST(Markdown, Outline)
 {
     const auto headings = outline(parse("# One\ntext\n## Two *b*\n> ### Three\n"));

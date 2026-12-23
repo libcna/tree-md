@@ -37,8 +37,11 @@ namespace treemd
     /// "[[target]]" or "[[target|label]]"; a label that says the same as the target is left out.
     [[nodiscard]] std::string formatWikiLink(std::string_view target, std::string_view label = {});
 
-    /// Whether a title can be written as the target of a link: not empty, one line, without "[", "]" and "|", and
-    /// not of the form of a UUID. Other titles are linked by UUID.
+    /// The longest target of a link in bytes; the markdown parser takes longer ones for text.
+    inline constexpr std::size_t MAX_LINK_TARGET = 100;
+
+    /// Whether a title can be written as the target of a link: not empty, not too long, one line, without "[", "]" and
+    /// "|", without a backslash at its end, and not of the form of a UUID. Other titles are linked by UUID.
     [[nodiscard]] bool isLinkableTitle(std::string_view title);
 
     /// Replaces the targets of the links to the title @p from (compared without regard to case) by @p to.

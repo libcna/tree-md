@@ -16,6 +16,7 @@ namespace treemd
     ///
     ///     <vault>/tree-md.sqlite3                    the notes (see Store)
     ///     <vault>/attachments/<UUID of the note>/    the files attached to one note, under their own names
+    ///     <vault>/tree-md.lock                       locked by the program that has the vault open
     ///
     /// The files of a note stay where they are when the note is renamed or moved, because the directory is named by
     /// the UUID of the note, which never changes. They can be opened with any other program.
@@ -25,7 +26,8 @@ namespace treemd
         static constexpr const char* DATABASE_FILE = "tree-md.sqlite3";
         static constexpr const char* ATTACHMENTS_DIRECTORY = "attachments";
 
-        /// Opens the vault in a directory and creates what is missing, the directory included.
+        /// Opens the vault in a directory and creates what is missing, the directory included. Throws ModelError if
+        /// another program has it open: two editors would write over each other's texts.
         explicit Vault(std::filesystem::path directory);
 
         [[nodiscard]] const std::filesystem::path& directory() const { return directory_; }
@@ -34,7 +36,7 @@ namespace treemd
         /// Whether a directory holds a vault already.
         [[nodiscard]] static bool exists(const std::filesystem::path& directory);
 
-        /// A first tree with a note that explains the application, if the vault has no tree at all.
+        /// A first tree with a note that explains the application, if the vault is new.
         void createFirstContent();
 
         /// @name Attachments
@@ -65,7 +67,21 @@ namespace treemd
         [[nodiscard]] std::string freeName(Id noteId, const std::filesystem::path& directory, const std::string& wanted);
         void removeFiles(const std::vector<std::string>& noteUuids);
 
+        /// Holds the lock file as long as it exists.
+        class Lock
+        {
+        public:
+            explicit Lock(const std::filesystem::path& file);
+            ~Lock();
+            Lock(const Lock&) = delete;
+            Lock& operator=(const Lock&) = delete;
+
+        private:
+            int descriptor_ = -1;
+        };
+
         std::filesystem::path directory_;
+        std::unique_ptr<Lock> lock_;
         std::unique_ptr<Store> store_;
     };
 

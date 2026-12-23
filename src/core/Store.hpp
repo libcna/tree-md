@@ -31,6 +31,9 @@ namespace treemd
         bool expanded = false; ///< whether its children are shown in the tree
         bool favorite = false;
         bool deleted = false; ///< in the trash
+        /// Nothing of the note can be changed: title, text, tags, properties, attachments. It cannot be put into the
+        /// trash either. It can still be moved, as this does not change the note itself.
+        bool isProtected = false;
         int childCount = 0;
         std::int64_t createdAt = 0, updatedAt = 0, deletedAt = 0;
     };
@@ -70,7 +73,14 @@ namespace treemd
         std::string snippet;
     };
 
-    /// A rule of the model was broken: a parent in another tree, a note moved into itself, an empty name.
+    struct RenameResult
+    {
+        int changed = 0;   ///< notes whose links were changed
+        int untouched = 0; ///< protected notes that still link to the old title
+    };
+
+    /// A rule of the model was broken: a parent in another tree, a note moved into itself, an empty name, a change of a
+    /// protected note.
     class ModelError : public std::runtime_error
     {
     public:
@@ -100,7 +110,7 @@ namespace treemd
         /// Moves a tree to another place of the list.
         void moveTree(Id id, int position);
         /// Removes the tree with all its notes, also those in the trash. Returns the UUIDs of the removed notes,
-        /// whose attachments are then without a note.
+        /// whose attachments are then without a note. Throws ModelError if the tree has a protected note.
         std::vector<std::string> deleteTree(Id id);
         /// @}
 
@@ -119,11 +129,18 @@ namespace treemd
         [[nodiscard]] std::string pathText(Id id);
 
         /// Renames a note. With @p updateLinks, links by title in other notes follow, as long as the old title meant
-        /// this note alone. Returns the number of notes whose text was changed.
-        int setTitle(Id id, const std::string& title, bool updateLinks = true);
+        /// this note alone. If the new title belongs to another note too, they become links by UUID.
+        RenameResult setTitle(Id id, const std::string& title, bool updateLinks = true);
         void setContent(Id id, const std::string& content);
         void setExpanded(Id id, bool expanded);
         void setFavorite(Id id, bool favorite);
+        /// Protects a note against changes, or takes the protection away; with @p descendants also all notes below it
+        /// that are not in the trash.
+        void setProtected(Id id, bool isProtected, bool descendants);
+        /// Throws ModelError if the note is protected. All functions that change a note ask this first.
+        void requireWritable(Id id);
+        /// How many notes are below a note, on all levels, without those in the trash.
+        [[nodiscard]] int descendantCount(Id id);
         [[nodiscard]] std::vector<NoteInfo> favorites();
 
         /// Puts a note, with everything below it, under another parent or among the roots of a tree.
@@ -139,7 +156,7 @@ namespace treemd
 
         /// @name The trash
         /// @{
-        /// Puts the note and everything below it into the trash.
+        /// Puts the note and everything below it into the trash. Throws ModelError if one of them is protected.
         void trashNote(Id id);
         /// Takes the note and what went into the trash with it back out. If its parent is gone it becomes a root.
         void restoreNote(Id id);
@@ -184,7 +201,7 @@ namespace treemd
         /// @{
         /// Full-text search in titles and texts. Every word must occur, as a word or as the start of one; letters are
         /// compared without case and diacritics; "several words" in quotes must follow each other; tag:name keeps
-        /// only notes with that tag. Notes whose title merely contains the query follow. The best matches come first.
+        /// only notes with that tag (tag:"two words" if it has a blank). Notes whose title merely contains the query follow. The best matches come first.
         [[nodiscard]] std::vector<SearchHit> search(const std::string& query, int limit = 100);
         /// Notes whose title contains every word of @p text, for choosing a note quickly. Without a text: the notes
         /// that were changed last.
@@ -219,7 +236,6 @@ namespace treemd
         void renumber(const std::vector<Id>& ordered);
         void indexLinks(Id noteId, const std::string& content);
         [[nodiscard]] std::vector<std::string> subtreeUuids(Id id);
-        void touch(Id noteId);
 
         Database database_;
     };

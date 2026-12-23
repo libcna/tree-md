@@ -28,6 +28,7 @@ namespace treemd
         const auto note = store_->info(noteId);
         if (!note)
             throw ModelError("The note does not exist.");
+        store_->requireWritable(noteId);
         if (!std::filesystem::is_regular_file(source))
             throw ModelError("'" + source.string() + "' is not a file.");
         const auto directory = noteDirectory(note->uuid);
@@ -51,6 +52,7 @@ namespace treemd
         const auto note = store_->info(noteId);
         if (!note)
             throw ModelError("The note does not exist.");
+        store_->requireWritable(noteId);
         const auto directory = noteDirectory(note->uuid);
         std::filesystem::create_directories(directory);
         const std::string name = freeName(noteId, directory, fileName);
@@ -67,7 +69,7 @@ namespace treemd
     std::filesystem::path Vault::attachmentFile(const Attachment& attachment)
     {
         const auto note = store_->info(attachment.noteId);
-        return noteDirectory(note ? note->uuid : std::string("missing")) / attachment.fileName;
+        return noteDirectory(note && isUuid(note->uuid) ? note->uuid : std::string("missing")) / std::filesystem::path(attachment.fileName).filename(); // never outside of it, whatever a database says
     }
 
     std::optional<std::filesystem::path> Vault::attachmentFile(Id noteId, const std::string& fileName)
@@ -85,6 +87,7 @@ namespace treemd
             throw ModelError("The attachment does not exist.");
         if (sanitizeFileName(fileName) == found->fileName)
             return found->fileName;
+        store_->requireWritable(found->noteId);
         const auto file = attachmentFile(*found);
         const std::string name = freeName(found->noteId, file.parent_path(), fileName);
         std::filesystem::rename(file, file.parent_path() / name);

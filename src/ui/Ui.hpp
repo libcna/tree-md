@@ -142,13 +142,19 @@ namespace treemd::ui
             MoveTo,  ///< to a parent or a tree that the user chooses
             ToggleFavorite,
             CopyLink,
+            ToggleProtected, ///< asks whether the notes below are meant too, if there are any
             NewTree,
             RenameTree,
+            MoveTreeUp, ///< in the list of trees
+            MoveTreeDown,
             DeleteTree
         };
         /// @p id is a note, or a tree for the commands on trees; 0 means the note or the tree that is shown.
         virtual void command(Command command, Id id = 0) = 0;
     };
+
+    /// The picture of a lock, for what is protected.
+    [[nodiscard]] std::shared_ptr<Region> lockIcon();
 
     /// Runs an action in the next frame if the node still exists then. For handlers that rebuild the part of the
     /// window they belong to.

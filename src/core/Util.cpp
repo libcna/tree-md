@@ -57,6 +57,8 @@ namespace treemd
                 return c >= 'A' && c <= 'Z' ? c + 32 : c;
             if (c >= 0xC0 && c <= 0xDE && c != 0xD7)
                 return c + 32;
+            if (c == 0x130 || c == 0x131) // the Turkish i with and without a dot are no pair
+                return c;
             if ((c >= 0x100 && c <= 0x137) || (c >= 0x14A && c <= 0x177))
                 return c % 2 == 0 ? c + 1 : c;
             if ((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17E))
@@ -256,6 +258,23 @@ namespace treemd
         return count;
     }
 
+    std::string percentDecoded(std::string_view text)
+    {
+        const auto digit = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
+        std::string out;
+        for (std::size_t i = 0; i < text.size(); ++i)
+        {
+            if (text[i] == '%' && i + 2 < text.size() && digit(text[i + 1]) >= 0 && digit(text[i + 2]) >= 0)
+            {
+                out += static_cast<char>(digit(text[i + 1]) * 16 + digit(text[i + 2]));
+                i += 2;
+            }
+            else
+                out += text[i];
+        }
+        return out;
+    }
+
     std::string sanitizeFileName(std::string_view name)
     {
         std::string out;
@@ -265,7 +284,7 @@ namespace treemd
             if (byte < 0x20 || byte == 0x7F || c == '/' || c == '\\')
                 out += '_';
             else
-                out += c;
+                out += c == '[' ? '(' : c == ']' ? ')' : c == '|' ? '-' : c;
         }
         out = trim(out);
         while (!out.empty() && out.front() == '.')

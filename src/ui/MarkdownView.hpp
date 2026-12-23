@@ -46,7 +46,11 @@ namespace treemd::ui
 
         MarkdownView();
         void setCallbacks(Callbacks callbacks) { callbacks_ = std::move(callbacks); }
+        /// Shows a text. Blocks at its beginning and end that are as before stay as they are, so that typing into a long
+        /// text is quick and the pictures are not read again.
         void setMarkdown(std::string_view markdown);
+        /// Makes everything anew: links may lead elsewhere now, and files may be there or gone.
+        void renderAgain();
         /// The size of the letters of a paragraph; headings and code follow.
         void setFontSize(double size);
         [[nodiscard]] double getFontSize() const { return fontSize_; }
@@ -60,7 +64,6 @@ namespace treemd::ui
             std::function<void(bool newTab)> click; ///< what a click on the text does, if it is a link
             std::string tip;
         };
-        void render();
         void addBlocks(const std::vector<md::Block>& blocks, Pane& into, double size);
         void addBlock(const md::Block& block, Pane& into, double size);
         /// The spans as paragraphs of text, with pictures between them.
@@ -74,6 +77,8 @@ namespace treemd::ui
 
         Callbacks callbacks_;
         std::string markdown_;
+        std::vector<md::Block> blocks_; ///< what is shown
+        std::vector<int> counts_;       ///< how many nodes each of them has
         double fontSize_ = 14;
         std::vector<std::weak_ptr<scene::image::ImageView>> pictures_;
         util::ScopedSubscription width_;

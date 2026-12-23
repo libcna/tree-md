@@ -17,7 +17,8 @@ namespace treemd::ui
     {
     public:
         /// @p switchVault is called with the directory of another vault that the user wants to open.
-        MainWindow(stage::Stage& stage, const application::HostServices& services, std::unique_ptr<Vault> vault, std::function<void(std::filesystem::path)> switchVault);
+        /// @p openDocument opens an address of the web or a file with the program of the system.
+        MainWindow(stage::Stage& stage, std::unique_ptr<Vault> vault, std::function<void(const std::string&)> openDocument, std::function<void(std::filesystem::path)> switchVault);
         ~MainWindow() override;
 
         [[nodiscard]] const std::shared_ptr<BorderPane>& root() const { return root_; }
@@ -25,8 +26,12 @@ namespace treemd::ui
         void installKeys(scene::Scene& scene);
         /// Opens the tabs of the last time.
         void restoreSession();
-        /// Saves all texts and which notes are open.
-        void saveAll();
+        /// The page of the tab that is shown; nullptr without one.
+        [[nodiscard]] NotePage* currentPage() const;
+        /// Saves all texts and which notes are open. False if a text could not be saved.
+        bool saveAll();
+        /// Saves everything; if that fails, asks whether to close nevertheless.
+        bool mayClose();
 
         // Host
         [[nodiscard]] Vault& vault() override { return *vault_; }
@@ -59,11 +64,12 @@ namespace treemd::ui
         [[nodiscard]] OpenPagePtr current() const;
         [[nodiscard]] OpenPagePtr pageOf(const std::shared_ptr<Tab>& tab) const;
         OpenPagePtr addPage(Id noteId);
-        void showIn(OpenPage& open, Id noteId, bool remember);
+        bool showIn(OpenPage& open, Id noteId, bool remember);
         void go(int by);
         void closePage(const std::shared_ptr<Tab>& tab);
         void closeMissingPages();
-        void currentChanged();
+        /// @p refresh: the page was made before, so what it shows may be old.
+        void currentChanged(bool refresh = true);
         void updateTab(OpenPage& open);
         void updateStatus();
         void saveSession();
@@ -74,8 +80,8 @@ namespace treemd::ui
         void selectTab(int by);
 
         stage::Stage& stage_;
-        const application::HostServices& services_;
         std::unique_ptr<Vault> vault_;
+        std::function<void(const std::string&)> openDocument_;
         std::function<void(std::filesystem::path)> switchVault_;
 
         std::shared_ptr<BorderPane> root_;

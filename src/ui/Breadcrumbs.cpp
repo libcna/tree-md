@@ -46,14 +46,12 @@ namespace treemd::ui
                 crumb->getStyleClass().setAll("button", "crumb");
                 crumb->setFocusTraversable(false);
                 crumb->setTooltip(std::make_shared<Tooltip>("Go to this note (Ctrl+click: in a new tab)"));
-                // The action does not know the keys that are held, so the press before it notes them.
-                auto newTab = std::make_shared<bool>(false);
-                crumb->addEventFilter(MouseEvent::MOUSE_PRESSED, [newTab](MouseEvent& event) { *newTab = event.isControlDown(); });
+                // As in JavaFX, a button does nothing when a key is held or another button of the mouse is used.
                 crumb->setOnMouseClicked([this, id = notes[i].id](MouseEvent& event) {
-                    if (event.getButton() == MouseButton::MIDDLE)
+                    if (event.getButton() == MouseButton::MIDDLE || (event.getButton() == MouseButton::PRIMARY && event.isControlDown()))
                         later(*this, [this, id] { host_.openNote(id, true); });
                 });
-                crumb->setOnAction([this, newTab, id = notes[i].id] { later(*this, [this, id, tab = *newTab] { host_.openNote(id, tab); }); });
+                crumb->setOnAction([this, id = notes[i].id] { later(*this, [this, id] { host_.openNote(id, false); }); });
                 parts.push_back(crumb);
             }
         }

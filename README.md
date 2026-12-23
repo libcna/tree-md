@@ -10,6 +10,8 @@ A desktop editor for markdown notes that are kept in trees. Written in C++23 wit
 - **Editing** with a tool bar, a menu and keys; source, source with preview, or preview. Notes are saved by themselves.
 - **Links** between notes, with a list of the notes that link to the one you read.
 - **Search** in all titles and texts while you type (SQLite FTS5), without regard to case and accents.
+- **Protected** notes cannot be changed or deleted. When a note with notes below it is protected, or its protection is taken
+  away, tree-md asks whether the notes below are meant too.
 - **Tags, properties** (pairs of a key and a value), **favourites, attachments**, and a trash.
 
 `F1` shows all keys.
@@ -25,13 +27,14 @@ A desktop editor for markdown notes that are kept in trees. Written in C++23 wit
 | `![[picture.png]]` | an attachment of the note; pictures are shown in place |
 
 *Copy link* and *Link to a note* write the title if only one note has it, else the identifier. When a note gets another title,
-the links to its old title are changed in all notes, unless several notes had that title.
+the links to its old title are changed in all notes but the protected ones, unless several notes had that title.
 
 ## The vault
 
 ```
 <vault>/tree-md.sqlite3                       the notes
 <vault>/attachments/<identifier of a note>/   its attachments, as ordinary files
+<vault>/tree-md.lock                          keeps a second tree-md from opening the same vault
 ```
 
 The first start makes a vault in `~/.local/share/tree-md/vault`. *File, Open another vault* or `tree-md <directory>` opens
@@ -41,7 +44,7 @@ another one. To make a backup, close tree-md and copy the directory. The window 
 ## Search
 
 Words are found by their beginning and all of them must occur. `"several words"` in quotes must follow each other, and
-`tag:name` keeps only the notes with that tag.
+`tag:name` or `tag:"two words"` keeps only the notes with that tag.
 
 ## Building
 
@@ -54,6 +57,9 @@ cmake --build --preset default
 ctest --preset default
 ./build/tree-md
 ```
+
+`treemd_tests` tests the core. `treemd_ui_tests` runs the whole window in a host of CNAUI without a display, plays the keyboard
+and the mouse and answers the dialogs; see `tests/ui/WindowFixture.hpp`.
 
 `-DTREEMD_BUILD_APP=OFF` builds only the core library and its tests, without CNAUI. `tools/run_in_window.sh` plays input to the
 program in a private X server and takes pictures.

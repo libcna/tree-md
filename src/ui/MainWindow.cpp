@@ -50,8 +50,8 @@ namespace treemd::ui
         NotePage::Mode modeOf(int number) { return number == 0 ? NotePage::Mode::Edit : number == 2 ? NotePage::Mode::Preview : NotePage::Mode::Split; }
     }
 
-    MainWindow::MainWindow(stage::Stage& stage, const application::HostServices& services, std::unique_ptr<Vault> vault, std::function<void(std::filesystem::path)> switchVault)
-        : stage_(stage), services_(services), vault_(std::move(vault)), switchVault_(std::move(switchVault))
+    MainWindow::MainWindow(stage::Stage& stage, std::unique_ptr<Vault> vault, std::function<void(const std::string&)> openDocument, std::function<void(std::filesystem::path)> switchVault)
+        : stage_(stage), vault_(std::move(vault)), openDocument_(std::move(openDocument)), switchVault_(std::move(switchVault))
     {
         build();
     }
@@ -119,8 +119,8 @@ namespace treemd::ui
         auto file = menu("_File", {item("New note", "Shortcut+N", run(Command::NewSibling)), item("New note below", "Shortcut+Shift+N", run(Command::NewChild)), item("New tree…", "", run(Command::NewTree)),
                                    separator(), item("Save", "Shortcut+S",
                                                      [this] {
-                                                         saveAll();
-                                                         showStatus("Saved.");
+                                                         if (saveAll())
+                                                             showStatus("Saved.");
                                                      }),
                                    item("Close tab", "Shortcut+W",
                                         [this] {
@@ -135,8 +135,8 @@ namespace treemd::ui
                                         }),
                                    separator(), item("Quit", "Shortcut+Q",
                                                      [this] {
-                                                         saveAll();
-                                                         application::Platform::exit();
+                                                         if (mayClose())
+                                                             application::Platform::exit();
                                                      })});
         auto noteMenu = menu("_Note", {item("Open by title…", "Shortcut+P",
                                             [this] {
@@ -144,6 +144,7 @@ namespace treemd::ui
                                                     openNote(*id, false);
                                             }),
                                        separator(), item("Rename", "F2", run(Command::Rename)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "Shortcut+Shift+L", run(Command::CopyLink)),
+                                       item("Protected", "Shortcut+Shift+P", run(Command::ToggleProtected)),
                                        separator(), item("Move up", "", run(Command::MoveUp)), item("Move down", "", run(Command::MoveDown)), item("Move one level up", "", run(Command::Outdent)),
                                        item("Move below the note before", "", run(Command::Indent)), item("Move to…", "F7", run(Command::MoveTo)), separator(), item("Delete", "", run(Command::Trash))});
         auto search = menu("_Search", {item("Find in the note", "Shortcut+F",
@@ -183,13 +184,13 @@ namespace treemd::ui
                                                 open->page->focusEditor();
                                         }),
                                    item("Details of the note", "F4",
-                                                                                                              [this] {
-                                                                                                                  if (const auto open = current())
-                                                                                                                  {
-                                                                                                                      details_ = !open->page->isDetailsShown();
-                                                                                                                      open->page->setDetailsShown(details_);
-                                                                                                                  }
-                                                                                                              }),
+                                        [this] {
+                                            if (const auto open = current())
+                                            {
+                                                details_ = !open->page->isDetailsShown();
+                                                open->page->setDetailsShown(details_);
+                                            }
+                                        }),
                                    item("Full screen", "F11", [this] { stage_.setFullScreen(!stage_.isFullScreen()); })});
         auto help = menu("_Help", {item("Keys", "F1", [this] { dialogs::showHelp(*this); })});
         return std::make_shared<MenuBar>(file, noteMenu, formats, search, view, help);
@@ -238,6 +239,12 @@ namespace treemd::ui
     }
 
     MainWindow::OpenPagePtr MainWindow::current() const { return pageOf(tabs_->getSelectionModel()->getSelectedItem()); }
+
+    NotePage* MainWindow::currentPage() const
+    {
+        const auto open = current();
+        return open ? open->page.get() : nullptr;
+    }
 
     MainWindow::OpenPagePtr MainWindow::addPage(Id noteId)
     {
@@ -290,9 +297,13 @@ namespace treemd::ui
         open.tab->setTooltip(std::make_shared<Tooltip>(vault_->store().pathText(open.page->noteId())));
     }
 
-    void MainWindow::showIn(OpenPage& open, Id noteId, bool remember)
+    bool MainWindow::showIn(OpenPage& open, Id noteId, bool remember)
     {
-        open.page->showNote(noteId);
+        if (!open.page->showNote(noteId))
+        {
+            tree_->select(open.page->noteId()); // the status line tells why
+            return false;
+        }
         if (remember && open.history[open.at] != noteId)
         {
             open.history.resize(open.at + 1);
@@ -300,7 +311,8 @@ namespace treemd::ui
             open.at = open.history.size() - 1;
         }
         updateTab(open);
-        currentChanged();
+        currentChanged(false);
+        return true;
     }
 
     void MainWindow::openNote(Id noteId, bool newTab)
@@ -339,8 +351,10 @@ namespace treemd::ui
             const bool elsewhere = std::ranges::any_of(pages_, [&](const OpenPagePtr& each) { return each != open && each->page->noteId() == id; });
             if (!note || note->deleted || elsewhere)
                 continue; // it was deleted, or another tab shows it now
+            const std::size_t before = open->at;
             open->at = static_cast<std::size_t>(at);
-            showIn(*open, id, false);
+            if (!showIn(*open, id, false))
+                open->at = before;
             return;
         }
     }
@@ -350,7 +364,8 @@ namespace treemd::ui
         const auto open = pageOf(tab);
         if (!open)
             return;
-        open->page->finish();
+        if (!open->page->finish())
+            return; // the status line tells why; the text is only in this page
         std::erase(pages_, open);
         tabs_->getTabs().remove(tab);
         currentChanged();
@@ -372,7 +387,7 @@ namespace treemd::ui
         }
     }
 
-    void MainWindow::currentChanged()
+    void MainWindow::currentChanged(bool refresh)
     {
         if (restoring_)
             return;
@@ -383,7 +398,8 @@ namespace treemd::ui
         if (id)
         {
             tree_->select(id);
-            open->page->refresh();
+            if (refresh)
+                open->page->refresh();
         }
         stage_.setTitle(open ? open->page->title() + " – tree-md" : std::string("tree-md"));
         updateStatus();
@@ -419,6 +435,7 @@ namespace treemd::ui
                 if (const auto note = vault_->store().info(open->page->noteId()))
                     notes.push_back(note->uuid + ":" + std::to_string(static_cast<int>(open->page->mode())));
         Store& store = vault_->store();
+        Transaction transaction(store.database());
         store.setSetting("session.tabs", join(notes, ","));
         store.setSetting("session.active", std::to_string(tabs_->getSelectionModel()->getSelectedIndex()));
         if (const auto tree = store.tree(tree_->treeId()))
@@ -428,6 +445,7 @@ namespace treemd::ui
         store.setSetting("session.details", details_ ? "1" : "0");
         if (const auto positions = split_->getDividerPositions(); !positions.empty())
             store.setSetting("session.split", std::to_string(positions.front()));
+        transaction.commit();
     }
 
     void MainWindow::restoreSession()
@@ -477,11 +495,25 @@ namespace treemd::ui
                 tree_->showTree(tree.id);
     }
 
-    void MainWindow::saveAll()
+    bool MainWindow::saveAll()
     {
+        bool saved = true;
         for (const auto& open : std::vector(pages_))
-            open->page->finish();
-        saveSession();
+            saved = open->page->finish() && saved;
+        try
+        {
+            saveSession();
+        }
+        catch (const std::exception&)
+        {
+            // Only which tabs are open; the texts are what counts.
+        }
+        return saved;
+    }
+
+    bool MainWindow::mayClose()
+    {
+        return saveAll() || dialogs::confirm(*this, "Close without saving?", "Some notes could not be saved. What was written last would be lost.", "Close anyway");
     }
 
     // --- Host --------------------------------------------------------------------------------------------------------
@@ -504,15 +536,13 @@ namespace treemd::ui
             for (const auto& open : pages_)
                 updateTab(*open);
             const auto open = current();
-            const auto id = open ? std::optional(open->page->noteId()) : std::nullopt;
-            crumbs_->show(id);
+            // The tree that the user looks at stays, also when the note is in another one.
+            const auto note = open ? vault_->store().info(open->page->noteId()) : std::nullopt;
+            crumbs_->show(note ? std::optional(note->id) : std::nullopt);
             if (open)
-            {
                 open->page->refresh();
-                // The tree that the user looks at stays, also when the note is in another one.
-                if (const auto note = vault_->store().info(*id); note && note->treeId == tree_->treeId())
-                    tree_->select(id);
-            }
+            if (note && note->treeId == tree_->treeId())
+                tree_->select(note->id);
             stage_.setTitle(open ? open->page->title() + " – tree-md" : std::string("tree-md"));
             updateStatus();
             saveSession();
@@ -557,9 +587,14 @@ namespace treemd::ui
         // Links are rewritten in the stored texts, so these must be the newest ones.
         for (const auto& open : pages_)
             open->page->save();
-        const int changed = vault_->store().setTitle(noteId, title);
-        if (changed > 0)
-            showStatus("Links to this note were changed in " + std::to_string(changed) + (changed == 1 ? " note." : " notes."));
+        const auto links = vault_->store().setTitle(noteId, title);
+        if (links.changed > 0 || links.untouched > 0)
+        {
+            std::string text = "Links to this note were changed in " + std::to_string(links.changed) + (links.changed == 1 ? " note." : " notes.");
+            if (links.untouched > 0)
+                text += " " + std::to_string(links.untouched) + (links.untouched == 1 ? " protected note still has" : " protected notes still have") + " the old title.";
+            showStatus(text);
+        }
         for (const auto& open : pages_)
             open->page->refresh();
         notesChanged();
@@ -570,9 +605,9 @@ namespace treemd::ui
         std::error_code error;
         const std::string lower = foldCase(address);
         const bool web = startsWith(lower, "http://") || startsWith(lower, "https://") || startsWith(lower, "mailto:");
-        const std::filesystem::path path = startsWith(address, "file://") ? address.substr(7) : address;
+        const std::filesystem::path path = startsWith(address, "file://") ? percentDecoded(address.substr(7)) : address;
         if (web || (path.is_absolute() && std::filesystem::exists(path, error)))
-            services_.showDocument(web ? address : path.string());
+            openDocument_(web ? address : path.string());
         else
             showStatus("'" + address + "' cannot be opened.");
     }
@@ -682,6 +717,18 @@ namespace treemd::ui
             }
             return;
         }
+        case Command::MoveTreeUp:
+        case Command::MoveTreeDown:
+        {
+            const auto trees = store.trees();
+            const auto at = std::ranges::find_if(trees, [&](const Tree& each) { return each.id == (id != 0 ? id : tree_->treeId()); });
+            const auto to = (at - trees.begin()) + (which == Command::MoveTreeUp ? -1 : 1);
+            if (at == trees.end() || to < 0 || to >= static_cast<std::ptrdiff_t>(trees.size()))
+                return;
+            store.moveTree(at->id, static_cast<int>(to));
+            notesChanged();
+            return;
+        }
         case Command::DeleteTree:
         {
             const auto tree = store.tree(id != 0 ? id : tree_->treeId());
@@ -718,10 +765,12 @@ namespace treemd::ui
                 page->page->focusTitle();
             return;
         case Command::Trash:
+            store.requireWritable(id);
             if (note->childCount > 0 && !dialogs::confirm(*this, "Move '" + note->title + "' to the trash?", "The notes below it go with it. They can be restored from the trash.", "Move to the trash"))
                 return;
             for (const auto& each : pages_)
-                each->page->finish();
+                if (!each->page->finish())
+                    return;
             store.trashNote(id);
             showStatus("'" + note->title + "' is in the trash (File, Trash…).");
             break;
@@ -739,6 +788,27 @@ namespace treemd::ui
             }
             break;
         case Command::ToggleFavorite: store.setFavorite(id, !note->favorite); break;
+        case Command::ToggleProtected:
+        {
+            for (const auto& each : pages_)
+                if (!each->page->finish())
+                    return;
+            const bool protect = !note->isProtected;
+            bool descendants = false;
+            if (const int count = store.descendantCount(id); count > 0)
+            {
+                const auto answer = dialogs::askWithDescendants(*this, protect ? "Protect '" + note->title + "'?" : "Take the protection of '" + note->title + "' away?",
+                                                                protect ? "A protected note cannot be changed or deleted. Should the notes below it be protected too?"
+                                                                        : "Should the notes below it be changeable again too?",
+                                                                count);
+                if (!answer)
+                    break; // the button has switched itself already; the refresh puts it right
+                descendants = *answer;
+            }
+            store.setProtected(id, protect, descendants);
+            showStatus(protect ? "Protected." : "Not protected any more.");
+            break;
+        }
         case Command::CopyLink:
             scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(store.linkTo(id)));
             showStatus("The link " + store.linkTo(id) + " is in the clipboard.");
@@ -759,7 +829,7 @@ namespace treemd::ui
         if (!Vault::exists(*directory) &&
             !dialogs::confirm(*this, "Make a new vault here?", directory->string() + " is not a vault yet. A database and a folder for attachments are created in it.", "Make a vault"))
             return;
-        saveAll();
-        switchVault_(*directory);
+        if (mayClose())
+            switchVault_(*directory);
     }
 }

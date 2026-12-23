@@ -5,6 +5,8 @@
 
 #include <CNAUI/stage/Screen.hpp>
 
+#include "ui/Dialogs.hpp"
+
 namespace treemd::ui
 {
     namespace
@@ -26,7 +28,15 @@ namespace treemd::ui
     {
         stage_ = &stage;
         const auto& arguments = getParameters().getUnnamed();
-        const std::filesystem::path directory = !arguments.empty() ? std::filesystem::path(arguments.front()) : std::filesystem::path(config_.get("vault", AppConfig::defaultVaultDirectory().string()));
+        std::filesystem::path directory = !arguments.empty() ? std::filesystem::path(arguments.front()) : std::filesystem::path(config_.get("vault", AppConfig::defaultVaultDirectory().string()));
+        // The vault of the last time may be on a disk that is not there now. A new empty one in its place would look as
+        // if all notes were lost.
+        std::string missing;
+        if (arguments.empty() && !Vault::exists(directory) && directory != AppConfig::defaultVaultDirectory())
+        {
+            missing = directory.string();
+            directory = AppConfig::defaultVaultDirectory();
+        }
 
         const auto screen = stage::Screen::getPrimary().getVisualBounds();
         const double width = std::clamp(number(config_.get("window.width"), 1240), 480.0, std::max(480.0, screen.getWidth()));
@@ -40,21 +50,30 @@ namespace treemd::ui
         openVault(directory);
         if (config_.get("window.maximized") == "1")
             stage.setMaximized(true);
+        stage.setOnCloseRequest([this](stage::WindowEvent& event) {
+            if (window_ && !window_->mayClose())
+                event.consume();
+        });
         stage.show();
+        if (!missing.empty() && window_)
+            application::Platform::runLater([this, missing] { dialogs::showError(*window_, "The vault of the last time is not there.", missing + "\nThe default vault was opened instead."); });
     }
 
     void App::openVault(const std::filesystem::path& directory)
     {
+        std::error_code error;
+        if (window_ && std::filesystem::equivalent(directory, window_->vault().directory(), error))
+            return; // it is open already
         std::unique_ptr<Vault> vault;
         try
         {
             vault = std::make_unique<Vault>(directory);
             vault->createFirstContent();
         }
-        catch (const std::exception& error)
+        catch (const std::exception& failure)
         {
-            std::fprintf(stderr, "tree-md: the vault '%s' cannot be opened: %s\n", directory.string().c_str(), error.what());
-            const std::string text = directory.string() + "\n" + error.what();
+            std::fprintf(stderr, "tree-md: the vault '%s' cannot be opened: %s\n", directory.string().c_str(), failure.what());
+            const std::string text = directory.string() + "\n" + failure.what();
             application::Platform::runLater([this, text, first = window_ == nullptr] {
                 Alert alert(Alert::AlertType::ERROR, text);
                 alert.initOwner(stage_);
@@ -68,7 +87,7 @@ namespace treemd::ui
         config_.set("vault", vault->directory().string());
         config_.save();
         // The old window goes only after its root has left the scene.
-        auto next = std::make_unique<MainWindow>(*stage_, getHostServices(), std::move(vault), [this](std::filesystem::path other) {
+        auto next = std::make_unique<MainWindow>(*stage_, std::move(vault), [this](const std::string& address) { getHostServices().showDocument(address); }, [this](std::filesystem::path other) {
             application::Platform::runLater([this, other = std::move(other)] { openVault(other); });
         });
         stage_->getScene()->setRoot(next->root());

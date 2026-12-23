@@ -47,7 +47,62 @@ namespace treemd::ui
         if (markdown == markdown_ && !getChildren().isEmpty())
             return;
         markdown_ = std::string(markdown);
-        render();
+        std::vector<md::Block> blocks = std::move(md::parse(markdown_).children);
+        if (blocks.empty() || blocks_.empty())
+        {
+            pictures_.clear();
+            counts_.clear();
+            blocks_.clear();
+            getChildren().clear();
+        }
+        if (blocks.empty())
+        {
+            getChildren().add(styledLabel("This note has no text yet.", "dim"));
+            return;
+        }
+
+        std::size_t before = 0, after = 0;
+        while (before < blocks.size() && before < blocks_.size() && blocks[before] == blocks_[before])
+            ++before;
+        while (after < blocks.size() - before && after < blocks_.size() - before && blocks[blocks.size() - 1 - after] == blocks_[blocks_.size() - 1 - after])
+            ++after;
+
+        std::vector<NodePtr> nodes;
+        std::vector<int> counts;
+        for (std::size_t i = before; i < blocks.size() - after; ++i)
+        {
+            VBox holder;
+            addBlock(blocks[i], holder, fontSize_);
+            const std::vector<NodePtr> made(holder.getChildren().begin(), holder.getChildren().end());
+            holder.getChildren().clear();
+            counts.push_back(static_cast<int>(made.size()));
+            nodes.insert(nodes.end(), made.begin(), made.end());
+        }
+        const auto sum = [this](std::size_t from, std::size_t to) {
+            int count = 0;
+            for (std::size_t i = from; i < to; ++i)
+                count += counts_[i];
+            return count;
+        };
+        const int from = sum(0, before), to = from + sum(before, blocks_.size() - after);
+        if (to > from)
+            getChildren().remove(from, to);
+        if (!nodes.empty())
+            getChildren().addAll(from, nodes);
+        counts_.erase(counts_.begin() + static_cast<std::ptrdiff_t>(before), counts_.end() - static_cast<std::ptrdiff_t>(after));
+        counts_.insert(counts_.begin() + static_cast<std::ptrdiff_t>(before), counts.begin(), counts.end());
+        blocks_ = std::move(blocks);
+        std::erase_if(pictures_, [](const auto& picture) { return picture.expired(); });
+        fitPictures();
+    }
+
+    void MarkdownView::renderAgain()
+    {
+        blocks_.clear();
+        const std::string text = std::move(markdown_);
+        markdown_.clear();
+        getChildren().clear();
+        setMarkdown(text);
     }
 
     void MarkdownView::setFontSize(double size)
@@ -55,23 +110,7 @@ namespace treemd::ui
         if (size == fontSize_)
             return;
         fontSize_ = size;
-        render();
-    }
-
-    void MarkdownView::render()
-    {
-        pictures_.clear();
-        getChildren().clear();
-        const md::Block document = md::parse(markdown_);
-        if (document.children.empty())
-        {
-            auto hint = std::make_shared<Label>("This note has no text yet.");
-            hint->getStyleClass().add("dim");
-            getChildren().add(hint);
-            return;
-        }
-        addBlocks(document.children, *this, fontSize_);
-        fitPictures();
+        renderAgain();
     }
 
     void MarkdownView::addBlocks(const std::vector<md::Block>& blocks, Pane& into, double size)

@@ -47,8 +47,8 @@ if(TREEMD_BUILD_APP)
     set(CNA_GRAPHICS_RENDERERS "OPENGLES3;SOFTWARE" CACHE STRING "Linked CNA renderers")
     add_subdirectory("${TREEMD_CNAUI_ROOT}" cna-ui EXCLUDE_FROM_ALL)
 
-    add_executable(tree-md
-        src/ui/App.cpp
+    # Everything but the start of the program, so that the tests can use the window without a display.
+    add_library(treemd_ui STATIC
         src/ui/Breadcrumbs.cpp
         src/ui/Dialogs.cpp
         src/ui/MainWindow.cpp
@@ -56,9 +56,11 @@ if(TREEMD_BUILD_APP)
         src/ui/NotePage.cpp
         src/ui/NoteTree.cpp
         src/ui/SidePanels.cpp
-        src/ui/Style.cpp
-        src/main.cpp)
-    target_link_libraries(tree-md PRIVATE treemd_core cnaui::cnaui treemd_flags)
+        src/ui/Style.cpp)
+    target_link_libraries(treemd_ui PUBLIC treemd_core cnaui::controls cnaui::application PRIVATE treemd_flags)
+
+    add_executable(tree-md src/ui/App.cpp src/main.cpp)
+    target_link_libraries(tree-md PRIVATE treemd_ui cnaui::cnaui treemd_flags)
     cna_deploy_runtime(tree-md)
 endif()
 
@@ -86,4 +88,11 @@ if(TREEMD_BUILD_TESTS)
         tests/WikiLinkTests.cpp)
     target_link_libraries(treemd_tests PRIVATE treemd_core GTest::gtest_main treemd_flags)
     add_test(NAME treemd_tests COMMAND treemd_tests)
+
+    if(TREEMD_BUILD_APP)
+        # The whole window in a host of CNAUI that has no display; the test plays the user.
+        add_executable(treemd_ui_tests tests/ui/MainWindowTests.cpp tests/ui/MarkdownViewTests.cpp)
+        target_link_libraries(treemd_ui_tests PRIVATE treemd_ui GTest::gtest_main treemd_flags)
+        add_test(NAME treemd_ui_tests COMMAND treemd_ui_tests)
+    endif()
 endif()

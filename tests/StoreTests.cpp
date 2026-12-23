@@ -292,12 +292,12 @@ TEST_F(StoreTest, RenamingANoteRewritesLinksToIt)
 {
     const Id vector = add(cpp, std::nullopt, "std::vector");
     const Id a = add(cpp, std::nullopt, "A", "See [[std::vector]] and [[STD::VECTOR|the class]].");
-    EXPECT_EQ(store.setTitle(vector, "vector"), 1);
+    EXPECT_EQ(store.setTitle(vector, "vector").changed, 1);
     EXPECT_EQ(store.note(a)->content, "See [[vector]] and [[vector|the class]].");
     EXPECT_EQ(titles(store.backlinks(vector)), (Titles{"A"}));
 
     // A title that cannot stand in a link is linked by UUID.
-    EXPECT_EQ(store.setTitle(vector, "a|b"), 1);
+    EXPECT_EQ(store.setTitle(vector, "a|b").changed, 1);
     const std::string uuid = store.info(vector)->uuid;
     EXPECT_EQ(store.note(a)->content, "See [[" + uuid + "]] and [[" + uuid + "|the class]].");
     EXPECT_EQ(titles(store.backlinks(vector)), (Titles{"A"}));
@@ -306,7 +306,7 @@ TEST_F(StoreTest, RenamingANoteRewritesLinksToIt)
     const Id one = add(cpp, std::nullopt, "Same");
     add(work, std::nullopt, "Same");
     const Id c = add(cpp, std::nullopt, "C", "[[Same]]");
-    EXPECT_EQ(store.setTitle(one, "Different"), 0);
+    EXPECT_EQ(store.setTitle(one, "Different").changed, 0);
     EXPECT_EQ(store.note(c)->content, "[[Same]]");
 }
 
@@ -388,6 +388,137 @@ TEST(Store, AFileKeepsEverything)
         EXPECT_EQ(store.note(id)->content, "text");
         EXPECT_EQ(titles(store.search("text")), (Titles{"Kept"}));
     }
+    for (const char* suffix : {"", "-wal", "-shm"})
+        std::filesystem::remove(file.string() + suffix);
+}
+
+TEST_F(StoreTest, NothingOfAProtectedNoteCanBeChanged)
+{
+    const Id a = add(cpp, std::nullopt, "A", "text");
+    store.addTag(a, "tag");
+    store.setProperty(a, "key", "value");
+    const Attachment file = store.addAttachment(a, "file.txt", 1);
+    store.setProtected(a, true, false);
+    EXPECT_TRUE(store.info(a)->isProtected);
+
+    EXPECT_THROW(store.setTitle(a, "B"), ModelError);
+    EXPECT_THROW(store.setContent(a, "other"), ModelError);
+    EXPECT_THROW(store.addTag(a, "other"), ModelError);
+    EXPECT_THROW(store.removeTag(a, "tag"), ModelError);
+    EXPECT_THROW(store.setProperty(a, "key", "other"), ModelError);
+    EXPECT_THROW(store.removeProperty(a, "key"), ModelError);
+    EXPECT_THROW(store.renameProperty(a, "key", "other"), ModelError);
+    EXPECT_THROW(store.addAttachment(a, "other.txt", 1), ModelError);
+    EXPECT_THROW(store.renameAttachment(file.id, "other.txt"), ModelError);
+    EXPECT_THROW(store.removeAttachment(file.id), ModelError);
+    EXPECT_THROW(store.trashNote(a), ModelError);
+    EXPECT_THROW(store.deleteTree(cpp.id), ModelError);
+
+    const auto note = store.note(a);
+    EXPECT_EQ(note->title, "A");
+    EXPECT_EQ(note->content, "text");
+    EXPECT_EQ(store.tags(a), (Titles{"tag"}));
+    EXPECT_EQ(store.properties(a), (std::vector<Property>{{"key", "value"}}));
+    EXPECT_EQ(store.attachments(a).size(), 1u);
+
+    // What does not change the note itself is allowed.
+    EXPECT_NO_THROW(store.setFavorite(a, true));
+    EXPECT_NO_THROW(store.setExpanded(a, true));
+    EXPECT_NO_THROW(store.moveNote(a, work.id, std::nullopt));
+    EXPECT_NO_THROW(add(work, a, "Child"));
+
+    store.setProtected(a, false, false);
+    EXPECT_NO_THROW(store.setContent(a, "other"));
+}
+
+TEST_F(StoreTest, ProtectionCanIncludeTheNotesBelow)
+{
+    const Id a = add(cpp, std::nullopt, "A"), b = add(cpp, a, "B"), c = add(cpp, b, "C"), gone = add(cpp, a, "Gone"), other = add(cpp, std::nullopt, "Other");
+    store.trashNote(gone);
+    EXPECT_EQ(store.descendantCount(a), 2) << "without those in the trash";
+    EXPECT_EQ(store.descendantCount(c), 0);
+
+    store.setProtected(a, true, false);
+    EXPECT_FALSE(store.info(b)->isProtected);
+    store.setProtected(a, true, true);
+    EXPECT_TRUE(store.info(b)->isProtected);
+    EXPECT_TRUE(store.info(c)->isProtected);
+    EXPECT_FALSE(store.info(other)->isProtected);
+    EXPECT_FALSE(store.info(gone)->isProtected) << "the trash can still be emptied";
+    EXPECT_NO_THROW((void)store.emptyTrash());
+
+    store.setProtected(a, false, false);
+    EXPECT_TRUE(store.info(c)->isProtected);
+    EXPECT_THROW(store.trashNote(a), ModelError) << "a protected note below would go with it";
+    EXPECT_FALSE(store.info(a)->deleted);
+    store.setProtected(a, false, true);
+    EXPECT_FALSE(store.info(c)->isProtected);
+    EXPECT_NO_THROW(store.trashNote(a));
+}
+
+TEST_F(StoreTest, ProtectedNotesKeepTheirLinksWhenANoteIsRenamed)
+{
+    const Id target = add(cpp, std::nullopt, "Target");
+    const Id open = add(cpp, std::nullopt, "Open", "[[Target]]"), locked = add(cpp, std::nullopt, "Locked", "[[Target]]");
+    store.setProtected(locked, true, false);
+    const auto result = store.setTitle(target, "New");
+    EXPECT_EQ(result.changed, 1);
+    EXPECT_EQ(result.untouched, 1);
+    EXPECT_EQ(store.note(open)->content, "[[New]]");
+    EXPECT_EQ(store.note(locked)->content, "[[Target]]");
+}
+
+TEST_F(StoreTest, RenamingToATitleThatIsTakenKeepsLinksUnambiguous)
+{
+    const Id target = add(cpp, std::nullopt, "Target"), source = add(cpp, std::nullopt, "Source", "[[Target]]");
+    add(work, std::nullopt, "Taken");
+    store.setTitle(target, "Taken");
+    const auto links = store.resolveLink(store.info(target)->uuid);
+    EXPECT_EQ(store.note(source)->content, "[[" + store.info(target)->uuid + "]]");
+    ASSERT_EQ(links.size(), 1u);
+    EXPECT_EQ(links[0].id, target);
+}
+
+TEST_F(StoreTest, TagsWithBlanksCanBeSearched)
+{
+    store.addTag(add(cpp, std::nullopt, "A", "common"), "two words");
+    add(cpp, std::nullopt, "B", "common");
+    EXPECT_EQ(titles(store.search("tag:\"two words\"")), (Titles{"A"}));
+    EXPECT_EQ(titles(store.search("common TAG:\"Two Words\"")), (Titles{"A"}));
+    EXPECT_NO_THROW((void)store.search("tag:\"open"));
+}
+
+TEST_F(StoreTest, LongTitlesAreLinkedByUuid)
+{
+    const Id a = add(cpp, std::nullopt, std::string(101, 'x'));
+    EXPECT_EQ(store.linkTo(a).substr(2, 36), store.info(a)->uuid);
+    EXPECT_EQ(store.linkTo(add(cpp, std::nullopt, std::string(100, 'y'))).substr(2, 100), std::string(100, 'y'));
+}
+
+TEST(Store, VaultsOfTheFirstFormatAreUpgraded)
+{
+    const auto file = std::filesystem::temp_directory_path() / ("treemd-store-" + newUuid() + ".sqlite3");
+    Id id = 0, source = 0;
+    {
+        Store store(file);
+        const Tree tree = store.createTree("T");
+        id = store.createNote(tree.id, std::nullopt, "Žluťoučký kůň").id;
+        source = store.createNote(tree.id, std::nullopt, "Source").id;
+        store.setContent(source, "[[žluťoučký KŮŇ]]");
+        // As the first format was.
+        store.database().execute("DROP INDEX note_title_key; ALTER TABLE note DROP COLUMN title_key; ALTER TABLE note DROP COLUMN protected; PRAGMA user_version = 1;");
+    }
+    {
+        Store store(file);
+        ASSERT_EQ(store.resolveLink("žluťoučký kůň").size(), 1u);
+        EXPECT_FALSE(store.info(id)->isProtected);
+        EXPECT_EQ(titles(store.backlinks(id)), (Titles{"Source"}));
+        EXPECT_EQ(titles(store.search("zlutoucky")), (Titles{"Žluťoučký kůň", "Source"}));
+        EXPECT_EQ(store.setTitle(id, "Kůň").changed, 1);
+        EXPECT_EQ(store.note(source)->content, "[[Kůň]]");
+        store.database().execute("PRAGMA user_version = 99");
+    }
+    EXPECT_THROW(Store{file}, ModelError) << "a newer format is not touched";
     for (const char* suffix : {"", "-wal", "-shm"})
         std::filesystem::remove(file.string() + suffix);
 }
