@@ -288,7 +288,31 @@ CREATE INDEX note_version_note ON note_version(note_id, id);
         const std::string HAS_TAG = " AND EXISTS (SELECT 1 FROM note_tag nt JOIN tag t ON t.id = nt.tag_id WHERE nt.note_id = n.id AND t.key = ?)";
     }
 
-    Store::Store(const std::filesystem::path& databaseFile) : database_(databaseFile) { migrate(); }
+    Store::Store(const std::filesystem::path& databaseFile) : file_(databaseFile), database_(databaseFile) { migrate(); }
+
+    void Store::backUp(int format)
+    {
+        if (file_ == ":memory:")
+            return;
+        std::filesystem::path copy = file_, next;
+        copy += ".v" + std::to_string(format) + ".bak";
+        next = copy;
+        next += ".new";
+        std::error_code error;
+        std::filesystem::remove(next, error); // of an attempt that did not come to its end
+        try
+        {
+            // A whole database, also with what still stands in the journal beside the file.
+            database_.run("VACUUM INTO ?", next.string());
+            std::filesystem::rename(next, copy);
+        }
+        catch (const std::exception& failure)
+        {
+            std::filesystem::remove(next, error);
+            throw ModelError("The database has to be upgraded, but the copy of it that is made first could not be written to " + copy.string() + ". Nothing was changed.\n" + failure.what());
+        }
+        upgradeBackup_ = copy;
+    }
 
     void Store::migrate()
     {
@@ -306,6 +330,8 @@ CREATE INDEX note_version_note ON note_version(note_id, id);
         database_.execute("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
         if (found == SCHEMA_VERSION)
             return checkFormat();
+        if (found > 0)
+            backUp(found);
         Transaction transaction(database_);
         if (found < 1)
         {

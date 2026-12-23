@@ -42,7 +42,8 @@ the links to its old title are changed in all notes but the protected ones, unle
 ```
 
 The first start makes a vault in `~/.local/share/tree-md/vault`. *File, Open another vault* or `tree-md <directory>` opens
-another one. To make a backup, close tree-md and copy the directory. The window and the last vault are remembered in
+another one. When a newer version of Tree MD changes the format of the database, it first puts a copy of it next to it
+(`tree-md.sqlite3.v2.bak` for format 2); to go back, rename the copy to `tree-md.sqlite3`. To make a backup, close tree-md and copy the directory. The window and the last vault are remembered in
 `~/.config/tree-md/config`.
 
 ## Search

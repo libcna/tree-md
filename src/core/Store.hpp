@@ -109,7 +109,9 @@ namespace treemd
         /// Where a note goes among its siblings: at this index, or behind the last one.
         static constexpr int AT_END = -1;
 
-        /// Opens the database and creates or upgrades its tables. ":memory:" is a store that is not kept.
+        /// Opens the database and creates or upgrades its tables. ":memory:" is a store that is not kept. Before a
+        /// database of an older format is upgraded, a copy of it is put next to it: "<file>.v2.bak" for format 2. Without
+        /// that copy nothing is upgraded.
         explicit Store(const std::filesystem::path& databaseFile);
 
         /// @name Trees
@@ -252,11 +254,15 @@ namespace treemd
         void setSetting(const std::string& key, const std::string& value);
         /// @}
 
+        /// The copy that was made because the database has just been upgraded.
+        [[nodiscard]] const std::optional<std::filesystem::path>& upgradeBackup() const { return upgradeBackup_; }
+
         [[nodiscard]] int noteCount();
         [[nodiscard]] Database& database() { return database_; }
 
     private:
         void migrate();
+        void backUp(int format);
         /// Throws if something of the format is missing, before the user works with a damaged vault.
         void checkFormat();
         /// Tells which targets of links lead to the note and to no other; @p id must not be in the trash.
@@ -272,6 +278,8 @@ namespace treemd
         /// Keeps the present state of a note as a version if the last one is old enough or @p always.
         void remember(Id noteId, bool always);
 
+        std::filesystem::path file_;
+        std::optional<std::filesystem::path> upgradeBackup_;
         Database database_;
         std::int64_t versionInterval_ = 10 * 60 * 1000; ///< milliseconds
         int versionCount_ = 100;

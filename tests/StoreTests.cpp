@@ -515,18 +515,45 @@ TEST(Store, VaultsOfTheFirstFormatAreUpgraded)
         // As the first format was.
         store.database().execute("DROP TABLE note_version; DROP INDEX note_title_key; ALTER TABLE note DROP COLUMN title_key; ALTER TABLE note DROP COLUMN protected; PRAGMA user_version = 1;");
     }
+    const std::filesystem::path copy = file.string() + ".v1.bak";
+    std::filesystem::create_directories(copy / "in the way");
+    EXPECT_THROW(Store{file}, ModelError) << "no upgrade without a copy";
+    {
+        Database untouched(file);
+        auto version = untouched.query("PRAGMA user_version");
+        version.step();
+        EXPECT_EQ(version.number(0), 1);
+    }
+    std::filesystem::remove_all(copy);
     {
         Store store(file);
+        ASSERT_TRUE(store.upgradeBackup().has_value());
+        EXPECT_EQ(*store.upgradeBackup(), copy);
+        {
+            Database old(copy);
+            auto row = old.query("SELECT (SELECT user_version FROM pragma_user_version), (SELECT count(*) FROM note), (SELECT content FROM note WHERE id = ?)", source);
+            row.step();
+            EXPECT_EQ(row.number(0), 1);
+            EXPECT_EQ(row.number(1), 2);
+            EXPECT_EQ(row.text(2), "[[žluťoučký KŮŇ]]");
+        }
         ASSERT_EQ(store.resolveLink("žluťoučký kůň").size(), 1u);
         EXPECT_FALSE(store.info(id)->isProtected);
         EXPECT_EQ(titles(store.backlinks(id)), (Titles{"Source"}));
         EXPECT_EQ(titles(store.search("zlutoucky")), (Titles{"Žluťoučký kůň", "Source"}));
         EXPECT_EQ(store.setTitle(id, "Kůň").changed, 1);
         EXPECT_EQ(store.note(source)->content, "[[Kůň]]");
-        store.database().execute("PRAGMA user_version = 99");
+    }
+    {
+        // The copy is a vault that can be used, and one that is up to date is not copied.
+        Store again(file);
+        EXPECT_FALSE(again.upgradeBackup().has_value());
+        Store fromCopy(copy);
+        EXPECT_EQ(fromCopy.info(id)->title, "Žluťoučký kůň");
+        again.database().execute("PRAGMA user_version = 99");
     }
     EXPECT_THROW(Store{file}, ModelError) << "a newer format is not touched";
-    for (const char* suffix : {"", "-wal", "-shm"})
+    for (const char* suffix : {"", "-wal", "-shm", ".v1.bak", ".v1.bak-wal", ".v1.bak-shm", ".v1.bak.v1.bak"})
         std::filesystem::remove(file.string() + suffix);
 }
 

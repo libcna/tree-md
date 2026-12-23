@@ -515,6 +515,8 @@ namespace treemd::ui
             tabs_->getSelectionModel()->select(selected);
         restoring_ = false;
         currentChanged();
+        if (const auto& copy = store.upgradeBackup())
+            showStatus("The vault was upgraded to the format of this version. A copy of the database before is in " + copy->string() + ".");
         for (const auto& tree : store.trees())
             if (tree.uuid == treeUuid)
                 tree_->showTree(tree.id);
