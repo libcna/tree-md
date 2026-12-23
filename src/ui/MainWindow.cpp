@@ -1,9 +1,11 @@
 #include "ui/MainWindow.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 
 #include <CNAUI/stage/DirectoryChooser.hpp>
 
+#include "core/WebExport.hpp"
 #include "ui/Dialogs.hpp"
 #include "ui/Emoji.hpp"
 
@@ -150,7 +152,7 @@ namespace treemd::ui
                                                     openNote(*id, false);
                                             }),
                                        separator(), item("Rename", "F2", run(Command::Rename)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "Shortcut+Shift+L", run(Command::CopyLink)),
-                                       item("History…", "Shortcut+Shift+H", run(Command::History)), item("Protected", "Shortcut+Shift+P", run(Command::ToggleProtected)),
+                                       item("Export as web pages…", "Shortcut+Shift+E", run(Command::ExportWeb)), item("History…", "Shortcut+Shift+H", run(Command::History)), item("Protected", "Shortcut+Shift+P", run(Command::ToggleProtected)),
                                        separator(), item("Move up", "", run(Command::MoveUp)), item("Move down", "", run(Command::MoveDown)), item("Move one level up", "", run(Command::Outdent)),
                                        item("Move below the note before", "", run(Command::Indent)), item("Move to…", "F7", run(Command::MoveTo)), separator(), item("Delete", "", run(Command::Trash))});
         auto search = menu("_Search", {item("Find in the note", "Shortcut+F",
@@ -745,6 +747,16 @@ namespace treemd::ui
         });
     }
 
+    void MainWindow::exportTo(Id noteId, const std::filesystem::path& directory)
+    {
+        const auto result = exportWeb(*vault_, noteId, directory, environment_.settings.headingColors);
+        std::string text = std::to_string(result.notes) + (result.notes == 1 ? " note" : " notes") + " and " + std::to_string(result.files) + (result.files == 1 ? " file" : " files") + " are in " + result.directory.string() + ".";
+        if (result.missing > 0)
+            text += "\n" + std::to_string(result.missing) + " attachments are missing in the vault and could not be exported.";
+        if (dialogs::confirm(*this, "The web pages are ready.", text, "Open"))
+            environment_.openDocument(result.index.string());
+    }
+
     void MainWindow::runCommand(Command which, Id id)
     {
         Store& store = vault_->store();
@@ -837,6 +849,23 @@ namespace treemd::ui
             }
             break;
         case Command::ToggleFavorite: store.setFavorite(id, !note->favorite); break;
+        case Command::ExportWeb:
+        {
+            for (const auto& each : pages_)
+                if (!each->page->finish())
+                    return;
+            stage::DirectoryChooser chooser;
+            chooser.setTitle("Where should the folder with the web pages go?");
+            const char* home = std::getenv("HOME");
+            chooser.setInitialDirectory(home != nullptr ? home : "/");
+            const auto directory = [&] {
+                const dialogs::Scope scope;
+                return chooser.showDialog(dialogs::owner(*this));
+            }();
+            if (directory)
+                exportTo(id, *directory);
+            return;
+        }
         case Command::History:
         {
             for (const auto& each : pages_)

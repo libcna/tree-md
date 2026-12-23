@@ -35,6 +35,8 @@ namespace treemd::ui
         [[nodiscard]] const std::shared_ptr<BorderPane>& root() const { return root_; }
         /// Adds the keys that are not in the menu to the scene that shows root().
         void installKeys(scene::Scene& scene);
+        /// Writes a note and all below it as web pages into a new folder and offers to open them.
+        void exportTo(Id noteId, const std::filesystem::path& directory);
         /// Opens the tabs of the last time.
         void restoreSession();
         /// The page of the tab that is shown; nullptr without one.

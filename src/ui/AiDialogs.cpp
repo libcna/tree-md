@@ -53,19 +53,18 @@ namespace treemd::ui::dialogs
         return wait(dialog);
     }
 
-    std::optional<AiAnswer> runAi(Host& host, const std::string& header, const ai::Request& request, const std::string& text)
+    std::optional<std::string> runAi(Host& host, const std::string& header, const ai::Request& request, const std::string& text)
     {
         Dialog<ButtonType> dialog;
         dialog.initOwner(owner(host));
         dialog.setTitle("Claude");
         dialog.setHeaderText(header);
         dialog.setResizable(true);
-        const ButtonType replace("Replace the text", ButtonBar::ButtonData::OK_DONE), below("Insert below", ButtonBar::ButtonData::OTHER);
-        dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{replace, below, ButtonType::CANCEL});
-        const auto enable = [pane = dialog.getDialogPane().get(), replace, below](bool on) {
-            for (const auto& type : {replace, below})
-                if (const auto button = pane->lookupButton(type))
-                    button->setDisable(!on);
+        const ButtonType apply("Apply", ButtonBar::ButtonData::OK_DONE);
+        dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{apply, ButtonType::CANCEL});
+        const auto enable = [pane = dialog.getDialogPane().get(), apply](bool on) {
+            if (const auto button = pane->lookupButton(apply))
+                button->setDisable(!on);
         };
         enable(false);
 
@@ -110,16 +109,12 @@ namespace treemd::ui::dialogs
                 const std::string fitting = ai::fitted(result.text, text);
                 answer->setText(fitting);
                 answer->setEditable(true);
-                state->setText(fitting == text ? "Claude has found nothing to change." : "Check the result. Nothing is changed until you use it.");
+                state->setText(fitting == text ? "Claude has found nothing to change." : "Check the result. Nothing is changed until you apply it.");
                 enable(true);
             });
         const auto button = wait(dialog);
         if (!used.empty())
             host.showStatus("Claude: " + used); // also when the answer was not used: it was paid for
-        if (button == replace)
-            return AiAnswer{answer->getText(), false};
-        if (button == below)
-            return AiAnswer{answer->getText(), true};
-        return std::nullopt;
+        return button == apply ? std::optional(answer->getText()) : std::nullopt;
     }
 }

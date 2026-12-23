@@ -39,6 +39,7 @@ add_library(treemd_core STATIC
     src/core/Store.cpp
     src/core/Util.cpp
     src/core/Vault.cpp
+    src/core/WebExport.cpp
     src/core/WikiLink.cpp)
 target_include_directories(treemd_core PUBLIC src)
 target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c nlohmann_json::nlohmann_json CURL::libcurl treemd_flags)
@@ -102,6 +103,7 @@ if(TREEMD_BUILD_TESTS)
         tests/SettingsTests.cpp
         tests/StoreTests.cpp
         tests/VaultTests.cpp
+        tests/WebExportTests.cpp
         tests/WikiLinkTests.cpp)
     target_link_libraries(treemd_tests PRIVATE treemd_core GTest::gtest_main treemd_flags)
     add_test(NAME treemd_tests COMMAND treemd_tests)

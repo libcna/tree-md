@@ -16,6 +16,8 @@ Tree MD (`tree-md`) is a desktop editor for markdown notes that are kept in tree
 - **History.** Earlier titles and texts of a note are kept, by default one every ten minutes of writing and the last hundred. The
   history shows what has changed since and brings a state back. Tags, properties and attachments have no history.
 - **Claude** can correct the language of a selected text, or do with it what you write. See below.
+- **Export** of a note with all notes below it as web pages: the tree, tags, properties, attachments and links between the notes.
+  The pages need no server and no scripts. Links to notes that are not exported become plain text.
 - **Tags, properties** (pairs of a key and a value), **favourites, attachments**, and a trash.
 
 `F1` shows all keys.
@@ -55,7 +57,7 @@ Words are found by their beginning and all of them must occur. `"several words"`
 
 With a key of the [Claude API](https://platform.claude.com) in the settings (or in `ANTHROPIC_API_KEY`), the menu *AI* has Claude
 work on the text that is selected in the source: *Correct the selected text* (`Ctrl+Shift+G`) corrects it in its own language, and
-*Own instruction* (`Ctrl+Shift+J`) does what you write. The result is shown first and can be edited; nothing changes before you use it.
+*Own instruction* (`Ctrl+Shift+J`) does what you write. The result is shown first and can be edited; nothing changes before you press *Apply*.
 
 Below the result stand the tokens that were used and what they cost, worked out from the list of prices of 2026-12-23; the
 [Claude Console](https://platform.claude.com) has the exact amounts.

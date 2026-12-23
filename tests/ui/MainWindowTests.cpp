@@ -782,7 +782,7 @@ TEST_F(WindowTest, ClaudeCorrectsTheSelectedText)
     EXPECT_EQ(editor()->getText(), "keep this. helo wrld. and this") << "nothing happens without a yes";
     EXPECT_TRUE(shows("Claude: 1000 tokens in, 200 out, about $0.0040 (claude-sonnet-5-6)")) << "it was paid for all the same";
 
-    answerWith("Replace the text");
+    answerWith("Apply");
     key(KeyCode::G, ctrl(true));
     ASSERT_EQ(aiRequests.size(), 2u);
     EXPECT_EQ(aiRequests[1].apiKey, "sk-test");
@@ -807,11 +807,11 @@ TEST_F(WindowTest, ClaudeFollowsAnOwnInstruction)
         type("Translate to English");
         clickText(pane, "Run");
     });
-    answerWith("Insert below");
+    answerWith("Apply");
     key(KeyCode::J, ctrl(true));
     ASSERT_EQ(aiRequests.size(), 1u);
     EXPECT_NE(aiRequests[0].message.find("Translate to English"), std::string::npos);
-    EXPECT_EQ(editor()->getText(), "ahoj\n\nhello");
+    EXPECT_EQ(editor()->getText(), "hello");
     EXPECT_EQ(settings.aiInstructions, (std::vector<std::string>{"Translate to English"})) << "for the next time";
 }
 
@@ -824,7 +824,7 @@ TEST_F(WindowTest, ClaudeChangesNothingWhenItFails)
     aiResult = {{}, "The API key was not accepted.", {}};
     answer([this](const std::shared_ptr<scene::Parent>& pane) {
         EXPECT_NE(find(pane, "The API key was not accepted."), nullptr);
-        EXPECT_TRUE(find(pane, "Replace the text")->isDisabled());
+        EXPECT_TRUE(find(pane, "Apply")->isDisabled());
         clickText(pane, "Cancel");
     });
     key(KeyCode::G, ctrl(true));
@@ -849,10 +849,24 @@ TEST_F(WindowTest, ClaudeAsksForItsKey)
         field(pane, "sk-ant-…")->setText(" sk-new ");
         clickText(pane, "OK");
     });
-    answerWith("Replace the text");
+    answerWith("Apply");
     key(KeyCode::G, ctrl(true));
     EXPECT_EQ(settings.aiKey, "sk-new");
     ASSERT_EQ(aiRequests.size(), 1u);
     EXPECT_EQ(aiRequests[0].model, "claude-opus-5-6");
     EXPECT_EQ(editor()->getText(), "Text.");
+}
+
+TEST_F(WindowTest, ANoteIsExportedAndOpened)
+{
+    const Id a = add("Parent", "text");
+    add("Child", {}, a);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "The web pages are ready."), nullptr);
+        clickText(pane, "Open");
+    });
+    window->exportTo(a, directory);
+    ASSERT_EQ(opened.size(), 1u);
+    EXPECT_EQ(opened[0], (directory / "parent" / "index.html").string());
+    EXPECT_TRUE(std::filesystem::exists(directory / "parent" / "pages" / "child.html"));
 }

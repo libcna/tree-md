@@ -171,6 +171,7 @@ namespace treemd::ui
             MoveTo,  ///< to a parent or a tree that the user chooses
             ToggleFavorite,
             CopyLink,
+            ExportWeb,       ///< writes the note and all below it as web pages
             History,         ///< shows the earlier states of a note
             ToggleProtected, ///< asks whether the notes below are meant too, if there are any
             NewTree,

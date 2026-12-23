@@ -644,10 +644,8 @@ namespace treemd::ui
         // The state before is in the history, whatever is written later.
         if (save())
             store().keepVersion(note_.id);
-        const int start = answer->below ? selection.getEnd() : selection.getStart();
-        const std::string put = answer->below ? "\n\n" + answer->text : answer->text;
-        editor_->replaceText(start, selection.getEnd(), put);
-        editor_->selectRange(start + static_cast<int>(put.size() - answer->text.size()), start + static_cast<int>(put.size()));
+        editor_->replaceText(selection.getStart(), selection.getEnd(), *answer);
+        editor_->selectRange(selection.getStart(), selection.getStart() + static_cast<int>(answer->size()));
         editor_->requestFocus();
     }
 

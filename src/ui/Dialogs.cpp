@@ -314,6 +314,7 @@ namespace treemd::ui::dialogs
             {"Alt+Up, Alt+Down", "Move the note among its siblings"},
             {"F2, F7, Delete", "Rename, move elsewhere, move to the trash (in the tree)"},
             {"Ctrl+D, Ctrl+Shift+L", "Favourite, copy a link to the note"},
+            {"Ctrl+Shift+E", "Export the note and all below it as web pages"},
             {"Ctrl+Shift+H", "History: earlier states of the note, and back to one of them"},
             {"Ctrl+Shift+P", "Protect the note against changes, or take the protection away"},
             {"Ctrl+E, F4, F6", "Source, split, preview; details; tree or text"},

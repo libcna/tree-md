@@ -50,13 +50,9 @@ namespace treemd::ui::dialogs
     void showSettings(Host& host, const std::string& page = {});
     /// Asks what is to be done with a text.
     [[nodiscard]] std::optional<std::string> askInstruction(Host& host, const std::string& text);
-    struct AiAnswer
-    {
-        std::string text;
-        bool below = false; ///< to be put below the text instead of in its place
-    };
-    /// Has a request done, shows the answer as it comes, and lets the user decide what happens with it.
-    [[nodiscard]] std::optional<AiAnswer> runAi(Host& host, const std::string& header, const ai::Request& request, const std::string& text);
+    /// Has a request done and shows the answer as it comes. The text that is to take the place of @p text, if the user
+    /// agrees; it may have been edited.
+    [[nodiscard]] std::optional<std::string> runAi(Host& host, const std::string& header, const ai::Request& request, const std::string& text);
     /// Shows the earlier states of a note and what has changed since. The version that the user wants back, if any.
     [[nodiscard]] std::optional<Id> showHistory(Host& host, const NoteInfo& note);
 
