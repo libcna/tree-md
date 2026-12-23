@@ -129,14 +129,14 @@ TEST(Ai, TheRequestHasTheTextAndTheSettings)
     EXPECT_EQ(ai::requestHeaders(wanted).size(), 3u);
 
     const auto own = ai::ownInstruction("text", " Translate to English ");
-    EXPECT_EQ(own.message, "<instruction>\nTranslate to English\n</instruction>\n\n<text>\ntext\n</text>");
+    EXPECT_EQ(own.message, "<instruction>\nTranslate to English\n</instruction>\n\n<passage>\ntext\n</passage>");
     EXPECT_EQ(ai::correction("x", "My rules").system.substr(0, 8), "My rules");
     EXPECT_NO_THROW((void)ai::requestBody(ai::correction("broken \xff letter")));
 }
 
 TEST(Ai, TheAnswerComesInPieces)
 {
-    Server server({OK_HEAD + THINKING + delta("Ahoj, ") + delta("sv\\u011bte!") + END});
+    Server server({OK_HEAD + THINKING + delta("<tree-md-result>\\nAhoj, ") + delta("sv\\u011bte!\\n</tree-md-re") + delta("sult>") + END});
     std::string last;
     const auto result = ai::run(request(server), [&](const std::string& text) { last = text; }, GO);
     EXPECT_EQ(result.error, "");
@@ -180,7 +180,7 @@ TEST(Ai, ProblemsAreExplained)
 
 TEST(Ai, ABusyServerIsAskedAgain)
 {
-    Server server({failure("529 Overloaded", "busy"), OK_HEAD + delta("done") + END});
+    Server server({failure("529 Overloaded", "busy"), OK_HEAD + delta("<tree-md-result>done</tree-md-result>") + END});
     EXPECT_EQ(ai::run(request(server), {}, GO).text, "done");
     EXPECT_EQ(server.requests().size(), 2u);
 }
@@ -219,7 +219,6 @@ TEST(Ai, WorkCanBeCancelled)
 TEST(Ai, TheResultFitsIntoTheText)
 {
     EXPECT_EQ(ai::fitted("Hello.\n", "\n  helo \n\n"), "\n  Hello. \n\n");
-    EXPECT_EQ(ai::fitted("<text>\nHello.\n</text>", "helo"), "Hello.");
     EXPECT_EQ(ai::fitted("```markdown\n# Hello\n```", "# helo"), "# Hello");
     EXPECT_EQ(ai::fitted("```cpp\nint x;\n```", "```cpp\nint  x;\n```"), "```cpp\nint x;\n```") << "a block of code stays one";
 }
@@ -280,4 +279,23 @@ TEST(Ai, ThePriceIsWorkedOutFromTheTokens)
     EXPECT_NEAR(*(ai::Usage{{{"claude-haiku-5-5", 200'000, 1000, 0, 0}}}.cost()), 0.1 + 0.0025, 1e-9);
     EXPECT_NEAR(*(ai::Usage{{{"claude-haiku-4-5-20251001", 1000, 0, 0, 0}}}.cost()), 0.001, 1e-9);
     EXPECT_EQ(ai::Usage{}.text(), "");
+}
+
+TEST(Ai, WhatStandsAroundTheResultIsLeftOut)
+{
+    // A model that thinks aloud, names the marks, writes a draft, and only then gives the result.
+    const std::string answer = "<passage> is the wrapper; the instruction says translate. The result goes into <tree-md-result>.\n\n\"A draft.\"\n\nKeep the meaning.\n\n"
+                               "<tree-md-result>\nThe translated text.\n\nWith two paragraphs.\n</tree-md-result>\nI hope this helps!";
+    EXPECT_EQ(ai::resultIn(answer), "The translated text.\n\nWith two paragraphs.");
+    EXPECT_EQ(ai::resultIn("just some words"), std::nullopt);
+    EXPECT_EQ(ai::resultIn("<tree-md-result>never closed"), std::nullopt);
+
+    EXPECT_EQ(ai::partOfResult("I am thinking"), "") << "nothing of that is shown";
+    EXPECT_EQ(ai::partOfResult("x <tree-md-result>\nThe tr"), "The tr");
+    EXPECT_EQ(ai::partOfResult("x <tree-md-result>\nDone\n</tree-m"), "Done");
+
+    Server server({OK_HEAD + delta("Here is my answer without any marks.") + END});
+    const auto result = ai::run(request(server), {}, GO);
+    EXPECT_FALSE(result.ok()) << "rather nothing than words that do not belong into the note";
+    EXPECT_EQ(result.text, "");
 }

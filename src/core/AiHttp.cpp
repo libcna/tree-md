@@ -38,7 +38,7 @@ namespace treemd::ai
             const std::size_t before = transfer.reader.text().size();
             transfer.reader.feed(piece);
             if (*transfer.progress && transfer.reader.text().size() != before)
-                (*transfer.progress)(transfer.reader.text());
+                (*transfer.progress)(partOfResult(transfer.reader.text()));
             return piece.size();
         }
 
@@ -119,7 +119,7 @@ namespace treemd::ai
             if (code != CURLE_OK && status != 200)
                 return {{}, std::string("Claude cannot be reached: ") + (reason[0] != 0 ? reason : curl_easy_strerror(code)), {}};
             if (code != CURLE_OK)
-                return {transfer.reader.text(), std::string("The connection was lost: ") + (reason[0] != 0 ? reason : curl_easy_strerror(code)), transfer.reader.finish().usage};
+                return {{}, std::string("The connection was lost: ") + (reason[0] != 0 ? reason : curl_easy_strerror(code)), transfer.reader.finish().usage};
             return {{}, errorMessage(status, transfer.failure), {}};
         }
     }

@@ -788,7 +788,7 @@ TEST_F(WindowTest, ClaudeCorrectsTheSelectedText)
     EXPECT_EQ(aiRequests[1].apiKey, "sk-test");
     EXPECT_EQ(aiRequests[1].model, "claude-sonnet-5-6");
     EXPECT_EQ(aiRequests[1].effort, "low");
-    EXPECT_EQ(aiRequests[1].message, "<text>\nhelo wrld.\n</text>") << "only what is selected is sent";
+    EXPECT_EQ(aiRequests[1].message, "<passage>\nhelo wrld.\n</passage>") << "only what is selected is sent";
     EXPECT_EQ(editor()->getText(), "keep this. Hello, world. and this");
     EXPECT_EQ(editor()->getSelectedText(), "Hello, world.");
     key(KeyCode::Z, ctrl());

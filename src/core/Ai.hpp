@@ -68,13 +68,23 @@ namespace treemd::ai
         [[nodiscard]] bool ok() const { return error.empty(); }
     };
 
+    /// A model may think aloud in its answer whatever it is told. So it has to put the result between two marks, and only
+    /// what stands there is taken.
+    inline constexpr const char* RESULT_BEGIN = "<tree-md-result>";
+    inline constexpr const char* RESULT_END = "</tree-md-result>";
+    /// What stands between the last pair of marks; nothing if there is none.
+    [[nodiscard]] std::optional<std::string> resultIn(std::string_view answer);
+    /// The same for an answer that is still being written: what is known of the result so far.
+    [[nodiscard]] std::string partOfResult(std::string_view answer);
+
     /// Reads the events of an answer as they come, in pieces of any size.
     class EventReader
     {
     public:
         void feed(std::string_view piece);
-        /// After the last piece: the whole text, or why there is none. A text that is not complete is an error.
+        /// After the last piece: the result, or why there is none. An answer that is not complete is an error.
         [[nodiscard]] Result finish() const;
+        /// The answer as it came, with all that the model has written around the result.
         [[nodiscard]] const std::string& text() const { return text_; }
 
     private:
@@ -89,8 +99,8 @@ namespace treemd::ai
     /// What an answer with an HTTP status other than 200 means.
     [[nodiscard]] std::string errorMessage(long status, std::string_view body);
 
-    /// The result with the blanks and line breaks around it that the text had, and without tags or a fence of code that
-    /// the model has put around it although the text had none.
+    /// The result with the blanks and line breaks around it that the text had, and without a fence of code that the model has
+    /// put around it although the text had none.
     [[nodiscard]] std::string fitted(const std::string& result, const std::string& text);
 
     /// Sends the request and waits. @p progress gets the text so far; @p cancelled ends the work when it becomes true.
