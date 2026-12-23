@@ -1,0 +1,100 @@
+#pragma once
+
+#include "ui/Breadcrumbs.hpp"
+#include "ui/NotePage.hpp"
+#include "ui/NoteTree.hpp"
+#include "ui/SidePanels.hpp"
+#include "ui/Ui.hpp"
+
+namespace treemd::ui
+{
+    /// The contents of the window for one vault: the menu, the panels at the left, the path of the note, the tabs
+    /// and the status line. It is the Host of all these parts.
+    ///
+    /// Which notes are open, in which order and which one is shown is kept in the vault, so the next start shows
+    /// the same tabs. A note is open in one tab at most, so that no two editors have different texts of it.
+    class MainWindow final : public Host
+    {
+    public:
+        /// @p switchVault is called with the directory of another vault that the user wants to open.
+        MainWindow(stage::Stage& stage, const application::HostServices& services, std::unique_ptr<Vault> vault, std::function<void(std::filesystem::path)> switchVault);
+        ~MainWindow() override;
+
+        [[nodiscard]] const std::shared_ptr<BorderPane>& root() const { return root_; }
+        /// Adds the keys that are not in the menu to the scene that shows root().
+        void installKeys(scene::Scene& scene);
+        /// Opens the tabs of the last time.
+        void restoreSession();
+        /// Saves all texts and which notes are open.
+        void saveAll();
+
+        // Host
+        [[nodiscard]] Vault& vault() override { return *vault_; }
+        [[nodiscard]] stage::Stage& stage() override { return stage_; }
+        void openNote(Id noteId, bool newTab) override;
+        void followLink(Id from, const std::string& target, bool newTab) override;
+        void openExternally(const std::string& address) override;
+        void notesChanged() override;
+        void contentSaved(Id noteId) override;
+        void showStatus(const std::string& text) override;
+        void searchFor(const std::string& query) override;
+        [[nodiscard]] std::optional<Id> chooseNote(const std::string& prompt) override;
+        void renameNote(Id noteId, const std::string& title) override;
+        void pageChanged() override;
+        void command(Command command, Id id = 0) override;
+
+    private:
+        /// A tab with its page and the notes that were shown in it.
+        struct OpenPage
+        {
+            std::shared_ptr<Tab> tab;
+            std::shared_ptr<NotePage> page;
+            std::vector<Id> history;
+            std::size_t at = 0; ///< the place in the history
+        };
+        using OpenPagePtr = std::shared_ptr<OpenPage>;
+
+        void build();
+        [[nodiscard]] std::shared_ptr<MenuBar> buildMenu();
+        [[nodiscard]] OpenPagePtr current() const;
+        [[nodiscard]] OpenPagePtr pageOf(const std::shared_ptr<Tab>& tab) const;
+        OpenPagePtr addPage(Id noteId);
+        void showIn(OpenPage& open, Id noteId, bool remember);
+        void go(int by);
+        void closePage(const std::shared_ptr<Tab>& tab);
+        void closeMissingPages();
+        void currentChanged();
+        void updateTab(OpenPage& open);
+        void updateStatus();
+        void saveSession();
+        void create(Id reference, bool child);
+        void runCommand(Command command, Id id);
+        void chooseVault();
+        void cycleMode();
+        void selectTab(int by);
+
+        stage::Stage& stage_;
+        const application::HostServices& services_;
+        std::unique_ptr<Vault> vault_;
+        std::function<void(std::filesystem::path)> switchVault_;
+
+        std::shared_ptr<BorderPane> root_;
+        std::shared_ptr<SplitPane> split_;
+        std::shared_ptr<TabPane> side_, tabs_;
+        std::shared_ptr<Tab> searchTab_;
+        std::shared_ptr<NoteTree> tree_;
+        std::shared_ptr<SearchPanel> search_;
+        std::shared_ptr<FavoritesPanel> favorites_;
+        std::shared_ptr<TagsPanel> tags_;
+        std::shared_ptr<Breadcrumbs> crumbs_;
+        std::shared_ptr<Label> message_, state_, counts_;
+        std::vector<OpenPagePtr> pages_;
+        NotePage::Mode mode_ = NotePage::Mode::Split; ///< of new pages: that of the page used last
+        bool details_ = true;
+        bool restoring_ = false;
+        bool refreshing_ = false; ///< a refresh of all parts is waiting for the next frame
+        util::ScopedSubscription tabSelection_;
+        std::vector<util::ScopedSubscription> keys_;
+        animation::PauseTransition messageTimer_{util::Duration::seconds(6)};
+    };
+}

@@ -1,0 +1,101 @@
+#pragma once
+
+#include "core/MarkdownEdit.hpp"
+#include "ui/MarkdownView.hpp"
+#include "ui/Ui.hpp"
+
+namespace treemd::ui
+{
+    /// What a tab shows: one note with its title, the tool bar for markdown, the editor, the preview, and at the
+    /// right its tags, properties, attachments and the notes that link to it.
+    ///
+    /// The text is saved by itself a moment after the last change, and whenever the page shows another note, is
+    /// closed or the application ends.
+    class NotePage : public BorderPane
+    {
+    public:
+        enum class Mode
+        {
+            Edit,   ///< the markdown source
+            Split,  ///< the source and the preview side by side
+            Preview ///< the preview alone
+        };
+
+        NotePage(Host& host, Id noteId);
+        ~NotePage() override;
+
+        [[nodiscard]] Id noteId() const { return note_.id; }
+        [[nodiscard]] const std::string& title() const { return note_.title; }
+        /// Shows another note in this page.
+        void showNote(Id noteId);
+        /// Writes the text to the vault if it has changed.
+        void save();
+        /// Takes over a title that is being typed and saves the text: before the page goes away.
+        void finish();
+        /// Reads again what other parts of the window may have changed: the title, the star, tags and the rest.
+        /// The text of the editor is kept if it has unsaved changes.
+        void refresh();
+
+        void setMode(Mode mode);
+        [[nodiscard]] Mode mode() const { return mode_; }
+        void setDetailsShown(bool shown);
+        [[nodiscard]] bool isDetailsShown() const { return detailsShown_; }
+
+        void focusEditor();
+        void focusTitle();
+        void showFind();
+        /// Copies files into the vault as attachments of the note and writes them into the text at the caret.
+        void attachFiles(const std::vector<std::filesystem::path>& files);
+        void chooseAttachments();
+        /// "120 words, 800 characters".
+        [[nodiscard]] std::string countsText() const;
+        [[nodiscard]] bool isModified() const { return modified_; }
+
+    private:
+        void build();
+        [[nodiscard]] NodePtr buildMarkdownBar();
+        [[nodiscard]] NodePtr buildFindBar();
+        void load(Id noteId);
+        void layoutContent();
+        void textChanged();
+        void updatePreview();
+        void apply(const edit::Change& change);
+        /// Changes the text as @p make says for the text and its selection, as one step that can be undone.
+        template <typename Edit>
+        void modify(Edit&& make);
+        bool editorKey(KeyEvent& event);
+        void commitTitle();
+        void insertNoteLink();
+        void find(bool forward);
+        void rebuildDetails();
+        [[nodiscard]] NodePtr tagsPart();
+        [[nodiscard]] NodePtr propertiesPart();
+        [[nodiscard]] NodePtr attachmentsPart();
+        [[nodiscard]] NodePtr backlinksPart();
+        [[nodiscard]] NodePtr infoPart();
+        [[nodiscard]] Store& store() { return host_.vault().store(); }
+
+        Host& host_;
+        Note note_;
+        Mode mode_ = Mode::Split;
+        bool detailsShown_ = true;
+        bool modified_ = false; ///< the editor has text that is not saved
+        bool loading_ = false;  ///< the editor is being filled by the program
+
+        std::shared_ptr<TextField> title_;
+        std::shared_ptr<ToggleButton> star_;
+        std::shared_ptr<ToggleButton> editMode_, splitMode_, previewMode_, detailsToggle_;
+        std::shared_ptr<TextArea> editor_;
+        std::shared_ptr<MarkdownView> preview_;
+        std::shared_ptr<ScrollPane> previewScroll_, detailsScroll_;
+        std::shared_ptr<SplitPane> content_, outer_; ///< missing while they would hold one part only
+        double contentDivider_ = 0.5, outerDivider_ = 0.76;
+        std::shared_ptr<VBox> details_;
+        std::shared_ptr<HBox> findBar_;
+        std::shared_ptr<TextField> findField_;
+        std::shared_ptr<Label> findStatus_;
+        NodePtr markdownBar_;
+        animation::PauseTransition saveTimer_{util::Duration::millis(900)};
+        animation::PauseTransition previewTimer_{util::Duration::millis(250)};
+    };
+}

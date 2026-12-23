@@ -337,6 +337,9 @@ TEST_F(StoreTest, SearchFindsWordsPrefixesAndTitles)
     // The title counts more than the text.
     add(cpp, std::nullopt, "Other", "This text mentions the map once.");
     EXPECT_EQ(store.search("map").front().note.title, "std::map");
+    // A title that is exactly the query comes first, however often the words are elsewhere.
+    add(cpp, std::nullopt, "std::vector std::vector", "std::vector std::vector std::vector");
+    EXPECT_EQ(store.search("STD::vector").front().note.title, "std::vector");
 }
 
 TEST_F(StoreTest, SearchCanBeLimitedToATag)

@@ -841,11 +841,12 @@ END;
             try
             {
                 auto rows = database_.prepare("SELECT " + COLUMNS + ", snippet(note_fts, 1, char(1), char(2), '…', 14) FROM note_fts JOIN note n ON n.id = note_fts.rowid "
-                                              "WHERE note_fts MATCH ? AND n.deleted_at IS NULL" + tagClause + " ORDER BY bm25(note_fts, 8.0, 1.0), n.id LIMIT ?");
+                                              "WHERE note_fts MATCH ? AND n.deleted_at IS NULL" + tagClause + " ORDER BY skey(n.title) = ? DESC, bm25(note_fts, 8.0, 1.0), n.id LIMIT ?");
                 int index = 0;
                 rows.bind(++index, expression);
                 for (const auto& tag : query.tags)
                     rows.bind(++index, tag);
+                rows.bind(++index, searchKey(trim(text))); // the note that is called exactly so comes first
                 rows.bind(++index, limit);
                 while (rows.step())
                     hits.push_back({readInfo(rows), rows.text(COLUMN_COUNT)});

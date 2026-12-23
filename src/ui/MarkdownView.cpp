@@ -1,0 +1,362 @@
+#include "ui/MarkdownView.hpp"
+
+#include <algorithm>
+
+#include <CNAUI/geometry/HPos.hpp>
+#include <CNAUI/scene/image/Image.hpp>
+#include <CNAUI/scene/image/ImageView.hpp>
+
+namespace treemd::ui
+{
+    namespace
+    {
+        const Color LINK = Color::web("#1c5fb0");
+        const Color MISSING = Color::web("#b4541a");
+        const Color CODE = Color::web("#8a2c52");
+        const Color DIM = Color::web("#6b7280");
+
+        double headingSize(int level, double size)
+        {
+            static constexpr double factors[] = {1.85, 1.5, 1.25, 1.1, 1.0, 0.95};
+            return std::round(size * factors[std::clamp(level, 1, 6) - 1]);
+        }
+
+        bool isPicture(const std::filesystem::path& file)
+        {
+            const std::string extension = foldCase(file.extension().string());
+            return extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".gif" || extension == ".bmp";
+        }
+
+        std::shared_ptr<TextFlow> newFlow()
+        {
+            auto flow = std::make_shared<TextFlow>();
+            flow->setLineSpacing(3);
+            return flow;
+        }
+    }
+
+    MarkdownView::MarkdownView()
+    {
+        getStyleClass().add("md-view");
+        setFillWidth(true);
+        width_ = widthProperty().addListener([this](const auto&, const double&, const double&) { fitPictures(); });
+    }
+
+    void MarkdownView::setMarkdown(std::string_view markdown)
+    {
+        if (markdown == markdown_ && !getChildren().isEmpty())
+            return;
+        markdown_ = std::string(markdown);
+        render();
+    }
+
+    void MarkdownView::setFontSize(double size)
+    {
+        if (size == fontSize_)
+            return;
+        fontSize_ = size;
+        render();
+    }
+
+    void MarkdownView::render()
+    {
+        pictures_.clear();
+        getChildren().clear();
+        const md::Block document = md::parse(markdown_);
+        if (document.children.empty())
+        {
+            auto hint = std::make_shared<Label>("This note has no text yet.");
+            hint->getStyleClass().add("dim");
+            getChildren().add(hint);
+            return;
+        }
+        addBlocks(document.children, *this, fontSize_);
+        fitPictures();
+    }
+
+    void MarkdownView::addBlocks(const std::vector<md::Block>& blocks, Pane& into, double size)
+    {
+        for (const auto& block : blocks)
+            addBlock(block, into, size);
+    }
+
+    void MarkdownView::addBlock(const md::Block& block, Pane& into, double size)
+    {
+        Style style;
+        style.size = size;
+        switch (block.kind)
+        {
+        case md::BlockKind::Paragraph: addInline(block.spans, into, style); break;
+        case md::BlockKind::Heading:
+        {
+            style.bold = true;
+            style.size = headingSize(block.level, size);
+            if (block.level >= 6)
+                style.color = DIM;
+            auto box = std::make_shared<VBox>();
+            if (block.level <= 2)
+                box->getStyleClass().add("md-heading-rule");
+            addInline(block.spans, *box, style);
+            VBox::setMargin(box, Insets(block.level <= 2 ? 8 : 4, 0, 0, 0));
+            into.getChildren().add(box);
+            break;
+        }
+        case md::BlockKind::Quote:
+        {
+            auto box = std::make_shared<VBox>();
+            box->getStyleClass().add("md-quote");
+            addBlocks(block.children, *box, size);
+            into.getChildren().add(box);
+            break;
+        }
+        case md::BlockKind::BulletList:
+        case md::BlockKind::OrderedList: into.getChildren().add(list(block, size)); break;
+        case md::BlockKind::CodeBlock:
+        {
+            auto text = std::make_shared<Text>(block.text);
+            text->setFont(Font::font(monospaceFamily(), std::round(size * 0.93)));
+            text->setFill(Color::web("#24292f"));
+            auto flow = std::make_shared<TextFlow>(text);
+            flow->setLineSpacing(2);
+            auto box = std::make_shared<VBox>(flow);
+            box->getStyleClass().add("md-code-block");
+            into.getChildren().add(box);
+            break;
+        }
+        case md::BlockKind::Rule: into.getChildren().add(std::make_shared<Separator>()); break;
+        case md::BlockKind::Table: into.getChildren().add(table(block, size)); break;
+        default: addBlocks(block.children, into, size); break;
+        }
+    }
+
+    NodePtr MarkdownView::list(const md::Block& block, double size)
+    {
+        auto box = std::make_shared<VBox>(block.tight ? 3.0 : 8.0);
+        unsigned number = block.start;
+        for (const auto& item : block.children)
+        {
+            NodePtr marker;
+            if (item.task)
+            {
+                auto check = std::make_shared<CheckBox>();
+                check->setSelected(item.checked);
+                check->setFocusTraversable(false);
+                check->setOnAction([this, offset = item.taskOffset] {
+                    if (callbacks_.toggleTask)
+                        callbacks_.toggleTask(offset);
+                });
+                marker = check;
+            }
+            else
+            {
+                auto label = std::make_shared<Label>(block.kind == md::BlockKind::OrderedList ? std::to_string(number) + "." : "•");
+                label->setFont(Font::font(size));
+                label->setMinWidth(block.kind == md::BlockKind::OrderedList ? size * 1.7 : size * 0.9);
+                label->setAlignment(block.kind == md::BlockKind::OrderedList ? Pos::TOP_RIGHT : Pos::TOP_CENTER);
+                marker = label;
+            }
+            ++number;
+            auto content = std::make_shared<VBox>(4.0);
+            addBlocks(item.children, *content, size);
+            auto row = std::make_shared<HBox>(6.0, marker, content);
+            row->setAlignment(Pos::TOP_LEFT);
+            HBox::setHgrow(content, Priority::ALWAYS);
+            box->getChildren().add(row);
+        }
+        VBox::setMargin(box, Insets(0, 0, 0, 6));
+        return box;
+    }
+
+    NodePtr MarkdownView::table(const md::Block& block, double size)
+    {
+        auto grid = std::make_shared<GridPane>();
+        grid->getStyleClass().add("md-table");
+        int rowIndex = 0;
+        for (const auto& row : block.children)
+        {
+            int column = 0;
+            for (const auto& cell : row.children)
+            {
+                Style style;
+                style.size = size;
+                style.bold = cell.header;
+                auto box = std::make_shared<VBox>();
+                box->getStyleClass().add("md-cell");
+                if (cell.header)
+                    box->getStyleClass().add("md-cell-header");
+                addInline(cell.spans, *box, style);
+                // A long text is given a width, so that it wraps and the table does not leave the page.
+                if (md::plainText(cell.spans).size() > 48)
+                    box->setPrefWidth(size * 24);
+                box->setAlignment(cell.align == md::Align::Right ? Pos::TOP_RIGHT : cell.align == md::Align::Center ? Pos::TOP_CENTER : Pos::TOP_LEFT);
+                grid->add(box, column++, rowIndex);
+            }
+            ++rowIndex;
+        }
+        // The grid is as wide as its columns, not as the page.
+        auto holder = std::make_shared<HBox>(grid);
+        return holder;
+    }
+
+    void MarkdownView::addInline(const std::vector<md::Span>& spans, Pane& into, const Style& style)
+    {
+        auto flow = newFlow();
+        walk(spans, style, flow, into);
+        if (!flow->getChildren().isEmpty())
+            into.getChildren().add(flow);
+    }
+
+    void MarkdownView::walk(const std::vector<md::Span>& spans, const Style& style, std::shared_ptr<TextFlow>& flow, Pane& into)
+    {
+        for (const auto& span : spans)
+        {
+            Style inner = style;
+            switch (span.kind)
+            {
+            case md::SpanKind::Text: addText(span.text, style, *flow); break;
+            case md::SpanKind::Code:
+                inner.code = true;
+                if (!inner.click)
+                    inner.color = CODE;
+                addText(span.text, inner, *flow);
+                break;
+            case md::SpanKind::Emphasis:
+                inner.italic = true;
+                walk(span.children, inner, flow, into);
+                break;
+            case md::SpanKind::Strong:
+                inner.bold = true;
+                walk(span.children, inner, flow, into);
+                break;
+            case md::SpanKind::Strikethrough:
+                inner.strike = true;
+                walk(span.children, inner, flow, into);
+                break;
+            case md::SpanKind::LineBreak: addText("\n", style, *flow); break;
+            case md::SpanKind::SoftBreak: addText(" ", style, *flow); break;
+            case md::SpanKind::Link:
+            {
+                inner.color = LINK;
+                inner.tip = span.target;
+                inner.click = [this, address = span.target](bool) {
+                    if (callbacks_.openLink)
+                        callbacks_.openLink(address);
+                };
+                if (span.children.empty())
+                    addText(span.target, inner, *flow);
+                else
+                    walk(span.children, inner, flow, into);
+                break;
+            }
+            case md::SpanKind::Image:
+            {
+                const auto file = callbacks_.resolveFile ? callbacks_.resolveFile(span.target) : std::nullopt;
+                if (file && isPicture(*file))
+                {
+                    addPicture(*file, flow, into);
+                    break;
+                }
+                // A picture that cannot be shown here is a link to it.
+                inner.color = LINK;
+                inner.tip = span.target;
+                inner.click = [this, address = span.target](bool) {
+                    if (callbacks_.openLink)
+                        callbacks_.openLink(address);
+                };
+                const std::string alt = md::plainText(span.children);
+                addText(alt.empty() ? span.target : alt, inner, *flow);
+                break;
+            }
+            case md::SpanKind::WikiLink:
+            {
+                const std::string label = md::plainText(span.children);
+                if (span.embed)
+                {
+                    const auto file = callbacks_.resolveFile ? callbacks_.resolveFile("attachment:" + span.target) : std::nullopt;
+                    if (file && isPicture(*file))
+                    {
+                        addPicture(*file, flow, into);
+                        break;
+                    }
+                    inner.color = file ? LINK : MISSING;
+                    inner.tip = file ? file->string() : "No attachment of this name";
+                    inner.click = [this, address = "attachment:" + span.target](bool) {
+                        if (callbacks_.openLink)
+                            callbacks_.openLink(address);
+                    };
+                    addText(label.empty() ? span.target : label, inner, *flow);
+                    break;
+                }
+                const Target target = callbacks_.lookUp ? callbacks_.lookUp(span.target) : Target{};
+                inner.color = target.state == Target::State::Missing ? MISSING : LINK;
+                inner.tip = target.state == Target::State::Missing     ? "No note of this title yet; click to create it"
+                            : target.state == Target::State::Ambiguous ? "Several notes have this title"
+                                                                       : std::string();
+                inner.click = [this, name = span.target](bool newTab) {
+                    if (callbacks_.openWikiLink)
+                        callbacks_.openWikiLink(name, newTab);
+                };
+                // A link by UUID without a text of its own shows the title of its note.
+                const bool bare = label.empty() || label == span.target;
+                addText(bare && isUuid(span.target) && !target.title.empty() ? target.title : (label.empty() ? span.target : label), inner, *flow);
+                break;
+            }
+            }
+        }
+    }
+
+    void MarkdownView::addText(const std::string& content, const Style& style, TextFlow& flow)
+    {
+        if (content.empty())
+            return;
+        auto text = std::make_shared<Text>(content);
+        text->setFont(Font::font(style.code ? monospaceFamily() : std::string("System"), style.bold ? FontWeight::BOLD : FontWeight::NORMAL,
+                                 style.italic ? FontPosture::ITALIC : FontPosture::REGULAR, style.code ? std::round(style.size * 0.93) : style.size));
+        text->setFill(style.color);
+        text->setStrikethrough(style.strike);
+        if (style.click)
+        {
+            text->setCursor(scene::Cursor::HAND);
+            text->setOnMouseClicked([click = style.click](MouseEvent& event) {
+                if (event.getButton() == MouseButton::PRIMARY || event.getButton() == MouseButton::MIDDLE)
+                {
+                    click(event.isControlDown() || event.getButton() == MouseButton::MIDDLE);
+                    event.consume();
+                }
+            });
+            if (!style.tip.empty())
+                Tooltip::install(*text, std::make_shared<Tooltip>(style.tip));
+        }
+        flow.getChildren().add(text);
+    }
+
+    void MarkdownView::addPicture(const std::filesystem::path& file, std::shared_ptr<TextFlow>& flow, Pane& into)
+    {
+        // A picture is no part of a TextFlow in CNAUI: the text before it ends here and goes on below it.
+        if (!flow->getChildren().isEmpty())
+        {
+            into.getChildren().add(flow);
+            flow = newFlow();
+        }
+        auto image = std::make_shared<scene::image::Image>(file.string());
+        if (image->isError())
+        {
+            auto label = std::make_shared<Label>("The picture " + file.filename().string() + " cannot be shown.");
+            label->getStyleClass().add("dim");
+            into.getChildren().add(label);
+            return;
+        }
+        auto view = std::make_shared<scene::image::ImageView>(image);
+        view->setPreserveRatio(true);
+        pictures_.push_back(view);
+        into.getChildren().add(view);
+    }
+
+    void MarkdownView::fitPictures()
+    {
+        const double room = getWidth() - 48;
+        for (const auto& weak : pictures_)
+            if (const auto view = weak.lock(); view && view->getImage())
+                view->setFitWidth(room > 40 && view->getImage()->getWidth() > room ? room : 0);
+    }
+}

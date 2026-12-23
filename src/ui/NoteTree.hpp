@@ -1,0 +1,51 @@
+#pragma once
+
+#include <map>
+
+#include "ui/Ui.hpp"
+
+namespace treemd::ui
+{
+    /// The panel at the left: a button that chooses the tree, and the notes of that tree as a tree view.
+    /// Selecting a note shows it; the buttons below and the menu of a note move, add and remove notes.
+    class NoteTree : public VBox
+    {
+    public:
+        using NotePtr = std::shared_ptr<NoteInfo>;
+        using Item = std::shared_ptr<TreeItem<NotePtr>>;
+
+        explicit NoteTree(Host& host);
+
+        /// Reads the trees and the notes again and keeps what was selected.
+        void reload();
+        /// The tree whose notes are shown; 0 if the vault has no tree.
+        [[nodiscard]] Id treeId() const { return treeId_; }
+        void showTree(Id treeId);
+        /// Selects a note, in whichever tree it is, without opening it again. Nothing is selected for an empty id.
+        void select(std::optional<Id> noteId);
+        [[nodiscard]] std::optional<Id> selected() const;
+        void focusTree() { view_->requestFocus(); }
+
+        /// Where a note that is dragged on the row of another one goes.
+        enum class Drop
+        {
+            Before,
+            Into, ///< the last note below it
+            Behind
+        };
+        void drop(Id moved, Id target, Drop where);
+
+    private:
+        void rebuildTreeMenu();
+        void rebuildNotes();
+        [[nodiscard]] std::shared_ptr<ContextMenu> noteMenu();
+
+        Host& host_;
+        Id treeId_ = 0;
+        bool syncing_ = false; ///< the selection is being changed by the program
+        std::shared_ptr<MenuButton> treeButton_;
+        std::shared_ptr<TreeView<NotePtr>> view_;
+        std::map<Id, Item> items_;
+        std::vector<util::ScopedSubscription> watched_;
+    };
+}

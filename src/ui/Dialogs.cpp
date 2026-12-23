@@ -1,0 +1,301 @@
+#include "ui/Dialogs.hpp"
+
+#include <set>
+
+namespace treemd::ui::dialogs
+{
+    namespace
+    {
+        struct Pick
+        {
+            std::string title, detail;
+            Id noteId = 0;
+            Destination destination;
+        };
+        using PickPtr = std::shared_ptr<Pick>;
+
+        class PickCell : public ListCell<PickPtr>
+        {
+        public:
+            PickCell()
+            {
+                setPrefWidth(0); // as wide as the list; a long path is cut
+                detail_->getStyleClass().addAll("dim", "small");
+                box_->getChildren().addAll(std::vector<NodePtr>{title_, detail_});
+            }
+
+        protected:
+            void updateItem(const PickPtr& pick, bool empty) override
+            {
+                ListCell::updateItem(pick, empty);
+                if (empty || !pick)
+                {
+                    setGraphic(nullptr);
+                    return;
+                }
+                title_->setText(pick->title);
+                detail_->setText(pick->detail);
+                detail_->setVisible(!pick->detail.empty());
+                detail_->setManaged(!pick->detail.empty());
+                setGraphic(box_);
+            }
+
+        private:
+            std::shared_ptr<Label> title_ = std::make_shared<Label>(), detail_ = std::make_shared<Label>();
+            std::shared_ptr<VBox> box_ = std::make_shared<VBox>(1.0);
+        };
+
+        std::shared_ptr<ListView<PickPtr>> pickList()
+        {
+            auto list = std::make_shared<ListView<PickPtr>>();
+            list->setCellFactory([](auto&) { return std::make_shared<PickCell>(); });
+            list->setPlaceholder(styledLabel("Nothing found", "dim"));
+            list->setPrefSize(520, 320);
+            return list;
+        }
+
+        /// The path of a note without the note itself.
+        std::string place(Host& host, const NoteInfo& note)
+        {
+            std::string path = host.vault().store().pathText(note.id);
+            const std::string tail = " / " + note.title;
+            if (path.size() >= tail.size() && path.compare(path.size() - tail.size(), tail.size(), tail) == 0)
+                path.erase(path.size() - tail.size());
+            return path;
+        }
+
+        /// A dialog with a field and a list that shows what @p find gives for the text of the field.
+        PickPtr pick(Host& host, const std::string& title, const std::string& header, const std::string& action, const std::function<std::vector<PickPtr>(const std::string&)>& find, bool searchable)
+        {
+            Dialog<PickPtr> dialog;
+            dialog.initOwner(&host.stage());
+            dialog.setTitle(title);
+            dialog.setHeaderText(header);
+            dialog.setResizable(true);
+            const ButtonType accept(action, ButtonBar::ButtonData::OK_DONE);
+            dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{accept, ButtonType::CANCEL});
+
+            auto field = std::make_shared<TextField>();
+            field->setPromptText("Type a part of the title");
+            auto list = pickList();
+            const auto update = [list = list.get(), find](const std::string& text) {
+                list->getItems().setAll(find(text));
+                if (!list->getItems().isEmpty())
+                {
+                    list->getSelectionModel()->select(0);
+                    list->scrollTo(0);
+                }
+            };
+            update("");
+            field->textProperty().addListener([update](const auto&, const std::string&, const std::string& text) { update(text); });
+            // The arrow keys move the selection while the field keeps the focus.
+            field->addEventFilter(KeyEvent::KEY_PRESSED, [list = list.get()](KeyEvent& event) {
+                const int step = event.getCode() == KeyCode::DOWN ? 1 : event.getCode() == KeyCode::UP ? -1 : event.getCode() == KeyCode::PAGE_DOWN ? 8 : event.getCode() == KeyCode::PAGE_UP ? -8 : 0;
+                if (step == 0 || list->getItems().isEmpty())
+                    return;
+                const int index = std::clamp(list->getSelectionModel()->getSelectedIndex() + step, 0, list->getItems().size() - 1);
+                list->getSelectionModel()->select(index);
+                list->scrollTo(index);
+                event.consume();
+            });
+            const auto selected = [list = list.get()]() -> std::optional<PickPtr> {
+                const int index = list->getSelectionModel()->getSelectedIndex();
+                return index >= 0 && index < list->getItems().size() ? std::optional(list->getItems().get(index)) : std::nullopt;
+            };
+            list->setOnMouseClicked([&dialog, selected](MouseEvent& event) {
+                if (event.getButton() == MouseButton::PRIMARY && event.getClickCount() == 2)
+                    if (const auto item = selected())
+                        dialog.setResult(item);
+            });
+            dialog.setResultConverter([accept, selected](const std::optional<ButtonType>& button) -> std::optional<PickPtr> { return button == accept ? selected() : std::nullopt; });
+
+            auto content = std::make_shared<VBox>(6.0);
+            if (searchable)
+                content->getChildren().add(field);
+            content->getChildren().add(list);
+            VBox::setVgrow(list, Priority::ALWAYS);
+            dialog.getDialogPane()->setContent(content);
+            NodePtr first = searchable ? NodePtr(field) : NodePtr(list);
+            dialog.setOnShown([first](DialogEvent&) { application::Platform::runLater([first] { first->requestFocus(); }); });
+            return dialog.showAndWait().value_or(nullptr);
+        }
+    }
+
+    std::optional<Id> quickOpen(Host& host, const std::string& header)
+    {
+        const auto chosen = pick(host, "Notes", header, "Choose", [&host](const std::string& text) {
+            std::vector<PickPtr> picks;
+            for (const auto& note : host.vault().store().quickFind(text, 60))
+                picks.push_back(std::make_shared<Pick>(Pick{note.title, place(host, note), note.id, {}}));
+            return picks;
+        }, true);
+        return chosen ? std::optional(chosen->noteId) : std::nullopt;
+    }
+
+    std::optional<Id> chooseAmong(Host& host, const std::string& title, const std::vector<NoteInfo>& notes)
+    {
+        const auto chosen = pick(host, "Which note?", std::to_string(notes.size()) + " notes have the title '" + title + "'. Which one do you mean?", "Open", [&](const std::string&) {
+            std::vector<PickPtr> picks;
+            for (const auto& note : notes)
+                picks.push_back(std::make_shared<Pick>(Pick{host.vault().store().pathText(note.id), "Changed " + formatTime(note.updatedAt), note.id, {}}));
+            return picks;
+        }, false);
+        return chosen ? std::optional(chosen->noteId) : std::nullopt;
+    }
+
+    std::optional<Destination> chooseDestination(Host& host, const NoteInfo& moved)
+    {
+        // All trees, each followed by its notes in the order of the tree, without the note that moves and what is below it.
+        std::vector<PickPtr> all;
+        Store& store = host.vault().store();
+        for (const auto& tree : store.trees())
+        {
+            all.push_back(std::make_shared<Pick>(Pick{tree.name, "Tree, at the top level", 0, {tree.id, std::nullopt}}));
+            const std::function<void(std::optional<Id>, const std::string&)> add = [&](std::optional<Id> parent, const std::string& path) {
+                for (const auto& note : store.children(tree.id, parent))
+                {
+                    if (note.id == moved.id)
+                        continue;
+                    all.push_back(std::make_shared<Pick>(Pick{note.title, path, note.id, {tree.id, note.id}}));
+                    if (note.childCount > 0)
+                        add(note.id, path + " / " + note.title);
+                }
+            };
+            add(std::nullopt, tree.name);
+        }
+        const auto chosen = pick(host, "Move a note", "Where should '" + moved.title + "' go? It becomes the last note there.", "Move", [&all](const std::string& text) {
+            const std::string wanted = searchKey(trim(text));
+            std::vector<PickPtr> picks;
+            for (const auto& each : all)
+                if (wanted.empty() || searchKey(each->title).find(wanted) != std::string::npos)
+                    picks.push_back(each);
+            return picks;
+        }, true);
+        return chosen ? std::optional(chosen->destination) : std::nullopt;
+    }
+
+    bool showTrash(Host& host)
+    {
+        bool changed = false;
+        Dialog<ButtonType> dialog;
+        dialog.initOwner(&host.stage());
+        dialog.setTitle("Trash");
+        dialog.setHeaderText("Deleted notes stay here until they are removed for good.");
+        dialog.setResizable(true);
+        dialog.getDialogPane()->getButtonTypes().add(ButtonType::CLOSE);
+        auto list = pickList();
+        list->setPlaceholder(styledLabel("The trash is empty.", "dim"));
+        const auto update = [&host, list = list.get()] {
+            std::vector<PickPtr> picks;
+            for (const auto& note : host.vault().store().trash())
+                picks.push_back(std::make_shared<Pick>(Pick{note.title, "Deleted " + formatTime(note.deletedAt) + " from " + place(host, note), note.id, {}}));
+            list->getItems().setAll(picks);
+        };
+        update();
+        const auto selected = [list = list.get()]() -> Id {
+            const int index = list->getSelectionModel()->getSelectedIndex();
+            return index >= 0 && index < list->getItems().size() ? list->getItems().get(index)->noteId : 0;
+        };
+        auto restore = std::make_shared<Button>("Restore");
+        restore->setOnAction([&, update, selected] {
+            if (const Id id = selected())
+            {
+                host.vault().store().restoreNote(id);
+                changed = true;
+                update();
+            }
+        });
+        auto remove = std::make_shared<Button>("Delete for good");
+        remove->setOnAction([&, update, selected] {
+            const Id id = selected();
+            if (id == 0 || !confirm(host, "Delete this note for good?", "The note, the notes below it and their attachments cannot be brought back.", "Delete"))
+                return;
+            host.vault().purgeNote(id);
+            changed = true;
+            update();
+        });
+        auto empty = std::make_shared<Button>("Empty the trash");
+        empty->setOnAction([&, update, list = list.get()] {
+            if (list->getItems().isEmpty() || !confirm(host, "Delete all notes in the trash for good?", "The notes and their attachments cannot be brought back.", "Delete all"))
+                return;
+            host.vault().emptyTrash();
+            changed = true;
+            update();
+        });
+        auto content = std::make_shared<VBox>(8.0, list, std::make_shared<HBox>(6.0, restore, remove, spring(), empty));
+        VBox::setVgrow(list, Priority::ALWAYS);
+        dialog.getDialogPane()->setContent(content);
+        (void)dialog.showAndWait();
+        return changed;
+    }
+
+    std::optional<std::string> askText(Host& host, const std::string& header, const std::string& label, const std::string& initial)
+    {
+        TextInputDialog dialog(initial);
+        dialog.initOwner(&host.stage());
+        dialog.setTitle("tree-md");
+        dialog.setHeaderText(header);
+        dialog.setContentText(label);
+        const auto answer = dialog.showAndWait();
+        if (!answer || trim(*answer).empty())
+            return std::nullopt;
+        return trim(*answer);
+    }
+
+    bool confirm(Host& host, const std::string& header, const std::string& text, const std::string& action)
+    {
+        const ButtonType accept(action, ButtonBar::ButtonData::OK_DONE);
+        Alert alert(Alert::AlertType::CONFIRMATION, text, accept, ButtonType::CANCEL);
+        alert.initOwner(&host.stage());
+        alert.setTitle("tree-md");
+        alert.setHeaderText(header);
+        return alert.showAndWait() == accept;
+    }
+
+    void showError(Host& host, const std::string& header, const std::string& text)
+    {
+        Alert alert(Alert::AlertType::ERROR, text);
+        alert.initOwner(&host.stage());
+        alert.setTitle("tree-md");
+        alert.setHeaderText(header);
+        (void)alert.showAndWait();
+    }
+
+    void showHelp(Host& host)
+    {
+        static constexpr const char* keys[][2] = {
+            {"Ctrl+N", "New note behind the selected one"},
+            {"Ctrl+Shift+N", "New note below the selected one"},
+            {"Ctrl+P", "Open a note by its title"},
+            {"Ctrl+Shift+F", "Search all notes"},
+            {"Ctrl+F", "Find in the note"},
+            {"Ctrl+E", "Source, split, preview"},
+            {"Ctrl+S", "Save now (notes are saved by themselves too)"},
+            {"Ctrl+W", "Close the tab"},
+            {"Ctrl+Tab, Ctrl+Shift+Tab", "Next tab, previous tab"},
+            {"Ctrl+B, Ctrl+I, Ctrl+`", "Bold, italic, code"},
+            {"Ctrl+K, Ctrl+L", "Link to an address, link to a note"},
+            {"Ctrl+D", "Favourite"},
+            {"F2, Delete", "In the tree: rename, move to the trash"},
+            {"Alt+Up, Alt+Down", "Move the note among its siblings"},
+            {"Alt+Left, Alt+Right", "In the tree: change the level of the note; elsewhere: back and forward"},
+            {"Ctrl+click, middle click", "Open in a new tab"},
+        };
+        Dialog<ButtonType> dialog;
+        dialog.initOwner(&host.stage());
+        dialog.setTitle("Keys");
+        dialog.setHeaderText("Keys of tree-md");
+        dialog.getDialogPane()->getButtonTypes().add(ButtonType::CLOSE);
+        auto grid = std::make_shared<GridPane>();
+        grid->setHgap(18);
+        grid->setVgap(5);
+        int row = 0;
+        for (const auto& [key, meaning] : keys)
+        {
+            grid->add(styledLabel(key, "hit-title"), 0, row);
+            grid->add(std::make_shared<Label>(meaning), 1, row++);
+        }
+        dialog.getDialogPane()->setContent(grid);
+        (void)dialog.showAndWait();
+    }
+}

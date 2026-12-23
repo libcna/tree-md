@@ -1,0 +1,728 @@
+#include "ui/MainWindow.hpp"
+
+#include <algorithm>
+
+#include <CNAUI/stage/DirectoryChooser.hpp>
+
+#include "ui/Dialogs.hpp"
+
+namespace treemd::ui
+{
+    namespace
+    {
+        std::shared_ptr<MenuItem> item(const std::string& text, const char* keys, std::function<void()> action)
+        {
+            auto result = std::make_shared<MenuItem>(text);
+            if (*keys != 0)
+                result->setAccelerator(KeyCombination::valueOf(keys));
+            result->setOnAction([action = std::move(action)] { action(); });
+            return result;
+        }
+
+        std::string shortened(const std::string& text, int characters)
+        {
+            std::size_t at = 0;
+            for (int count = 0; at < text.size(); at += static_cast<std::size_t>(utf8Length(text, at)))
+                if (count++ == characters)
+                    return text.substr(0, at) + "…";
+            return text;
+        }
+
+        int toInt(const std::string& text, int fallback)
+        {
+            try
+            {
+                return std::stoi(text);
+            }
+            catch (const std::exception&)
+            {
+                return fallback;
+            }
+        }
+
+        NotePage::Mode modeOf(int number) { return number == 0 ? NotePage::Mode::Edit : number == 2 ? NotePage::Mode::Preview : NotePage::Mode::Split; }
+    }
+
+    MainWindow::MainWindow(stage::Stage& stage, const application::HostServices& services, std::unique_ptr<Vault> vault, std::function<void(std::filesystem::path)> switchVault)
+        : stage_(stage), services_(services), vault_(std::move(vault)), switchVault_(std::move(switchVault))
+    {
+        build();
+    }
+
+    MainWindow::~MainWindow()
+    {
+        messageTimer_.stop();
+        tabSelection_.unsubscribe();
+        keys_.clear();
+    }
+
+    void MainWindow::build()
+    {
+        tree_ = std::make_shared<NoteTree>(*this);
+        search_ = std::make_shared<SearchPanel>(*this);
+        favorites_ = std::make_shared<FavoritesPanel>(*this);
+        tags_ = std::make_shared<TagsPanel>(*this);
+        searchTab_ = std::make_shared<Tab>("Search", search_);
+        side_ = std::make_shared<TabPane>(std::make_shared<Tab>("Notes", tree_), searchTab_, std::make_shared<Tab>("★", favorites_), std::make_shared<Tab>("Tags", tags_));
+        side_->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
+        side_->setMinWidth(180);
+
+        tabs_ = std::make_shared<TabPane>();
+        tabs_->setTabClosingPolicy(TabPane::TabClosingPolicy::ALL_TABS);
+        tabs_->setTabDragPolicy(TabPane::TabDragPolicy::REORDER);
+        tabSelection_ = tabs_->getSelectionModel()->selectedItemProperty().addListener([this](const auto&, const std::shared_ptr<Tab>&, const std::shared_ptr<Tab>&) { currentChanged(); });
+        auto placeholder = styledLabel("No note is open. Choose one at the left, or press Ctrl+P.", "dim");
+        placeholder->visibleProperty().bind(beans::binding::Bindings::createBooleanBinding([tabs = tabs_.get()] { return tabs->getTabs().isEmpty(); }, tabs_->getTabs()));
+        auto center = std::make_shared<StackPane>(tabs_, placeholder);
+
+        crumbs_ = std::make_shared<Breadcrumbs>(*this, [this] { go(-1); }, [this] { go(1); }, [this](Id treeId) {
+            tree_->showTree(treeId);
+            side_->getSelectionModel()->select(0);
+        });
+
+        split_ = std::make_shared<SplitPane>(side_, center);
+        SplitPane::setResizableWithParent(*side_, false);
+        split_->setDividerPositions(0.22);
+
+        message_ = styledLabel("", "dim");
+        state_ = styledLabel("", "dim");
+        counts_ = styledLabel("", "dim");
+        auto status = std::make_shared<HBox>(message_, spring(), state_, counts_);
+        status->getStyleClass().add("status-bar");
+        messageTimer_.setOnFinished([this] { message_->setText(""); });
+
+        root_ = std::make_shared<BorderPane>();
+        root_->setTop(std::make_shared<VBox>(buildMenu(), crumbs_));
+        root_->setCenter(split_);
+        root_->setBottom(status);
+        tree_->reload();
+        favorites_->refresh();
+        tags_->refresh();
+    }
+
+    std::shared_ptr<MenuBar> MainWindow::buildMenu()
+    {
+        const auto run = [this](Command which) { return [this, which] { command(which); }; };
+        const auto separator = [] { return std::make_shared<SeparatorMenuItem>(); };
+        const auto menu = [](const std::string& name, std::vector<std::shared_ptr<MenuItem>> items) {
+            auto result = std::make_shared<Menu>(name);
+            result->getItems().addAll(std::move(items));
+            return result;
+        };
+        auto file = menu("_File", {item("New note", "Shortcut+N", run(Command::NewSibling)), item("New note below", "Shortcut+Shift+N", run(Command::NewChild)), item("New tree…", "", run(Command::NewTree)),
+                                   separator(), item("Save", "Shortcut+S",
+                                                     [this] {
+                                                         saveAll();
+                                                         showStatus("Saved.");
+                                                     }),
+                                   item("Close tab", "Shortcut+W",
+                                        [this] {
+                                            if (const auto open = current())
+                                                closePage(open->tab);
+                                        }),
+                                   separator(), item("Open another vault…", "", [this] { chooseVault(); }), item("Show the folder of the vault", "", [this] { openExternally(vault_->directory().string()); }),
+                                   item("Trash…", "",
+                                        [this] {
+                                            if (dialogs::showTrash(*this))
+                                                notesChanged();
+                                        }),
+                                   separator(), item("Quit", "Shortcut+Q",
+                                                     [this] {
+                                                         saveAll();
+                                                         application::Platform::exit();
+                                                     })});
+        auto noteMenu = menu("_Note", {item("Open by title…", "Shortcut+P",
+                                            [this] {
+                                                if (const auto id = chooseNote("Open a note"))
+                                                    openNote(*id, false);
+                                            }),
+                                       separator(), item("Rename", "", run(Command::Rename)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "", run(Command::CopyLink)),
+                                       item("Attach files…", "",
+                                            [this] {
+                                                if (const auto open = current())
+                                                    open->page->chooseAttachments();
+                                            }),
+                                       separator(), item("Move up", "", run(Command::MoveUp)), item("Move down", "", run(Command::MoveDown)), item("Move one level up", "", run(Command::Outdent)),
+                                       item("Move below the note before", "", run(Command::Indent)), item("Move to…", "", run(Command::MoveTo)), separator(), item("Delete", "", run(Command::Trash))});
+        auto search = menu("_Search", {item("Find in the note", "Shortcut+F",
+                                            [this] {
+                                                if (const auto open = current())
+                                                    open->page->showFind();
+                                            }),
+                                       item("Search all notes", "Shortcut+Shift+F", [this] {
+                                           side_->getSelectionModel()->select(searchTab_);
+                                           later(*root_, [this] { search_->focusField(); });
+                                       })});
+        auto view = menu("_View", {item("Source, split, preview", "Shortcut+E", [this] { cycleMode(); }), item("Details of the note", "",
+                                                                                                              [this] {
+                                                                                                                  if (const auto open = current())
+                                                                                                                  {
+                                                                                                                      details_ = !open->page->isDetailsShown();
+                                                                                                                      open->page->setDetailsShown(details_);
+                                                                                                                  }
+                                                                                                              }),
+                                   item("Full screen", "F11", [this] { stage_.setFullScreen(!stage_.isFullScreen()); })});
+        auto help = menu("_Help", {item("Keys", "F1", [this] { dialogs::showHelp(*this); })});
+        return std::make_shared<MenuBar>(file, noteMenu, search, view, help);
+    }
+
+    void MainWindow::installKeys(scene::Scene& scene)
+    {
+        keys_.emplace_back(scene.addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
+            const KeyCode code = event.getCode();
+            if (event.isControlDown() && !event.isAltDown() && code == KeyCode::TAB)
+                selectTab(event.isShiftDown() ? -1 : 1);
+            else if (event.isAltDown() && !event.isControlDown() && !event.isShiftDown() && !event.isMetaDown())
+            {
+                if (code == KeyCode::UP)
+                    command(Command::MoveUp);
+                else if (code == KeyCode::DOWN)
+                    command(Command::MoveDown);
+                else if (code == KeyCode::LEFT || code == KeyCode::RIGHT)
+                {
+                    const bool left = code == KeyCode::LEFT;
+                    if (tree_->isFocusWithin())
+                        command(left ? Command::Outdent : Command::Indent);
+                    else
+                        go(left ? -1 : 1);
+                }
+                else
+                    return;
+            }
+            else
+                return;
+            event.consume();
+        }));
+    }
+
+    // --- pages ---------------------------------------------------------------------------------------------------
+
+    MainWindow::OpenPagePtr MainWindow::pageOf(const std::shared_ptr<Tab>& tab) const
+    {
+        const auto found = std::ranges::find_if(pages_, [&](const OpenPagePtr& open) { return open->tab == tab; });
+        return found != pages_.end() ? *found : nullptr;
+    }
+
+    MainWindow::OpenPagePtr MainWindow::current() const { return pageOf(tabs_->getSelectionModel()->getSelectedItem()); }
+
+    MainWindow::OpenPagePtr MainWindow::addPage(Id noteId)
+    {
+        const auto before = current();
+        auto open = std::make_shared<OpenPage>();
+        open->page = std::make_shared<NotePage>(*this, noteId);
+        if (before)
+        {
+            mode_ = before->page->mode();
+            details_ = before->page->isDetailsShown();
+        }
+        open->page->setMode(mode_);
+        open->page->setDetailsShown(details_);
+        open->tab = std::make_shared<Tab>("", open->page);
+        open->history = {noteId};
+        const std::weak_ptr<Tab> weak = open->tab;
+        open->tab->setOnCloseRequest([this, weak](event::Event& event) {
+            event.consume(); // closePage() takes the tab away itself, after saving
+            later(*root_, [this, weak] {
+                if (const auto tab = weak.lock())
+                    closePage(tab);
+            });
+        });
+        const auto closeOthers = [this, weak](bool own) {
+            std::vector<std::shared_ptr<Tab>> closing;
+            for (const auto& each : pages_)
+                if (own || each->tab != weak.lock())
+                    closing.push_back(each->tab);
+            for (const auto& tab : closing)
+                closePage(tab);
+        };
+        auto menu = std::make_shared<ContextMenu>();
+        menu->getItems().addAll(std::vector<std::shared_ptr<MenuItem>>{item("Close", "",
+                                                                            [this, weak] {
+                                                                                if (const auto tab = weak.lock())
+                                                                                    closePage(tab);
+                                                                            }),
+                                                                       item("Close the others", "", [closeOthers] { closeOthers(false); }), item("Close all", "", [closeOthers] { closeOthers(true); })});
+        open->tab->setContextMenu(menu);
+        pages_.push_back(open);
+        updateTab(*open);
+        const int index = before ? tabs_->getTabs().indexOf(before->tab) + 1 : tabs_->getTabs().size();
+        tabs_->getTabs().add(index, open->tab);
+        return open;
+    }
+
+    void MainWindow::updateTab(OpenPage& open)
+    {
+        open.tab->setText(shortened(open.page->title(), 24));
+        open.tab->setTooltip(std::make_shared<Tooltip>(vault_->store().pathText(open.page->noteId())));
+    }
+
+    void MainWindow::showIn(OpenPage& open, Id noteId, bool remember)
+    {
+        open.page->showNote(noteId);
+        if (remember && open.history[open.at] != noteId)
+        {
+            open.history.resize(open.at + 1);
+            open.history.push_back(noteId);
+            open.at = open.history.size() - 1;
+        }
+        updateTab(open);
+        currentChanged();
+    }
+
+    void MainWindow::openNote(Id noteId, bool newTab)
+    {
+        const auto note = vault_->store().info(noteId);
+        if (!note || note->deleted)
+        {
+            showStatus("This note does not exist any more.");
+            return;
+        }
+        // A note that is open already is shown where it is.
+        const auto found = std::ranges::find_if(pages_, [&](const OpenPagePtr& open) { return open->page->noteId() == noteId; });
+        const auto shown = current();
+        if (found != pages_.end())
+        {
+            if (*found != shown)
+                tabs_->getSelectionModel()->select((*found)->tab);
+            else
+                currentChanged();
+        }
+        else if (newTab || !shown)
+            tabs_->getSelectionModel()->select(addPage(noteId)->tab);
+        else
+            showIn(*shown, noteId, true);
+    }
+
+    void MainWindow::go(int by)
+    {
+        const auto open = current();
+        if (!open)
+            return;
+        for (auto at = static_cast<std::ptrdiff_t>(open->at) + by; at >= 0 && at < static_cast<std::ptrdiff_t>(open->history.size()); at += by)
+        {
+            const Id id = open->history[static_cast<std::size_t>(at)];
+            const auto note = vault_->store().info(id);
+            const bool elsewhere = std::ranges::any_of(pages_, [&](const OpenPagePtr& each) { return each != open && each->page->noteId() == id; });
+            if (!note || note->deleted || elsewhere)
+                continue; // it was deleted, or another tab shows it now
+            open->at = static_cast<std::size_t>(at);
+            showIn(*open, id, false);
+            return;
+        }
+    }
+
+    void MainWindow::closePage(const std::shared_ptr<Tab>& tab)
+    {
+        const auto open = pageOf(tab);
+        if (!open)
+            return;
+        open->page->finish();
+        std::erase(pages_, open);
+        tabs_->getTabs().remove(tab);
+        currentChanged();
+        // The page may be what called this; it goes when the call is over.
+        application::Platform::runLater([open] {});
+    }
+
+    void MainWindow::closeMissingPages()
+    {
+        std::vector<OpenPagePtr> gone;
+        for (const auto& open : pages_)
+            if (const auto note = vault_->store().info(open->page->noteId()); !note || note->deleted)
+                gone.push_back(open);
+        for (const auto& open : gone)
+        {
+            std::erase(pages_, open);
+            tabs_->getTabs().remove(open->tab);
+            application::Platform::runLater([open] {});
+        }
+    }
+
+    void MainWindow::currentChanged()
+    {
+        if (restoring_)
+            return;
+        const auto open = current();
+        const auto id = open ? std::optional(open->page->noteId()) : std::nullopt;
+        crumbs_->show(id);
+        crumbs_->setHistory(open && open->at > 0, open && open->at + 1 < open->history.size());
+        if (id)
+        {
+            tree_->select(id);
+            open->page->refresh();
+        }
+        stage_.setTitle(open ? open->page->title() + " – tree-md" : std::string("tree-md"));
+        updateStatus();
+        saveSession();
+    }
+
+    void MainWindow::selectTab(int by)
+    {
+        const int count = tabs_->getTabs().size();
+        if (count > 1)
+            tabs_->getSelectionModel()->select((tabs_->getSelectionModel()->getSelectedIndex() + by + count) % count);
+    }
+
+    void MainWindow::cycleMode()
+    {
+        if (const auto open = current())
+        {
+            const auto mode = open->page->mode();
+            open->page->setMode(mode == NotePage::Mode::Edit ? NotePage::Mode::Split : mode == NotePage::Mode::Split ? NotePage::Mode::Preview : NotePage::Mode::Edit);
+        }
+    }
+
+    // --- the session -----------------------------------------------------------------------------------------------
+
+    void MainWindow::saveSession()
+    {
+        if (restoring_)
+            return;
+        // In the order of the tabs, which the user can change: "<UUID>:<mode>", separated by commas.
+        std::vector<std::string> notes;
+        for (const auto& tab : tabs_->getTabs())
+            if (const auto open = pageOf(tab))
+                if (const auto note = vault_->store().info(open->page->noteId()))
+                    notes.push_back(note->uuid + ":" + std::to_string(static_cast<int>(open->page->mode())));
+        Store& store = vault_->store();
+        store.setSetting("session.tabs", join(notes, ","));
+        store.setSetting("session.active", std::to_string(tabs_->getSelectionModel()->getSelectedIndex()));
+        if (const auto tree = store.tree(tree_->treeId()))
+            store.setSetting("session.tree", tree->uuid);
+        if (const auto open = current())
+            details_ = open->page->isDetailsShown();
+        store.setSetting("session.details", details_ ? "1" : "0");
+        if (const auto positions = split_->getDividerPositions(); !positions.empty())
+            store.setSetting("session.split", std::to_string(positions.front()));
+    }
+
+    void MainWindow::restoreSession()
+    {
+        restoring_ = true;
+        Store& store = vault_->store();
+        details_ = store.setting("session.details", "1") != "0";
+        const std::string saved = store.setting("session.tabs", "?");
+        const int active = toInt(store.setting("session.active"), 0);
+        const std::string treeUuid = store.setting("session.tree");
+        try
+        {
+            split_->setDividerPositions(std::clamp(std::stod(store.setting("session.split", "0.22")), 0.05, 0.8));
+        }
+        catch (const std::exception&)
+        {
+            // Not a number: the position that build() has set stays.
+        }
+        std::shared_ptr<Tab> selected;
+        int number = 0;
+        for (const auto& entry : split(saved, ','))
+        {
+            const auto parts = split(entry, ':');
+            const auto note = store.infoByUuid(parts.front());
+            if (note && !note->deleted)
+            {
+                mode_ = modeOf(parts.size() > 1 ? toInt(parts[1], 1) : 1);
+                tabs_->getSelectionModel()->clearSelection(); // so that the new tab goes to the end with its own mode
+                const auto open = addPage(note->id);
+                if (number == active || !selected)
+                    selected = open->tab;
+            }
+            ++number;
+        }
+        if (saved == "?") // the first start with this vault: show its first note
+        {
+            mode_ = NotePage::Mode::Split;
+            if (const auto notes = store.children(tree_->treeId(), std::nullopt); !notes.empty())
+                selected = addPage(notes.front().id)->tab;
+        }
+        if (selected)
+            tabs_->getSelectionModel()->select(selected);
+        restoring_ = false;
+        currentChanged();
+        for (const auto& tree : store.trees())
+            if (tree.uuid == treeUuid)
+                tree_->showTree(tree.id);
+    }
+
+    void MainWindow::saveAll()
+    {
+        for (const auto& open : std::vector(pages_))
+            open->page->finish();
+        saveSession();
+    }
+
+    // --- Host --------------------------------------------------------------------------------------------------------
+
+    void MainWindow::notesChanged()
+    {
+        if (refreshing_)
+            return;
+        // In the next frame, and once for all changes until then: the caller may be a part that is made anew.
+        refreshing_ = true;
+        application::Platform::runLater([this, weak = std::weak_ptr(root_)] {
+            if (!weak.lock())
+                return;
+            refreshing_ = false;
+            closeMissingPages();
+            tree_->reload();
+            favorites_->refresh();
+            tags_->refresh();
+            search_->refresh();
+            for (const auto& open : pages_)
+                updateTab(*open);
+            const auto open = current();
+            const auto id = open ? std::optional(open->page->noteId()) : std::nullopt;
+            crumbs_->show(id);
+            if (open)
+            {
+                open->page->refresh();
+                // The tree that the user looks at stays, also when the note is in another one.
+                if (const auto note = vault_->store().info(*id); note && note->treeId == tree_->treeId())
+                    tree_->select(id);
+            }
+            stage_.setTitle(open ? open->page->title() + " – tree-md" : std::string("tree-md"));
+            updateStatus();
+            saveSession();
+        });
+    }
+
+    void MainWindow::contentSaved(Id)
+    {
+        if (side_->getSelectionModel()->getSelectedItem() == searchTab_)
+            search_->refresh();
+    }
+
+    void MainWindow::pageChanged()
+    {
+        if (!restoring_)
+            updateStatus();
+    }
+
+    void MainWindow::updateStatus()
+    {
+        const auto open = current();
+        state_->setText(!open ? "" : open->page->isModified() ? "Not saved yet" : "Saved");
+        counts_->setText(open ? open->page->countsText() : std::string());
+    }
+
+    void MainWindow::showStatus(const std::string& text)
+    {
+        message_->setText(text);
+        messageTimer_.playFromStart();
+    }
+
+    void MainWindow::searchFor(const std::string& query)
+    {
+        side_->getSelectionModel()->select(searchTab_);
+        search_->setQuery(query);
+    }
+
+    std::optional<Id> MainWindow::chooseNote(const std::string& prompt) { return dialogs::quickOpen(*this, prompt); }
+
+    void MainWindow::renameNote(Id noteId, const std::string& title)
+    {
+        // Links are rewritten in the stored texts, so these must be the newest ones.
+        for (const auto& open : pages_)
+            open->page->save();
+        const int changed = vault_->store().setTitle(noteId, title);
+        if (changed > 0)
+            showStatus("Links to this note were changed in " + std::to_string(changed) + (changed == 1 ? " note." : " notes."));
+        for (const auto& open : pages_)
+            open->page->refresh();
+        notesChanged();
+    }
+
+    void MainWindow::openExternally(const std::string& address)
+    {
+        std::error_code error;
+        const std::string lower = foldCase(address);
+        const bool web = startsWith(lower, "http://") || startsWith(lower, "https://") || startsWith(lower, "mailto:");
+        const std::filesystem::path path = startsWith(address, "file://") ? address.substr(7) : address;
+        if (web || (path.is_absolute() && std::filesystem::exists(path, error)))
+            services_.showDocument(web ? address : path.string());
+        else
+            showStatus("'" + address + "' cannot be opened.");
+    }
+
+    void MainWindow::followLink(Id from, const std::string& target, bool newTab)
+    {
+        // The preview that was clicked may be made anew by what follows.
+        later(*root_, [this, from, target, newTab] {
+            Store& store = vault_->store();
+            const auto found = store.resolveLink(target);
+            if (found.size() == 1)
+                return openNote(found.front().id, newTab);
+            if (found.size() > 1)
+            {
+                if (const auto id = dialogs::chooseAmong(*this, target, found))
+                    openNote(*id, newTab);
+                return;
+            }
+            if (isUuid(target))
+                return showStatus("The note of this link was deleted.");
+            const auto source = store.info(from);
+            if (!source || !dialogs::confirm(*this, "Create the note '" + target + "'?", "No note has this title yet. The new one is put next to '" + source->title + "'.", "Create"))
+                return;
+            const Id id = store.createNote(source->treeId, source->parentId, target).id;
+            openNote(id, newTab);
+            notesChanged();
+        });
+    }
+
+    // --- commands ---------------------------------------------------------------------------------------------------
+
+    void MainWindow::command(Command which, Id id)
+    {
+        // Later, because the menus and buttons that call this may be made anew by it.
+        later(*root_, [this, which, id] {
+            try
+            {
+                runCommand(which, id);
+            }
+            catch (const std::exception& error)
+            {
+                dialogs::showError(*this, "That did not work.", error.what());
+            }
+        });
+    }
+
+    void MainWindow::create(Id reference, bool child)
+    {
+        Store& store = vault_->store();
+        if (tree_->treeId() == 0)
+        {
+            runCommand(Command::NewTree, 0);
+            if (tree_->treeId() == 0)
+                return;
+        }
+        const auto note = reference != 0 ? store.info(reference) : std::nullopt;
+        Id created = 0;
+        if (!note || note->deleted || note->treeId != tree_->treeId())
+            created = store.createNote(tree_->treeId(), std::nullopt, "Untitled").id;
+        else if (child)
+        {
+            created = store.createNote(note->treeId, note->id, "Untitled").id;
+            store.setExpanded(note->id, true);
+        }
+        else
+        {
+            const auto siblings = store.children(note->treeId, note->parentId);
+            const auto at = std::ranges::find_if(siblings, [&](const NoteInfo& each) { return each.id == note->id; });
+            created = store.createNote(note->treeId, note->parentId, "Untitled", static_cast<int>(at - siblings.begin()) + 1).id;
+        }
+        side_->getSelectionModel()->select(0);
+        tree_->reload();
+        openNote(created, false);
+        notesChanged();
+        // After the refresh, which would take the focus away from the title.
+        later(*root_, [this] {
+            if (const auto open = current())
+            {
+                if (open->page->mode() == NotePage::Mode::Preview)
+                    open->page->setMode(NotePage::Mode::Split);
+                open->page->focusTitle();
+            }
+        });
+    }
+
+    void MainWindow::runCommand(Command which, Id id)
+    {
+        Store& store = vault_->store();
+        switch (which)
+        {
+        case Command::NewTree:
+            if (const auto name = dialogs::askText(*this, "New tree", "Name:"))
+            {
+                tree_->showTree(store.createTree(*name).id);
+                notesChanged();
+            }
+            return;
+        case Command::RenameTree:
+        {
+            const auto tree = store.tree(id != 0 ? id : tree_->treeId());
+            if (!tree)
+                return;
+            if (const auto name = dialogs::askText(*this, "Rename the tree", "Name:", tree->name))
+            {
+                store.renameTree(tree->id, *name);
+                notesChanged();
+            }
+            return;
+        }
+        case Command::DeleteTree:
+        {
+            const auto tree = store.tree(id != 0 ? id : tree_->treeId());
+            if (!tree)
+                return;
+            const auto count = store.treeNotes(tree->id).size();
+            if (!dialogs::confirm(*this, "Delete the tree '" + tree->name + "'?",
+                                  "Its " + std::to_string(count) + (count == 1 ? " note" : " notes") + " with all attachments, and its notes in the trash, are removed for good. This cannot be undone.", "Delete"))
+                return;
+            vault_->deleteTree(tree->id);
+            notesChanged();
+            return;
+        }
+        default: break;
+        }
+
+        const auto open = current();
+        if (id == 0)
+            id = open ? open->page->noteId() : tree_->selected().value_or(0);
+        if (which == Command::NewSibling || which == Command::NewChild)
+            return create(id, which == Command::NewChild);
+        const auto note = id != 0 ? store.info(id) : std::nullopt;
+        if (!note || note->deleted)
+            return;
+        switch (which)
+        {
+        case Command::OpenInNewTab: openNote(id, true); return;
+        case Command::Rename:
+            openNote(id, false);
+            if (const auto page = current())
+                page->page->focusTitle();
+            return;
+        case Command::Trash:
+            if (note->childCount > 0 && !dialogs::confirm(*this, "Move '" + note->title + "' to the trash?", "The notes below it go with it. They can be restored from the trash.", "Move to the trash"))
+                return;
+            for (const auto& each : pages_)
+                each->page->finish();
+            store.trashNote(id);
+            showStatus("'" + note->title + "' is in the trash (File, Trash…).");
+            break;
+        case Command::MoveUp: store.moveAmongSiblings(id, -1); break;
+        case Command::MoveDown: store.moveAmongSiblings(id, 1); break;
+        case Command::Indent: store.indentNote(id); break;
+        case Command::Outdent: store.outdentNote(id); break;
+        case Command::MoveTo:
+            if (const auto destination = dialogs::chooseDestination(*this, *note))
+            {
+                store.moveNote(id, destination->treeId, destination->parentId);
+                if (destination->parentId)
+                    store.setExpanded(*destination->parentId, true);
+                tree_->showTree(destination->treeId);
+            }
+            break;
+        case Command::ToggleFavorite: store.setFavorite(id, !note->favorite); break;
+        case Command::CopyLink:
+            scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(store.linkTo(id)));
+            showStatus("The link " + store.linkTo(id) + " is in the clipboard.");
+            return;
+        default: return;
+        }
+        notesChanged();
+    }
+
+    void MainWindow::chooseVault()
+    {
+        stage::DirectoryChooser chooser;
+        chooser.setTitle("Choose the folder of a vault");
+        chooser.setInitialDirectory(vault_->directory().parent_path());
+        const auto directory = chooser.showDialog(&stage_);
+        if (!directory)
+            return;
+        if (!Vault::exists(*directory) &&
+            !dialogs::confirm(*this, "Make a new vault here?", directory->string() + " is not a vault yet. A database and a folder for attachments are created in it.", "Make a vault"))
+            return;
+        saveAll();
+        switchVault_(*directory);
+    }
+}

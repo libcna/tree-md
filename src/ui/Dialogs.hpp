@@ -1,0 +1,29 @@
+#pragma once
+
+#include "ui/Ui.hpp"
+
+namespace treemd::ui::dialogs
+{
+    /// Lets the user find a note by its title; the list follows the typing.
+    [[nodiscard]] std::optional<Id> quickOpen(Host& host, const std::string& header);
+
+    /// Asks which of several notes of the same title is meant.
+    [[nodiscard]] std::optional<Id> chooseAmong(Host& host, const std::string& title, const std::vector<NoteInfo>& notes);
+
+    struct Destination
+    {
+        Id treeId = 0;
+        std::optional<Id> parentId; ///< none: among the roots of the tree
+    };
+    /// Asks for the new parent of a note, which may also be a tree itself.
+    [[nodiscard]] std::optional<Destination> chooseDestination(Host& host, const NoteInfo& moved);
+
+    /// Shows the trash. Notes can be taken back or removed for good. True if anything has changed.
+    bool showTrash(Host& host);
+
+    [[nodiscard]] std::optional<std::string> askText(Host& host, const std::string& header, const std::string& label, const std::string& initial = {});
+    /// @p action is the text of the button that agrees.
+    [[nodiscard]] bool confirm(Host& host, const std::string& header, const std::string& text, const std::string& action);
+    void showError(Host& host, const std::string& header, const std::string& text);
+    void showHelp(Host& host);
+}
