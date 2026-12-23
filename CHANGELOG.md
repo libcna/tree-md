@@ -1,0 +1,14 @@
+# Changes
+
+## 0.1.0 (2026-12-24)
+
+The first release. The database has format 4.
+
+- Notes in trees, with tabs, a path that can be clicked, favourites, tags, properties, attachments, protection and a trash.
+- Markdown as source, with a preview at its side, or as preview; contents, templates and a note for every day.
+- Links between notes with suggestions, and a search in all texts.
+- A history of every note.
+- Tasks with deadlines, and reminders of notes.
+- Export as web pages and as markdown files.
+- Corrections and own instructions with Claude, with a key of the Claude API.
+- Light and dark look, sizes of the letters and of the interface.

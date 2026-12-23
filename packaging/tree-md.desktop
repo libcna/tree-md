@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Tree MD
+Comment=Markdown notes in trees
+Exec=tree-md
+Icon=tree-md
+Terminal=false
+Categories=Office;TextEditor;

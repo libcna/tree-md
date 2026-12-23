@@ -317,7 +317,10 @@ namespace treemd::ui
                                             setSettings(settings);
                                         }),
                                    item("Full screen", "F11", [this] { stage_.setFullScreen(!stage_.isFullScreen()); })});
-        auto help = menu("_Help", {item("Keys", "F1", [this] { dialogs::showHelp(*this); })});
+        auto help = menu("_Help", {item("Keys", "F1", [this] { dialogs::showHelp(*this); }),
+                                   item("About Tree MD", "", [this] {
+                                       dialogs::inform(*this, std::string(APP_NAME) + " " + appVersion(), "Markdown notes in trees.\n\nThis vault: " + vault_->directory().string());
+                                   })});
         return std::make_shared<MenuBar>(file, noteMenu, formats, intelligence, tasks, search, view, help);
     }
 

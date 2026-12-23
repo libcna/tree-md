@@ -56,6 +56,10 @@ another one. When a newer version of Tree MD changes the format of the database,
 (`tree-md.sqlite3.v2.bak` for format 2); to go back, rename the copy to `tree-md.sqlite3`. To make a backup, close tree-md and copy the directory. The window and the last vault are remembered in
 `~/.config/tree-md/config`.
 
+Every release keeps the notes of the ones before: it opens a vault of any older format and upgrades it. The tests do this with a
+vault of each release (`tests/data`). An older program refuses a vault that a newer one has upgraded. So **try a version that is
+still being worked on with another directory** (`./build/tree-md /some/other/vault`), not with the vault you use.
+
 ## Search
 
 Words are found by their beginning and all of them must occur. `"several words"` in quotes must follow each other, and
@@ -97,6 +101,19 @@ and the mouse and answers the dialogs; see `tests/ui/WindowFixture.hpp`.
 
 `-DTREEMD_BUILD_APP=OFF` builds only the core library and its tests, without CNAUI. `tools/run_in_window.sh` plays input to the
 program in a private X server and takes pictures.
+
+## Releases
+
+`cpack` in the build directory writes `dist/tree-md-<version>-linux-x86_64.tar.gz`. The program in it does not need the build
+directory. It installs or updates Tree MD for one user like this, and does not touch notes or settings:
+
+```sh
+tar -xzf tree-md-0.1.0-linux-x86_64.tar.gz -C ~/.local --strip-components=1
+```
+
+For a new release: set the version in `CMakeLists.txt`, write `CHANGELOG.md`, and add a vault of it to the tests with
+`TREEMD_NEW_VAULT=tests/data/vault-<version>.sqlite3 ./build/treemd_tests --gtest_also_run_disabled_tests --gtest_filter='*WriteOne'`.
+A schema that was released is never changed; changes are a new one after it.
 
 ## The code
 

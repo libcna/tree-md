@@ -8,6 +8,8 @@
 
 namespace treemd
 {
+    const char* appVersion() { return TREEMD_VERSION; }
+
     namespace
     {
         /// Reads the code point at @p at and moves @p at behind it. A broken sequence gives its first byte.

@@ -1,0 +1,131 @@
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+
+#include "core/Tasks.hpp"
+#include "core/Util.hpp"
+
+// People keep their notes in vaults of released versions. tests/data has one of each, written by that release; this
+// version has to open all of them and find everything.
+
+using namespace treemd;
+
+namespace
+{
+    const std::string TEXT = "# Žluťoučký kůň\n\nSee [[std::vector]] 🐎\n\n- [x] done\n";
+
+    void write(const std::filesystem::path& file)
+    {
+        Store store(file);
+        store.setHistoryRules(0, 100);
+        const Id tree = store.createTree("C++").id, other = store.createTree("Práce").id;
+        const Id parent = store.createNote(tree, std::nullopt, "Containers").id;
+        const Id vector = store.createNote(tree, parent, "std::vector").id;
+        const Id horse = store.createNote(other, std::nullopt, "Kůň").id;
+        store.setContent(horse, "the first text");
+        store.setContent(horse, TEXT);
+        store.addTag(horse, "zvíře");
+        store.setProperty(horse, "colour", "yellow");
+        store.setProperty(horse, "legs", "4");
+        store.setFavorite(horse, true);
+        store.addAttachment(horse, "horse.png", 1234);
+        store.setContent(vector, "an array that grows");
+        store.setProtected(vector, true, false);
+        store.trashNote(store.createNote(tree, std::nullopt, "Thrown away").id);
+        store.setSetting("a setting", "its value");
+        Tasks tasks(store);
+        Task task;
+        task.noteId = horse;
+        task.title = "Feed it";
+        task.description = "hay";
+        task.group = "farm";
+        task.deadline = "2027-01-31";
+        task.repeatDays = 30;
+        task.asap = true;
+        tasks.save(task);
+        task = {};
+        task.treeId = tree;
+        task.title = "Finished";
+        tasks.complete(tasks.save(task), "2026-12-24");
+        tasks.remind(horse, 7, "look again", 1'000'000);
+        store.database().execute("PRAGMA journal_mode = DELETE"); // one file
+    }
+
+    std::vector<std::filesystem::path> releasedVaults()
+    {
+        std::vector<std::filesystem::path> files;
+        for (const auto& entry : std::filesystem::directory_iterator(TREEMD_TEST_DATA))
+            if (entry.path().extension() == ".sqlite3")
+                files.push_back(entry.path());
+        return files;
+    }
+
+    Id only(const std::vector<NoteInfo>& notes)
+    {
+        EXPECT_EQ(notes.size(), 1u);
+        return notes.empty() ? 0 : notes.front().id;
+    }
+}
+
+TEST(ReleasedVaults, DISABLED_WriteOne)
+{
+    const char* file = std::getenv("TREEMD_NEW_VAULT");
+    ASSERT_NE(file, nullptr);
+    ASSERT_FALSE(std::filesystem::exists(file)) << "what is released stays as it is";
+    write(file);
+}
+
+TEST(ReleasedVaults, KeepAllTheirContent)
+{
+    const auto files = releasedVaults();
+    ASSERT_FALSE(files.empty());
+    for (const auto& released : files)
+    {
+        SCOPED_TRACE(released.filename().string());
+        const auto directory = std::filesystem::temp_directory_path() / ("treemd-released-" + newUuid());
+        std::filesystem::create_directories(directory);
+        const auto file = directory / "tree-md.sqlite3";
+        std::filesystem::copy_file(released, file);
+        {
+            Store store(file);
+            Tasks tasks(store);
+            const auto trees = store.trees();
+            ASSERT_EQ(trees.size(), 2u);
+            EXPECT_EQ(trees[0].name, "C++");
+            EXPECT_EQ(trees[1].name, "Práce");
+            const Id horse = only(store.resolveLink("Kůň")), vector = only(store.resolveLink("std::vector"));
+            EXPECT_EQ(store.pathText(vector).find("Containers") != std::string::npos, true);
+            EXPECT_EQ(store.note(horse)->content, TEXT);
+            EXPECT_TRUE(store.info(horse)->favorite);
+            EXPECT_TRUE(store.info(vector)->isProtected);
+            EXPECT_EQ(store.tags(horse), (std::vector<std::string>{"zvíře"}));
+            EXPECT_EQ(store.properties(horse), (std::vector<Property>{{"colour", "yellow"}, {"legs", "4"}}));
+            ASSERT_EQ(store.attachments(horse).size(), 1u);
+            EXPECT_EQ(store.attachments(horse)[0].fileName, "horse.png");
+            EXPECT_EQ(only(store.backlinks(vector)), horse);
+            ASSERT_EQ(store.search("zlutoucky").size(), 1u);
+            EXPECT_EQ(store.trash().size(), 1u);
+            EXPECT_EQ(store.setting("a setting"), "its value");
+            const auto versions = store.versions(horse);
+            EXPECT_TRUE(std::ranges::any_of(versions, [&](const Version& each) { return store.version(each.id)->content == "the first text"; }));
+
+            ASSERT_EQ(tasks.ofNote(horse, true).size(), 1u);
+            const Task task = tasks.ofNote(horse, true)[0];
+            EXPECT_EQ(task.title + "|" + task.description + "|" + task.group + "|" + task.deadline, "Feed it|hay|farm|2027-01-31");
+            EXPECT_EQ(task.repeatDays, 30);
+            EXPECT_TRUE(task.asap);
+            EXPECT_EQ(tasks.all(true).size(), 2u);
+            EXPECT_EQ(tasks.all(false).size(), 1u);
+            ASSERT_EQ(tasks.remindersOf(horse).size(), 1u);
+            EXPECT_EQ(tasks.remindersOf(horse)[0].text, "look again");
+
+            auto whole = store.database().query("PRAGMA integrity_check");
+            ASSERT_TRUE(whole.step());
+            EXPECT_EQ(whole.text(0), "ok");
+            EXPECT_FALSE(store.database().query("PRAGMA foreign_key_check").step());
+        }
+        std::filesystem::remove_all(directory);
+    }
+}

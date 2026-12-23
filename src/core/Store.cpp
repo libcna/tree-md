@@ -10,6 +10,8 @@ namespace treemd
 {
     namespace
     {
+        // Format 4 is that of release 0.1.0. What is released is never changed any more: people have vaults of it. A change of
+        // the tables is a new SCHEMA_5 and so on, which keeps all content, and tests/data gets a vault of each release.
         constexpr int SCHEMA_VERSION = 4;
         constexpr std::int64_t APPLICATION_ID = 1416777060; // "TrMd"
 
@@ -389,7 +391,9 @@ CREATE INDEX reminder_due ON reminder(due_at);
             for (const std::string& sql : {"SELECT " + COLUMNS + ", n.content, n.title_key FROM note n", std::string("SELECT id, uuid, name, position FROM tree"), std::string("SELECT id, name, key FROM tag"),
                                            std::string("SELECT note_id, tag_id FROM note_tag"), std::string("SELECT note_id, key, value, position FROM note_property"),
                                            std::string("SELECT id, uuid, note_id, file_name, size, created_at FROM attachment"), std::string("SELECT source_id, target, target_key, by_uuid FROM link"),
-                                           std::string("SELECT key, value FROM setting"), std::string("SELECT id, note_id, title, content, written_at, kept_at FROM note_version"), std::string("SELECT rowid, title, content FROM note_fts")})
+                                           std::string("SELECT key, value FROM setting"), std::string("SELECT id, note_id, title, content, written_at, kept_at FROM note_version"), std::string("SELECT rowid, title, content FROM note_fts"),
+                                           std::string("SELECT id, uuid, tree_id, note_id, title, description, group_name, deadline, repeat_days, asap, done_at, last_done_at, created_at FROM task"),
+                                           std::string("SELECT id, uuid, note_id, text, days, due_at, created_at FROM reminder")})
                 (void)database_.prepare(sql);
         }
         catch (const SqlError& error)

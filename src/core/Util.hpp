@@ -7,6 +7,9 @@
 
 namespace treemd
 {
+    /// Of the program, as "0.1.0".
+    [[nodiscard]] const char* appVersion();
+
     /// A random (version 4) UUID in lower case: 8-4-4-4-12 hexadecimal digits.
     [[nodiscard]] std::string newUuid();
     /// Whether @p text has the form of a UUID, in either case.

@@ -332,6 +332,15 @@ namespace treemd::ui::dialogs
         return answer == one ? std::optional(false) : std::nullopt;
     }
 
+    void inform(Host& host, const std::string& header, const std::string& text)
+    {
+        Alert alert(Alert::AlertType::INFORMATION, text);
+        alert.initOwner(owner(host));
+        alert.setTitle(APP_NAME);
+        alert.setHeaderText(header);
+        (void)wait(alert);
+    }
+
     void showError(Host& host, const std::string& header, const std::string& text)
     {
         Alert alert(Alert::AlertType::ERROR, text);

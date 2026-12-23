@@ -45,6 +45,7 @@ add_library(treemd_core STATIC
     src/core/WebExport.cpp
     src/core/WikiLink.cpp)
 target_include_directories(treemd_core PUBLIC src)
+set_source_files_properties(src/core/Util.cpp PROPERTIES COMPILE_DEFINITIONS "TREEMD_VERSION=\"${PROJECT_VERSION}\"")
 target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c nlohmann_json::nlohmann_json CURL::libcurl treemd_flags)
 
 # --- the application --------------------------------------------------------------------------
@@ -92,6 +93,40 @@ if(TREEMD_BUILD_APP)
     endif()
     add_custom_command(TARGET tree-md POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji/NotoEmoji-Regular.ttf" "$<TARGET_FILE_DIR:tree-md>/fonts/NotoEmoji-Regular.ttf")
+
+    # --- the package: `cpack` in the build directory writes dist/tree-md-<version>-<system>.tar.gz ---------------------
+    # It has the libraries of CNA and SDL with it and does not need the build directory. They are in a directory of their
+    # own, because the package may be unpacked over one with other programs, such as ~/.local.
+    if(UNIX AND NOT APPLE AND TARGET cna_shared)
+        set_target_properties(tree-md PROPERTIES INSTALL_RPATH "$ORIGIN/../lib/tree-md")
+        set_target_properties(cna_shared PROPERTIES INSTALL_RPATH "$ORIGIN")
+        install(TARGETS tree-md RUNTIME DESTINATION bin COMPONENT tree-md)
+        install(TARGETS cna_shared LIBRARY DESTINATION lib/tree-md COMPONENT tree-md NAMELINK_COMPONENT tree-md-development)
+        # The libraries that CNA has built for itself; those of the system may be others, or missing.
+        foreach(library libSDL3.so.0 libSDL3_mixer.so.0)
+            set(built "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/lib/${library}")
+            install(CODE "
+                file(REAL_PATH \"${built}\" file)
+                if(NOT EXISTS \"\${file}\")
+                    message(FATAL_ERROR \"tree-md: ${built} is missing, so the package would not run\")
+                endif()
+                file(INSTALL \"\${file}\" DESTINATION \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/lib/tree-md\" RENAME ${library})" COMPONENT tree-md)
+        endforeach()
+        install(FILES third_party/noto-emoji/NotoEmoji-Regular.ttf DESTINATION share/tree-md/fonts COMPONENT tree-md)
+        install(FILES packaging/tree-md.desktop DESTINATION share/applications COMPONENT tree-md)
+        install(FILES packaging/tree-md.svg DESTINATION share/icons/hicolor/scalable/apps COMPONENT tree-md)
+        install(FILES README.md CHANGELOG.md DESTINATION share/doc/tree-md COMPONENT tree-md)
+        install(FILES third_party/md4c/LICENSE.md DESTINATION share/doc/tree-md/licenses RENAME md4c.md COMPONENT tree-md)
+        install(FILES third_party/noto-emoji/OFL.txt DESTINATION share/doc/tree-md/licenses RENAME noto-emoji.txt COMPONENT tree-md)
+        install(DIRECTORY "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/share/licenses/" DESTINATION share/doc/tree-md/licenses COMPONENT tree-md)
+        set(CPACK_GENERATOR TGZ)
+        set(CPACK_PACKAGE_NAME tree-md)
+        set(CPACK_PACKAGE_FILE_NAME "tree-md-${PROJECT_VERSION}-linux-${CMAKE_SYSTEM_PROCESSOR}")
+        set(CPACK_PACKAGE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/dist")
+        set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};tree-md;tree-md;/") # nothing of the headers of CNAUI
+        set(CPACK_STRIP_FILES ON)
+        include(CPack)
+    endif()
 endif()
 
 # --- tests ------------------------------------------------------------------------------------
@@ -116,6 +151,7 @@ if(TREEMD_BUILD_TESTS)
         tests/MarkdownEditTests.cpp
         tests/MarkdownExportTests.cpp
         tests/MarkdownTests.cpp
+        tests/ReleasedVaultTests.cpp
         tests/SettingsTests.cpp
         tests/StoreTests.cpp
         tests/TaskTests.cpp
@@ -124,6 +160,7 @@ if(TREEMD_BUILD_TESTS)
         tests/WebExportTests.cpp
         tests/WikiLinkTests.cpp)
     target_link_libraries(treemd_tests PRIVATE treemd_core GTest::gtest_main treemd_flags)
+    target_compile_definitions(treemd_tests PRIVATE TREEMD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     add_test(NAME treemd_tests COMMAND treemd_tests)
 
     if(TREEMD_BUILD_APP)
