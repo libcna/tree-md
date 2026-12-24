@@ -1,3 +1,4 @@
+#include <clocale>
 #include <iostream>
 #include <iterator>
 #include <string_view>
@@ -9,6 +10,12 @@
 
 int main(int argc, char** argv)
 {
+#ifndef _WIN32
+    // X11 gets the title of the window through the locale of the program. In the "C" locale, where every program begins,
+    // a title with other letters than those of ASCII is refused.
+    if (std::setlocale(LC_CTYPE, "") == nullptr || std::string_view(std::setlocale(LC_CTYPE, nullptr)) == "C")
+        std::setlocale(LC_CTYPE, "C.UTF-8");
+#endif
     if (argc > 1 && std::string_view(argv[1]).starts_with('-'))
     {
         const std::string_view option = argv[1];

@@ -62,6 +62,8 @@ namespace treemd
         const auto model = store.note(templateId);
         if (!model || model->deleted)
             throw ModelError("The template does not exist.");
+        if (model->isEncrypted)
+            throw ModelError("The template is encrypted. A note made of it would have its text readable.");
         CreatedNote created;
         created.id = store.createNote(treeId, parentId, title, position).id;
         auto filled = fill(model->content, store.info(created.id)->title, moment);

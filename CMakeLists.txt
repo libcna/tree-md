@@ -28,6 +28,9 @@ find_package(nlohmann_json 3.11 REQUIRED)
 add_library(treemd_md4c STATIC third_party/md4c/md4c.c)
 target_include_directories(treemd_md4c SYSTEM PUBLIC third_party/md4c)
 
+add_library(treemd_monocypher STATIC third_party/monocypher/monocypher.c)
+target_include_directories(treemd_monocypher SYSTEM PUBLIC third_party/monocypher)
+
 file(GLOB hunspell_sources third_party/hunspell/*.cxx)
 add_library(treemd_hunspell STATIC ${hunspell_sources})
 target_include_directories(treemd_hunspell SYSTEM PUBLIC third_party/hunspell)
@@ -51,6 +54,7 @@ add_library(treemd_core STATIC
     src/core/MarkdownExport.cpp
     src/core/Platform.cpp
     src/core/Query.cpp
+    src/core/Secrets.cpp
     src/core/Settings.cpp
     src/core/Spelling.cpp
     src/core/Store.cpp
@@ -64,7 +68,10 @@ add_library(treemd_core STATIC
     src/core/WikiLink.cpp)
 target_include_directories(treemd_core PUBLIC src)
 set_source_files_properties(src/core/Util.cpp PROPERTIES COMPILE_DEFINITIONS "TREEMD_VERSION=\"${PROJECT_VERSION}\"")
-target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c treemd_hunspell nlohmann_json::nlohmann_json CURL::libcurl treemd_flags)
+if(WIN32)
+    target_link_libraries(treemd_core PUBLIC bcrypt)
+endif()
+target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c treemd_hunspell treemd_monocypher nlohmann_json::nlohmann_json CURL::libcurl treemd_flags)
 
 # --- the application --------------------------------------------------------------------------
 if(TREEMD_BUILD_APP)
@@ -99,6 +106,7 @@ if(TREEMD_BUILD_APP)
         src/ui/PreviewSelection.cpp
         src/ui/NotePage.cpp
         src/ui/NoteTree.cpp
+        src/ui/SecretDialogs.cpp
         src/ui/SettingsDialog.cpp
         src/ui/SidePanels.cpp
         src/ui/TaskDialogs.cpp
@@ -159,6 +167,7 @@ if(TREEMD_BUILD_APP)
         install(FILES third_party/md4c/LICENSE.md DESTINATION share/doc/tree-md/licenses RENAME md4c.md COMPONENT tree-md)
         install(FILES third_party/hunspell/license.hunspell DESTINATION share/doc/tree-md/licenses RENAME hunspell.txt COMPONENT tree-md)
         install(FILES third_party/hunspell/COPYING.MPL DESTINATION share/doc/tree-md/licenses RENAME hunspell-MPL.txt COMPONENT tree-md)
+        install(FILES third_party/monocypher/LICENCE.md DESTINATION share/doc/tree-md/licenses RENAME monocypher.md COMPONENT tree-md)
         install(FILES third_party/noto-emoji/OFL.txt DESTINATION share/doc/tree-md/licenses RENAME noto-emoji.txt COMPONENT tree-md)
         install(DIRECTORY "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/share/licenses/" DESTINATION share/doc/tree-md/licenses COMPONENT tree-md)
         set(CPACK_GENERATOR TGZ)
@@ -183,6 +192,7 @@ if(TREEMD_BUILD_APP)
         install(DIRECTORY third_party/dictionaries DESTINATION . COMPONENT tree-md)
         install(FILES third_party/hunspell/license.hunspell DESTINATION licenses RENAME hunspell.txt COMPONENT tree-md)
         install(FILES third_party/hunspell/COPYING.MPL DESTINATION licenses RENAME hunspell-MPL.txt COMPONENT tree-md)
+        install(FILES third_party/monocypher/LICENCE.md DESTINATION licenses RENAME monocypher.md COMPONENT tree-md)
         install(FILES third_party/noto-emoji/OFL.txt DESTINATION licenses RENAME noto-emoji.txt COMPONENT tree-md)
         install(DIRECTORY "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/share/licenses/" DESTINATION licenses COMPONENT tree-md)
         set(CPACK_GENERATOR ZIP)
@@ -222,6 +232,7 @@ if(TREEMD_BUILD_TESTS)
         tests/MarkdownTests.cpp
         tests/QueryTests.cpp
         tests/ReleasedVaultTests.cpp
+        tests/SecretTests.cpp
         tests/SettingsTests.cpp
         tests/SpellingTests.cpp
         tests/StoreTests.cpp

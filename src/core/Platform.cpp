@@ -11,6 +11,7 @@
 
 #if defined(_WIN32)
 #include <windows.h>
+#include <bcrypt.h>
 #include <shellapi.h>
 #else
 #include <cerrno>
@@ -131,6 +132,12 @@ namespace treemd::platform
         if (handle_ != nullptr)
             CloseHandle(handle_);
     }
+    void randomBytes(std::uint8_t* to, std::size_t count)
+    {
+        if (BCryptGenRandom(nullptr, to, static_cast<ULONG>(count), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
+            throw std::runtime_error("The system gives no random numbers.");
+    }
+
     bool startDetached(const std::vector<std::string>& arguments)
     {
         if (arguments.empty())
@@ -247,6 +254,13 @@ namespace treemd::platform
         if (descriptor_ >= 0)
             ::close(descriptor_);
     }
+    void randomBytes(std::uint8_t* to, std::size_t count)
+    {
+        for (std::size_t done = 0; done < count; done += std::min<std::size_t>(256, count - done))
+            if (getentropy(to + done, std::min<std::size_t>(256, count - done)) != 0)
+                throw std::runtime_error("The system gives no random numbers.");
+    }
+
     bool startDetached(const std::vector<std::string>& arguments)
     {
         if (arguments.empty())

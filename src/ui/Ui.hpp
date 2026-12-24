@@ -194,6 +194,9 @@ namespace treemd::ui
             ExportWeb,       ///< writes the note and all below it as web pages
             History,         ///< shows the earlier states of a note
             ToggleProtected, ///< asks whether the notes below are meant too, if there are any
+            ToggleEncrypted, ///< the same for the encryption of the text
+            Unlock,          ///< asks for the password and shows the encrypted notes that are open
+            Lock,            ///< hides them again
             NewTask,     ///< for a note, or for the tree that is shown with 0
             NewNoteTask, ///< for the note that is shown
             EditTask,    ///< @p id is a task here and in the next one

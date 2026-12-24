@@ -103,6 +103,19 @@ namespace treemd::ui::dialogs
         history->add(std::make_shared<Label>("Earlier states of a note that are kept"), 0, 1);
         history->add(count, 1, 1);
 
+        // --- encrypted notes
+        auto encryption = form();
+        auto lockMinutes = std::make_shared<Spinner<int>>(0, 1440, before.lockMinutes);
+        lockMinutes->setPrefWidth(px(90));
+        lockMinutes->setEditable(true);
+        encryption->add(std::make_shared<Label>("Lock after … minutes without typing or clicking (0: never)"), 0, 0);
+        encryption->add(lockMinutes, 1, 0);
+        auto encryptionNote = styledLabel("Note, Encrypted (Ctrl+Shift+X) encrypts the text of a note and its earlier states with the password of the vault. The title, tags, properties, tasks and attached files stay readable. "
+                                          "The password is stored nowhere, so nobody can help who has forgotten it.", "dim small");
+        encryptionNote->setWrapText(true);
+        encryptionNote->setPrefWidth(px(520));
+        encryption->add(encryptionNote, 0, 1, 2, 1);
+
         // --- spelling
         auto languages = std::make_shared<VBox>(6.0);
         languages->setPadding(Insets(14));
@@ -193,7 +206,7 @@ namespace treemd::ui::dialogs
         claude->add(note, 0, 5, 2, 1);
 
         auto claudeTab = std::make_shared<Tab>("Claude", claude);
-        auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Appearance", look), std::make_shared<Tab>("Spelling", languages), std::make_shared<Tab>("History", history), std::make_shared<Tab>("Backups", backups), claudeTab);
+        auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Appearance", look), std::make_shared<Tab>("Spelling", languages), std::make_shared<Tab>("History", history), std::make_shared<Tab>("Backups", backups), std::make_shared<Tab>("Encryption", encryption), claudeTab);
         if (page == "Claude")
             pages->getSelectionModel()->select(claudeTab);
         pages->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
@@ -216,6 +229,7 @@ namespace treemd::ui::dialogs
         after.previewFontSize = previewSize->getValue();
         after.historyMinutes = minutes->getValue();
         after.historyCount = count->getValue();
+        after.lockMinutes = lockMinutes->getValue();
         after.spelling.clear();
         for (const auto& [language, box] : languageBoxes)
             if (box->isSelected())

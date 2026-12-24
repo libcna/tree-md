@@ -96,6 +96,13 @@ namespace treemd::ui
         lock_->setGraphic(lockIcon());
         lock_->setOnAction([this] { host_.command(Host::Command::ToggleProtected, note_.id); });
 
+        encrypted_ = toolButton("Encrypted", "The text is encrypted. A click locks it now.", [this] { host_.command(Host::Command::Lock, note_.id); });
+        auto unlock = std::make_shared<Button>("Unlock…");
+        unlock->setOnAction([this] { host_.command(Host::Command::Unlock, note_.id); });
+        auto locked = std::make_shared<VBox>(10.0, lockIcon(), std::make_shared<Label>("The text of this note is encrypted."), unlock);
+        locked->setAlignment(Pos::CENTER);
+        lockedPane_ = locked;
+
         editMode_ = toggle("Source", "Show the markdown source (Ctrl+E switches)");
         splitMode_ = toggle("Split", "Show the source and the preview (Ctrl+E switches)");
         previewMode_ = toggle("Preview", "Show the preview (Ctrl+E switches)");
@@ -105,10 +112,11 @@ namespace treemd::ui
         detailsToggle_ = toggle("Details", "Tags, properties, attachments and links to this note");
         detailsToggle_->setOnAction([this] { setDetailsShown(detailsToggle_->isSelected()); });
 
-        auto header = std::make_shared<HBox>(2.0, title_, star_, lock_, std::make_shared<Separator>(geometry::Orientation::VERTICAL), editMode_, splitMode_, previewMode_,
+        auto header = std::make_shared<HBox>(2.0, title_, star_, encrypted_, lock_, std::make_shared<Separator>(geometry::Orientation::VERTICAL), editMode_, splitMode_, previewMode_,
                                              std::make_shared<Separator>(geometry::Orientation::VERTICAL), detailsToggle_);
         header->getStyleClass().add("note-header");
         header->setAlignment(Pos::CENTER_LEFT);
+        encrypted_->setMinWidth(Region::USE_PREF_SIZE);
         for (const auto& button : {star_, lock_, editMode_, splitMode_, previewMode_, detailsToggle_})
             button->setMinWidth(Region::USE_PREF_SIZE); // the title gives way
 
@@ -400,6 +408,8 @@ namespace treemd::ui
         preview_->reset();
         previewLeads_ = false;
         showState();
+        if (lockedShown_ != note_.isLocked)
+            layoutContent();
         fields_.clear(); // those of the note before were taken over by finish()
         rebuildDetails();
         updateContents();
@@ -414,9 +424,11 @@ namespace treemd::ui
         star_->setText(note_.favorite ? "★" : "☆");
         lock_->setSelected(note_.isProtected);
         title_->setEditable(!note_.isProtected);
-        editor_->setEditable(!note_.isProtected);
-        spellMarks_->setOn(!note_.isProtected);
-        markdownBar_->setDisable(note_.isProtected);
+        editor_->setEditable(!isFixed());
+        spellMarks_->setOn(!isFixed());
+        markdownBar_->setDisable(isFixed());
+        encrypted_->setVisible(note_.isEncrypted && !note_.isLocked);
+        encrypted_->setManaged(note_.isEncrypted && !note_.isLocked);
         editor_->getStyleClass().remove("protected-text");
         if (note_.isProtected)
             editor_->getStyleClass().add("protected-text");
@@ -426,7 +438,9 @@ namespace treemd::ui
     {
         if (note_.isProtected)
             host_.showStatus("The note is protected. The button Protected or Ctrl+Shift+P takes the protection away.");
-        return note_.isProtected;
+        else if (note_.isLocked)
+            host_.showStatus("The note is encrypted. Unlock it first.");
+        return isFixed();
     }
 
     bool NotePage::showNote(Id noteId)
@@ -551,6 +565,12 @@ namespace treemd::ui
             content_ = std::make_shared<SplitPane>(source_, previewScroll_);
             content_->setDividerPositions(contentDivider_);
             center = content_;
+        }
+        lockedShown_ = note_.isLocked;
+        if (lockedShown_)
+        {
+            content_ = nullptr;
+            center = lockedPane_;
         }
         if (detailsShown_)
         {
@@ -729,7 +749,7 @@ namespace treemd::ui
     bool NotePage::editorKey(KeyEvent& event)
     {
         const KeyCode code = event.getCode();
-        if (note_.isProtected)
+        if (isFixed())
             return false;
         if (completion_->isShown() && !event.isShortcutDown() && !event.isAltDown())
         {
@@ -825,7 +845,7 @@ namespace treemd::ui
     void NotePage::updateCompletion()
     {
         const auto caret = static_cast<std::size_t>(editor_->getCaretPosition());
-        const auto typed = editor_->isFocused() && !note_.isProtected && editor_->getSelection().getLength() == 0 ? linkBeingTyped(editor_->getText(), caret) : std::nullopt;
+        const auto typed = editor_->isFocused() && !isFixed() && editor_->getSelection().getLength() == 0 ? linkBeingTyped(editor_->getText(), caret) : std::nullopt;
         if (!typed || completionRefused_ != typed->begin)
             completionRefused_.reset();
         const auto skin = std::dynamic_pointer_cast<scene::control::skin::TextAreaSkin>(editor_->getSkin());
@@ -952,6 +972,8 @@ namespace treemd::ui
             host_.showStatus("The selected text is too long. Select a part of it.");
             return;
         }
+        if (note_.isEncrypted && !dialogs::confirm(host_, "Send a part of an encrypted note to Claude?", "The selected text leaves this computer. Only the selection is sent.", "Send"))
+            return;
         if (host_.settings().effectiveAiKey().empty())
         {
             if (!dialogs::confirm(host_, "Claude needs an API key.", "The key of the Claude API is put into the settings. It is made at platform.claude.com, and its use is billed there.", "Settings…"))

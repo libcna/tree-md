@@ -72,6 +72,11 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<int> askDays(Host& host, const std::string& question, int initial);
     /// @p page is the name of the page that is shown first.
     void showSettings(Host& host, const std::string& page = {});
+    /// Asks for the password of the encrypted notes, or lets the user choose one if there is none. True if they are
+    /// unlocked then.
+    bool unlockNotes(Host& host);
+    void changePassword(Host& host);
+
     struct CalendarChoice
     {
         std::optional<Id> note; ///< to be opened, or

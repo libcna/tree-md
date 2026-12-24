@@ -74,7 +74,7 @@ namespace treemd::ui
             void updateItem(const NoteTree::NotePtr& note, bool empty) override
             {
                 TreeCell::updateItem(note, empty);
-                setText(empty || !note ? std::string() : (note->favorite ? "★ " : "") + note->title);
+                setText(empty || !note ? std::string() : std::string(note->favorite ? "★ " : "") + (note->isEncrypted ? "🔑 " : "") + note->title);
                 setGraphic(!empty && note && note->isProtected ? NodePtr(lock_) : nullptr);
             }
 
@@ -281,7 +281,7 @@ namespace treemd::ui
                 const auto& item = items_.at(note.id);
                 if (item->isExpanded() != note.expanded && note.childCount > 0)
                     item->setExpanded(note.expanded);
-                if (item->getValue()->title != note.title || item->getValue()->favorite != note.favorite || item->getValue()->isProtected != note.isProtected)
+                if (item->getValue()->title != note.title || item->getValue()->favorite != note.favorite || item->getValue()->isProtected != note.isProtected || item->getValue()->isEncrypted != note.isEncrypted)
                     item->setValue(std::make_shared<NoteInfo>(std::move(note)));
             }
             syncing_ = false;

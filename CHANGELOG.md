@@ -4,6 +4,7 @@
 
 The database gets format 5; a copy of it as it was is made first.
 
+- Notes can be encrypted with a password (`Ctrl+Shift+X`): their text and their earlier states, not their titles, tags and attachments.
 - The search takes conditions: properties (`status:done`), times (`changed:7d`), trees and more, and `-` turns one round. A search can be kept under a name.
 - Code blocks in the preview have syntax colours, for about thirty languages.
 - `Tab` goes from cell to cell in a table and writes its columns below each other; *Format, Table* adds, moves and removes rows and columns. Columns are aligned in the preview as the table says.
@@ -14,6 +15,7 @@ The database gets format 5; a copy of it as it was is made first.
 - When a reminder comes or a task gets overdue while the window is not in front, the system shows a message.
 - The database is copied by itself once a day, and the last ten copies are kept; see *Settings, Backups*.
 - *Search, Replace in many notes* shows what would change before it changes the notes that you choose.
+- The title of the window is right on Linux when it has letters with accents.
 - *Search, Check links and attachments* lists links to nowhere, notes without links and attachments that no text shows.
 
 ## 0.1.1 (2026-12-24)

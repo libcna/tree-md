@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/Database.hpp"
+#include "core/Secrets.hpp"
 
 namespace treemd
 {
@@ -44,8 +45,12 @@ namespace treemd
 
     struct Note : NoteInfo
     {
-        std::string content; ///< markdown
+        std::string content;   ///< markdown
+        bool isLocked = false; ///< the text is encrypted and the key is not there; content is empty then
     };
+
+    /// Stands in exports for the text of an encrypted note, also while it could be read.
+    inline constexpr const char* NOT_EXPORTED = "*This note is encrypted. Its text was not exported.*\n";
 
     /// An earlier state of a note.
     struct Version
@@ -198,6 +203,7 @@ namespace treemd
         /// When a title or a text is changed, the state before is kept, unless a state was kept a short while ago (see
         /// setHistoryRules()): not every letter makes a version. Tags, properties and attachments have no history.
         /// The newest first.
+        /// Those of an encrypted note have no content while the key is not there.
         [[nodiscard]] std::vector<Version> versions(Id noteId);
         [[nodiscard]] std::optional<Version> version(Id id);
         /// Keeps the present state in any case, before a change that the user may want to take back as a whole.
@@ -248,6 +254,24 @@ namespace treemd
         /// Notes whose title contains every word of @p text, for choosing a note quickly. Without a text: the notes
         /// that were changed last.
         [[nodiscard]] std::vector<NoteInfo> quickFind(const std::string& text, int limit = 50);
+        /// @name Encrypted notes; see secrets
+        /// One password is for all of a vault. The texts and their versions are encrypted, nothing else.
+        /// @{
+        [[nodiscard]] bool hasPassword() { return !setting(SECRET_KEY).empty(); }
+        [[nodiscard]] bool isUnlocked() const { return key_.has_value(); }
+        /// The first password. Throws if there is one already.
+        void choosePassword(const std::string& password);
+        /// False for a wrong password.
+        bool unlock(const std::string& password);
+        void lock() { key_.reset(); }
+        /// False if @p before is wrong.
+        bool changePassword(const std::string& before, const std::string& password);
+        /// Encrypts notes or makes them readable again, all or none. The notes must not be protected, and the key must be
+        /// there. What was readable is also removed from the free parts of the file, but not from copies of it.
+        void encrypt(const std::vector<Id>& notes);
+        void decrypt(const std::vector<Id>& notes);
+        /// @}
+
         /// In the order in which they were made.
         [[nodiscard]] std::vector<SavedSearch> savedSearches();
         /// One of the same name gets the new query.
@@ -281,6 +305,11 @@ namespace treemd
         [[nodiscard]] Database& database() { return database_; }
 
     private:
+        static constexpr const char* SECRET_KEY = "secret.key";
+        /// The text of a row with a content and a secret, of a note with that UUID.
+        [[nodiscard]] std::string readable(const std::string& uuid, const std::string& content, const std::string& secret, bool isEncrypted) const;
+        void setEncrypted(const std::vector<Id>& notes, bool encrypted);
+        std::optional<secrets::Key> key_;
         void migrate();
         void backUp(int format);
         void copyTo(const std::filesystem::path& file);

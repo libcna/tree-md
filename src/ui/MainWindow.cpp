@@ -148,6 +148,10 @@ namespace treemd::ui
         dueTimer_.setOnFinished([this] {
             checkDue();
             backUpIfDue();
+            if (dialogs::isOpen())
+                lastInput_ = nowMillis(); // the user is busy there
+            else if (environment_.settings.lockMinutes > 0 && nowMillis() - lastInput_ > environment_.settings.lockMinutes * 60'000LL && vault_->store().isUnlocked() && lockNotes())
+                showStatus("The encrypted notes are locked again.");
             dueTimer_.playFromStart();
         });
         dueTimer_.playFromStart();
@@ -184,6 +188,60 @@ namespace treemd::ui
         const Id id = addToInbox(*vault_, tree_->treeId(), *text);
         notesChanged();
         showStatus("'" + vault_->store().info(id)->title + "' is in the Inbox.");
+    }
+
+    void MainWindow::reloadEncrypted()
+    {
+        for (const auto& each : std::vector(pages_))
+            if (const auto note = vault_->store().info(each->page->noteId()); note && (note->isEncrypted || each->page->isEncrypted()))
+                each->page->reload();
+        updateStatus();
+    }
+
+    bool MainWindow::lockNotes()
+    {
+        if (!vault_->store().isUnlocked())
+            return true;
+        if (!finishPages())
+            return false;
+        vault_->store().lock();
+        reloadEncrypted();
+        return true;
+    }
+
+    void MainWindow::toggleEncrypted(const NoteInfo& note)
+    {
+        if (!finishPages())
+            return;
+        Store& store = vault_->store();
+        if (note.isProtected)
+            throw ModelError("The note is protected. Take the protection away first.");
+        const bool encrypt = !note.isEncrypted;
+        std::vector<Id> ids{note.id};
+        if (const int count = store.descendantCount(note.id); count > 0)
+        {
+            const auto answer = dialogs::askWithDescendants(*this, encrypt ? "Encrypt '" + note.title + "'?" : "Store '" + note.title + "' readable again?",
+                                                            encrypt ? "Should the notes below it be encrypted too? Protected ones are left out." : "Should the notes below it be readable again too? Protected ones are left out.", count);
+            if (!answer)
+                return;
+            if (*answer)
+                for (const Id id : store.withDescendants(note.id))
+                    if (const auto below = store.info(id); id != note.id && below && !below->isProtected && !below->deleted)
+                        ids.push_back(id);
+        }
+        else if (!encrypt && !dialogs::confirm(*this, "Store '" + note.title + "' readable again?", "Its text and its earlier states will not be encrypted any more.", "Store readable"))
+            return;
+        if (!dialogs::unlockNotes(*this))
+            return;
+        if (encrypt)
+            store.encrypt(ids);
+        else
+            store.decrypt(ids);
+        for (const auto& each : std::vector(pages_))
+            if (std::ranges::find(ids, each->page->noteId()) != ids.end())
+                each->page->reload();
+        showStatus(encrypt ? "Encrypted. Copies of the database that were made before still have the text." : "Readable again.");
+        notesChanged();
     }
 
     void MainWindow::showCalendar()
@@ -328,6 +386,8 @@ namespace treemd::ui
                                             }),
                                        separator(), item("Rename", "F2", run(Command::Rename)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "Shortcut+Shift+L", run(Command::CopyLink)),
                                        item("Export as web pages…", "Shortcut+Shift+E", run(Command::ExportWeb)), item("Export as markdown files…", "Shortcut+Shift+K", run(Command::ExportMarkdown)), item("History…", "Shortcut+Shift+H", run(Command::History)), item("Protected", "Shortcut+Shift+P", run(Command::ToggleProtected)),
+                                       menu("Encryption", {item("Encrypted", "Shortcut+Shift+X", run(Command::ToggleEncrypted)), item("Unlock the encrypted notes…", "", run(Command::Unlock)),
+                                                           item("Lock them now", "", run(Command::Lock)), item("Change the password…", "", [this] { later([this] { dialogs::changePassword(*this); }); })}),
                                        separator(), item("Move up", "", run(Command::MoveUp)), item("Move down", "", run(Command::MoveDown)), item("Move one level up", "", run(Command::Outdent)),
                                        item("Move below the note before", "", run(Command::Indent)), item("Move to…", "F7", run(Command::MoveTo)), separator(), item("Delete", "", run(Command::Trash))});
         auto tasks = menu("_Tasks", {item("New task…", "Shortcut+F9", run(Command::NewTask)), item("New task for this note…", "", run(Command::NewNoteTask)),
@@ -449,6 +509,25 @@ namespace treemd::ui
 
     void MainWindow::installKeys(scene::Scene& scene)
     {
+        lastInput_ = nowMillis();
+        const auto active = [this](const auto&) { lastInput_ = nowMillis(); };
+        keys_.emplace_back(scene.addEventFilter(KeyEvent::KEY_PRESSED, active));
+        keys_.emplace_back(scene.addEventFilter(MouseEvent::MOUSE_PRESSED, active));
+        keys_.emplace_back(scene.addEventFilter(scene::input::ScrollEvent::SCROLL, active));
+        // A text field takes these for select all, copy, cut and redo even with Shift, so the menu has to come first.
+        keys_.emplace_back(scene.addEventFilter(KeyEvent::KEY_PRESSED, [&scene](KeyEvent& event) {
+            const KeyCode code = event.getCode();
+            if (!event.isShortcutDown() || !event.isShiftDown() || event.isAltDown() || (code != KeyCode::A && code != KeyCode::C && code != KeyCode::X && code != KeyCode::Y))
+                return;
+            std::function<void()> action;
+            for (const auto& [keys, run] : scene.getAccelerators())
+                if (keys.match(event))
+                    action = run;
+            if (!action)
+                return;
+            event.consume();
+            action();
+        }));
         keys_.emplace_back(scene.addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
             const KeyCode code = event.getCode();
             // Plus and minus are at different places on different keyboards.
@@ -1090,6 +1169,16 @@ namespace treemd::ui
                 notesChanged();
             }
             return;
+        case Command::Unlock:
+            if (!store.hasPassword())
+                showStatus("No note is encrypted.");
+            else if (finishPages() && dialogs::unlockNotes(*this))
+                reloadEncrypted();
+            return;
+        case Command::Lock:
+            if (lockNotes())
+                showStatus("The encrypted notes are locked.");
+            return;
         case Command::NewTask:
         case Command::NewNoteTask:
         case Command::EditTask:
@@ -1268,6 +1357,12 @@ namespace treemd::ui
         {
             if (!finishPages())
                 return;
+            if (note->isEncrypted && !store.isUnlocked())
+            {
+                if (!dialogs::unlockNotes(*this))
+                    return;
+                reloadEncrypted();
+            }
             const auto version = dialogs::showHistory(*this, *note);
             if (!version)
                 return;
@@ -1297,6 +1392,7 @@ namespace treemd::ui
             showStatus(protect ? "Protected." : "Not protected any more.");
             break;
         }
+        case Command::ToggleEncrypted: toggleEncrypted(*note); return;
         case Command::CopyLink:
             scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(store.linkTo(id)));
             showStatus("The link " + store.linkTo(id) + " is in the clipboard.");

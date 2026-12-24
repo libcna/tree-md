@@ -82,6 +82,7 @@ namespace treemd
         settings.backupDays = number(config.get("backup.days"), settings.backupDays, 0, 365);
         settings.backupKeep = number(config.get("backup.keep"), settings.backupKeep, 1, 1000);
         settings.backupFolder = config.get("backup.folder");
+        settings.lockMinutes = number(config.get("lock.minutes"), settings.lockMinutes, 0, 1440);
         if (const std::string languages = config.get("spelling", "?"); languages != "?")
         {
             settings.spelling.clear();
@@ -118,6 +119,7 @@ namespace treemd
         config.set("backup.days", std::to_string(backupDays));
         config.set("backup.keep", std::to_string(backupKeep));
         config.set("backup.folder", backupFolder);
+        config.set("lock.minutes", std::to_string(lockMinutes));
         config.set("spelling", join(spelling, ","));
         config.set("ai.key", aiKey);
         config.set("ai.model", aiModel);

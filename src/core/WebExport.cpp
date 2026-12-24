@@ -249,7 +249,9 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
             {
                 Page& page = pages_.at(id);
                 const std::string up = page.parent ? "../" : "";
-                const auto note = store_.note(id);
+                auto note = store_.note(id);
+                if (note->isEncrypted)
+                    note->content = NOT_EXPORTED;
 
                 // The files first: the text shows them.
                 for (const auto& attachment : store_.attachments(id))

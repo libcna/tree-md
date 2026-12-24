@@ -30,6 +30,7 @@ and Windows; both packages are at [Releases](https://github.com/libcna/tree-md/r
 - **Search** in all titles and texts while you type (SQLite FTS5), without regard to case and accents.
 - **Protected** notes cannot be changed or deleted, and no note can be added directly below them. When a note with notes below it is protected, or its protection is taken
   away, tree-md asks whether the notes below are meant too.
+- **Encrypted** notes (`Ctrl+Shift+X`), whose text only your password opens. See below.
 - **History.** Earlier titles and texts of a note are kept, by default one every ten minutes of writing and the last hundred. The
   history shows what has changed since and brings a state back. Tags, properties and attachments have no history.
 - **Claude** can correct the language of a selected text, or do with it what you write. See below.
@@ -81,6 +82,20 @@ The window and the last vault are remembered in
 Every release keeps the notes of the ones before: it opens a vault of any older format and upgrades it. The tests do this with a
 vault of each release (`tests/data`). An older program refuses a vault that a newer one has upgraded. So **try a version that is
 still being worked on with another directory** (`./build/tree-md /some/other/vault`), not with the vault you use.
+
+## Encrypted notes
+
+*Note, Encryption, Encrypted* (`Ctrl+Shift+X`) encrypts the text of a note and its earlier states. One password, chosen the first time,
+is for all of the vault. The notes are locked again when the program ends or was not used for ten minutes (*Settings, Encryption*).
+
+- **Nobody can bring the texts back if you forget the password.** It is stored nowhere.
+- Titles, tags, properties, tasks, the names of attachments and the attached files are **not** encrypted.
+- The search does not find encrypted texts, exports have a remark in their place, and links in them are not followed when a title changes.
+- Copies of the database that were made before, by you, by *Backups* or by an upgrade (`tree-md.sqlite3.v4.bak`), still have the text readable.
+  Delete them yourself if they should not.
+
+The key of the vault is random and locked with the password through Argon2id (64 MiB); the texts are sealed with XChaCha20-Poly1305. Both
+come from [Monocypher](https://monocypher.org).
 
 ## Search
 

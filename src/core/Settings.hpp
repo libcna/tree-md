@@ -30,6 +30,8 @@ namespace treemd
         int backupDays = 1, backupKeep = 10;
         std::string backupFolder;
 
+        int lockMinutes = 10; ///< encrypted notes are locked when nothing was typed or clicked for so long; 0: never
+
         /// Languages whose words are right, such as "cs_CZ"; without one nothing is underlined. See Spelling.
         std::vector<std::string> spelling{"cs_CZ", "en_US"};
 

@@ -119,6 +119,10 @@ namespace treemd::ui
         /// Makes notes of what tree-md --capture has left for the Inbox.
         void takeIdeas();
         void showCalendar();
+        void toggleEncrypted(const NoteInfo& note);
+        /// Hides the texts of encrypted notes. False if one of them could not be saved before.
+        bool lockNotes();
+        void reloadEncrypted();
         void quickNote();
         /// Shows a note that has just been made and puts the caret into its text.
         void showCreated(Id noteId, std::optional<std::size_t> caret);
@@ -158,6 +162,7 @@ namespace treemd::ui
         std::set<std::string> announced_; ///< the overdue tasks and the reminders that have been heard
         animation::PauseTransition inboxTimer_{util::Duration::seconds(2)};
         std::int64_t nextBackup_ = 0;     ///< when to look again whether a copy is due
+        std::int64_t lastInput_ = 0; ///< when the user has typed or clicked last
         bool backupFailureTold_ = false;
         bool starting_ = true;
         std::string day_;                 ///< when the tasks were shown

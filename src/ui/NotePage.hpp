@@ -70,6 +70,10 @@ namespace treemd::ui
         /// The text of the editor is kept if it has unsaved changes.
         void refresh();
 
+        /// Shows the note anew after its text was locked, unlocked, encrypted or made readable. The text must be saved.
+        void reload() { load(note_.id); }
+        [[nodiscard]] bool isEncrypted() const { return note_.isEncrypted; }
+
         /// Takes over the sizes and colours of Host::settings().
         void applySettings();
 
@@ -112,6 +116,8 @@ namespace treemd::ui
         void layoutContent();
         void textChanged();
         void updatePreview();
+        /// Whether the text cannot be changed now.
+        [[nodiscard]] bool isFixed() const { return note_.isProtected || note_.isLocked; }
         void apply(const edit::Change& change);
         /// Changes the text as @p make says for the text and its selection, as one step that can be undone.
         template <typename Edit>
@@ -161,6 +167,9 @@ namespace treemd::ui
         std::shared_ptr<ToggleButton> editMode_, splitMode_, previewMode_, detailsToggle_;
         std::shared_ptr<TextArea> editor_;
         std::shared_ptr<SpellMarks> spellMarks_;
+        NodePtr lockedPane_; ///< in place of the text while it is locked
+        bool lockedShown_ = false;
+        std::shared_ptr<Button> encrypted_; ///< locks again
         std::shared_ptr<StackPane> source_; ///< the editor with the marks over it
         std::shared_ptr<VBox> contents_ = std::make_shared<VBox>(); ///< the headings
         std::shared_ptr<VBox> contentsPart_;

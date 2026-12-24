@@ -530,12 +530,13 @@ CREATE TABLE saved_search (
 
     std::optional<Note> Store::note(Id id)
     {
-        auto row = database_.query("SELECT " + COLUMNS + ", n.content FROM note n WHERE n.id = ?", id);
+        auto row = database_.query("SELECT " + COLUMNS + ", n.content, n.secret FROM note n WHERE n.id = ?", id);
         if (!row.step())
             return std::nullopt;
         Note result;
         static_cast<NoteInfo&>(result) = readInfo(row);
-        result.content = row.text(COLUMN_COUNT);
+        result.isLocked = result.isEncrypted && !key_;
+        result.content = readable(result.uuid, row.text(COLUMN_COUNT), row.text(COLUMN_COUNT + 1), result.isEncrypted);
         return result;
     }
 
@@ -733,6 +734,19 @@ CREATE TABLE saved_search (
     {
         Transaction transaction(database_);
         requireWritable(id);
+        auto kept = database_.query("SELECT uuid, secret, title FROM note WHERE id = ? AND secret IS NOT NULL", id);
+        if (kept.step())
+        {
+            if (!key_)
+                throw ModelError("The note '" + kept.text(2) + "' is encrypted. Unlock it first.");
+            const std::string uuid = kept.text(0);
+            if (secrets::open(*key_, uuid, kept.text(1)) == content)
+                return;
+            remember(id, false);
+            database_.run("UPDATE note SET secret = ?, updated_at = ? WHERE id = ?", secrets::seal(*key_, uuid, content), nowMillis(), id);
+            transaction.commit();
+            return;
+        }
         auto different = database_.query("SELECT 1 FROM note WHERE id = ? AND content != ?", id, content);
         if (!different.step())
             return;
@@ -753,20 +767,21 @@ CREATE TABLE saved_search (
     {
         if (historyPaused_)
             return;
-        auto note = database_.query("SELECT title, content, updated_at, created_at FROM note WHERE id = ?", noteId);
+        auto note = database_.query("SELECT title, content, updated_at, created_at, secret FROM note WHERE id = ?", noteId);
         if (!note.step())
             return;
-        const std::string title = note.text(0), content = note.text(1);
-        auto last = database_.query("SELECT title, content, kept_at FROM note_version WHERE note_id = ? ORDER BY id DESC LIMIT 1", noteId);
+        // An encrypted text is kept as it is, so the key need not be there. It gets another form with every change only.
+        const std::string title = note.text(0), content = note.text(1), secret = note.text(4);
+        auto last = database_.query("SELECT title, content, kept_at, secret FROM note_version WHERE note_id = ? ORDER BY id DESC LIMIT 1", noteId);
         const std::int64_t now = nowMillis();
         if (last.step())
         {
-            if ((last.text(0) == title && last.text(1) == content) || (!always && now - last.integer(2) < versionInterval_))
+            if ((last.text(0) == title && last.text(1) == content && last.text(3) == secret) || (!always && now - last.integer(2) < versionInterval_))
                 return;
         }
-        else if (content.empty())
+        else if (content.empty() && secret.empty())
             return; // a note that has just been made is no state to come back to
-        database_.run("INSERT INTO note_version(note_id, title, content, written_at, kept_at) VALUES (?, ?, ?, ?, ?)", noteId, title, content, note.integer(2), now);
+        database_.run("INSERT INTO note_version(note_id, title, content, written_at, kept_at, secret) VALUES (?, ?, ?, ?, ?, nullif(?, ''))", noteId, title, content, note.integer(2), now, secret);
         database_.run("DELETE FROM note_version WHERE note_id = ?1 AND id NOT IN (SELECT id FROM note_version WHERE note_id = ?1 ORDER BY id DESC LIMIT ?2)", noteId, versionCount_);
     }
 
@@ -780,16 +795,16 @@ CREATE TABLE saved_search (
     std::vector<Version> Store::versions(Id noteId)
     {
         std::vector<Version> result;
-        auto rows = database_.query("SELECT id, note_id, title, content, written_at FROM note_version WHERE note_id = ? ORDER BY id DESC", noteId);
+        auto rows = database_.query("SELECT v.id, v.note_id, v.title, v.content, v.written_at, v.secret, v.secret IS NOT NULL, n.uuid FROM note_version v JOIN note n ON n.id = v.note_id WHERE v.note_id = ? ORDER BY v.id DESC", noteId);
         while (rows.step())
-            result.push_back({rows.integer(0), rows.integer(1), rows.text(2), rows.text(3), rows.integer(4)});
+            result.push_back({rows.integer(0), rows.integer(1), rows.text(2), readable(rows.text(7), rows.text(3), rows.text(5), rows.flag(6)), rows.integer(4)});
         return result;
     }
 
     std::optional<Version> Store::version(Id id)
     {
-        auto row = database_.query("SELECT id, note_id, title, content, written_at FROM note_version WHERE id = ?", id);
-        return row.step() ? std::optional(Version{row.integer(0), row.integer(1), row.text(2), row.text(3), row.integer(4)}) : std::nullopt;
+        auto row = database_.query("SELECT v.id, v.note_id, v.title, v.content, v.written_at, v.secret, v.secret IS NOT NULL, n.uuid FROM note_version v JOIN note n ON n.id = v.note_id WHERE v.id = ?", id);
+        return row.step() ? std::optional(Version{row.integer(0), row.integer(1), row.text(2), readable(row.text(7), row.text(3), row.text(5), row.flag(6)), row.integer(4)}) : std::nullopt;
     }
 
     void Store::restoreVersion(Id versionId)
@@ -799,6 +814,8 @@ CREATE TABLE saved_search (
         if (!wanted)
             throw ModelError("This version does not exist any more.");
         requireWritable(wanted->noteId);
+        if (requireInfo(wanted->noteId).isEncrypted && !key_)
+            throw ModelError("The note is encrypted. Unlock it first."); // or an empty text would come back
         remember(wanted->noteId, true);
         // That is enough: title and text change together, without a state in between.
         struct Pause
@@ -1233,6 +1250,84 @@ CREATE TABLE saved_search (
             rows.bind(++index, containsPattern(words.front()).substr(1)); // without the leading %: titles that start with it
         rows.bind(++index, limit);
         return infos(rows);
+    }
+
+    // --- encrypted notes ------------------------------------------------------------------------------------------
+
+    std::string Store::readable(const std::string& uuid, const std::string& content, const std::string& secret, bool isEncrypted) const
+    {
+        return !isEncrypted ? content : key_ ? secrets::open(*key_, uuid, secret) : std::string();
+    }
+
+    void Store::choosePassword(const std::string& password)
+    {
+        if (hasPassword())
+            throw ModelError("The vault has a password already.");
+        const auto key = secrets::Key::random();
+        setSetting(SECRET_KEY, secrets::lockKey(key, password));
+        key_ = key;
+    }
+
+    bool Store::unlock(const std::string& password)
+    {
+        const std::string box = setting(SECRET_KEY);
+        if (box.empty())
+            throw ModelError("The vault has no password.");
+        const auto key = secrets::unlockKey(box, password);
+        if (!key)
+            return false;
+        key_ = key;
+        return true;
+    }
+
+    bool Store::changePassword(const std::string& before, const std::string& password)
+    {
+        const std::string box = setting(SECRET_KEY);
+        if (box.empty())
+            throw ModelError("The vault has no password.");
+        const auto key = secrets::unlockKey(box, before);
+        if (key)
+            setSetting(SECRET_KEY, secrets::lockKey(*key, password));
+        return key.has_value();
+    }
+
+    void Store::encrypt(const std::vector<Id>& notes) { setEncrypted(notes, true); }
+    void Store::decrypt(const std::vector<Id>& notes) { setEncrypted(notes, false); }
+
+    void Store::setEncrypted(const std::vector<Id>& notes, bool encrypted)
+    {
+        if (!key_)
+            throw ModelError(hasPassword() ? "Unlock the encrypted notes first." : "Choose a password first.");
+        if (encrypted)
+            database_.execute("PRAGMA secure_delete = ON");
+        {
+            Transaction transaction(database_);
+            for (const Id id : notes)
+            {
+                requireWritable(id);
+                const NoteInfo note = requireInfo(id);
+                if (note.isEncrypted == encrypted)
+                    continue;
+                const auto form = [&](const std::string& text) { return encrypted ? secrets::seal(*key_, note.uuid, text) : text; };
+                const std::string text = this->note(id)->content;
+                std::vector<Version> kept = versions(id);
+                const char* const assignment = encrypted ? "content = '', secret = ?" : "secret = NULL, content = ?";
+                // Not a change of the text, so its time stays.
+                database_.run(std::string("UPDATE note SET ") + assignment + " WHERE id = ?", form(text), id);
+                for (auto& version : kept)
+                {
+                    database_.run(std::string("UPDATE note_version SET ") + assignment + " WHERE id = ?", form(version.content), version.id);
+                    secrets::wipe(version.content);
+                }
+                indexLinks(id, encrypted ? std::string() : text);
+            }
+            transaction.commit();
+        }
+        if (!encrypted)
+            return;
+        // What was readable is still in the full-text index, in the journal and in pages that are not used any more.
+        database_.execute("INSERT INTO note_fts(note_fts) VALUES ('rebuild'); INSERT INTO note_fts(note_fts) VALUES ('optimize');");
+        database_.execute("VACUUM; PRAGMA wal_checkpoint(TRUNCATE); PRAGMA secure_delete = OFF;");
     }
 
     std::vector<SavedSearch> Store::savedSearches()

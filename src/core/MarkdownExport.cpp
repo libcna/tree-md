@@ -261,9 +261,11 @@ namespace treemd
             void writeNote(Id id)
             {
                 const Place& place = places_.at(id);
-                const auto note = store_.note(id);
+                auto note = store_.note(id);
                 if (!note)
                     throw ModelError("A note has gone while it was exported.");
+                if (note->isEncrypted)
+                    note->content = NOT_EXPORTED;
                 const fs::path directory = directory_ / place.file.parent_path();
                 fs::create_directories(directory);
                 for (const auto& attachment : place.attachments)

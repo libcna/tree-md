@@ -1547,3 +1547,68 @@ TEST_F(WindowTest, IdeasGoToTheInboxFromInsideAndOutside)
     EXPECT_EQ(store().quickFind("Left by")[0].parentId, store().quickFind("An idea")[0].parentId);
     EXPECT_TRUE(shows("Left by another program"));
 }
+
+TEST_F(WindowTest, AnEncryptedNoteIsLockedAndUnlocked)
+{
+    const Id id = add("Diary", "the wombat sleeps");
+    show(id);
+    editor()->appendText(" well"); // not saved yet
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        const auto first = field(pane, "Password"), again = field(pane, "The same again");
+        first->setText("correct horse");
+        again->setText("correct cow");
+        clickText(pane, "Encrypt");
+        frames(2);
+        EXPECT_NE(find(pane, "The two passwords are not the same."), nullptr);
+        again->setText("correct horse");
+        clickText(pane, "Encrypt");
+    });
+    // By the key, while a text area with selected text has the focus: it would cut the text.
+    editor()->requestFocus();
+    editor()->selectAll();
+    key(KeyCode::X, ctrl(true));
+    frames(5);
+    EXPECT_TRUE(shows("🔑 Diary")) << "the tree shows it";
+    EXPECT_TRUE(store().info(id)->isEncrypted);
+    EXPECT_EQ(editor()->getText(), "the wombat sleeps well");
+    editor()->appendText(" tonight");
+    window->command(Host::Command::Lock);
+    frames(5);
+    EXPECT_EQ(find(page(), "the wombat sleeps well tonight"), nullptr);
+    EXPECT_NE(find(page(), "The text of this note is encrypted."), nullptr);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        field(pane, "Password")->setText("wrong");
+        clickText(pane, "Unlock");
+        frames(2);
+        EXPECT_NE(find(pane, "This is not the password."), nullptr);
+        field(pane, "Password")->setText("correct horse");
+        clickText(pane, "Unlock");
+    });
+    press(page(), "Unlock…");
+    frames(5);
+    EXPECT_EQ(editor()->getText(), "the wombat sleeps well tonight");
+    editor()->undo();
+    EXPECT_EQ(editor()->getText(), "the wombat sleeps well tonight") << "nothing of the time before is kept";
+    answer([this](const std::shared_ptr<scene::Parent>& pane) { clickText(pane, "Store readable"); });
+    menu("Encrypted");
+    frames(5);
+    EXPECT_FALSE(store().info(id)->isEncrypted);
+}
+
+TEST_F(WindowTest, TheMenuGetsItsKeysBeforeTheText)
+{
+    show(add("Text", "one two"));
+    editor()->requestFocus();
+    editor()->selectRange(0, 3);
+    bool shown = false;
+    answer([&](const std::shared_ptr<scene::Parent>& pane) {
+        shown = true;
+        clickText(pane, "Close");
+    });
+    key(KeyCode::C, ctrl(true));
+    frames(5);
+    EXPECT_TRUE(shown) << "the calendar";
+    EXPECT_EQ(editor()->getSelectedText(), "one");
+    key(KeyCode::X, ctrl());
+    EXPECT_EQ(editor()->getText(), " two") << "the usual keys stay as they are";
+}
