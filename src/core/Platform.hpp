@@ -30,6 +30,8 @@ namespace treemd::platform
     /// The drives, "C:\" and so on; none on Linux, where all is below "/".
     [[nodiscard]] std::vector<std::filesystem::path> drives();
 
+    /// The name of this computer; empty if it is not known.
+    [[nodiscard]] std::string computerName();
     [[nodiscard]] std::tm localTime(std::time_t seconds);
     /// Waits until the content of a file is on the disk. False if that is not possible.
     [[nodiscard]] bool flushToDisk(const std::filesystem::path& file);

@@ -192,11 +192,15 @@ namespace treemd::ui
             return; // what a dialog shows stays as it is
         try
         {
-            const auto made = takeInbox(*vault_, tree_->treeId());
-            if (made.empty())
-                return;
-            notesChanged();
-            showStatus(made.size() == 1 ? "'" + vault_->store().info(made.front())->title + "' is in the Inbox." : std::to_string(made.size()) + " notes came into the Inbox.");
+            const auto [made, problem] = takeInbox(*vault_, tree_->treeId());
+            if (!made.empty())
+                notesChanged();
+            // It is looked for every two seconds, but the same is not said again and again.
+            const bool isNew = problem != std::exchange(inboxProblem_, problem) && !problem.empty();
+            if (isNew)
+                showStatus(problem);
+            else if (!made.empty())
+                showStatus(made.size() == 1 ? "'" + vault_->store().info(made.front())->title + "' is in the Inbox." : std::to_string(made.size()) + " notes came into the Inbox.");
         }
         catch (const std::exception& error)
         {
@@ -1721,7 +1725,7 @@ namespace treemd::ui
             if (!version)
                 return;
             store.restoreVersion(*version);
-            showStatus("The version is back. The state before is in the history too.");
+            showStatus(environment_.settings.historyCount > 0 ? "The version is back. The state before is in the history too." : "The version is back.");
             for (const auto& each : pages_)
                 each->page->refresh();
             break;

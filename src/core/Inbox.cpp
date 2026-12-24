@@ -10,7 +10,8 @@ namespace treemd
 {
     namespace
     {
-        constexpr std::uintmax_t MOST_BYTES = 16 * 1024 * 1024;
+        /// The names of files that are notes already but are still there, with "/" between them.
+        constexpr const char* TAKEN = "inbox.taken";
         constexpr int LONGEST_TITLE = 80;
 
         std::filesystem::path folderOf(const std::filesystem::path& vault) { return vault / "inbox"; }
@@ -84,6 +85,8 @@ namespace treemd
     {
         if (trim(text).empty())
             throw std::runtime_error("There is no text.");
+        if (text.size() > MOST_INBOX_BYTES)
+            throw std::runtime_error("The text is longer than " + formatSize(static_cast<std::int64_t>(MOST_INBOX_BYTES)) + ", which is too much for a note.");
         if (!Vault::exists(vaultDirectory))
             throw std::runtime_error("There is no vault in " + vaultDirectory.string() + ".");
         const auto folder = folderOf(vaultDirectory);
@@ -101,31 +104,64 @@ namespace treemd
         std::filesystem::rename(part, folder / (name + ".txt"));
     }
 
-    std::vector<Id> takeInbox(Vault& vault, Id treeId)
+    TakenIdeas takeInbox(Vault& vault, Id treeId)
     {
+        TakenIdeas result;
+        const auto tell = [&result](const std::string& problem) {
+            if (result.problem.empty())
+                result.problem = problem;
+        };
         std::vector<std::filesystem::path> files;
         std::error_code error;
         for (std::filesystem::directory_iterator at(folderOf(vault.directory()), error), end; !error && at != end; at.increment(error))
         {
             std::error_code unknown;
-            if (at->path().extension() == ".txt" && at->symlink_status(unknown).type() == std::filesystem::file_type::regular && at->file_size(unknown) <= MOST_BYTES)
+            if (at->path().extension() != ".txt" || at->symlink_status(unknown).type() != std::filesystem::file_type::regular)
+                continue;
+            if (const auto size = at->file_size(unknown); unknown || size > MOST_INBOX_BYTES)
+                tell("The file " + at->path().string() + " is too long for a note and stays there.");
+            else
                 files.push_back(at->path());
         }
         std::ranges::sort(files); // by the time in their names
-        std::vector<Id> made;
+
+        Store& store = vault.store();
+        const std::string before = store.setting(TAKEN);
+        std::vector<std::string> taken;
+        for (const auto& name : split(before, '/'))
+            if (std::ranges::any_of(files, [&](const auto& file) { return file.filename().string() == name; }))
+                taken.push_back(name);
         for (const auto& file : files)
         {
-            std::ifstream in(file, std::ios::binary);
-            const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            if (in.bad() || !in.is_open())
-                continue;
-            in.close();
-            if (!trim(text).empty())
-                made.push_back(addToInbox(vault, treeId, text));
-            std::filesystem::remove(file, error); // now that the note is stored
-            if (error)
-                throw std::runtime_error("The file " + file.string() + " is in the vault as a note but cannot be removed: " + error.message());
+            const std::string name = file.filename().string();
+            if (std::ranges::find(taken, name) == taken.end())
+            {
+                std::ifstream in(file, std::ios::binary);
+                const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                if (in.bad() || !in.is_open())
+                {
+                    tell("The file " + file.string() + " cannot be read.");
+                    continue;
+                }
+                in.close();
+                if (!trim(text).empty())
+                {
+                    // Both or none: whatever happens to the file or the program now, there is one note.
+                    Transaction transaction(store.database());
+                    const Id id = addToInbox(vault, treeId, text);
+                    taken.push_back(name);
+                    store.setSetting(TAKEN, join(taken, "/"));
+                    transaction.commit();
+                    result.notes.push_back(id);
+                }
+            }
+            if (std::filesystem::remove(file, error); error)
+                tell("The file " + file.string() + " is in the vault as a note but cannot be removed: " + error.message());
+            else
+                std::erase(taken, name);
         }
-        return made;
+        if (const std::string after = join(taken, "/"); after != before || !result.notes.empty())
+            store.setSetting(TAKEN, after);
+        return result;
     }
 }

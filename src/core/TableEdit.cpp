@@ -14,7 +14,8 @@ namespace treemd::edit
         struct Table
         {
             std::size_t begin = 0, end = 0; ///< in the text; the end is before the last line break
-            std::string indent;             ///< what stands before every row, such as the blanks in a list
+            std::string head;               ///< what stands before the first row, such as "- " in a list
+            std::string indent;             ///< what stands before the other rows
             std::vector<md::Align> aligns;
             std::vector<Row> rows; ///< the first one is the head
             std::size_t row = 0, column = 0; ///< where the caret is
@@ -28,6 +29,42 @@ namespace treemd::edit
 
         /// How long the blanks and the marks of quotations are that stand before a row.
         std::size_t indentOf(std::string_view line) { return std::min(line.find_first_not_of(" \t>"), line.size()); }
+
+        /// indentOf(), and the marks of lists behind it: a table may begin in the line where the item begins.
+        std::size_t prefixOf(std::string_view line)
+        {
+            std::size_t at = indentOf(line);
+            for (;;)
+            {
+                std::size_t mark = at;
+                while (mark < line.size() && mark - at < 9 && line[mark] >= '0' && line[mark] <= '9')
+                    ++mark;
+                const bool ordered = mark > at;
+                if (mark >= line.size() || std::string_view(ordered ? ".)" : "-+*").find(line[mark]) == std::string_view::npos)
+                    return at;
+                const std::size_t next = line.find_first_not_of(" \t", mark + 1);
+                if (next == mark + 1 || next == std::string_view::npos)
+                    return at;
+                at = next;
+            }
+        }
+
+        std::ptrdiff_t quotesOf(std::string_view line)
+        {
+            const std::string_view indent = line.substr(0, indentOf(line));
+            return std::ranges::count(indent, '>');
+        }
+
+        /// Whether a heading, a block of code or an item of a list begins with the line. The parser takes a heading for a row
+        /// of the table above it, others do not; to write bars around it would destroy it.
+        bool beginsBlock(std::string_view line)
+        {
+            if (prefixOf(line) != indentOf(line))
+                return true;
+            line.remove_prefix(indentOf(line));
+            const std::size_t level = std::min(line.find_first_not_of('#'), line.size());
+            return startsWith(line, "```") || startsWith(line, "~~~") || (level >= 1 && level <= 6 && (level == line.size() || line[level] == ' ' || line[level] == '\t'));
+        }
 
         /// The places of the "|" that part cells: those behind a backslash do not.
         std::vector<std::size_t> bars(std::string_view line)
@@ -79,10 +116,9 @@ namespace treemd::edit
         {
             const std::size_t at = std::min(static_cast<std::size_t>(std::max(0, caret)), text.size());
             const auto isRow = [&](std::pair<std::size_t, std::size_t> line) { return !bars(text.substr(line.first, line.second - line.first)).empty(); };
-            auto line = lineAt(text, at);
-            if (!isRow(line))
+            std::vector<std::pair<std::size_t, std::size_t>> lines{lineAt(text, at)};
+            if (!isRow(lines.front()))
                 return std::nullopt;
-            std::vector<std::pair<std::size_t, std::size_t>> lines{line};
             while (lines.front().first > 0)
             {
                 const auto above = lineAt(text, lines.front().first - 1);
@@ -102,47 +138,61 @@ namespace treemd::edit
             std::optional<std::vector<md::Align>> aligns;
             for (std::size_t i = 1; i < lines.size() && !aligns; ++i)
             {
-                const std::string_view content = text.substr(lines[i].first, lines[i].second - lines[i].first);
-                if ((aligns = rule(content.substr(indentOf(content)))))
+                const std::string_view line = text.substr(lines[i].first, lines[i].second - lines[i].first);
+                if ((aligns = rule(line.substr(indentOf(line)))))
                     head = i - 1;
             }
-            if (!aligns || lines[head].first > at)
+            if (!aligns)
                 return std::nullopt;
-            // What looks like a table in a block of code is none: the parser knows.
-            const auto hasTable = [&](const auto& self, const md::Block& block) -> bool {
+            const auto content = [&](std::size_t i) { return text.substr(lines[i].first, lines[i].second - lines[i].first); };
+            // The parser knows what is no table, as in a block of code, and where the table ends: a heading, a quotation or
+            // a list below it may have a "|", too.
+            const auto rowsOf = [&](const auto& self, const md::Block& block) -> std::size_t {
                 if (block.kind == md::BlockKind::Table && block.place.offset != md::SourcePlace::UNKNOWN && block.place.offset >= lines[head].first && block.place.offset <= lines.back().second)
-                    return true;
-                return std::ranges::any_of(block.children, [&](const md::Block& child) { return self(self, child); });
+                    return block.children.size();
+                for (const auto& child : block.children)
+                    if (const std::size_t rows = self(self, child); rows > 0)
+                        return rows;
+                return 0;
             };
+            std::size_t last = head + 2;
+            while (last < lines.size() && quotesOf(content(last)) == quotesOf(content(head)) && !beginsBlock(content(last)))
+                ++last;
+            lines.resize(last);
+            const std::size_t known = rowsOf(rowsOf, md::parse(text));
+            if (known > 0)
+                lines.resize(std::min(lines.size(), head + known + 1)); // and the rule
+            if (lines[head].first > at || lines.back().second < at)
+                return std::nullopt;
             Table table;
             table.begin = lines[head].first;
             table.end = lines.back().second;
-            const std::string_view first = text.substr(table.begin, table.end - table.begin);
-            table.indent = first.substr(0, indentOf(first));
+            table.head = content(head).substr(0, prefixOf(content(head)));
+            table.indent = prefixOf(content(head)) == indentOf(content(head)) ? table.head : std::string(content(head + 1).substr(0, indentOf(content(head + 1))));
             bool empty = true; // a table without letters has no known place
             for (std::size_t i = head; i < lines.size(); ++i)
             {
-                std::string_view content = text.substr(lines[i].first, lines[i].second - lines[i].first);
-                const std::size_t indent = indentOf(content);
-                content.remove_prefix(indent);
+                std::string_view line = content(i);
+                const std::size_t indent = i == head ? table.head.size() : indentOf(line);
+                line.remove_prefix(indent);
                 const bool isRule = i == head + 1;
                 if (at >= lines[i].first && at <= lines[i].second)
                 {
                     table.row = isRule ? 0 : table.rows.size();
                     std::size_t passed = 0;
                     const std::size_t inLine = at - lines[i].first;
-                    for (const std::size_t bar : bars(content))
+                    for (const std::size_t bar : bars(line))
                         passed += bar + indent < inLine;
-                    const bool leading = !content.empty() && content.front() == '|';
+                    const bool leading = !line.empty() && line.front() == '|';
                     table.column = passed == 0 || !leading ? passed : passed - 1;
                 }
                 if (isRule)
                     continue;
-                table.rows.push_back(cells(content));
+                table.rows.push_back(cells(line));
                 for (const auto& cell : table.rows.back())
                     empty = empty && cell.empty();
             }
-            if (!empty && !hasTable(hasTable, md::parse(text)))
+            if (!empty && known == 0)
                 return std::nullopt;
             table.aligns = *aligns;
             // As many cells in every row as the head has; the parser drops those beyond, but no text may be lost here.
@@ -166,7 +216,7 @@ namespace treemd::edit
             int anchor = 0, caret = 0;
             for (std::size_t r = 0; r < table.rows.size(); ++r)
             {
-                result += (r == 0 ? "" : "\n") + table.indent + "|";
+                result += (r == 0 ? table.head : "\n" + table.indent) + "|";
                 for (std::size_t i = 0; i < widths.size(); ++i)
                 {
                     const std::string& cell = table.rows[r][i];

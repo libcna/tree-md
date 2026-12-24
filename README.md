@@ -86,6 +86,8 @@ When a newer version of Tree MD changes the format of the database, it first put
 
 Once a day a checked copy of the database goes to `<vault>/backups`, and the last ten stay. How often, how many and where is in
 *Settings, Backups*; a folder on another disk also helps when a disk fails.
+Several vaults may use one folder. Each removes only its own copies there; after a vault has been moved to another place or computer, the copies
+from before stay until you delete them.
 
 *File, Back up the database* writes a checked copy of it next to it, `<vault>/tree-md-<date>-<time>.sqlite3`, without a question, also while you
 work. These copies stay until you delete them. It has everything but the files of attachments. To go back to it, close Tree MD, move `tree-md.sqlite3` and, if they are there,

@@ -1,5 +1,24 @@
 # Changes
 
+## 0.3.1 (not released yet)
+
+Corrections. The format of the database is the same as in 0.2.0 and 0.3.0.
+
+- *Replace in many notes*: a note that was left out stays so when the texts are changed. If more than 300 notes have the text, those that are not listed
+  are changed only when you say so. The dialog says how many notes will change, and does not promise a history when *Settings* keeps none.
+  It looks through large vaults faster, and not at all when only the new text is changed.
+- *Backups*: the copy that was just made is never removed, also after the clock was set back.
+- A copy of a vault does not remove the backups of the original in a folder that both use. For this a vault gets a new mark when its place or the
+  computer changes, and once with this version: copies with the old mark in such a folder stay there until you remove them. In the vault's own folder all goes on as before.
+- `Tab` in a table and *Format, Table* leave alone what stands directly below the table, such as a heading, a quotation or a list with a `|` in it.
+  They work in a table that begins in the line of a list item, too.
+- An idea for the *Inbox* becomes one note also when its file cannot be removed, and Tree MD says so. One bad file does not hold up the others.
+- `tree-md --capture` refuses a text of more than 16 MiB, which would never have come into the vault.
+- Several windows of Tree MD keep the settings that the others have changed, and quick notes go to the vault that was opened last.
+- When an earlier state of a note comes back, other notes whose links change with its title keep their earlier states.
+- If a note cannot be made from a template, nothing of it stays.
+- Export to markdown: a link of a note to itself is right also when the file gets another name, and no property comes twice.
+
 ## 0.3.0 (2026-12-24)
 
 The format of the database is the same as in 0.2.0.

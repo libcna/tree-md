@@ -65,22 +65,37 @@ namespace treemd
         if (model->isEncrypted)
             throw ModelError("The template is encrypted. A note made of it would have its text readable.");
         CreatedNote created;
-        created.id = store.createNote(treeId, parentId, title, position).id;
-        auto filled = fill(model->content, store.info(created.id)->title, moment);
-        store.setContent(created.id, filled.text);
-        created.caret = filled.caret;
-        for (const auto& tag : store.tags(templateId))
-            if (foldCase(tag) != TEMPLATE_TAG)
-                store.addTag(created.id, tag);
-        for (const auto& property : store.properties(templateId))
-            store.setProperty(created.id, property.key, fill(property.value, title, moment).text);
-        for (const auto& attachment : store.attachments(templateId))
+        std::string uuid;
+        try
         {
-            std::error_code error;
-            if (const auto file = vault.attachmentFile(attachment); std::filesystem::is_regular_file(file, error))
-                vault.attach(created.id, file);
+            Transaction transaction(store.database());
+            const NoteInfo note = store.createNote(treeId, parentId, title, position);
+            created.id = note.id;
+            uuid = note.uuid;
+            auto filled = fill(model->content, store.info(created.id)->title, moment);
+            store.setContent(created.id, filled.text);
+            created.caret = filled.caret;
+            for (const auto& tag : store.tags(templateId))
+                if (foldCase(tag) != TEMPLATE_TAG)
+                    store.addTag(created.id, tag);
+            for (const auto& property : store.properties(templateId))
+                store.setProperty(created.id, property.key, fill(property.value, title, moment).text);
+            for (const auto& attachment : store.attachments(templateId))
+            {
+                std::error_code error;
+                if (const auto file = vault.attachmentFile(attachment); std::filesystem::is_regular_file(file, error))
+                    vault.attach(created.id, file);
+            }
+            transaction.commit();
+            return created;
         }
-        return created;
+        catch (...)
+        {
+            // The database has nothing of the note any more, so nobody would find the files.
+            if (!uuid.empty())
+                vault.discardFiles(uuid);
+            throw;
+        }
     }
 
     std::optional<NoteInfo> dailyNotesParent(Store& store)
@@ -93,6 +108,7 @@ namespace treemd
     CreatedNote dailyNote(Vault& vault, Id treeId, const Moment& moment)
     {
         Store& store = vault.store();
+        Transaction transaction(store.database());
         auto parent = dailyNotesParent(store);
         if (!parent)
         {
@@ -109,9 +125,13 @@ namespace treemd
                 position = at;
         }
         store.setExpanded(parent->id, true);
+        std::optional<CreatedNote> created;
         for (const auto& model : store.notesWithTag(TEMPLATE_TAG))
-            if (foldCase(model.title) == foldCase(DAILY_TEMPLATE))
-                return createFromTemplate(vault, model.id, parent->treeId, parent->id, moment.date, position, moment);
-        return {store.createNote(parent->treeId, parent->id, moment.date, position).id, std::nullopt, false};
+            if (!created && foldCase(model.title) == foldCase(DAILY_TEMPLATE))
+                created = createFromTemplate(vault, model.id, parent->treeId, parent->id, moment.date, position, moment);
+        if (!created)
+            created = CreatedNote{store.createNote(parent->treeId, parent->id, moment.date, position).id, std::nullopt, false};
+        transaction.commit();
+        return *created;
     }
 }

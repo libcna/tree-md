@@ -331,3 +331,29 @@ TEST_F(VaultTest, TheCheckFindsWhatIsMissing)
     ASSERT_EQ(checkVault(vault).database.size(), 1u);
     EXPECT_NE(checkVault(vault).database[0].find("note_property"), std::string::npos);
 }
+
+TEST(AppConfigVaults, SeveralProgramsKeepWhatTheOthersSet)
+{
+    const RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-config-" + newUuid())};
+    const auto file = root / "config";
+    AppConfig first(file), second(file);
+    first.set("scale", "100"); // the usual value, which is not in the file
+    first.takeAsKnown();
+    second.set("scale", "150");
+    second.set("vault", "/second");
+    ASSERT_TRUE(second.save());
+    first.set("scale", "100"); // as all settings are set when one of them is changed
+    first.set("look", "dark");
+    first.rememberVault("/first");
+    ASSERT_TRUE(first.save());
+    second.set("window.width", "800"); // when it is closed
+    ASSERT_TRUE(second.save());
+    const AppConfig now(file);
+    EXPECT_EQ(now.get("scale"), "150");
+    EXPECT_EQ(now.get("look"), "dark");
+    EXPECT_EQ(now.get("window.width"), "800");
+    EXPECT_EQ(now.vaults(), (std::vector<std::filesystem::path>{"/first", "/second"})) << "quick notes go to the vault that was opened last";
+    second.forgetVault("/second");
+    ASSERT_TRUE(second.save());
+    EXPECT_EQ(AppConfig(file).vaults(), (std::vector<std::filesystem::path>{"/first"}));
+}

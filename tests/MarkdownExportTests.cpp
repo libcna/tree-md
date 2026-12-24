@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <fstream>
+#include <set>
+#include <sstream>
 
 #include "RemovedDirectory.hpp"
 #include "core/MarkdownExport.hpp"
@@ -117,4 +119,28 @@ TEST_F(MarkdownExportTest, EqualNamesAndTablesWork)
     EXPECT_EQ(body("Top/Top.md"), "| x |\n| - |\n| [a](Same.md) [Same](Same%20%282%29.md) |\n\n[[Same]]\n");
     EXPECT_EQ(result.outside, 1) << "it could be either";
     EXPECT_THROW((void)exportMarkdown(vault, top, root / "nowhere"), ModelError);
+}
+
+TEST_F(MarkdownExportTest, NothingIsMixedUpWhereNamesAreTaken)
+{
+    const Id note = add("Alone", "To [[Alone]].");
+    std::ofstream(root / "out" / "Alone.md") << "of somebody else";
+    EXPECT_EQ(run(note).note.filename(), "Alone (2).md");
+    EXPECT_EQ(body("Alone (2).md"), "To [Alone](Alone%20%282%29.md).\n");
+    EXPECT_EQ(read("Alone.md"), "of somebody else");
+
+    const Id keys = add("Keys");
+    for (const char* key : {"title", "property-title", "Title", "id"})
+        store.setProperty(keys, key, key);
+    run(keys);
+    const std::string head = read("Keys.md");
+    std::set<std::string> found;
+    std::istringstream lines(head);
+    for (std::string line; std::getline(lines, line);)
+        if (const auto colon = line.find(": "); colon != std::string::npos)
+        {
+            EXPECT_TRUE(found.insert(line.substr(0, colon)).second) << line;
+        }
+    EXPECT_NE(head.find("property-title: \"property-title\"\n"), std::string::npos) << head;
+    EXPECT_NE(head.find("property-property-title: \"title\"\n"), std::string::npos) << head;
 }

@@ -81,11 +81,16 @@ namespace treemd
             return out + "\"";
         }
 
-        std::string key(const std::string& name)
+        /// Whether the export writes something of its own under this key.
+        bool isOwnKey(const std::string& name)
         {
             static const std::set<std::string> own{"title", "tags", "created", "modified", "order", "favorite", "id"};
+            return own.contains(foldCase(name));
+        }
+
+        std::string key(const std::string& shown)
+        {
             static const std::set<std::string> words{"y", "n", "yes", "no", "on", "off", "true", "false", "null"}; // YAML takes them for values
-            const std::string shown = own.contains(foldCase(name)) ? "property-" + name : name;
             const bool plain = !shown.empty() && std::ranges::all_of(shown, [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'; }) &&
                                !(shown[0] >= '0' && shown[0] <= '9') && shown[0] != '-' && !words.contains(foldCase(shown));
             std::string quoted = plain ? shown : scalar(shown);
@@ -192,6 +197,18 @@ namespace treemd
                     throw ModelError("'" + parent.string() + "' is not a folder.");
                 std::set<std::string> taken;
                 collect(*note, {}, taken, 1);
+                fs::path& file = places_.at(root_).file;
+                const bool single = !file.has_parent_path();
+                const std::string stem = single ? file.stem().string() : file.begin()->string(), extension = single ? ".md" : "";
+                const auto freeTarget = [&] {
+                    fs::path target = parent / (stem + extension);
+                    for (int number = 2; fs::exists(fs::symlink_status(target)); ++number)
+                        target = parent / (stem + " (" + std::to_string(number) + ")" + extension);
+                    return target;
+                };
+                // Before anything is written: the note may have a link to itself.
+                if (single)
+                    file = freeTarget().filename();
 
                 // Made elsewhere first, so that there is never half of an export under the right name.
                 const fs::path making = parent / (".tree-md-export-" + newUuid());
@@ -202,14 +219,8 @@ namespace treemd
                     for (const Id id : order_)
                         writeNote(id);
 
-                    const fs::path& file = places_.at(root_).file;
-                    const bool single = !file.has_parent_path();
-                    const fs::path made = single ? file : *file.begin();
-                    const std::string stem = single ? file.stem().string() : made.string(), extension = single ? ".md" : "";
-                    fs::path target = parent / (stem + extension);
-                    for (int number = 2; fs::exists(fs::symlink_status(target)); ++number)
-                        target = parent / (stem + " (" + std::to_string(number) + ")" + extension);
-                    fs::rename(making / made, target);
+                    const fs::path target = freeTarget();
+                    fs::rename(making / (single ? file : *file.begin()), target);
                     result_.path = target;
                     result_.note = single ? target : target / file.filename();
                     std::error_code ignored;
@@ -295,8 +306,20 @@ namespace treemd
                     for (const auto& tag : tags)
                         text += "  - " + quoted(tag) + "\n";
                 }
-                for (const auto& property : store_.properties(note.id))
-                    text += key(property.key) + ": " + scalar(property.value) + "\n";
+                // No key may come twice: "title" gives way to ours, and to a property that is called "property-title" already.
+                const auto properties = store_.properties(note.id);
+                std::set<std::string> used;
+                for (const auto& property : properties)
+                    used.insert(property.key);
+                for (const auto& property : properties)
+                {
+                    std::string name = property.key;
+                    if (isOwnKey(name))
+                        do
+                            name = "property-" + name;
+                        while (!used.insert(name).second);
+                    text += key(name) + ": " + scalar(property.value) + "\n";
+                }
                 text += "created: " + timeStamp(note.createdAt) + "\nmodified: " + timeStamp(note.updatedAt) + "\n";
                 if (note.id != root_)
                     text += "order: " + std::to_string(order) + "\n";

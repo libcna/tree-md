@@ -4,6 +4,7 @@
 #include <array>
 #include <chrono>
 #include <fstream>
+#include <thread>
 
 #include "core/Util.hpp"
 
@@ -222,16 +223,22 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
         std::string vaultKey(int number) { return number == 1 ? "vault" : "vault." + std::to_string(number); }
     }
 
-    AppConfig::AppConfig(std::filesystem::path file) : file_(std::move(file))
+    AppConfig::AppConfig(std::filesystem::path file) : file_(std::move(file)), values_(read(file_).value_or(Values())) {}
+
+    std::optional<AppConfig::Values> AppConfig::read(const std::filesystem::path& file)
     {
-        std::ifstream in(file_);
+        std::ifstream in(file);
+        if (!in)
+            return std::nullopt;
+        Values values;
         for (std::string line; std::getline(in, line);)
         {
             const auto equals = line.find('=');
             if (equals == std::string::npos || line.front() == '#')
                 continue;
-            values_[trim(line.substr(0, equals))] = trim(line.substr(equals + 1));
+            values[trim(line.substr(0, equals))] = trim(line.substr(equals + 1));
         }
+        return in.bad() ? std::nullopt : std::optional(std::move(values));
     }
 
     std::string AppConfig::get(const std::string& key, const std::string& fallback) const
@@ -258,11 +265,12 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
             if (const auto at = static_cast<std::size_t>(i - 1); at < directories.size())
                 set(vaultKey(i), directories[at].string());
             else
-                values_.erase(vaultKey(i));
+                erase(vaultKey(i));
     }
 
     void AppConfig::rememberVault(const std::filesystem::path& directory)
     {
+        refreshVaults();
         auto known = vaults();
         std::erase(known, directory);
         known.insert(known.begin(), directory);
@@ -271,17 +279,71 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
 
     void AppConfig::forgetVault(const std::filesystem::path& directory)
     {
+        refreshVaults();
         auto known = vaults();
         std::erase(known, directory);
         setVaults(known);
     }
 
-    void AppConfig::set(const std::string& key, const std::string& value) { values_[key] = value; }
+    void AppConfig::refreshVaults()
+    {
+        const auto isVault = [](const std::string& key) { return key == "vault" || startsWith(key, "vault."); };
+        const auto now = read(file_);
+        if (!now || std::ranges::any_of(changes_, [&](const auto& change) { return isVault(change.first); }))
+            return;
+        std::erase_if(values_, [&](const auto& each) { return isVault(each.first); });
+        for (const auto& [key, value] : *now)
+            if (isVault(key))
+                values_[key] = value;
+    }
 
-    bool AppConfig::save() const
+    void AppConfig::set(const std::string& key, const std::string& value)
+    {
+        if (const auto known = values_.find(key); known != values_.end() && known->second == value)
+            return;
+        values_[key] = value;
+        changes_[key] = value;
+    }
+
+    void AppConfig::erase(const std::string& key)
+    {
+        if (values_.erase(key) > 0)
+            changes_[key] = std::nullopt;
+    }
+
+    bool AppConfig::save()
     {
         std::error_code error;
         std::filesystem::create_directories(file_.parent_path(), error);
+        // One program after the other: each reads what the one before it has written. If the lock cannot be had, it is better
+        // to write than to lose what the user has set.
+        std::unique_ptr<platform::FileLock> lock;
+        std::filesystem::path lockFile = file_;
+        lockFile += ".lock";
+        try
+        {
+            for (int i = 0; i < 50; ++i)
+            {
+                lock = std::make_unique<platform::FileLock>(lockFile);
+                if (lock->held())
+                    break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+        }
+        catch (const std::exception&)
+        {
+            // A file system without locks.
+        }
+        Values merged = values_;
+        if (auto now = read(file_))
+        {
+            merged = std::move(*now);
+            for (const auto& [key, value] : changes_)
+                if (value)
+                    merged[key] = *value;
+                else
+                    merged.erase(key);
+        }
         // Written next to the old one and put in its place, so that there is always a whole file.
         std::filesystem::path next = file_;
         next += ".new";
@@ -289,14 +351,17 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
             std::ofstream out(next, std::ios::trunc);
             // Before anything is in it: it may hold a key that nobody else should read.
             std::filesystem::permissions(next, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, error);
-            for (const auto& [key, value] : values_)
+            for (const auto& [key, value] : merged)
                 out << key << '=' << value << '\n';
             out.close();
             if (!out)
                 return false;
         }
         std::filesystem::rename(next, file_, error);
-        return !error;
+        if (error)
+            return false;
+        changes_.clear();
+        return true;
     }
 
     std::filesystem::path AppConfig::defaultFile() { return platform::configDirectory() / "config"; }

@@ -45,3 +45,53 @@ TEST(AutomaticBackup, ComesOnceADayAndKeepsTheLastOnes)
     EXPECT_ANY_THROW(automaticBackup(vault, rules, now + 100 * day));
     EXPECT_ANY_THROW(automaticBackup(vault, rules, now + 100 * day));
 }
+
+TEST(AutomaticBackup, AClockThatGoesBackRemovesNotTheNewOne)
+{
+    RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-backup-" + newUuid())};
+    const std::int64_t day = 24LL * 3600 * 1000, now = nowMillis();
+    Vault vault(root / "vault");
+    for (const int keep : {1, 2})
+    {
+        const BackupRules rules{1, keep, {}};
+        ASSERT_TRUE(automaticBackup(vault, rules, now + 400 * day)) << "a clock that is wrong";
+        std::vector<std::filesystem::path> made;
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto file = automaticBackup(vault, rules, now + i * day);
+            ASSERT_TRUE(file);
+            EXPECT_TRUE(std::filesystem::exists(*file));
+            made.push_back(*file);
+        }
+        const auto files = automaticBackups(vault, rules);
+        ASSERT_EQ(files.size(), static_cast<std::size_t>(keep));
+        EXPECT_EQ(files.front(), made.back());
+    }
+}
+
+TEST(AutomaticBackup, ACopyOfAVaultLeavesTheBackupsOfTheOriginal)
+{
+    RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-backup-" + newUuid())};
+    const std::int64_t day = 24LL * 3600 * 1000, now = nowMillis();
+    BackupRules together{1, 2, root / "together"}, own{1, 2, {}};
+    {
+        Vault vault(root / "vault");
+        // As version 0.3.0 has left it: with an identifier, but no place.
+        vault.store().setSetting("vault.id", "0123456789abcdef");
+        std::filesystem::create_directories(vault.directory() / "backups");
+        std::ofstream(vault.directory() / "backups" / "tree-md-auto-01234567-2026-01-01-000000.sqlite3") << "of 0.3.0";
+        EXPECT_EQ(automaticBackups(vault, own).size(), 1u) << "those in the vault itself are known again";
+        for (int i = 0; i < 2; ++i)
+            ASSERT_TRUE(automaticBackup(vault, together, now + i * day));
+    }
+    std::filesystem::copy(root / "vault", root / "copy", std::filesystem::copy_options::recursive);
+    Vault vault(root / "vault"), copy(root / "copy");
+    EXPECT_EQ(automaticBackups(vault, together).size(), 2u);
+    EXPECT_TRUE(automaticBackups(copy, together).empty());
+    for (int i = 2; i < 6; ++i)
+        ASSERT_TRUE(automaticBackup(copy, together, now + i * day));
+    EXPECT_EQ(automaticBackups(copy, together).size(), 2u);
+    EXPECT_EQ(automaticBackups(vault, together).size(), 2u) << "nobody has removed them";
+    // In the folder of the vault itself all are its own, also those that were copied with it.
+    EXPECT_EQ(automaticBackups(copy, own).size(), 1u);
+}

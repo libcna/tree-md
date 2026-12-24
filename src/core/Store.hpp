@@ -365,6 +365,6 @@ namespace treemd
         Database database_;
         std::int64_t versionInterval_ = 10 * 60 * 1000; ///< milliseconds
         int versionCount_ = 100;
-        bool historyPaused_ = false;
+        Id historyPausedFor_ = 0; ///< this note keeps no versions while one of them comes back
     };
 }

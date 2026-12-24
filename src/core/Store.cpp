@@ -547,7 +547,7 @@ CREATE TABLE saved_search (
     {
         auto rows = database_.query(SELECT_INFO + "WHERE n.tree_id = ? AND n.deleted_at IS NULL ORDER BY n.parent_id, n.position, n.id", treeId);
         auto notes = infos(rows);
-        auto looks = database_.query("SELECT note_id, key, value FROM note_property WHERE key COLLATE NOCASE IN ('icon', 'color') AND value != ''");
+        auto looks = database_.query("SELECT p.note_id, p.key, p.value FROM note n JOIN note_property p ON p.note_id = n.id WHERE n.tree_id = ? AND p.key COLLATE NOCASE IN ('icon', 'color') AND p.value != ''", treeId);
         std::map<Id, std::pair<std::string, std::string>> found;
         while (looks.step())
             (foldCase(looks.text(1)) == "icon" ? found[looks.integer(0)].first : found[looks.integer(0)].second) = looks.text(2);
@@ -779,7 +779,7 @@ CREATE TABLE saved_search (
 
     void Store::remember(Id noteId, bool always)
     {
-        if (historyPaused_)
+        if (noteId == historyPausedFor_)
             return;
         auto note = database_.query("SELECT title, content, updated_at, created_at, secret FROM note WHERE id = ?", noteId);
         if (!note.step())
@@ -831,13 +831,14 @@ CREATE TABLE saved_search (
         if (const NoteInfo note = requireInfo(wanted->noteId); note.isEncrypted && (note.isLeftBehind || !key_))
             throw ModelError("The note is encrypted. Unlock it first."); // or an empty text would come back
         remember(wanted->noteId, true);
-        // That is enough: title and text change together, without a state in between.
+        // That is enough: title and text change together, without a state in between. Other notes keep theirs: a title that
+        // comes back changes the links in them.
         struct Pause
         {
-            bool& paused;
-            explicit Pause(bool& mark) : paused(mark) { paused = true; }
-            ~Pause() { paused = false; }
-        } const pause(historyPaused_);
+            Id& paused;
+            Pause(Id& mark, Id note) : paused(mark) { paused = note; }
+            ~Pause() { paused = 0; }
+        } const pause(historyPausedFor_, wanted->noteId);
         setTitle(wanted->noteId, wanted->title);
         setContent(wanted->noteId, wanted->content);
         transaction.commit();

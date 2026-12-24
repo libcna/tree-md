@@ -106,6 +106,9 @@ namespace treemd::ui
     void App::start(stage::Stage& stage)
     {
         stage_ = &stage;
+        // Also what is not in the file yet: another Tree MD may set it before this one writes.
+        Settings::read(config_).write(config_);
+        config_.takeAsKnown();
         const auto& arguments = getParameters().getUnnamed();
         const auto screen = stage::Screen::getPrimary().getVisualBounds();
         const double width = std::clamp(number(config_.get("window.width"), 1240), 480.0, std::max(480.0, screen.getWidth()));
@@ -171,7 +174,10 @@ namespace treemd::ui
             MainWindow::Environment environment;
             environment.openDocument = [this](const std::string& address) { getHostServices().showDocument(address); };
             environment.switchVault = [this](const std::filesystem::path& other) { openVaultLater(other); };
-            environment.knownVaults = [this] { return config_.vaults(); };
+            environment.knownVaults = [this] {
+                config_.refreshVaults();
+                return config_.vaults();
+            };
             environment.forgetVault = [this](const std::filesystem::path& other) { forgetVault(other); };
             environment.saveSettings = [this](const Settings& settings) {
                 settings.write(config_);

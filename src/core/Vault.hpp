@@ -81,6 +81,8 @@ namespace treemd
         void purgeNote(Id noteId);
         void emptyTrash();
         void deleteTree(Id treeId);
+        /// The files of a note that could not be made after all.
+        void discardFiles(const std::string& noteUuid) { removeFiles({noteUuid}); }
         /// @}
 
     private:
@@ -97,7 +99,8 @@ namespace treemd
     };
 
     /// What the application remembers apart from any vault: which vault was open and where the window was. A file
-    /// of lines "key=value".
+    /// of lines "key=value". Several programs may be open at once, each with its own vault: save() writes only what this
+    /// one has changed, and leaves what the others have written.
     class AppConfig
     {
     public:
@@ -105,14 +108,19 @@ namespace treemd
         explicit AppConfig(std::filesystem::path file = defaultFile());
         [[nodiscard]] std::string get(const std::string& key, const std::string& fallback = {}) const;
         void set(const std::string& key, const std::string& value);
-        /// Writes the file; false if it could not be written.
-        bool save() const;
+        /// Says that the values are what this program goes by, and not changes of it: save() does not write them over those of
+        /// another program. For values that are not in the file because they are the usual ones.
+        void takeAsKnown() { changes_.clear(); }
+        /// Writes the changes into the file; false if it could not be written.
+        bool save();
 
         /// The vaults that were open, the last one first.
         [[nodiscard]] std::vector<std::filesystem::path> vaults() const;
         /// Puts a vault at the front of vaults(), which keeps ten.
         void rememberVault(const std::filesystem::path& directory);
         void forgetVault(const std::filesystem::path& directory);
+        /// Reads the vaults that other programs have opened since.
+        void refreshVaults();
 
         /// "config" in platform::configDirectory().
         [[nodiscard]] static std::filesystem::path defaultFile();
@@ -121,7 +129,12 @@ namespace treemd
 
     private:
         void setVaults(const std::vector<std::filesystem::path>& directories);
+        void erase(const std::string& key);
+        using Values = std::map<std::string, std::string>;
+        /// Nothing if the file is not there or cannot be read.
+        [[nodiscard]] static std::optional<Values> read(const std::filesystem::path& file);
         std::filesystem::path file_;
-        std::map<std::string, std::string> values_;
+        Values values_; ///< as this program sees them
+        std::map<std::string, std::optional<std::string>> changes_; ///< since the last save(); nothing: the key was removed
     };
 }

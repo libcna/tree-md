@@ -1480,7 +1480,7 @@ TEST_F(WindowTest, ATextIsReplacedInTheChosenNotes)
         field(pane, "Text to find")->setText("colour");
         field(pane, "Text to put in its place; empty removes it")->setText("color");
         wait(400);
-        EXPECT_NE(find(pane, "3 places in 2 notes."), nullptr);
+        EXPECT_NE(find(pane, "3 places in 2 notes. 3 places in 2 notes will change."), nullptr);
         EXPECT_NE(find(pane, "two colors"), nullptr);
         clickText(pane, "B  (1)"); // not this one
         clickText(pane, "Replace");
@@ -2042,4 +2042,62 @@ TEST_F(WindowTest, TheLeftSideIsNeverTheEmptyOne)
     const Id c = add("C");
     show(c);
     EXPECT_EQ(page()->noteId(), c);
+}
+
+TEST_F(WindowTest, ReplacingLeavesOutWhatWasLeftOut)
+{
+    const Id a = add("Alpha", "one colour"), b = add("Beta", "two colours");
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        const auto replacement = field(pane, "Text to put in its place; empty removes it");
+        field(pane, "Text to find")->setText("colour");
+        replacement->setText("colr");
+        wait(400);
+        EXPECT_NE(find(pane, "2 places in 2 notes. 2 places in 2 notes will change."), nullptr);
+        replacement->setText("col");
+        clickText(pane, "Beta  (1)"); // before the new text is shown
+        EXPECT_TRUE(find(pane, "Replace")->isDisabled());
+        wait(400);
+        EXPECT_FALSE(find(pane, "Replace")->isDisabled());
+        EXPECT_NE(find(pane, "2 places in 2 notes. 1 place in 1 note will change."), nullptr);
+        replacement->setText("color");
+        wait(400);
+        EXPECT_NE(find(pane, "one color"), nullptr);
+        EXPECT_NE(find(pane, "2 places in 2 notes. 1 place in 1 note will change."), nullptr);
+        std::dynamic_pointer_cast<CheckBox>(find(pane, "Match case"))->fire();
+        wait(400);
+        EXPECT_NE(find(pane, "2 places in 2 notes. 1 place in 1 note will change."), nullptr) << "also after a new search";
+        clickText(pane, "Replace");
+    });
+    menu("Replace in many notes…");
+    EXPECT_EQ(store().note(a)->content, "one color");
+    EXPECT_EQ(store().note(b)->content, "two colours");
+}
+
+TEST_F(WindowTest, ReplacingDoesNotTouchWhatIsNotListed)
+{
+    settings.historyCount = 0;
+    restart();
+    for (int i = 0; i < 301; ++i)
+        store().setContent(store().createNote(treeId(), std::nullopt, "N" + std::to_string(i)).id, "colour");
+    window->notesChanged();
+    const auto left = [this] {
+        int count = 0;
+        for (const auto& note : store().treeNotes(treeId()))
+            count += store().note(note.id)->content == "colour";
+        return count;
+    };
+    for (const bool others : {false, true})
+    {
+        answer([this, others](const std::shared_ptr<scene::Parent>& pane) {
+            field(pane, "Text to find")->setText("colour");
+            field(pane, "Text to put in its place; empty removes it")->setText("colour ");
+            wait(400);
+            EXPECT_NE(find(pane, "301 places in 301 notes. 300 places in 300 notes will change. The settings keep no earlier states, so this cannot be taken back."), nullptr);
+            if (others)
+                std::dynamic_pointer_cast<CheckBox>(find(pane, "Change the 1 other notes, too, which are not listed here"))->fire();
+            press(pane, "Replace");
+        });
+        menu("Replace in many notes…");
+        EXPECT_EQ(left(), others ? 0 : 1);
+    }
 }

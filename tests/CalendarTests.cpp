@@ -100,11 +100,47 @@ TEST_F(DailyTest, IdeasGoToTheInbox)
     leaveForInbox(root, "from outside");
     leaveForInbox(root, "and another");
     std::ofstream(root / "inbox" / "half.part") << "half";
-    const auto made = takeInbox(vault, tree);
+    const auto made = takeInbox(vault, tree).notes;
     ASSERT_EQ(made.size(), 2u);
     EXPECT_EQ(store.pathText(made[0]), "T / Inbox / from outside");
-    EXPECT_TRUE(takeInbox(vault, tree).empty());
+    EXPECT_TRUE(takeInbox(vault, tree).notes.empty());
     EXPECT_TRUE(std::filesystem::exists(root / "inbox" / "half.part"));
     EXPECT_THROW(leaveForInbox(root / "nowhere", "x"), std::runtime_error);
     EXPECT_FALSE(std::filesystem::exists(root / "nowhere"));
+}
+
+TEST_F(DailyTest, AnIdeaBecomesOneNoteAlsoIfItsFileStays)
+{
+    using std::filesystem::perms;
+    leaveForInbox(root, "only once");
+    const auto inbox = std::filesystem::path(root) / "inbox";
+    std::filesystem::permissions(inbox, perms::owner_read | perms::owner_exec);
+    if (std::ofstream(inbox / "probe"))
+    {
+        std::filesystem::permissions(inbox, perms::owner_all);
+        GTEST_SKIP() << "this system or this user is not stopped by permissions";
+    }
+    const auto first = takeInbox(vault, tree);
+    EXPECT_EQ(first.notes.size(), 1u);
+    EXPECT_NE(first.problem.find("cannot be removed"), std::string::npos);
+    const auto again = takeInbox(vault, tree);
+    EXPECT_TRUE(again.notes.empty());
+    EXPECT_EQ(again.problem, first.problem) << "as long as the file is there";
+    std::filesystem::permissions(inbox, perms::owner_all);
+    EXPECT_TRUE(takeInbox(vault, tree).notes.empty());
+    EXPECT_TRUE(std::filesystem::is_empty(inbox));
+    EXPECT_EQ(store.setting("inbox.taken"), "");
+    EXPECT_EQ(store.quickFind("only once").size(), 1u);
+}
+
+TEST_F(DailyTest, TooLongATextIsRefusedAtOnce)
+{
+    EXPECT_THROW(leaveForInbox(root, std::string(MOST_INBOX_BYTES + 1, 'x')), std::runtime_error);
+    EXPECT_FALSE(std::filesystem::exists(std::filesystem::path(root) / "inbox"));
+    // One that 0.3.0 has let in is not taken, but it is told.
+    std::filesystem::create_directories(std::filesystem::path(root) / "inbox");
+    std::ofstream(std::filesystem::path(root) / "inbox" / "1.txt") << std::string(MOST_INBOX_BYTES + 1, 'x');
+    const auto taken = takeInbox(vault, tree);
+    EXPECT_TRUE(taken.notes.empty());
+    EXPECT_NE(taken.problem.find("too long"), std::string::npos);
 }

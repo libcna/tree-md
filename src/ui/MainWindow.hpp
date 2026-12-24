@@ -210,6 +210,7 @@ namespace treemd::ui
         std::shared_ptr<ReminderBar> reminders_;
         std::set<std::string> announced_; ///< the overdue tasks and the reminders that have been heard
         animation::PauseTransition inboxTimer_{util::Duration::seconds(2)};
+        std::string inboxProblem_;        ///< the last one that was told
         std::int64_t nextBackup_ = 0;     ///< when to look again whether a copy is due
         std::unique_ptr<update::Check> updateCheck_;
         std::optional<update::Release> newRelease_;

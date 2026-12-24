@@ -72,6 +72,23 @@ TEST_F(TemplateTest, EveryDayHasOneNote)
     EXPECT_EQ(store.pathText(dailyNote(vault, tree, DAY).id), "T / Daily notes / 2026-12-23");
 }
 
+TEST_F(TemplateTest, HalfANoteIsNeverMade)
+{
+    const Id model = store.createNote(tree, std::nullopt, "Daily note").id;
+    store.addTag(model, TEMPLATE_TAG);
+    vault.attachData(model, "form.txt", "x");
+    // What is attached second cannot be stored, as if the disk was full.
+    vault.attachData(model, "plan.txt", "y");
+    store.database().execute("CREATE TEMP TRIGGER full BEFORE INSERT ON attachment WHEN NEW.file_name = 'plan.txt' BEGIN SELECT RAISE(ABORT, 'full'); END");
+    const auto folders = [&] { return std::distance(std::filesystem::directory_iterator(vault.attachmentsDirectory()), std::filesystem::directory_iterator()); };
+    EXPECT_ANY_THROW((void)createFromTemplate(vault, model, tree, std::nullopt, "Team", Store::AT_END, DAY));
+    EXPECT_ANY_THROW((void)dailyNote(vault, tree, DAY));
+    EXPECT_EQ(store.noteCount(), 1) << "also no 'Daily notes'";
+    EXPECT_EQ(folders(), 1);
+    store.database().execute("DROP TRIGGER full");
+    EXPECT_EQ(store.attachments(dailyNote(vault, tree, DAY).id).size(), 2u);
+}
+
 TEST(WikiLinks, AreRecognizedWhileTheyAreTyped)
 {
     const auto typed = [](const std::string& marked) {

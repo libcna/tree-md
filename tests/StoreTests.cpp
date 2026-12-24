@@ -731,3 +731,20 @@ TEST(Store, TheTreeKnowsIconsAndColours)
     EXPECT_TRUE(Store::isLook("Color"));
     EXPECT_FALSE(Store::isLook("colours"));
 }
+
+TEST(StoreHistory, AVersionThatComesBackLeavesTheHistoryOfOtherNotes)
+{
+    Store store(":memory:");
+    store.setHistoryRules(0, 100);
+    const Id tree = store.createTree("T").id, a = store.createNote(tree, std::nullopt, "Old").id, b = store.createNote(tree, std::nullopt, "B").id;
+    store.setContent(a, "text");
+    store.setTitle(a, "New");
+    store.setContent(b, "see [[New]]");
+    const auto versions = store.versions(a);
+    const auto old = std::ranges::find_if(versions, [](const Version& each) { return each.title == "Old"; });
+    ASSERT_NE(old, versions.end());
+    store.restoreVersion(old->id);
+    EXPECT_EQ(store.note(b)->content, "see [[Old]]");
+    ASSERT_FALSE(store.versions(b).empty()) << "its text was changed, too";
+    EXPECT_EQ(store.versions(b)[0].content, "see [[New]]");
+}

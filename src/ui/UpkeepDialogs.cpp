@@ -1,3 +1,6 @@
+#include <set>
+#include <utility>
+
 #include <CNAUI/scene/control/ComboBox.hpp>
 
 #include "core/Upkeep.hpp"
@@ -229,36 +232,61 @@ namespace treemd::ui::dialogs
         dialog.getDialogPane()->setContent(std::make_shared<VBox>(8.0, grid, choices, summary, scroll));
 
         const auto button = dialog.getDialogPane()->lookupButton(replace);
-        std::vector<std::pair<Id, std::shared_ptr<CheckBox>>> chosen;
-        std::vector<ReplaceHit> hits;
+        const bool hasHistory = host.settings().historyCount > 0;
+        ReplacePlan plan;
         ReplaceOptions options;
-        const auto count = [&] {
-            int notes = 0, places = 0;
-            for (std::size_t i = 0; i < chosen.size(); ++i)
-                if (chosen[i].second->isSelected())
-                {
-                    ++notes;
-                    places += hits[i].count;
-                }
-            return std::pair(notes, places);
+        bool isOld = false; // the fields have changed since: what is replaced is what was shown
+        std::set<Id> leftOut; // stay so, whatever is typed: nobody wants to look through the list again for a letter
+        std::vector<std::shared_ptr<Label>> results; // the lines of the notes that are listed, as they would be
+        auto others = std::make_shared<CheckBox>(); // for those that are not listed, which nobody has seen
+        const auto chosen = [&] {
+            std::vector<Id> notes;
+            for (std::size_t i = 0; i < plan.hits.size(); ++i)
+                if (i < MOST_ROWS ? !leftOut.contains(plan.hits[i].note.id) : others->isSelected())
+                    notes.push_back(plan.hits[i].note.id);
+            return notes;
         };
-        const auto update = [&] {
-            options = {wanted->getText(), replacement->getText(), matchCase->isSelected(), words->isSelected(), scope->getSelectionModel()->getSelectedIndex() == 1 ? treeId : 0};
-            const ReplacePlan plan = options.wanted.empty() ? ReplacePlan{} : planReplace(store, options);
-            hits = plan.hits;
-            chosen.clear();
-            std::vector<NodePtr> made;
-            int places = 0;
-            for (const auto& hit : hits)
+        const auto tell = [&, button = button.get()] {
+            const auto counted = [](int number, const std::string& one) { return std::to_string(number) + " " + one + (number == 1 ? "" : "s"); };
+            const auto ids = chosen();
+            const std::set<Id> notes(ids.begin(), ids.end());
+            int places = 0, all = 0;
+            for (const auto& hit : plan.hits)
             {
-                places += hit.count;
+                all += hit.count;
+                places += notes.contains(hit.note.id) ? hit.count : 0;
+            }
+            std::string text = options.wanted.empty() ? "" : plan.hits.empty() ? "Nothing found." : counted(all, "place") + " in " + counted(static_cast<int>(plan.hits.size()), "note") + ".";
+            if (!plan.hits.empty())
+                text += " " + (notes.empty() ? std::string("None is chosen.") : counted(places, "place") + " in " + counted(static_cast<int>(notes.size()), "note") + " will change.");
+            if (plan.isProtected > 0)
+                text += " " + std::to_string(plan.isProtected) + (plan.isProtected == 1 ? " protected note has" : " protected notes have") + " the text too and will not change.";
+            if (plan.encrypted > 0)
+                text += " Encrypted notes are left out.";
+            if (!hasHistory && !plan.hits.empty())
+                text += " The settings keep no earlier states, so this cannot be taken back.";
+            summary->setText(text);
+            button->setDisable(isOld || notes.empty());
+        };
+        others->setOnAction([&tell] { tell(); });
+        const auto search = [&] {
+            plan = options.wanted.empty() ? ReplacePlan{} : planReplace(store, options);
+            results.clear();
+            others->setSelected(false);
+            std::vector<NodePtr> made;
+            for (std::size_t i = 0; i < std::min(plan.hits.size(), MOST_ROWS); ++i)
+            {
+                const auto& hit = plan.hits[i];
                 auto check = std::make_shared<CheckBox>(hit.note.title + "  (" + std::to_string(hit.count) + ")");
                 check->setMnemonicParsing(false);
-                check->setSelected(true);
-                check->setOnAction([&, button = button.get()] { button->setDisable(count().first == 0); });
-                chosen.emplace_back(hit.note.id, check);
-                if (made.size() >= MOST_ROWS)
-                    continue; // still counted and changed; the summary says how many there are
+                check->setSelected(!leftOut.contains(hit.note.id));
+                check->setOnAction([&leftOut, &tell, id = hit.note.id, box = check.get()] {
+                    if (box->isSelected())
+                        leftOut.erase(id);
+                    else
+                        leftOut.insert(id);
+                    tell();
+                });
                 auto before = styledLabel(hit.before, "diff-removed"), after = styledLabel(hit.after, "diff-added");
                 for (const auto& line : {before, after})
                 {
@@ -266,24 +294,33 @@ namespace treemd::ui::dialogs
                     line->setMaxWidth(Region::USE_COMPUTED_SIZE);
                     VBox::setMargin(line, Insets(0, 0, 0, 24));
                 }
+                results.push_back(after);
                 made.push_back(std::make_shared<VBox>(1.0, check, before, after));
             }
-            if (chosen.size() > MOST_ROWS)
-                made.push_back(styledLabel("… and " + std::to_string(chosen.size() - MOST_ROWS) + " more notes", "dim"));
+            if (plan.hits.size() > MOST_ROWS)
+            {
+                others->setText("Change the " + std::to_string(plan.hits.size() - MOST_ROWS) + " other notes, too, which are not listed here");
+                made.push_back(others);
+            }
             rows->getChildren().setAll(made);
-            std::string text = options.wanted.empty() ? "" : hits.empty() ? "Nothing found." : std::to_string(places) + (places == 1 ? " place in " : " places in ") + std::to_string(hits.size()) + (hits.size() == 1 ? " note." : " notes.");
-            if (plan.isProtected > 0)
-                text += " " + std::to_string(plan.isProtected) + (plan.isProtected == 1 ? " protected note has" : " protected notes have") + " the text too and will not change.";
-            if (plan.encrypted > 0)
-                text += " Encrypted notes are left out.";
-            summary->setText(text);
-            button->setDisable(hits.empty());
+        };
+        const auto update = [&] {
+            isOld = false;
+            const ReplaceOptions before = std::exchange(options, {wanted->getText(), replacement->getText(), matchCase->isSelected(), words->isSelected(), scope->getSelectionModel()->getSelectedIndex() == 1 ? treeId : 0});
+            // Another replacement finds the same notes: only what comes of them is another text.
+            if (before.wanted == options.wanted && before.matchCase == options.matchCase && before.wholeWords == options.wholeWords && before.treeId == options.treeId)
+                for (std::size_t i = 0; i < results.size(); ++i)
+                    results[i]->setText(replaceAll(plan.hits[i].before, options));
+            else
+                search();
+            tell();
         };
         // A moment after the last change of a field: a vault may be large.
         animation::PauseTransition timer(util::Duration::millis(200));
         timer.setOnFinished(update);
-        const auto soon = [&timer, button = button.get()] {
-            button->setDisable(true); // what is replaced is what was shown
+        const auto soon = [&timer, &isOld, button = button.get()] {
+            isOld = true;
+            button->setDisable(true);
             timer.playFromStart();
         };
         for (const auto& field : {wanted, replacement})
@@ -297,14 +334,11 @@ namespace treemd::ui::dialogs
         timer.stop();
         if (!agreed)
             return false;
-        std::vector<Id> notes;
-        for (const auto& [id, check] : chosen)
-            if (check->isSelected())
-                notes.push_back(id);
+        const std::vector<Id> notes = chosen();
         try
         {
             const int changed = applyReplace(store, options, notes);
-            host.showStatus(std::to_string(changed) + (changed == 1 ? " place" : " places") + " changed in " + std::to_string(notes.size()) + (notes.size() == 1 ? " note." : " notes.") + " The texts before are in the history of the notes.");
+            host.showStatus(std::to_string(changed) + (changed == 1 ? " place" : " places") + " changed in " + std::to_string(notes.size()) + (notes.size() == 1 ? " note." : " notes.") + (hasHistory ? " The texts before are in the history of the notes." : ""));
             return changed > 0;
         }
         catch (const std::exception& error)

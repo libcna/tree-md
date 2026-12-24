@@ -1,6 +1,5 @@
 #include <clocale>
 #include <iostream>
-#include <iterator>
 #include <string_view>
 
 #include "core/Util.hpp"
@@ -31,7 +30,9 @@ int main(int argc, char** argv)
             // The words of the command line, or all that comes in.
             std::string text;
             if (argc == 3 && std::string_view(argv[2]) == "-")
-                text.assign(std::istreambuf_iterator<char>(std::cin), {});
+                // One letter more than a note may have is enough to be told so.
+                for (char part[65536]; text.size() <= treemd::MOST_INBOX_BYTES && (std::cin.read(part, sizeof part), std::cin.gcount() > 0);)
+                    text.append(part, static_cast<std::size_t>(std::cin.gcount()));
             else
                 for (int i = 2; i < argc; ++i)
                     text += (i == 2 ? "" : " ") + std::string(argv[i]);

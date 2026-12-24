@@ -10,13 +10,12 @@ namespace treemd
 {
     namespace
     {
-        std::vector<NoteInfo> allNotes(Store& store, Id treeId = 0)
+        std::vector<NoteInfo> allNotes(Store& store)
         {
             std::vector<NoteInfo> notes;
             for (const auto& tree : store.trees())
-                if (treeId == 0 || tree.id == treeId)
-                    for (auto& note : store.treeNotes(tree.id))
-                        notes.push_back(std::move(note));
+                for (auto& note : store.treeNotes(tree.id))
+                    notes.push_back(std::move(note));
             return notes;
         }
 
@@ -136,6 +135,15 @@ namespace treemd
             std::size_t end = at, matched = 0;
             while (end < text.size() && matched < wanted.size())
             {
+                // Most letters are of ASCII, and most do not fit: without a string for each it takes a third of the time.
+                if (const char c = text[end]; static_cast<unsigned char>(c) < 0x80)
+                {
+                    if (wanted[matched] != (c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c))
+                        break;
+                    ++matched;
+                    ++end;
+                    continue;
+                }
                 const auto length = static_cast<std::size_t>(utf8Length(text, end));
                 const std::string letter = foldCase(text.substr(end, length));
                 if (wanted.compare(matched, letter.size(), letter) != 0)
@@ -171,24 +179,27 @@ namespace treemd
     ReplacePlan planReplace(Store& store, const ReplaceOptions& options)
     {
         ReplacePlan plan;
-        for (const auto& note : allNotes(store, options.treeId))
+        // All texts at once: a question for each note takes much longer.
+        auto notes = store.database().query("SELECT n.id, n.secret IS NOT NULL, n.protected != 0, n.content FROM note n JOIN tree t ON t.id = n.tree_id "
+                                            "WHERE n.deleted_at IS NULL AND (?1 = 0 OR n.tree_id = ?1) ORDER BY t.position, t.id, n.parent_id, n.position, n.id", options.treeId);
+        while (notes.step())
         {
-            if (note.isEncrypted)
+            if (notes.flag(1))
             {
                 ++plan.encrypted;
                 continue;
             }
-            const std::string text = store.note(note.id)->content;
+            const std::string text = notes.text(3);
             const auto places = findAll(text, options);
             if (places.empty())
                 continue;
-            if (note.isProtected)
+            if (notes.flag(2))
             {
                 ++plan.isProtected;
                 continue;
             }
             const std::string line = lineAt(text, places.front().at);
-            plan.hits.push_back({note, static_cast<int>(places.size()), line, replaceAll(line, options)});
+            plan.hits.push_back({*store.info(notes.integer(0)), static_cast<int>(places.size()), line, replaceAll(line, options)});
         }
         return plan;
     }

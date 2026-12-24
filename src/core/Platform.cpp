@@ -98,6 +98,13 @@ namespace treemd::platform
         return result;
     }
 
+    std::string computerName()
+    {
+        wchar_t name[MAX_COMPUTERNAME_LENGTH + 1];
+        DWORD size = MAX_COMPUTERNAME_LENGTH + 1;
+        return GetComputerNameW(name, &size) != 0 ? std::filesystem::path(std::wstring(name, size)).string() : std::string();
+    }
+
     std::tm localTime(std::time_t seconds)
     {
         std::tm local{};
@@ -235,6 +242,12 @@ namespace treemd::platform
     bool isOnThisComputer(const std::filesystem::path&) { return true; }
     bool startsProgram(const std::filesystem::path&) { return false; }
     std::vector<std::filesystem::path> drives() { return {}; }
+
+    std::string computerName()
+    {
+        char name[256] = {};
+        return ::gethostname(name, sizeof name - 1) == 0 ? name : std::string();
+    }
 
     std::tm localTime(std::time_t seconds)
     {

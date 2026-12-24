@@ -73,3 +73,23 @@ TEST(TableEdit, OnlyTablesAreTables)
     // In a quotation and in a list what stands before the rows stays.
     EXPECT_EQ(after("> |a|b^|\n> |-|-|\n> |c|d|", TableAction::NextCell), "> | a   | b   |\n> | --- | --- |\n> | [c]   | d   |");
 }
+
+TEST(TableEdit, WhatStandsBelowATableIsNoPartOfIt)
+{
+    const std::string table = "|^a|b|\n|-|-|\n|c|d|\n", done = "| a   | [b]   |\n| --- | --- |\n| c   | d   |\n";
+    for (const std::string below : {"> x | y", "# x | y", "- x | y", "1. x | y", "```\nx | y\n```", "> |x|y|\n> |-|-|", "---\nx | y"})
+        EXPECT_EQ(after(table + below, TableAction::NextCell), done + below) << below;
+    EXPECT_EQ(after("|a|b|\n|-|-|\n|c|d|\n> x^ | y", TableAction::NextCell), "no table");
+    EXPECT_EQ(after("|a|b|\n|-|-|\n|c|d|\n# x^ | y", TableAction::Align), "no table");
+    // Without a letter in the table the parser does not say where it is.
+    EXPECT_EQ(after("|^||\n|-|-|\n> x | y", TableAction::Align), "| ^    |     |\n| --- | --- |\n> x | y");
+    EXPECT_EQ(after("|^||\n|-|-|\n- x | y", TableAction::Align), "| ^    |     |\n| --- | --- |\n- x | y");
+    // Out of a quotation.
+    EXPECT_EQ(after("> |a^|b|\n> |-|-|\nx | y", TableAction::Align), "> | a^   | b   |\n> | --- | --- |\nx | y");
+}
+
+TEST(TableEdit, ATableMayBeginWithAnItemOfAList)
+{
+    EXPECT_EQ(after("- |a^|b|\n  |-|-|\n  |c|d|\n- x | y", TableAction::NextCell), "- | a   | [b]   |\n  | --- | --- |\n  | c   | d   |\n- x | y");
+    EXPECT_EQ(after("12. |a|b|\n    |-|-|\n    |c^|d|", TableAction::RowBelow), "12. | a   | b   |\n    | --- | --- |\n    | c   | d   |\n    | ^    |     |");
+}
