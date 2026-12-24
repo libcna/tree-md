@@ -1598,6 +1598,40 @@ TEST_F(WindowTest, AnEncryptedNoteIsLockedAndUnlocked)
     EXPECT_FALSE(store().info(id)->isEncrypted);
 }
 
+TEST_F(WindowTest, AForgottenPasswordIsReplaced)
+{
+    const Id id = add("Diary", "the wombat sleeps");
+    store().choosePassword("correct horse");
+    store().encrypt({id});
+    store().lock();
+    show(id);
+    // From the question for the password to the new one.
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        answer([this](const std::shared_ptr<scene::Parent>& next) {
+            field(next, "The new password")->setText("battery staple");
+            field(next, "The new one again")->setText("battery staple");
+            clickText(next, "Leave them encrypted");
+        });
+        clickText(pane, "Forgotten…");
+    });
+    press(page(), "Unlock…");
+    frames(5);
+    EXPECT_TRUE(store().isUnlocked());
+    EXPECT_NE(find(page(), "The text of this note is encrypted with an earlier password."), nullptr);
+    // It comes back to mind.
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        field(pane, "The earlier password")->setText("nonsense");
+        clickText(pane, "Unlock");
+        frames(2);
+        EXPECT_NE(find(pane, "This password opens none of these notes."), nullptr);
+        field(pane, "The earlier password")->setText("correct horse");
+        clickText(pane, "Unlock");
+    });
+    press(page(), "Unlock…");
+    frames(5);
+    EXPECT_EQ(editor()->getText(), "the wombat sleeps");
+}
+
 TEST_F(WindowTest, TheMenuGetsItsKeysBeforeTheText)
 {
     show(add("Text", "one two"));

@@ -277,6 +277,26 @@ namespace treemd::ui
         return true;
     }
 
+    bool MainWindow::makeReadable(Id id)
+    {
+        Store& store = vault_->store();
+        const auto isLeftBehind = [&store, id] {
+            const auto note = store.info(id);
+            return note && note->isLeftBehind;
+        };
+        const bool before = isLeftBehind();
+        if (!dialogs::unlockNotes(*this))
+            return false;
+        reloadEncrypted();
+        if (!isLeftBehind())
+            return true;
+        // Who has just said that the password is forgotten is not asked for it.
+        if (!before || !dialogs::recoverNotes(*this))
+            return false;
+        reloadEncrypted();
+        return true;
+    }
+
     void MainWindow::toggleEncrypted(const NoteInfo& note)
     {
         if (!finishPages())
@@ -299,8 +319,10 @@ namespace treemd::ui
         }
         else if (!encrypt && !dialogs::confirm(*this, "Store '" + note.title + "' readable again?", "Its text and its earlier states will not be encrypted any more.", "Store readable"))
             return;
-        if (!dialogs::unlockNotes(*this))
+        if (encrypt ? !dialogs::unlockNotes(*this) : !makeReadable(note.id))
             return;
+        if (!encrypt) // notes below it that have another password stay as they are
+            std::erase_if(ids, [&store](Id id) { return store.info(id)->isLeftBehind; });
         if (encrypt)
             store.encrypt(ids);
         else
@@ -455,7 +477,11 @@ namespace treemd::ui
                                        separator(), item("Rename", "F2", run(Command::Rename)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "Shortcut+Shift+L", run(Command::CopyLink)),
                                        item("Export as web pages…", "Shortcut+Shift+E", run(Command::ExportWeb)), item("Export as markdown files…", "Shortcut+Shift+K", run(Command::ExportMarkdown)), item("History…", "Shortcut+Shift+H", run(Command::History)), item("Protected", "Shortcut+Shift+P", run(Command::ToggleProtected)),
                                        menu("Encryption", {item("Encrypted", "Shortcut+Shift+X", run(Command::ToggleEncrypted)), item("Unlock the encrypted notes…", "", run(Command::Unlock)),
-                                                           item("Lock them now", "", run(Command::Lock)), item("Change the password…", "", [this] { later([this] { dialogs::changePassword(*this); }); })}),
+                                                           item("Lock them now", "", run(Command::Lock)), item("Change the password…", "", [this] { later([this] { dialogs::changePassword(*this); }); }),
+                                                           item("Password forgotten…", "", [this] { later([this] {
+                                                                    if (finishPages() && dialogs::replacePassword(*this))
+                                                                        reloadEncrypted();
+                                                                }); })}),
                                        separator(), item("Move up", "", run(Command::MoveUp)), item("Move down", "", run(Command::MoveDown)), item("Move one level up", "", run(Command::Outdent)),
                                        item("Move below the note before", "", run(Command::Indent)), item("Move to…", "F7", run(Command::MoveTo)), separator(), item("Delete", "", run(Command::Trash))});
         auto tasks = menu("_Tasks", {item("New task…", "Shortcut+F9", run(Command::NewTask)), item("New task for this note…", "", run(Command::NewNoteTask)),
@@ -1256,8 +1282,8 @@ namespace treemd::ui
         case Command::Unlock:
             if (!store.hasPassword())
                 showStatus("No note is encrypted.");
-            else if (finishPages() && dialogs::unlockNotes(*this))
-                reloadEncrypted();
+            else if (finishPages())
+                (void)makeReadable(id);
             return;
         case Command::Lock:
             if (lockNotes())
@@ -1441,12 +1467,8 @@ namespace treemd::ui
         {
             if (!finishPages())
                 return;
-            if (note->isEncrypted && !store.isUnlocked())
-            {
-                if (!dialogs::unlockNotes(*this))
-                    return;
-                reloadEncrypted();
-            }
+            if (note->isEncrypted && !makeReadable(id))
+                return;
             const auto version = dialogs::showHistory(*this, *note);
             if (!version)
                 return;

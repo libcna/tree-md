@@ -76,6 +76,10 @@ namespace treemd::ui::dialogs
     /// unlocked then.
     bool unlockNotes(Host& host);
     void changePassword(Host& host);
+    /// A new password for who has forgotten the present one; see Store::replacePassword(). True if there is one.
+    bool replacePassword(Host& host);
+    /// Asks for the forgotten password of notes that were left behind. True if some can be read again.
+    bool recoverNotes(Host& host);
 
     /// The notes and their links as a picture; the note that the user has clicked.
     std::optional<Id> showGraph(Host& host, Id note, Id tree);

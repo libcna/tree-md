@@ -50,6 +50,7 @@ TEST_F(GraphTest, LinksBecomeLines)
     const Id other = store.createTree("Other").id;
     const Id e = add("e", "[[d]]", {}, other);
     (void)b;
+    (void)d;
 
     auto graph = noteGraph(store, {GraphWish::Scope::Tree, 0, tree});
     EXPECT_EQ(graph.nodes.size(), 4u);
@@ -67,6 +68,18 @@ TEST_F(GraphTest, LinksBecomeLines)
     EXPECT_EQ(graph.leftOut, 3);
     ASSERT_EQ(graph.nodes.size(), 2u);
     EXPECT_TRUE(graph.nodes[0].id == a || graph.nodes[1].id == a);
+}
+
+TEST_F(GraphTest, AroundANoteTheNearestStay)
+{
+    const Id middle = add("middle", "[[near]] [[hub]]");
+    (void)add("near");
+    (void)add("hub", "[[x]] [[y]] [[z]]");
+    for (const char* title : {"x", "y", "z"})
+        (void)add(title, "[[x]] [[y]] [[z]]");
+    const auto graph = noteGraph(store, {GraphWish::Scope::Around, middle, tree, false, 3});
+    EXPECT_EQ(graph.leftOut, 3);
+    EXPECT_EQ(lines(graph), (Lines{"hub-middle", "middle-near"}));
 }
 
 TEST_F(GraphTest, LinkedNotesComeNearAndTheOthersApart)

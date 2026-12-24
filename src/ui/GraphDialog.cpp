@@ -249,11 +249,11 @@ namespace treemd::ui::dialogs
         auto parents = std::make_shared<CheckBox>("Parents and children");
         auto counts = styledLabel("", "dim");
         const auto update = [&host, note, tree, view = view.get(), scope = scope.get(), parents = parents.get(), counts = counts.get()] {
-            using Scope = GraphWish::Scope;
+            using Wanted = GraphWish::Scope;
             const int index = scope->getSelectionModel()->getSelectedIndex();
-            auto graph = noteGraph(host.vault().store(), {index == 1 ? Scope::All : index == 2 ? Scope::Around : Scope::Tree, note, tree, parents->isSelected()});
+            auto graph = noteGraph(host.vault().store(), {index == 1 ? Wanted::All : index == 2 ? Wanted::Around : Wanted::Tree, note, tree, parents->isSelected()});
             const auto links = std::ranges::count_if(graph.edges, &NoteGraph::Edge::isLink);
-            counts->setText(std::to_string(graph.nodes.size()) + (graph.nodes.size() == 1 ? " note, " : " notes, ") + std::to_string(links) + (links == 1 ? " link" : " links") + (graph.leftOut > 0 ? ", " + std::to_string(graph.leftOut) + " notes with the fewest links are left out" : ""));
+            counts->setText(std::to_string(graph.nodes.size()) + (graph.nodes.size() == 1 ? " note, " : " notes, ") + std::to_string(links) + (links == 1 ? " link" : " links") + (graph.leftOut > 0 ? ", " + std::to_string(graph.leftOut) + (index == 2 ? " more are farther away" : " with fewer links are left out") : ""));
             view->set(std::move(graph), note);
         };
         scope->getSelectionModel()->select(0);

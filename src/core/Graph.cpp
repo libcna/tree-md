@@ -74,10 +74,12 @@ namespace treemd
         NoteGraph graph;
         if (chosen.size() > static_cast<std::size_t>(std::max(1, wish.most)))
         {
-            std::ranges::stable_sort(chosen, [&](std::size_t a, std::size_t b) {
-                const bool first = middle != place.end() && a == middle->second, second = middle != place.end() && b == middle->second;
-                return first != second ? first : count[a] > count[b];
-            });
+            // Around a note they are in the order of their distance from it already.
+            if (wish.scope != GraphWish::Scope::Around)
+                std::ranges::stable_sort(chosen, [&](std::size_t a, std::size_t b) {
+                    const bool first = middle != place.end() && a == middle->second, second = middle != place.end() && b == middle->second;
+                    return first != second ? first : count[a] > count[b];
+                });
             graph.leftOut = static_cast<int>(chosen.size()) - std::max(1, wish.most);
             chosen.resize(static_cast<std::size_t>(std::max(1, wish.most)));
         }

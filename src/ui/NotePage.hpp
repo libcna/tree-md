@@ -173,6 +173,7 @@ namespace treemd::ui
         std::shared_ptr<TextArea> editor_;
         std::shared_ptr<SpellMarks> spellMarks_;
         NodePtr lockedPane_; ///< in place of the text while it is locked
+        std::shared_ptr<Label> lockedText_;
         bool lockedShown_ = false;
         std::shared_ptr<Button> encrypted_; ///< locks again
         std::shared_ptr<StackPane> source_; ///< the editor with the marks over it

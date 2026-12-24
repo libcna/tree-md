@@ -39,6 +39,8 @@ namespace treemd
         bool isProtected = false;
         /// The text is stored encrypted; see Store::unlock(). The title, tags and properties are not.
         bool isEncrypted = false;
+        /// Encrypted with a password that was forgotten; see Store::replacePassword(). The present one does not open it.
+        bool isLeftBehind = false;
         int childCount = 0;
         std::int64_t createdAt = 0, updatedAt = 0, deletedAt = 0;
     };
@@ -46,7 +48,7 @@ namespace treemd
     struct Note : NoteInfo
     {
         std::string content;   ///< markdown
-        bool isLocked = false; ///< the text is encrypted and the key is not there; content is empty then
+        bool isLocked = false; ///< the text is encrypted and its key is not there; content is empty then
     };
 
     /// Stands in exports for the text of an encrypted note, also while it could be read.
@@ -268,6 +270,13 @@ namespace treemd
         void lock() { key_.reset(); }
         /// False if @p before is wrong.
         bool changePassword(const std::string& before, const std::string& password);
+        /// A new password for who has forgotten the present one. While the notes are unlocked, nothing is lost. Else their
+        /// texts are left behind: they stay encrypted with the forgotten password, and everything that is encrypted from now
+        /// on has a new key. Returns the number of notes that were left behind.
+        int replacePassword(const std::string& password);
+        /// Opens notes that were left behind with their password, if it comes back to mind, and encrypts them with the
+        /// present one. The notes must be unlocked. Returns the number of notes; 0 for a password that opens none.
+        int recover(const std::string& forgotten);
         /// Encrypts notes or makes them readable again, all or none. The notes must not be protected, and the key must be
         /// there. What was readable is also removed from the free parts of the file, but not from copies of it.
         void encrypt(const std::vector<Id>& notes);
@@ -308,6 +317,8 @@ namespace treemd
 
     private:
         static constexpr const char* SECRET_KEY = "secret.key";
+        /// With a number behind it, the box of a key that was left behind. The texts of that key have "old:<number>:" in front.
+        static constexpr const char* OLD_KEY = "secret.key.old.";
         /// The text of a row with a content and a secret, of a note with that UUID.
         [[nodiscard]] std::string readable(const std::string& uuid, const std::string& content, const std::string& secret, bool isEncrypted) const;
         void setEncrypted(const std::vector<Id>& notes, bool encrypted);

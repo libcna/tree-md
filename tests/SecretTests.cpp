@@ -132,6 +132,69 @@ TEST_F(SecretTest, NothingOfTheTextStaysReadable)
     EXPECT_EQ(store().backlinks(other).size(), 1u);
 }
 
+TEST_F(SecretTest, AForgottenPasswordIsReplaced)
+{
+    const Id first = add("First", "wombat"), second = add("Second", "quokka"), fixed = add("Fixed", "numbat");
+    store().choosePassword("correct horse");
+    store().encrypt({first, fixed});
+    store().setProtected(fixed, true, false);
+    store().setContent(first, "wombat again");
+    store().keepVersion(first);
+
+    // While the notes are unlocked nothing is lost.
+    EXPECT_EQ(store().replacePassword("battery staple"), 0);
+    store().lock();
+    EXPECT_FALSE(store().unlock("correct horse"));
+    ASSERT_TRUE(store().unlock("battery staple"));
+    EXPECT_EQ(store().note(first)->content, "wombat again");
+    store().lock();
+
+    // Now it is.
+    EXPECT_EQ(store().replacePassword("purple monkey"), 2);
+    EXPECT_TRUE(store().isUnlocked());
+    store().encrypt({second});
+    for (int round = 0; round < 2; ++round)
+    {
+        EXPECT_TRUE(store().note(first)->isLeftBehind);
+        EXPECT_TRUE(store().note(first)->isLocked);
+        EXPECT_EQ(store().note(first)->content, "");
+        EXPECT_FALSE(store().info(second)->isLeftBehind);
+        EXPECT_EQ(store().note(second)->content, "quokka");
+        EXPECT_FALSE(store().versions(first).empty());
+        EXPECT_THROW(store().setContent(first, "overwritten"), ModelError);
+        EXPECT_THROW(store().restoreVersion(store().versions(first).front().id), ModelError);
+        EXPECT_THROW(store().decrypt({second, first}), ModelError);
+        EXPECT_TRUE(store().info(second)->isEncrypted) << "all or none";
+        store().setTitle(first, "Renamed"); // needs no password
+        store().keepVersion(first);
+        openAgain();
+        EXPECT_THROW((void)store().recover("battery staple"), ModelError) << "the present password comes first";
+        EXPECT_FALSE(store().unlock("battery staple"));
+        ASSERT_TRUE(store().unlock("purple monkey"));
+    }
+
+    // Forgotten once more: both passwords are kept apart.
+    store().lock();
+    EXPECT_EQ(store().replacePassword("third password"), 1);
+    EXPECT_EQ(store().recover("nonsense"), 0);
+    EXPECT_EQ(store().recover("battery staple"), 2);
+    EXPECT_EQ(store().recover("battery staple"), 0) << "not needed any more";
+    EXPECT_EQ(store().note(first)->content, "wombat again");
+    EXPECT_EQ(store().note(fixed)->content, "numbat");
+    EXPECT_TRUE(store().note(second)->isLocked);
+    bool before = false;
+    for (const auto& version : store().versions(first))
+        before = before || version.content == "wombat again";
+    EXPECT_TRUE(before) << "the history comes back, too";
+    openAgain();
+    ASSERT_TRUE(store().unlock("third password"));
+    EXPECT_EQ(store().note(first)->content, "wombat again") << "with the present password";
+    EXPECT_EQ(store().recover("purple monkey"), 1);
+    EXPECT_EQ(store().note(second)->content, "quokka");
+    for (const char* word : {"wombat", "quokka", "numbat"})
+        EXPECT_FALSE(found(root, word)) << word;
+}
+
 TEST_F(SecretTest, OtherPartsLeaveEncryptedNotesAlone)
 {
     const Id id = add("Model", "wombat {{date}}"), locked = add("Fixed", "x");

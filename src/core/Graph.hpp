@@ -25,7 +25,7 @@ namespace treemd
         };
         std::vector<Node> nodes;
         std::vector<Edge> edges;
-        int leftOut = 0; ///< notes that would be too many; those with the fewest links
+        int leftOut = 0; ///< notes that would be too many; those with the fewest links or, around a note, the farthest
 
         /// Moves the notes towards places where linked ones are near and the others apart. False once they rest.
         bool step();

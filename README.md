@@ -27,7 +27,7 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 - **Inbox**: `Ctrl+Shift+A` writes an idea down as a note below "Inbox". `tree-md --capture` opens a small window for it from anywhere, so give it a key in the settings of your desktop;
   `tree-md --capture some words` and `… | tree-md --capture -` need no window at all. Tree MD may be open meanwhile.
 - **Links** between notes, suggested while you type `[[`, with a list of the notes that link to the one you read. `Ctrl+Shift+W` shows
-  all of them as a graph; a click on a note opens it.
+  them as a graph, up to 600 notes at once, those with the most links; a click on a note opens it.
 - **Search** in all titles and texts while you type (SQLite FTS5), without regard to case and accents.
 - **Protected** notes cannot be changed or deleted, and no note can be added directly below them. When a note with notes below it is protected, or its protection is taken
   away, tree-md asks whether the notes below are meant too.
@@ -113,6 +113,9 @@ others. They can be changed (`g++ -O2 -o {program} {source}`) and other language
 is for all of the vault. The notes are locked again when the program ends or was not used for ten minutes (*Settings, Encryption*).
 
 - **Nobody can bring the texts back if you forget the password.** It is stored nowhere.
+- *Note, Encryption, Password forgotten…* gives the vault a new password all the same. The texts that are encrypted at that moment stay so, in their
+  notes, and the new password does not open them. If the old one comes back to your mind, *Unlock* in such a note takes it, and its notes get the new
+  password. If the notes are unlocked at that moment, nothing is lost.
 - Titles, tags, properties, tasks, the names of attachments and the attached files are **not** encrypted.
 - The search does not find encrypted texts, exports have a remark in their place, and links in them are not followed when a title changes.
 - Copies of the database that were made before, by you, by *Backups* or by an upgrade (`tree-md.sqlite3.v4.bak`), still have the text readable.

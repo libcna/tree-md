@@ -118,7 +118,8 @@ namespace treemd::ui
         encrypted_ = toolButton("Encrypted", "The text is encrypted. A click locks it now.", [this] { host_.command(Host::Command::Lock, note_.id); });
         auto unlock = std::make_shared<Button>("Unlock…");
         unlock->setOnAction([this] { host_.command(Host::Command::Unlock, note_.id); });
-        auto locked = std::make_shared<VBox>(10.0, lockIcon(), std::make_shared<Label>("The text of this note is encrypted."), unlock);
+        lockedText_ = std::make_shared<Label>();
+        auto locked = std::make_shared<VBox>(10.0, lockIcon(), lockedText_, unlock);
         locked->setAlignment(Pos::CENTER);
         lockedPane_ = locked;
 
@@ -452,6 +453,7 @@ namespace treemd::ui
 
     void NotePage::showState()
     {
+        lockedText_->setText(note_.isLeftBehind ? "The text of this note is encrypted with an earlier password." : "The text of this note is encrypted.");
         star_->setSelected(note_.favorite);
         star_->setText(note_.favorite ? "★" : "☆");
         lock_->setSelected(note_.isProtected);

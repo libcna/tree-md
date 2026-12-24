@@ -177,8 +177,10 @@ CREATE TABLE saved_search (
 )sql";
 
         const std::string COLUMNS = "n.id, n.uuid, n.tree_id, n.parent_id, n.position, n.title, n.expanded, n.favorite_at, n.deleted_at, n.created_at, n.updated_at, "
-                                    "(SELECT count(*) FROM note c WHERE c.parent_id = n.id AND c.deleted_at IS NULL), n.protected, n.secret IS NOT NULL";
-        constexpr int COLUMN_COUNT = 14;
+                                    "(SELECT count(*) FROM note c WHERE c.parent_id = n.id AND c.deleted_at IS NULL), n.protected, n.secret IS NOT NULL, ifnull(n.secret LIKE 'old:%', 0)";
+        constexpr int COLUMN_COUNT = 15;
+        /// In front of texts whose key was left behind; see Store::OLD_KEY. A sealed text itself begins with a digit.
+        constexpr std::string_view OLD_MARK = "old:";
         const std::string SELECT_INFO = "SELECT " + COLUMNS + " FROM note n ";
         /// The note ?1 and everything below it.
         const std::string SUBTREE = "WITH RECURSIVE sub(id) AS (SELECT ?1 UNION ALL SELECT n.id FROM note n JOIN sub ON n.parent_id = sub.id) ";
@@ -201,6 +203,7 @@ CREATE TABLE saved_search (
             info.childCount = row.number(11);
             info.isProtected = row.flag(12);
             info.isEncrypted = row.flag(13);
+            info.isLeftBehind = row.flag(14);
             return info;
         }
 
@@ -535,7 +538,7 @@ CREATE TABLE saved_search (
             return std::nullopt;
         Note result;
         static_cast<NoteInfo&>(result) = readInfo(row);
-        result.isLocked = result.isEncrypted && !key_;
+        result.isLocked = result.isEncrypted && (result.isLeftBehind || !key_);
         result.content = readable(result.uuid, row.text(COLUMN_COUNT), row.text(COLUMN_COUNT + 1), result.isEncrypted);
         return result;
     }
@@ -739,6 +742,8 @@ CREATE TABLE saved_search (
         {
             if (!key_)
                 throw ModelError("The note '" + kept.text(2) + "' is encrypted. Unlock it first.");
+            if (kept.text(1).starts_with(OLD_MARK))
+                throw ModelError("The note '" + kept.text(2) + "' is encrypted with an earlier password.");
             const std::string uuid = kept.text(0);
             if (secrets::open(*key_, uuid, kept.text(1)) == content)
                 return;
@@ -814,7 +819,7 @@ CREATE TABLE saved_search (
         if (!wanted)
             throw ModelError("This version does not exist any more.");
         requireWritable(wanted->noteId);
-        if (requireInfo(wanted->noteId).isEncrypted && !key_)
+        if (const NoteInfo note = requireInfo(wanted->noteId); note.isEncrypted && (note.isLeftBehind || !key_))
             throw ModelError("The note is encrypted. Unlock it first."); // or an empty text would come back
         remember(wanted->noteId, true);
         // That is enough: title and text change together, without a state in between.
@@ -1277,7 +1282,7 @@ CREATE TABLE saved_search (
 
     std::string Store::readable(const std::string& uuid, const std::string& content, const std::string& secret, bool isEncrypted) const
     {
-        return !isEncrypted ? content : key_ ? secrets::open(*key_, uuid, secret) : std::string();
+        return !isEncrypted ? content : key_ && !secret.starts_with(OLD_MARK) ? secrets::open(*key_, uuid, secret) : std::string();
     }
 
     void Store::choosePassword(const std::string& password)
@@ -1312,6 +1317,73 @@ CREATE TABLE saved_search (
         return key.has_value();
     }
 
+    int Store::replacePassword(const std::string& password)
+    {
+        const std::string box = setting(SECRET_KEY);
+        if (box.empty())
+            throw ModelError("The vault has no password.");
+        if (key_)
+        {
+            setSetting(SECRET_KEY, secrets::lockKey(*key_, password));
+            return 0;
+        }
+        const auto key = secrets::Key::random();
+        const std::string newBox = secrets::lockKey(key, password); // takes a while, so before the transaction
+        Transaction transaction(database_);
+        int number = 1;
+        while (!setting(OLD_KEY + std::to_string(number)).empty())
+            ++number;
+        // The key is not there, so the sealed texts are only marked.
+        const std::string mark = std::string(OLD_MARK) + std::to_string(number) + ":";
+        database_.run("UPDATE note SET secret = ?1 || secret WHERE secret IS NOT NULL AND secret NOT LIKE 'old:%'", mark);
+        const int count = database_.changes();
+        database_.run("UPDATE note_version SET secret = ?1 || secret WHERE secret IS NOT NULL AND secret NOT LIKE 'old:%'", mark);
+        if (count > 0)
+            setSetting(OLD_KEY + std::to_string(number), box);
+        setSetting(SECRET_KEY, newBox);
+        transaction.commit();
+        key_ = key;
+        return count;
+    }
+
+    int Store::recover(const std::string& forgotten)
+    {
+        if (!key_)
+            throw ModelError("Unlock the encrypted notes first.");
+        std::vector<std::pair<std::string, std::string>> boxes;
+        auto rows = database_.query("SELECT key, value FROM setting WHERE key LIKE ? ORDER BY key", std::string(OLD_KEY) + "%");
+        while (rows.step())
+            boxes.emplace_back(rows.text(0), rows.text(1));
+        int count = 0;
+        for (const auto& [name, box] : boxes)
+        {
+            const auto old = secrets::unlockKey(box, forgotten);
+            if (!old)
+                continue;
+            const std::string mark = std::string(OLD_MARK) + name.substr(std::string_view(OLD_KEY).size()) + ":";
+            Transaction transaction(database_);
+            const auto sealAnew = [&](const std::string& select, const std::string& update) {
+                std::vector<std::tuple<Id, std::string, std::string>> found;
+                auto texts = database_.query(select, mark + "%");
+                while (texts.step())
+                    found.emplace_back(texts.integer(0), texts.text(1), texts.text(2));
+                for (const auto& [id, uuid, sealed] : found)
+                {
+                    std::string text = secrets::open(*old, uuid, sealed.substr(mark.size()));
+                    database_.run(update, secrets::seal(*key_, uuid, text), id);
+                    secrets::wipe(text);
+                }
+                return static_cast<int>(found.size());
+            };
+            const int notes = sealAnew("SELECT id, uuid, secret FROM note WHERE secret LIKE ?", "UPDATE note SET secret = ? WHERE id = ?");
+            (void)sealAnew("SELECT v.id, n.uuid, v.secret FROM note_version v JOIN note n ON n.id = v.note_id WHERE v.secret LIKE ?", "UPDATE note_version SET secret = ? WHERE id = ?");
+            database_.run("DELETE FROM setting WHERE key = ?", name);
+            transaction.commit();
+            count += notes;
+        }
+        return count;
+    }
+
     void Store::encrypt(const std::vector<Id>& notes) { setEncrypted(notes, true); }
     void Store::decrypt(const std::vector<Id>& notes) { setEncrypted(notes, false); }
 
@@ -1329,6 +1401,8 @@ CREATE TABLE saved_search (
                 const NoteInfo note = requireInfo(id);
                 if (note.isEncrypted == encrypted)
                     continue;
+                if (note.isLeftBehind)
+                    throw ModelError("The note '" + note.title + "' is encrypted with an earlier password.");
                 const auto form = [&](const std::string& text) { return encrypted ? secrets::seal(*key_, note.uuid, text) : text; };
                 const std::string text = this->note(id)->content;
                 std::vector<Version> kept = versions(id);

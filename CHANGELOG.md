@@ -5,6 +5,7 @@
 The database gets format 5; a copy of it as it was is made first.
 
 - Notes can be encrypted with a password (`Ctrl+Shift+X`): their text and their earlier states, not their titles, tags and attachments.
+  A forgotten password can be replaced; what it has encrypted stays so until it comes back to mind.
 - Blocks of code can be run (*Run* in the preview, or `F5`), with a terminal below the note for their output and input. *Settings, Code* has the compilers and interpreters.
 - The search takes conditions: properties (`status:done`), times (`changed:7d`), trees and more, and `-` turns one round. A search can be kept under a name.
 - Code blocks in the preview have syntax colours, for about thirty languages.

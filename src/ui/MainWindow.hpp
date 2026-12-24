@@ -128,6 +128,8 @@ namespace treemd::ui
 
         void showUpdate(const update::Release& release);
         void showCalendar();
+        /// Asks for the passwords that the text of the note needs, if any.
+        bool makeReadable(Id id);
         void toggleEncrypted(const NoteInfo& note);
         /// Hides the texts of encrypted notes. False if one of them could not be saved before.
         bool lockNotes();
