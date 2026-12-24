@@ -68,6 +68,25 @@ namespace treemd::ui
         longestTimer_.stop();
         retryTimer_.stop();
         previewTimer_.stop();
+        if (runPane_)
+            runPane_->end();
+    }
+
+    void NotePage::run(const std::string& info, const std::string& code)
+    {
+        if (const code::Runner* const runner = code::runnerFor(host_.settings().runners, info))
+            runPane_->run(*runner, code);
+        else
+            host_.showStatus(trim(info).empty() ? "The block does not say its language, as in ```cpp." : "The settings do not say how '" + trim(info) + "' is run.");
+    }
+
+    void NotePage::runBlock()
+    {
+        const auto block = note_.isLocked ? std::nullopt : code::blockAt(editor_->getText(), static_cast<std::size_t>(editor_->getCaretPosition()));
+        if (block)
+            run(block->info, block->text);
+        else
+            host_.showStatus("Put the caret into a block of code first, or use the button Run in the preview.");
     }
 
     void NotePage::build()
@@ -123,6 +142,8 @@ namespace treemd::ui
         markdownBar_ = buildMarkdownBar();
         auto findBar = buildFindBar();
         setTop(std::make_shared<VBox>(header, markdownBar_, findBar));
+        runPane_ = std::make_shared<RunPane>(host_);
+        setBottom(runPane_);
 
         editor_ = std::make_shared<TextArea>();
         editor_->getStyleClass().add("editor");
@@ -221,6 +242,8 @@ namespace treemd::ui
             return result;
         };
         callbacks.codeCopied = [this] { host_.showStatus("The code is on the clipboard."); };
+        callbacks.canRun = [this](const std::string& info) { return code::runnerFor(host_.settings().runners, info) != nullptr; };
+        callbacks.run = [this](const std::string& info, const std::string& code) { run(info, code); };
         preview_->setCallbacks(std::move(callbacks));
         auto contentsScroll = std::make_shared<ScrollPane>(contents_);
         contentsScroll->getStyleClass().add("contents-scroll");
@@ -305,6 +328,14 @@ namespace treemd::ui
         editor_->setFont(Font::font(monospaceFamily(), px(settings.editorFontSize)));
         preview_->setLook(MarkdownView::lookOf(settings));
         spellMarks_->ask();
+        runPane_->applySettings();
+        if (runners_ != settings.runners)
+        {
+            runners_ = settings.runners;
+            preview_->reset(); // the blocks have a button for a language or not
+            if (mode_ != Mode::Edit)
+                updatePreview();
+        }
     }
 
     NodePtr NotePage::buildMarkdownBar()
@@ -402,6 +433,7 @@ namespace treemd::ui
         editor_->setText(note_.content);
         loading_ = false;
         modified_ = titlePending_ = false;
+        runPane_->end();
         saveTimer_.stop();
         longestTimer_.stop();
         retryTimer_.stop();

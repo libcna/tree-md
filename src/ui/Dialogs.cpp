@@ -358,6 +358,8 @@ namespace treemd::ui::dialogs
             {"Ctrl+P", "Open a note by its title"},
             {"Ctrl+Shift+O", "Go to a heading of the note"},
             {"Ctrl+Shift+F, Ctrl+F", "Search all notes, find in the note"},
+            {"Ctrl+Shift+W", "The notes and their links as a picture"},
+            {"F5", "Run the block of code at the caret"},
             {"Ctrl+Shift+X", "Encrypt the text of the note, or store it readable again"},
             {"Ctrl+Shift+A", "Quick note for the Inbox"},
             {"Ctrl+Shift+C", "Calendar"},

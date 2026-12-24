@@ -50,6 +50,9 @@ namespace treemd::ui
             std::function<Target(const std::string& target)> lookUp;
             /// The text of a block of code was put on the clipboard with its button.
             std::function<void()> codeCopied;
+            /// Whether a block with this word behind the ``` can be run, and what its button does.
+            std::function<bool(const std::string& info)> canRun;
+            std::function<void(const std::string& info, const std::string& code)> run;
         };
 
         MarkdownView();

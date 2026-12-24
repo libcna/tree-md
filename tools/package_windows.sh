@@ -1,5 +1,6 @@
 #!/bin/bash
-# Makes dist/tree-md-<version>-windows-x86_64.zip on Linux, with MinGW-w64.
+# Makes dist/tree-md-<version>-windows-x86_64.zip and, with NSIS, the installer dist/tree-md-<version>-windows-setup.exe
+# on Linux, with MinGW-w64.
 #
 # usage: tools/package_windows.sh
 #
@@ -10,6 +11,7 @@
 #   nlohmann_json-v3.11.3         https://github.com/nlohmann/json, tag v3.11.3
 #   curl-mingw-8.22.0             https://curl.se/windows/, the package for win64-mingw, unpacked
 #   harfbuzz-10.2.0               see the README of cna-ui
+# makensis is taken from the system or from ~/deps/nsis, where the packages nsis and nsis-common of Debian are unpacked.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 jobs=${JOBS:-4}
@@ -41,4 +43,25 @@ curl=$deps/curl-mingw-8.22.0/curl-8.22.0_3-win64-mingw
     -DCURL_INCLUDE_DIR="$curl/include" -DCURL_LIBRARY="$curl/lib/libcurl.dll.a" "${launcher[@]}"
 cmake --build "$root/build-probe" --parallel "$jobs" --target tree-md treemd_tests
 (cd "$root/build-probe" && cpack)
+
+# --- the installer ---
+version=$(sed -n 's/^project(.*VERSION \([0-9.]*\).*/\1/p' "$root/CMakeLists.txt" | head -1)
+nsis=$(command -v makensis || true)
+if [ -z "$nsis" ] && [ -x "$deps/nsis/usr/bin/makensis" ]; then nsis=$deps/nsis/usr/bin/makensis; export NSISDIR=$deps/nsis/usr/share/nsis; fi
+staged=$root/dist/_CPack_Packages/win64/ZIP/tree-md-$version-windows-x86_64
+[ -d "$staged" ] || staged=$(dirname "$(find "$root/dist/_CPack_Packages" -name tree-md.exe | head -1)")
+if [ -n "$nsis" ]; then
+    # What is installed is listed, so that uninstalling removes these files only.
+    lists=$root/build-probe/installer
+    mkdir -p "$lists"
+    (cd "$staged" && find . -type d -printf '%P\n' | sort | while IFS= read -r directory; do
+        printf 'SetOutPath "$INSTDIR%s"\n' "${directory:+\\${directory//\//\\}}"
+        find "./$directory" -maxdepth 1 -type f -printf '%f\n' | sort | while IFS= read -r file; do printf 'File "%s"\n' "$staged/${directory:+$directory/}$file"; done
+    done) > "$lists/install.nsh"
+    (cd "$staged" && find . -type f -printf '%P\n' | sort | while IFS= read -r file; do printf 'Delete "$INSTDIR\\%s"\n' "${file//\//\\}"; done
+        find . -mindepth 1 -type d -printf '%P\n' | sort -r | while IFS= read -r directory; do printf 'RMDir "$INSTDIR\\%s"\n' "${directory//\//\\}"; done) > "$lists/uninstall.nsh"
+    "$nsis" -V2 -DVERSION="$version" -DLISTS="$lists" -DICON="$root/packaging/windows/tree-md.ico" -DOUTPUT="$root/dist/tree-md-$version-windows-setup.exe" "$root/packaging/windows/installer.nsi"
+else
+    echo "makensis is missing, so there is no installer" >&2
+fi
 rm -rf "$root/dist/_CPack_Packages"

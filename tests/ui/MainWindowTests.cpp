@@ -1,3 +1,6 @@
+#include <chrono>
+#include <thread>
+
 #include <CNAUI/scene/shape/MoveTo.hpp>
 #include <CNAUI/scene/shape/Path.hpp>
 
@@ -1611,4 +1614,114 @@ TEST_F(WindowTest, TheMenuGetsItsKeysBeforeTheText)
     EXPECT_EQ(editor()->getSelectedText(), "one");
     key(KeyCode::X, ctrl());
     EXPECT_EQ(editor()->getText(), " two") << "the usual keys stay as they are";
+}
+
+TEST_F(WindowTest, ABlockOfCodeRunsAndAsks)
+{
+    Settings changed = window->settings();
+#if defined(_WIN32)
+    changed.runners = {{"ask", "main.bat", "", "cmd /d /q /c {source}"}};
+    const std::string text = "Text\n\n```ask\n@set /p name=Name?\n@echo Hello %name%.\n```\n";
+#else
+    changed.runners = {{"ask", "main.sh", "", "sh {source}"}};
+    const std::string text = "Text\n\n```ask\nprintf 'Name? '; read name; echo \"Hello $name.\"\n```\n";
+#endif
+    window->setSettings(changed);
+    show(add("Code", text));
+    const auto output = [this] { return lookup<TextArea>(page(), ".run-output"); };
+    // The program takes real time.
+    const auto wait = [&](const std::function<bool()>& come) {
+        for (int i = 0; i < 1500 && !come(); ++i)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+            frames(3);
+        }
+        EXPECT_TRUE(come()) << output()->getText();
+    };
+    const auto writes = [&](const std::string& wanted) { wait([&] { return output()->getText().find(wanted) != std::string::npos; }); };
+    EXPECT_FALSE(shows("Run"));
+    host.mouseMoved(center(*lookup<scene::Parent>(page(), ".md-code-block")));
+    frames(2);
+    press(page(), "Run");
+    writes("Name?");
+    EXPECT_TRUE(shows("Running…"));
+    type("Ada"); // the field for the input has the focus
+    key(KeyCode::ENTER);
+    writes("Hello Ada.");
+    wait([&] { return !shows("Running…"); });
+
+    // By the key, and stopped.
+    editor()->requestFocus();
+    editor()->positionCaret(static_cast<int>(text.find("name")));
+    key(KeyCode::F5);
+    EXPECT_EQ(output()->getText().find("Hello"), std::string::npos) << "the terminal begins anew";
+    writes("Name?");
+    press(page(), "Stop");
+    wait([&] { return shows("Stopped"); });
+    press(page(), "Close");
+    EXPECT_FALSE(output()->getParent()->isVisible());
+}
+
+TEST_F(WindowTest, AClickInTheGraphOpensTheNote)
+{
+    const Id other = add("Other", "nothing");
+    const Id id = add("Alone here", "[[Other]]");
+    show(id);
+    // Two points; which is which is not known, so if the first is the note that is shown, the last is the other one.
+    const auto choose = [&](bool last) {
+        answer([this, last](const std::shared_ptr<scene::Parent>& pane) {
+            lookup<ComboBox<std::string>>(pane, ".combo-box")->getSelectionModel()->select(2); // around this note
+            frames(2);
+            EXPECT_NE(find(pane, "2 notes, 1 link"), nullptr);
+            for (int i = 0; i < 300; ++i)
+                frame(); // until they rest
+            const auto view = lookup<Pane>(pane, ".graph");
+            const auto bounds = view->localToScene(view->getBoundsInLocal());
+            std::vector<geometry::Point2D> points;
+            for (double x = bounds.getMinX() + 3; x < bounds.getMaxX(); x += 6)
+                for (double y = bounds.getMinY() + 3; y < bounds.getMaxY(); y += 6)
+                    if (host.mouseMoved({x, y}); view->getCursor() == scene::Cursor::HAND)
+                        points.push_back({x, y});
+            ASSERT_FALSE(points.empty());
+            click(last ? points.back() : points.front());
+        });
+        menu("Graph of notes…");
+        frames(5);
+    };
+    choose(false);
+    if (window->currentPage()->noteId() == id)
+        choose(true);
+    EXPECT_EQ(window->currentPage()->noteId(), other);
+}
+
+TEST_F(WindowTest, ANewVersionIsTold)
+{
+    // Not switched on: nobody is asked.
+    EXPECT_TRUE(updateQuestions.empty());
+    menu("Look for a new version…");
+    frames(3);
+    ASSERT_EQ(updateQuestions.size(), 1u);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "This is the newest version."), nullptr);
+        clickText(pane, "OK");
+    });
+    updateQuestions[0]({update::Release{appVersion(), std::string(update::PAGES) + "x", ""}, ""});
+    frames(5);
+    Settings changed = window->settings();
+    changed.updates = true;
+    changed.updatesChecked = 0;
+    window->setSettings(changed);
+    window->lookForUpdateIfDue();
+    ASSERT_EQ(updateQuestions.size(), 2u);
+    updateQuestions[1]({std::nullopt, "no net"}); // is not told
+    updateQuestions[1]({update::Release{"999.0.0", std::string(update::PAGES) + "releases/tag/v999.0.0", "- new things"}, ""});
+    frames(3);
+    EXPECT_TRUE(shows("Version 999.0.0 is there"));
+    window->lookForUpdateIfDue();
+    EXPECT_EQ(updateQuestions.size(), 2u) << "once a day";
+    answer([this](const std::shared_ptr<scene::Parent>& pane) { clickText(pane, "Open its page"); });
+    press(window->root(), "Version 999.0.0 is there");
+    frames(5);
+    ASSERT_FALSE(opened.empty());
+    EXPECT_EQ(opened.back(), std::string(update::PAGES) + "releases/tag/v999.0.0");
 }

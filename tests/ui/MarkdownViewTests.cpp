@@ -198,12 +198,12 @@ TEST_F(ViewTest, EmojiAreCopiedAsTheyAre)
 TEST_F(ViewTest, CodeHasAButtonThatCopiesIt)
 {
     show(add("A", "```cpp\nint a;\n\n  int b;\n```"));
-    const auto button = lookup<Button>(page(), ".md-copy");
-    ASSERT_NE(button, nullptr);
-    EXPECT_FALSE(button->isVisible());
+    EXPECT_EQ(find(page(), "Copy"), nullptr) << "it would hide the code";
     host.mouseMoved(center(*lookup<scene::Parent>(page(), ".md-code-block")));
     frames(2);
-    EXPECT_TRUE(button->isVisible());
+    const auto button = find(page(), "Copy");
+    ASSERT_NE(button, nullptr);
+    EXPECT_NE(find(page(), "Run"), nullptr);
     scene::input::Clipboard::getSystemClipboard().clear();
     click(*button);
     const std::string code = scene::input::Clipboard::getSystemClipboard().getString();

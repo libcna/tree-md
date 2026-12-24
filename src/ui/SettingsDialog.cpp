@@ -6,6 +6,7 @@
 #include <CNAUI/scene/control/Spinner.hpp>
 
 #include "core/Backup.hpp"
+#include "core/CodeColors.hpp"
 #include "core/Platform.hpp"
 #include "ui/Dialogs.hpp"
 
@@ -35,6 +36,99 @@ namespace treemd::ui::dialogs
             auto spinner = std::make_shared<Spinner<int>>(8, 40, value);
             spinner->setPrefWidth(px(80));
             return spinner;
+        }
+
+        /// The page for the commands that run code. What is typed goes into @p runners at once.
+        NodePtr runnersPart(std::vector<code::Runner>& runners)
+        {
+            auto list = std::make_shared<ListView<std::string>>();
+            list->setPrefSize(px(130), px(230));
+            const auto chosen = [&runners, list = list.get()]() -> code::Runner* {
+                const int index = list->getSelectionModel()->getSelectedIndex();
+                return index >= 0 && index < static_cast<int>(runners.size()) ? &runners[static_cast<std::size_t>(index)] : nullptr;
+            };
+
+            auto grid = form();
+            struct Field
+            {
+                const char* label;
+                std::string code::Runner::* part;
+                std::shared_ptr<TextField> field = std::make_shared<TextField>();
+            };
+            const std::vector<Field> fields{{"File", &code::Runner::file}, {"Compile", &code::Runner::compile}, {"Run", &code::Runner::run}};
+            for (int i = 0; i < 3; ++i)
+            {
+                const auto& [label, part, field] = fields[static_cast<std::size_t>(i)];
+                field->setPrefWidth(px(310));
+                auto name = std::make_shared<Label>(label);
+                name->setMinWidth(Region::USE_PREF_SIZE);
+                grid->add(name, 0, i);
+                grid->add(field, 1, i);
+                field->textProperty().addListener([chosen, part = part](const auto&, const std::string&, const std::string& text) {
+                    if (auto* const runner = chosen())
+                        runner->*part = text;
+                });
+            }
+            fields[1].field->setPromptText("empty for a language without a compiler");
+            const auto showChosen = [chosen, fields] {
+                const auto* const runner = chosen();
+                const code::Runner shown = runner != nullptr ? *runner : code::Runner{}; // a copy: the fields write into it
+                for (const auto& [label, part, field] : fields)
+                {
+                    field->setText(shown.*part);
+                    field->setDisable(runner == nullptr);
+                }
+            };
+            list->getSelectionModel()->selectedIndexProperty().addListener([showChosen](const auto&, const int&, const int&) { showChosen(); });
+            const auto fill = [&runners, showChosen, list = list.get()](int index) {
+                std::vector<std::string> names;
+                for (const auto& each : runners)
+                    names.push_back(each.language);
+                list->getSelectionModel()->clearSelection(); // or the fields would be written into another language
+                list->getItems().setAll(names);
+                list->getSelectionModel()->select(std::min(index, static_cast<int>(names.size()) - 1));
+                showChosen();
+            };
+
+            auto name = std::make_shared<TextField>();
+            name->setPromptText("another language");
+            name->setPrefWidth(px(130));
+            const auto add = [&runners, fill, name = name.get()] {
+                const std::string language = code::languageOf(name->getText());
+                if (language.empty())
+                    return;
+                auto found = std::ranges::find(runners, language, &code::Runner::language);
+                if (found == runners.end())
+                    found = runners.insert(found, code::Runner{language, "main.txt", "", ""});
+                name->clear();
+                fill(static_cast<int>(found - runners.begin()));
+            };
+            auto addButton = std::make_shared<Button>("Add"), remove = std::make_shared<Button>("Remove"), usual = std::make_shared<Button>("Default commands");
+            addButton->setOnAction(add);
+            remove->setOnAction([&runners, chosen, fill] {
+                if (const auto* const runner = chosen())
+                {
+                    const auto index = runner - runners.data();
+                    runners.erase(runners.begin() + index);
+                    fill(static_cast<int>(index));
+                }
+            });
+            usual->setOnAction([&runners, fill] {
+                runners = code::defaultRunners();
+                fill(0);
+            });
+
+            auto note = styledLabel("The button Run of a code block in the preview, or F5 in the source, runs the code with these commands. {source} is the file with the code, {program} what the compiler makes, "
+                                    "{directory} the directory of both, which is deleted afterwards. A word with spaces stands in quotes.\n\n"
+                                    "The code runs with all your rights: run only what you have read. The compilers and interpreters have to be installed.",
+                                    "dim small");
+            note->setWrapText(true);
+            note->setPrefWidth(px(385));
+            auto page = std::make_shared<VBox>(8.0, std::make_shared<HBox>(10.0, list, std::make_shared<VBox>(10.0, grid, note)), std::make_shared<HBox>(6.0, name, addButton, remove, spring(), usual));
+            page->setPadding(Insets(10));
+            const auto cpp = std::ranges::find(runners, "cpp", &code::Runner::language);
+            fill(cpp == runners.end() ? 0 : static_cast<int>(cpp - runners.begin()));
+            return page;
         }
     }
 
@@ -84,6 +178,9 @@ namespace treemd::ui::dialogs
         auto notifications = std::make_shared<CheckBox>("Also a message of the system while the window is not in front");
         notifications->setSelected(before.notifications);
         look->add(notifications, 0, 12, 3, 1);
+        auto updates = std::make_shared<CheckBox>("Look for a new version on GitHub once a day");
+        updates->setSelected(before.updates);
+        look->add(updates, 0, 13, 3, 1);
         const auto editorSize = sizeSpinner(before.editorFontSize), previewSize = sizeSpinner(before.previewFontSize);
         look->add(std::make_shared<Label>("Size of letters in the source"), 0, 8);
         look->add(editorSize, 1, 8);
@@ -103,12 +200,16 @@ namespace treemd::ui::dialogs
         history->add(std::make_shared<Label>("Earlier states of a note that are kept"), 0, 1);
         history->add(count, 1, 1);
 
+        // --- running code
+        std::vector<code::Runner> runners = before.runners;
+        const auto running = runnersPart(runners);
+
         // --- encrypted notes
         auto encryption = form();
         auto lockMinutes = std::make_shared<Spinner<int>>(0, 1440, before.lockMinutes);
         lockMinutes->setPrefWidth(px(90));
         lockMinutes->setEditable(true);
-        encryption->add(std::make_shared<Label>("Lock after … minutes without typing or clicking (0: never)"), 0, 0);
+        encryption->add(std::make_shared<Label>("Lock after so many idle minutes (0: never)"), 0, 0);
         encryption->add(lockMinutes, 1, 0);
         auto encryptionNote = styledLabel("Note, Encrypted (Ctrl+Shift+X) encrypts the text of a note and its earlier states with the password of the vault. The title, tags, properties, tasks and attached files stay readable. "
                                           "The password is stored nowhere, so nobody can help who has forgotten it.", "dim small");
@@ -206,7 +307,7 @@ namespace treemd::ui::dialogs
         claude->add(note, 0, 5, 2, 1);
 
         auto claudeTab = std::make_shared<Tab>("Claude", claude);
-        auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Appearance", look), std::make_shared<Tab>("Spelling", languages), std::make_shared<Tab>("History", history), std::make_shared<Tab>("Backups", backups), std::make_shared<Tab>("Encryption", encryption), claudeTab);
+        auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Appearance", look), std::make_shared<Tab>("Spelling", languages), std::make_shared<Tab>("History", history), std::make_shared<Tab>("Backups", backups), std::make_shared<Tab>("Encryption", encryption), std::make_shared<Tab>("Code", running), claudeTab);
         if (page == "Claude")
             pages->getSelectionModel()->select(claudeTab);
         pages->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
@@ -223,13 +324,16 @@ namespace treemd::ui::dialogs
         }
         after.dark = dark->isSelected();
         after.scale = scale->getValue();
+        after.updatesChecked = host.settings().updatesChecked; // it may have changed meanwhile
         after.sound = sound->isSelected();
+        after.updates = updates->isSelected();
         after.notifications = notifications->isSelected();
         after.editorFontSize = editorSize->getValue();
         after.previewFontSize = previewSize->getValue();
         after.historyMinutes = minutes->getValue();
         after.historyCount = count->getValue();
         after.lockMinutes = lockMinutes->getValue();
+        after.runners = runners;
         after.spelling.clear();
         for (const auto& [language, box] : languageBoxes)
             if (box->isSelected())

@@ -82,7 +82,12 @@ namespace treemd
         settings.backupDays = number(config.get("backup.days"), settings.backupDays, 0, 365);
         settings.backupKeep = number(config.get("backup.keep"), settings.backupKeep, 1, 1000);
         settings.backupFolder = config.get("backup.folder");
+        settings.updates = config.get("updates") == "on";
+        settings.updatesChecked = number(config.get("updates.checked"), 0, 0, 1'000'000);
         settings.lockMinutes = number(config.get("lock.minutes"), settings.lockMinutes, 0, 1440);
+        // Only another list than the usual one is kept, so that later versions can improve that.
+        if (const std::string runners = config.get("runners"); !runners.empty())
+            settings.runners = code::readRunners(unescaped(runners));
         if (const std::string languages = config.get("spelling", "?"); languages != "?")
         {
             settings.spelling.clear();
@@ -119,7 +124,10 @@ namespace treemd
         config.set("backup.days", std::to_string(backupDays));
         config.set("backup.keep", std::to_string(backupKeep));
         config.set("backup.folder", backupFolder);
+        config.set("updates", updates ? "on" : "off");
+        config.set("updates.checked", std::to_string(updatesChecked));
         config.set("lock.minutes", std::to_string(lockMinutes));
+        config.set("runners", runners == code::defaultRunners() ? std::string() : runners.empty() ? "-" : escaped(code::writeRunners(runners)));
         config.set("spelling", join(spelling, ","));
         config.set("ai.key", aiKey);
         config.set("ai.model", aiModel);

@@ -2,7 +2,7 @@
 
 Tree MD (`tree-md`) is a desktop editor for markdown notes that are kept in trees. Written in C++23 with
 [CNAUI](https://github.com/libcna/cna-ui), an implementation of the JavaFX API in C++; the notes are in a SQLite database. It runs on Linux
-and Windows; both packages are at [Releases](https://github.com/libcna/tree-md/releases).
+and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/releases).
 
 ![Tree MD with a tree of notes, the source of one and its preview, and its tasks, tags and properties](docs/screenshot.png)
 
@@ -13,7 +13,7 @@ and Windows; both packages are at [Releases](https://github.com/libcna/tree-md/r
 - **Editing** with a tool bar, a menu and keys; source, source with preview, or preview. Both sides scroll together. Notes are saved by themselves.
   Text can be selected with the mouse and copied in the preview, too; a block of code has a button for it.
 - **Tables**: `Tab` goes to the next cell and writes the columns below each other; *Format, Table* does the rest.
-- **Code** in the preview has syntax colours.
+- **Code** in the preview has syntax colours, and a block can be run, with its output and its questions below the note. See below.
 - **Spelling**: wrong words are underlined, in Czech and English at once. More dictionaries of Hunspell can be put into `~/.config/tree-md/dictionaries` (`%APPDATA%\tree-md\dictionaries`).
 - **Contents**: the headings of the note in the panel at the right; a click, or `Ctrl+Shift+O`, goes to one.
 - **Templates**: any note with the tag `template`. `{{date}}`, `{{time}}`, `{{weekday}}` and `{{title}}` in it are filled in and the caret goes to `{{cursor}}`. `Ctrl+Shift+D` opens the note of today, made of
@@ -26,7 +26,8 @@ and Windows; both packages are at [Releases](https://github.com/libcna/tree-md/r
 - **Calendar** (`Ctrl+Shift+C`): a month with the daily notes, the deadlines and the reminders.
 - **Inbox**: `Ctrl+Shift+A` writes an idea down as a note below "Inbox". `tree-md --capture` opens a small window for it from anywhere, so give it a key in the settings of your desktop;
   `tree-md --capture some words` and `… | tree-md --capture -` need no window at all. Tree MD may be open meanwhile.
-- **Links** between notes, suggested while you type `[[`, with a list of the notes that link to the one you read.
+- **Links** between notes, suggested while you type `[[`, with a list of the notes that link to the one you read. `Ctrl+Shift+W` shows
+  all of them as a graph; a click on a note opens it.
 - **Search** in all titles and texts while you type (SQLite FTS5), without regard to case and accents.
 - **Protected** notes cannot be changed or deleted, and no note can be added directly below them. When a note with notes below it is protected, or its protection is taken
   away, tree-md asks whether the notes below are meant too.
@@ -60,6 +61,7 @@ the links to its old title are changed in all notes but the protected ones, unle
 ```
 <vault>/tree-md.sqlite3                       the notes
 <vault>/attachments/<identifier of a note>/   its attachments, as ordinary files
+<vault>/inbox/                                ideas that wait for Tree MD to take them into the Inbox
 <vault>/backups/                              copies of the database that Tree MD makes by itself
 <vault>/tree-md.lock                          keeps a second tree-md from opening the same vault
 ```
@@ -82,6 +84,28 @@ The window and the last vault are remembered in
 Every release keeps the notes of the ones before: it opens a vault of any older format and upgrades it. The tests do this with a
 vault of each release (`tests/data`). An older program refuses a vault that a newer one has upgraded. So **try a version that is
 still being worked on with another directory** (`./build/tree-md /some/other/vault`), not with the vault you use.
+
+## Running code
+
+A block of code with the name of its language, such as
+
+    ```cpp
+    #include <iostream>
+    int main() { std::string name; std::cout << "Name? "; std::cin >> name; std::cout << "Hello " << name << "\n"; }
+    ```
+
+is run with the button *Run* that comes with the mouse over the block in the preview, or with `F5` in the source. A terminal opens below
+the note: it shows what the compiler and the program write, and has a field for what the program asks. *Stop* ends it, also when it would
+run forever; *End of input* does what `Ctrl+D` does.
+
+*Settings, Code* has the commands of each language: `clang++` for C++, `clang` for C, and those of Python, JavaScript, Java, Go, Rust, shell and
+others. They can be changed (`g++ -O2 -o {program} {source}`) and other languages added. Compilers and interpreters are not part of Tree MD.
+
+- **The code runs with all your rights and is not locked in.** It starts only when you ask for it; read what you have copied from elsewhere.
+- It runs in a directory of its own, which is deleted afterwards, together with the files that it has written there.
+- The terminal shows plain text. Programs that draw on the whole screen, such as editors, do not work in it.
+- On Windows a program has pipes in place of a terminal, so a question may come late if the program does not flush its output; `std::cin` in
+  C++ and `input()` in Python do.
 
 ## Encrypted notes
 
@@ -127,8 +151,11 @@ encrypted, but readable for your account only.
 
 ## Settings
 
-*File, Settings* (`Ctrl+,`): the colours of headings 1 to 6, the sizes of letters, the rules of the history, the sound, and Claude. They hold
-for all vaults and are kept in `~/.config/tree-md/config`.
+*File, Settings* (`Ctrl+,`): the look, the sizes of letters, sounds and messages, languages for spelling, the rules of the history, backups,
+encryption, the commands that run code, and Claude. They hold for all vaults and are kept in `~/.config/tree-md/config`.
+
+*Help, Look for a new version* asks GitHub for the newest release. *Settings, Appearance* can do it once a day; this is off at first. Nothing
+about you, your computer or your notes is sent, and nothing is downloaded: you get the page of the release.
 
 ## Building
 
@@ -151,16 +178,27 @@ program in a private X server and takes pictures.
 
 ## Releases
 
-`cpack` in the build directory writes `dist/tree-md-<version>-linux-x86_64.tar.gz`. The program in it does not need the build
-directory. It installs or updates Tree MD for one user like this, and does not touch notes or settings:
+`cpack` in the build directory writes two packages to `dist/`.
+
+**Debian 13, Ubuntu 24.10 and later**: `tree-md_<version>_amd64.deb`. It puts Tree MD into the menu, and the newer one updates the older one:
 
 ```sh
-tar -xzf tree-md-0.1.1-linux-x86_64.tar.gz -C ~/.local --strip-components=1
+sudo apt install ./tree-md_0.2.0_amd64.deb
 ```
 
-`tools/package_windows.sh` makes `dist/tree-md-<version>-windows-x86_64.zip` on Linux with MinGW-w64; its head lists what it needs. On
-Windows 10 (1903) or later, unpack it anywhere and start `tree-md.exe`. To update, put the new files over the old ones; the notes are
-elsewhere. Emoji are in one colour there, because the emoji font of Windows has no pictures that the preview can take.
+**Other Linux systems**, or without rights of an administrator: `tree-md-<version>-linux-x86_64.tar.gz` installs or updates it for one user:
+
+```sh
+tar -xzf tree-md-0.2.0-linux-x86_64.tar.gz -C ~/.local --strip-components=1
+```
+
+**Windows 10 (1903) and later**: `tools/package_windows.sh` makes both packages on Linux with MinGW-w64; its head lists what it needs.
+`tree-md-<version>-windows-setup.exe` installs Tree MD for one user, without rights of an administrator, with an entry in the start menu, and
+updates an older version. It is not signed, so Windows may warn before it starts it (*More info, Run anyway*).
+`tree-md-<version>-windows-x86_64.zip` needs no installation: unpack it anywhere and start `tree-md.exe`. Emoji are in one colour on Windows,
+because its emoji font has no pictures that the preview can take.
+
+No package touches the notes or the settings, and uninstalling leaves them.
 
 For a new release: set the version in `CMakeLists.txt`, write `CHANGELOG.md`, and add a vault of it to the tests with
 `TREEMD_NEW_VAULT=tests/data/vault-<version>.sqlite3 ./build/treemd_tests --gtest_also_run_disabled_tests --gtest_filter='*WriteOne'`.
@@ -172,5 +210,8 @@ A schema that was released is never changed; changes are a new one after it.
   text as a tree of blocks), `MarkdownEdit` (what the tool bar does to a text).
 - `src/ui` is the window. `Host` in `Ui.hpp` is what its parts ask of `MainWindow`.
 - `third_party/md4c` is [md4c](https://github.com/mity/md4c) 0.5.2 by Martin Mitáš, under the MIT license.
+- `third_party/hunspell` is [Hunspell](https://hunspell.github.io) 1.7.2, under the MPL 1.1 (or GPL 2, LGPL 2.1), and `third_party/dictionaries` has the
+  dictionaries of LibreOffice for Czech (by Pavel Janík, under the GPL 2) and for American English. See the files with them.
+- `third_party/monocypher` is [Monocypher](https://monocypher.org) 4.0.2 by Loup Vaillant, under the BSD license or CC-0.
 - `third_party/noto-emoji` is [Noto Emoji](https://github.com/google/fonts/tree/main/ofl/notoemoji) by Google at weight 400, under the
   SIL Open Font License 1.1. The preview takes coloured emoji from Noto Color Emoji if the system has it.

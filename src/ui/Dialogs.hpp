@@ -77,6 +77,9 @@ namespace treemd::ui::dialogs
     bool unlockNotes(Host& host);
     void changePassword(Host& host);
 
+    /// The notes and their links as a picture; the note that the user has clicked.
+    std::optional<Id> showGraph(Host& host, Id note, Id tree);
+
     struct CalendarChoice
     {
         std::optional<Id> note; ///< to be opened, or

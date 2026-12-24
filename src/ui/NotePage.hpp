@@ -2,6 +2,7 @@
 
 #include "core/MarkdownEdit.hpp"
 #include "core/TableEdit.hpp"
+#include "ui/RunPane.hpp"
 #include "ui/Completion.hpp"
 #include "ui/MarkdownView.hpp"
 #include "ui/SpellMarks.hpp"
@@ -72,6 +73,8 @@ namespace treemd::ui
 
         /// Shows the note anew after its text was locked, unlocked, encrypted or made readable. The text must be saved.
         void reload() { load(note_.id); }
+        /// Runs the block of code at the caret.
+        void runBlock();
         [[nodiscard]] bool isEncrypted() const { return note_.isEncrypted; }
 
         /// Takes over the sizes and colours of Host::settings().
@@ -116,6 +119,8 @@ namespace treemd::ui
         void layoutContent();
         void textChanged();
         void updatePreview();
+        /// Runs a block of code; @p info is the word behind the ```.
+        void run(const std::string& info, const std::string& code);
         /// Whether the text cannot be changed now.
         [[nodiscard]] bool isFixed() const { return note_.isProtected || note_.isLocked; }
         void apply(const edit::Change& change);
@@ -184,6 +189,8 @@ namespace treemd::ui
         std::shared_ptr<SplitPane> content_, outer_; ///< missing while they would hold one part only
         double contentDivider_ = 0.5, outerDivider_ = 0.76;
         std::shared_ptr<VBox> details_;
+        std::vector<code::Runner> runners_ = code::defaultRunners(); ///< those that the preview was made for
+        std::shared_ptr<RunPane> runPane_;
         std::shared_ptr<HBox> findBar_;
         std::shared_ptr<TextField> findField_;
         std::shared_ptr<Label> findStatus_;

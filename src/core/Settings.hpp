@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "core/CodeRun.hpp"
+
 namespace treemd
 {
     class AppConfig;
@@ -30,7 +32,12 @@ namespace treemd
         int backupDays = 1, backupKeep = 10;
         std::string backupFolder;
 
+        bool updates = false;   ///< look for a new version once a day
+        int updatesChecked = 0; ///< the day when that was done last, counted from 1970
+
         int lockMinutes = 10; ///< encrypted notes are locked when nothing was typed or clicked for so long; 0: never
+
+        std::vector<code::Runner> runners = code::defaultRunners(); ///< how blocks of code are run
 
         /// Languages whose words are right, such as "cs_CZ"; without one nothing is underlined. See Spelling.
         std::vector<std::string> spelling{"cs_CZ", "en_US"};

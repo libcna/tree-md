@@ -1164,6 +1164,27 @@ CREATE TABLE saved_search (
         return result;
     }
 
+    std::vector<std::pair<Id, Id>> Store::noteLinks()
+    {
+        std::vector<std::pair<Id, Id>> result;
+        std::map<std::string, std::vector<Id>> known;
+        auto rows = database_.query("SELECT DISTINCT l.source_id, l.target FROM link l JOIN note n ON n.id = l.source_id WHERE n.deleted_at IS NULL");
+        while (rows.step())
+        {
+            const std::string target = rows.text(1);
+            auto found = known.find(target);
+            if (found == known.end())
+            {
+                found = known.emplace(target, std::vector<Id>()).first;
+                for (const auto& note : resolveLink(target))
+                    found->second.push_back(note.id);
+            }
+            for (const Id id : found->second)
+                result.emplace_back(rows.integer(0), id);
+        }
+        return result;
+    }
+
     std::string Store::linkTo(Id noteId)
     {
         const NoteInfo target = requireInfo(noteId);

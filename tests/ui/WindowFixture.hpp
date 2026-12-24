@@ -57,6 +57,10 @@ namespace treemd::test
             environment.playSound = [this] { ++sounds; };
             environment.notify = [this](const std::string& title, const std::string& text) { notified.push_back(title + "|" + text); };
             environment.settings = settings;
+            environment.checkForUpdate = [this](std::function<void(const update::Answer&)> done) {
+                updateQuestions.push_back(std::move(done));
+                return std::unique_ptr<update::Check>();
+            };
             environment.spelling = std::make_shared<Spelling>(std::vector<std::filesystem::path>{TREEMD_DICTIONARIES}, directory / "words.txt");
             // No test speaks with a server: the answer is prepared, and the request is kept.
             environment.startAi = [this](const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) {
@@ -359,6 +363,7 @@ namespace treemd::test
         Host::Pasted pasted;             ///< what the clipboard has besides text
         std::vector<ai::Request> aiRequests;
         ai::Result aiResult;             ///< what "Claude" answers
+        std::vector<std::function<void(const update::Answer&)>> updateQuestions; ///< that wait for an answer
         std::vector<std::string> opened; ///< what was given to the programs of the system
         std::deque<std::function<void(const std::shared_ptr<scene::Parent>&)>> answers;
         int waiting = 0;

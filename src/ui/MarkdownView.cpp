@@ -251,19 +251,31 @@ namespace treemd::ui
         box->getStyleClass().add("md-code-block");
 
         auto button = std::make_shared<Button>("Copy");
-        button->getStyleClass().add("md-copy");
-        button->setFocusTraversable(false);
-        button->setVisible(false);
         button->setOnAction([this, code] {
             scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(code));
             if (callbacks_.codeCopied)
                 callbacks_.codeCopied();
         });
-        auto holder = std::make_shared<StackPane>(box, button);
-        StackPane::setAlignment(button, Pos::TOP_RIGHT);
-        StackPane::setMargin(button, Insets(4));
-        // It lies over the code, so it is there only while the mouse is.
-        holder->hoverProperty().addListener([button = button.get()](const auto&, const bool&, const bool& hover) { button->setVisible(hover); });
+        auto buttons = std::make_shared<HBox>(4.0);
+        if (callbacks_.canRun && callbacks_.canRun(block.info))
+        {
+            auto run = std::make_shared<Button>("Run");
+            run->setOnAction([this, info = block.info, code] { callbacks_.run(info, code); });
+            buttons->getChildren().add(run);
+        }
+        buttons->getChildren().add(button);
+        for (const auto& each : buttons->getChildren())
+        {
+            each->getStyleClass().add("md-copy");
+            each->setFocusTraversable(false);
+        }
+        buttons->setMaxSize(Region::USE_PREF_SIZE, Region::USE_PREF_SIZE);
+        buttons->setVisible(false);
+        auto holder = std::make_shared<StackPane>(box, buttons);
+        StackPane::setAlignment(buttons, Pos::TOP_RIGHT);
+        StackPane::setMargin(buttons, Insets(4));
+        // They lie over the code, so they are there only while the mouse is.
+        holder->hoverProperty().addListener([buttons = buttons.get()](const auto&, const bool&, const bool& hover) { buttons->setVisible(hover); });
         return holder;
     }
 

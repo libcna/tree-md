@@ -1,0 +1,105 @@
+; The installer of Tree MD for Windows. tools/package_windows.sh runs it with
+;   -DVERSION=<version> -DLISTS=<directory with the lists of files> -DICON=<file> -DOUTPUT=<file>
+;
+; It installs for one user, so it needs no rights of an administrator. Installing a newer version over an older one
+; updates it. The notes are elsewhere (%LOCALAPPDATA%\tree-md) and are never touched, also not when it is uninstalled.
+Unicode true
+!include MUI2.nsh
+!include FileFunc.nsh
+!include LogicLib.nsh
+
+!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Tree MD"
+
+Name "Tree MD"
+OutFile "${OUTPUT}"
+RequestExecutionLevel user
+InstallDir "$LOCALAPPDATA\Programs\Tree MD"
+InstallDirRegKey HKCU "${KEY}" "InstallLocation"
+SetCompressor /SOLID lzma
+BrandingText "Tree MD ${VERSION}"
+
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "Tree MD"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "FileDescription" "Installer of Tree MD"
+VIAddVersionKey "LegalCopyright" ""
+
+!define MUI_ICON "${ICON}"
+!define MUI_UNICON "${ICON}"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\tree-md.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Start Tree MD"
+!insertmacro MUI_PAGE_COMPONENTS
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+
+; Windows does not let a program be replaced while it runs, and half an update would be worse than none.
+!macro WaitUntilClosed
+    ${DoWhile} ${FileExists} "$INSTDIR\tree-md.exe"
+        ClearErrors
+        FileOpen $0 "$INSTDIR\tree-md.exe" a
+        ${IfNot} ${Errors}
+            FileClose $0
+            ${ExitDo}
+        ${EndIf}
+        ${If} ${Silent}
+            SetErrorLevel 2
+            Quit
+        ${EndIf}
+        ${If} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Tree MD is running. Close it and press Retry." IDCANCEL`
+            Abort
+        ${EndIf}
+    ${Loop}
+!macroend
+
+Section "Tree MD" MAIN
+    SectionIn RO
+    !insertmacro WaitUntilClosed
+    !include "${LISTS}\install.nsh"
+    SetOutPath "$INSTDIR"
+    WriteUninstaller "$INSTDIR\uninstall.exe"
+    CreateShortcut "$SMPROGRAMS\Tree MD.lnk" "$INSTDIR\tree-md.exe" "" "$INSTDIR\tree-md.exe" 0 SW_SHOWNORMAL "" "Markdown notes in trees"
+    WriteRegStr HKCU "${KEY}" "DisplayName" "Tree MD"
+    WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
+    WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\tree-md.exe"
+    WriteRegStr HKCU "${KEY}" "Publisher" "libcna"
+    WriteRegStr HKCU "${KEY}" "URLInfoAbout" "https://github.com/libcna/tree-md"
+    WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
+    WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+    WriteRegStr HKCU "${KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
+    WriteRegDWORD HKCU "${KEY}" "NoModify" 1
+    WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+    ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+    IntFmt $0 "0x%08X" $0
+    WriteRegDWORD HKCU "${KEY}" "EstimatedSize" "$0"
+SectionEnd
+
+Section /o "Quick note in the start menu" QUICK
+    CreateShortcut "$SMPROGRAMS\Tree MD quick note.lnk" "$INSTDIR\tree-md.exe" "--capture" "$INSTDIR\tree-md.exe" 0 SW_SHOWNORMAL "" "Writes a note into the Inbox"
+SectionEnd
+
+Section /o "Shortcut on the desktop" DESKTOP
+    CreateShortcut "$DESKTOP\Tree MD.lnk" "$INSTDIR\tree-md.exe"
+SectionEnd
+
+!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
+    !insertmacro MUI_DESCRIPTION_TEXT ${MAIN} "The program and its entry in the start menu."
+    !insertmacro MUI_DESCRIPTION_TEXT ${QUICK} "An entry that opens a small window for a note. A key can be given to it in its properties."
+    !insertmacro MUI_DESCRIPTION_TEXT ${DESKTOP} "Starts Tree MD from the desktop."
+!insertmacro MUI_FUNCTION_DESCRIPTION_END
+
+Section "Uninstall"
+    !insertmacro WaitUntilClosed
+    ; Only what was installed: the user may have chosen a folder with other files in it.
+    !include "${LISTS}\uninstall.nsh"
+    Delete "$INSTDIR\uninstall.exe"
+    RMDir "$INSTDIR"
+    Delete "$SMPROGRAMS\Tree MD.lnk"
+    Delete "$SMPROGRAMS\Tree MD quick note.lnk"
+    Delete "$DESKTOP\Tree MD.lnk"
+    DeleteRegKey HKCU "${KEY}"
+SectionEnd

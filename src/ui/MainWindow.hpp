@@ -2,6 +2,7 @@
 
 #include <set>
 
+#include "core/Update.hpp"
 #include "ui/TaskViews.hpp"
 #include "ui/Breadcrumbs.hpp"
 #include "ui/NotePage.hpp"
@@ -38,6 +39,8 @@ namespace treemd::ui
             std::shared_ptr<Spelling> spelling;
             /// ai::start() if it is empty; the tests put something in its place.
             std::function<std::unique_ptr<ai::Job>(const ai::Request&, std::function<void(const std::string&)>, std::function<void(const ai::Result&)>)> startAi;
+            /// Asks for the newest release; update::start() if it is empty.
+            std::function<std::unique_ptr<update::Check>(std::function<void(const update::Answer&)>)> checkForUpdate;
         };
         MainWindow(stage::Stage& stage, std::unique_ptr<Vault> vault, Environment environment);
         ~MainWindow() override;
@@ -49,6 +52,8 @@ namespace treemd::ui
         /// Asks for a folder and writes a copy of the database there.
         void backUp();
         void backUpTo(const std::filesystem::path& directory);
+        /// Looks for a new version if the settings say so and it was not done today.
+        void lookForUpdateIfDue();
         void exportTo(Id noteId, const std::filesystem::path& directory, bool asWeb = true);
         /// Opens the tabs of the last time.
         void restoreSession();
@@ -118,6 +123,10 @@ namespace treemd::ui
         void backUpIfDue();
         /// Makes notes of what tree-md --capture has left for the Inbox.
         void takeIdeas();
+        /// Looks for a new version; tells the answer if the user has @p asked, else only a new version.
+        void lookForUpdate(bool asked);
+
+        void showUpdate(const update::Release& release);
         void showCalendar();
         void toggleEncrypted(const NoteInfo& note);
         /// Hides the texts of encrypted notes. False if one of them could not be saved before.
@@ -162,6 +171,10 @@ namespace treemd::ui
         std::set<std::string> announced_; ///< the overdue tasks and the reminders that have been heard
         animation::PauseTransition inboxTimer_{util::Duration::seconds(2)};
         std::int64_t nextBackup_ = 0;     ///< when to look again whether a copy is due
+        std::unique_ptr<update::Check> updateCheck_;
+        std::optional<update::Release> newRelease_;
+        std::shared_ptr<Button> newVersion_; ///< in the status line, once there is one
+        std::int64_t nextUpdateCheck_ = 0;
         std::int64_t lastInput_ = 0; ///< when the user has typed or clicked last
         bool backupFailureTold_ = false;
         bool starting_ = true;

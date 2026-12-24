@@ -1,0 +1,7 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Tree MD
+Source: https://github.com/libcna/tree-md
+Comment:
+ The parts of others that are in the package have their licences in
+ /usr/share/doc/tree-md/licenses and, for the dictionaries, in
+ /usr/share/tree-md/dictionaries.

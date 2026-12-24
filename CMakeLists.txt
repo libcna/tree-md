@@ -39,6 +39,7 @@ target_compile_options(treemd_hunspell PRIVATE -w)
 
 # --- core: storage, links, markdown model; no user interface ---------------------------------
 add_library(treemd_core STATIC
+    src/core/CodeRun.cpp
     src/core/Ai.cpp
     src/core/AiHttp.cpp
     src/core/Attachments.cpp
@@ -48,11 +49,13 @@ add_library(treemd_core STATIC
     src/core/Database.cpp
     src/core/Diff.cpp
     src/core/EmojiText.cpp
+    src/core/Graph.cpp
     src/core/Inbox.cpp
     src/core/Markdown.cpp
     src/core/MarkdownEdit.cpp
     src/core/MarkdownExport.cpp
     src/core/Platform.cpp
+    src/core/Process.cpp
     src/core/Query.cpp
     src/core/Secrets.cpp
     src/core/Settings.cpp
@@ -61,6 +64,7 @@ add_library(treemd_core STATIC
     src/core/TableEdit.cpp
     src/core/Tasks.cpp
     src/core/Templates.cpp
+    src/core/Update.cpp
     src/core/Upkeep.cpp
     src/core/Util.cpp
     src/core/Vault.cpp
@@ -100,12 +104,14 @@ if(TREEMD_BUILD_APP)
         src/ui/Dialogs.cpp
         src/ui/Emoji.cpp
         src/ui/FileBrowser.cpp
+        src/ui/GraphDialog.cpp
         src/ui/HistoryDialog.cpp
         src/ui/MainWindow.cpp
         src/ui/MarkdownView.cpp
         src/ui/PreviewSelection.cpp
         src/ui/NotePage.cpp
         src/ui/NoteTree.cpp
+        src/ui/RunPane.cpp
         src/ui/SecretDialogs.cpp
         src/ui/SettingsDialog.cpp
         src/ui/SidePanels.cpp
@@ -170,12 +176,28 @@ if(TREEMD_BUILD_APP)
         install(FILES third_party/monocypher/LICENCE.md DESTINATION share/doc/tree-md/licenses RENAME monocypher.md COMPONENT tree-md)
         install(FILES third_party/noto-emoji/OFL.txt DESTINATION share/doc/tree-md/licenses RENAME noto-emoji.txt COMPONENT tree-md)
         install(DIRECTORY "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/share/licenses/" DESTINATION share/doc/tree-md/licenses COMPONENT tree-md)
-        set(CPACK_GENERATOR TGZ)
+        set(CPACK_GENERATOR "TGZ;DEB")
         set(CPACK_PACKAGE_NAME tree-md)
         set(CPACK_PACKAGE_FILE_NAME "tree-md-${PROJECT_VERSION}-linux-${CMAKE_SYSTEM_PROCESSOR}")
         set(CPACK_PACKAGE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/dist")
         set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};tree-md;tree-md;/") # nothing of the headers of CNAUI
         set(CPACK_STRIP_FILES ON)
+        # The package for Debian and its relatives. What the program is linked with is found by dpkg-shlibdeps; SDL loads
+        # the libraries of the desktop while it runs, so they have to be named.
+        set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT) # tree-md_<version>_amd64.deb
+        set(CPACK_DEBIAN_PACKAGE_MAINTAINER "libcna <libcna@users.noreply.github.com>")
+        set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/libcna/tree-md")
+        set(CPACK_DEBIAN_PACKAGE_SECTION editors)
+        set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Editor for markdown notes in trees")
+        set(CPACK_PACKAGE_DESCRIPTION "Tree MD keeps markdown notes in trees, with tabs, a preview, links between
+notes, tags, tasks, reminders and a fast search. The notes are in one SQLite
+database.")
+        set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+        set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS_PRIVATE_DIRS "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/lib" "${CMAKE_BINARY_DIR}/cna-ui/CNA")
+        set(CPACK_DEBIAN_PACKAGE_DEPENDS "libx11-6, libxext6, libxcursor1, libxi6, libxrandr2, libgl1, libegl1")
+        set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "libnotify-bin, xdg-utils, libwayland-client0, libwayland-egl1, libwayland-cursor0, libxkbcommon0, libdecor-0-0, libpulse0")
+        set(CPACK_DEBIAN_PACKAGE_SUGGESTS "clang, python3")
+        install(FILES packaging/debian/copyright DESTINATION share/doc/tree-md COMPONENT tree-md)
         include(CPack)
     elseif(MINGW)
         # Everything in one folder that can lie anywhere.
@@ -226,7 +248,9 @@ if(TREEMD_BUILD_TESTS)
         tests/BackupTests.cpp
         tests/CalendarTests.cpp
         tests/CodeColorsTests.cpp
+        tests/CodeRunTests.cpp
         tests/DiffTests.cpp
+        tests/GraphTests.cpp
         tests/MarkdownEditTests.cpp
         tests/MarkdownExportTests.cpp
         tests/MarkdownTests.cpp
@@ -239,6 +263,7 @@ if(TREEMD_BUILD_TESTS)
         tests/TableEditTests.cpp
         tests/TaskTests.cpp
         tests/TemplateTests.cpp
+        tests/UpdateTests.cpp
         tests/UpkeepTests.cpp
         tests/VaultTests.cpp
         tests/WebExportTests.cpp

@@ -120,7 +120,18 @@ namespace treemd::ui
         message_ = styledLabel("", "dim");
         state_ = styledLabel("", "dim");
         counts_ = styledLabel("", "dim");
-        auto status = std::make_shared<HBox>(message_, spring(), state_, counts_);
+        newVersion_ = std::make_shared<Button>();
+        newVersion_->getStyleClass().add("link-button");
+        newVersion_->setMinWidth(Region::USE_PREF_SIZE);
+        newVersion_->setVisible(false);
+        newVersion_->setManaged(false);
+        newVersion_->setOnAction([this] {
+            later([this] {
+                if (newRelease_)
+                    showUpdate(*newRelease_);
+            });
+        });
+        auto status = std::make_shared<HBox>(message_, spring(), newVersion_, state_, counts_);
         status->getStyleClass().add("status-bar");
         messageTimer_.setOnFinished([this] { message_->setText(""); });
 
@@ -145,8 +156,10 @@ namespace treemd::ui
         favorites_->refresh();
         tags_->refresh();
         checkDue();
+        lookForUpdateIfDue();
         dueTimer_.setOnFinished([this] {
             checkDue();
+            lookForUpdateIfDue();
             backUpIfDue();
             if (dialogs::isOpen())
                 lastInput_ = nowMillis(); // the user is busy there
@@ -188,6 +201,61 @@ namespace treemd::ui
         const Id id = addToInbox(*vault_, tree_->treeId(), *text);
         notesChanged();
         showStatus("'" + vault_->store().info(id)->title + "' is in the Inbox.");
+    }
+
+    void MainWindow::lookForUpdateIfDue()
+    {
+        const std::int64_t now = nowMillis();
+        if (!environment_.settings.updates || now < nextUpdateCheck_ || environment_.settings.updatesChecked == static_cast<int>(now / 86'400'000))
+            return;
+        nextUpdateCheck_ = now + 60 * 60'000; // if there is no connection now
+        lookForUpdate(false);
+    }
+
+    void MainWindow::lookForUpdate(bool asked)
+    {
+        if (asked)
+            showStatus("Looking for a new version…");
+        const auto answered = [this, asked](const update::Answer& answer) {
+            if (answer.release)
+            {
+                environment_.settings.updatesChecked = static_cast<int>(nowMillis() / 86'400'000);
+                environment_.saveSettings(environment_.settings);
+            }
+            const bool isNew = answer.release && update::isNewer(answer.release->version, appVersion());
+            if (isNew)
+            {
+                newRelease_ = answer.release;
+                newVersion_->setText("Version " + newRelease_->version + " is there");
+                newVersion_->setVisible(true);
+                newVersion_->setManaged(true);
+            }
+            if (!asked)
+                return;
+            showStatus("");
+            if (isNew)
+                showUpdate(*newRelease_);
+            else if (answer.release)
+                dialogs::inform(*this, "This is the newest version.", std::string(APP_NAME) + " " + appVersion());
+            else
+                dialogs::inform(*this, "It is not known whether there is a new version.", answer.error);
+        };
+        if (environment_.checkForUpdate)
+            updateCheck_ = environment_.checkForUpdate(answered);
+        else
+            updateCheck_ = update::start(update::LATEST, [](std::function<void()> action) { application::Platform::runLater(std::move(action)); }, answered);
+    }
+
+    void MainWindow::showUpdate(const update::Release& release)
+    {
+        std::string notes = trim(release.notes);
+        if (notes.size() > 900)
+        {
+            notes.resize(notes.rfind('\n', 900) == std::string::npos ? 0 : notes.rfind('\n', 900));
+            notes += "\n…";
+        }
+        if (dialogs::confirm(*this, "Tree MD " + release.version + " is there. This one is " + appVersion() + ".", notes.empty() ? "The page of the release has the packages." : notes, "Open its page"))
+            openExternally(release.page);
     }
 
     void MainWindow::reloadEncrypted()
@@ -413,7 +481,17 @@ namespace treemd::ui
                                                 if (const auto open = current())
                                                     open->page->nextMistake();
                                             }),
-                                       separator(), item("Replace in many notes…", "Shortcut+R",
+                                       separator(), item("Graph of notes…", "Shortcut+Shift+W",
+                                                         [this] {
+                                                             later([this] {
+                                                                 const auto open = current();
+                                                                 if (!finishPages())
+                                                                     return;
+                                                                 if (const auto chosen = dialogs::showGraph(*this, open ? open->page->noteId() : 0, tree_->treeId()))
+                                                                     openNote(*chosen, false);
+                                                             });
+                                                         }),
+                                       item("Replace in many notes…", "Shortcut+R",
                                                          [this] {
                                                              if (!finishPages() || !dialogs::replaceInNotes(*this, tree_->treeId()))
                                                                  return;
@@ -455,7 +533,12 @@ namespace treemd::ui
                                         format("Code", "Shortcut+M", Format::Code), headings, separator(), format("Bullet list", "Shortcut+U", Format::BulletList),
                                         format("Numbered list", "Shortcut+O", Format::NumberedList), format("Task list", "Shortcut+T", Format::TaskList), format("Quotation", "Shortcut+Shift+Q", Format::Quote), separator(),
                                         format("Link to an address", "Shortcut+K", Format::Link), format("Link to a note…", "Shortcut+L", Format::NoteLink), format("Attachment…", "Shortcut+Shift+I", Format::Attachment),
-                                        separator(), format("Code block", "Shortcut+Shift+M", Format::CodeBlock), tables, format("Horizontal line", "Shortcut+Shift+R", Format::Rule)});
+                                        separator(), format("Code block", "Shortcut+Shift+M", Format::CodeBlock),
+                                        item("Run the code block", "F5",
+                                             [this] {
+                                                 if (const auto open = current())
+                                                     open->page->runBlock();
+                                             }), tables, format("Horizontal line", "Shortcut+Shift+R", Format::Rule)});
         const auto claude = [this](const std::string& text, const char* keys, bool own) {
             return item(text, keys, [this, own] {
                 if (const auto open = current())
@@ -501,6 +584,7 @@ namespace treemd::ui
                                         }),
                                    item("Full screen", "F11", [this] { stage_.setFullScreen(!stage_.isFullScreen()); })});
         auto help = menu("_Help", {item("Keys", "F1", [this] { dialogs::showHelp(*this); }),
+                                   item("Look for a new version…", "", [this] { later([this] { lookForUpdate(true); }); }),
                                    item("About Tree MD", "", [this] {
                                        dialogs::inform(*this, std::string(APP_NAME) + " " + appVersion(), "Markdown notes in trees.\n\nThis vault: " + vault_->directory().string());
                                    })});

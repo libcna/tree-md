@@ -240,6 +240,8 @@ namespace treemd
         [[nodiscard]] std::vector<NoteInfo> resolveLink(std::string_view target);
         /// The notes whose text has a link to this note, by UUID or by title.
         [[nodiscard]] std::vector<NoteInfo> backlinks(Id noteId);
+        /// All links from note to note. One that could mean several notes leads to each of them.
+        [[nodiscard]] std::vector<std::pair<Id, Id>> noteLinks();
         /// How to write a link to the note: by its title if no other note has it, by UUID otherwise.
         [[nodiscard]] std::string linkTo(Id noteId);
         /// @}
