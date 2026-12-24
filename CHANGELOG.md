@@ -5,6 +5,8 @@
 - At the start Tree MD asks which vault to open: one that was open before, another one or a new one. It does not open the last one by itself any more.
   A vault of an older version is marked, and it is upgraded only after *Upgrade and open*. `tree-md <directory>` still opens a vault at once.
 - *File, Open another vault* shows the same list.
+- *File, Back up the database* puts the copy next to the database, with the date and the time in its name, and does not ask for a folder any more.
+- The menus say *Protect* or *Unprotect*, as the note needs it.
 - Tree MD is under the MIT licence.
 
 ## 0.2.0 (2026-12-24)

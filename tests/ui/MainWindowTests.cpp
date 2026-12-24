@@ -1,3 +1,5 @@
+#include <unistd.h>
+
 #include <chrono>
 #include <thread>
 
@@ -1366,24 +1368,84 @@ TEST_F(WindowTest, TheDatabaseIsBackedUpWithWhatWasJustWritten)
 {
     const Id note = add("A");
     show(note);
-    const auto folder = directory / "backups";
-    std::filesystem::create_directories(folder);
     editor()->setText("just written");
-    ASSERT_TRUE(window->saveAll());
+    const auto folder = window->vault().directory();
+    const auto copies = [&folder] {
+        std::vector<std::filesystem::path> files;
+        for (const auto& entry : std::filesystem::directory_iterator(folder))
+            if (entry.path().filename().string().starts_with("tree-md-"))
+                files.push_back(entry.path());
+        return files;
+    };
+    ASSERT_TRUE(copies().empty());
+    // No question comes, only the message that it is done.
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "The database is backed up."), nullptr);
+        clickText(pane, "OK");
+    });
+    menu("Back up the database");
+    frames(4);
+    ASSERT_EQ(copies().size(), 1u);
+    const std::string name = copies()[0].filename().string(), form = "tree-md-dddd-dd-dd-dddd.sqlite3";
+    ASSERT_EQ(name.size(), form.size()) << name;
+    for (std::size_t i = std::string("tree-md-").size(); i < form.size(); ++i)
+        EXPECT_TRUE(form[i] == 'd' ? name[i] >= '0' && name[i] <= '9' : name[i] == form[i] || i > form.find('.')) << name;
+    EXPECT_EQ(Store(copies()[0]).note(note)->content, "just written");
+    // A second one in the same minute does not replace the first.
     answerWith("OK");
-    window->backUpTo(folder);
-    std::vector<std::filesystem::path> files;
-    for (const auto& entry : std::filesystem::directory_iterator(folder))
-        files.push_back(entry.path());
-    ASSERT_EQ(files.size(), 1u);
-    EXPECT_EQ(files[0].filename().string().rfind("tree-md-20", 0), 0u);
-    EXPECT_EQ(Store(files[0]).note(note)->content, "just written");
-    EXPECT_EQ(store().setting("backup.folder"), folder.string());
+    menu("Back up the database");
+    frames(4);
+    EXPECT_EQ(copies().size(), 2u);
+
+    if (::geteuid() == 0)
+        return; // who may write everywhere
+    std::filesystem::permissions(folder, std::filesystem::perms::owner_write, std::filesystem::perm_options::remove);
     answer([this](const std::shared_ptr<scene::Parent>& pane) {
         EXPECT_NE(find(pane, "The database could not be backed up."), nullptr);
         clickText(pane, "OK");
     });
-    window->backUpTo(directory / "missing");
+    menu("Back up the database");
+    frames(4);
+    std::filesystem::permissions(folder, std::filesystem::perms::owner_write, std::filesystem::perm_options::add);
+    EXPECT_EQ(copies().size(), 2u);
+}
+
+TEST_F(WindowTest, TheMenusSayWhetherTheyProtectOrUnprotect)
+{
+    const Id a = add("A"), b = add("B");
+    show(a);
+    std::shared_ptr<Menu> noteMenu;
+    for (const auto& each : lookup<MenuBar>(window->root(), ".menu-bar")->getMenus())
+        if (each->getText() == "_Note" || each->getText() == "Note")
+            noteMenu = each;
+    ASSERT_NE(noteMenu, nullptr);
+    const auto has = [](const auto& items, const std::string& text) { return std::ranges::any_of(items, [&text](const auto& item) { return item->getText() == text; }); };
+    const auto offers = [&](const std::string& text) {
+        noteMenu->show();
+        frames(2);
+        const bool result = has(noteMenu->getItems(), text);
+        noteMenu->hide();
+        frames(2);
+        return result;
+    };
+    EXPECT_TRUE(offers("Protect"));
+    menu("Protect");
+    frames(3);
+    EXPECT_TRUE(store().info(a)->isProtected);
+    EXPECT_TRUE(offers("Unprotect"));
+    EXPECT_FALSE(offers("Protect"));
+
+    // The menu of the tree is for the note below the pointer, not for the open one.
+    const auto cells = lookup<Region>(window->root(), ".side-bar");
+    click(*find(cells, "B"), MouseButton::SECONDARY);
+    chooseFromMenu("Protect");
+    frames(3);
+    EXPECT_TRUE(store().info(b)->isProtected);
+    click(*find(cells, "A"), MouseButton::SECONDARY);
+    chooseFromMenu("Unprotect");
+    frames(3);
+    EXPECT_FALSE(store().info(a)->isProtected);
+    EXPECT_TRUE(offers("Protect"));
 }
 
 TEST_F(WindowTest, ASearchCanBeKept)

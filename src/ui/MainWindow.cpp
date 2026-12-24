@@ -458,7 +458,7 @@ namespace treemd::ui
                                             if (const auto open = current())
                                                 closePage(open->tab);
                                         }),
-                                   separator(), item("Back up the database…", "", [this] { backUp(); }), item("Open another vault…", "", [this] { chooseVault(); }), item("Show the folder of the vault", "", [this] { openExternally(vault_->directory().string()); }),
+                                   separator(), item("Back up the database", "", [this] { backUp(); }), item("Open another vault…", "", [this] { chooseVault(); }), item("Show the folder of the vault", "", [this] { openExternally(vault_->directory().string()); }),
                                    item("Trash…", "",
                                         [this] {
                                             if (dialogs::showTrash(*this))
@@ -470,13 +470,15 @@ namespace treemd::ui
                                                          if (mayClose())
                                                              application::Platform::exit();
                                                      })});
+        // It says what it does to the note that it is for; see command().
+        auto protect = item("Protect", "Shortcut+Shift+P", run(Command::ToggleProtected));
         auto noteMenu = menu("_Note", {item("Open by title…", "Shortcut+P",
                                             [this] {
                                                 if (const auto id = chooseNote("Open a note"))
                                                     openNote(*id, false);
                                             }),
                                        separator(), item("Rename", "F2", run(Command::Rename)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "Shortcut+Shift+L", run(Command::CopyLink)),
-                                       item("Export as web pages…", "Shortcut+Shift+E", run(Command::ExportWeb)), item("Export as markdown files…", "Shortcut+Shift+K", run(Command::ExportMarkdown)), item("History…", "Shortcut+Shift+H", run(Command::History)), item("Protected", "Shortcut+Shift+P", run(Command::ToggleProtected)),
+                                       item("Export as web pages…", "Shortcut+Shift+E", run(Command::ExportWeb)), item("Export as markdown files…", "Shortcut+Shift+K", run(Command::ExportMarkdown)), item("History…", "Shortcut+Shift+H", run(Command::History)), protect,
                                        menu("Encryption", {item("Encrypted", "Shortcut+Shift+X", run(Command::ToggleEncrypted)), item("Unlock the encrypted notes…", "", run(Command::Unlock)),
                                                            item("Lock them now", "", run(Command::Lock)), item("Change the password…", "", [this] { later([this] { dialogs::changePassword(*this); }); }),
                                                            item("Password forgotten…", "", [this] { later([this] {
@@ -485,6 +487,11 @@ namespace treemd::ui
                                                                 }); })}),
                                        separator(), item("Move up", "", run(Command::MoveUp)), item("Move down", "", run(Command::MoveDown)), item("Move one level up", "", run(Command::Outdent)),
                                        item("Move below the note before", "", run(Command::Indent)), item("Move to…", "F7", run(Command::MoveTo)), separator(), item("Delete", "", run(Command::Trash))});
+        noteMenu->setOnShowing([this, protect](event::Event&) {
+            const auto open = current();
+            const auto note = vault_->store().info(open ? open->page->noteId() : tree_->selected().value_or(0));
+            protect->setText(note && note->isProtected ? "Unprotect" : "Protect");
+        });
         auto tasks = menu("_Tasks", {item("New task…", "Shortcut+F9", run(Command::NewTask)), item("New task for this note…", "", run(Command::NewNoteTask)),
                                      item("Remind me of this note…", "Shortcut+Shift+Y", run(Command::NewReminder)), separator(), item("Show the tasks and reminders", "F9", [this] { showTasks(); }),
                                      item("Calendar…", "Shortcut+Shift+C", [this] { later([this] { showCalendar(); }); })});
@@ -1240,24 +1247,12 @@ namespace treemd::ui
     {
         if (!saveAll())
             return; // the page says why
-        // Where the last one went, if that is still there.
-        std::filesystem::path start = vault_->store().setting("backup.folder");
-        std::error_code error;
-        if (!std::filesystem::is_directory(start, error))
-            start.clear();
-        if (const auto directory = dialogs::chooseFolder(*this, "Where should the copy of the database go?", start))
-            backUpTo(*directory);
-    }
-
-    void MainWindow::backUpTo(const std::filesystem::path& directory)
-    {
         try
         {
-            const Moment now = Moment::now();
-            std::string time = now.time;
+            std::string time = formatTime(nowMillis()); // "2026-12-24 18:05"
             std::erase(time, ':');
-            const auto file = vault_->store().backUpInto(directory, "tree-md-" + now.date + "-" + time);
-            vault_->store().setSetting("backup.folder", directory.string());
+            std::ranges::replace(time, ' ', '-');
+            const auto file = vault_->store().backUpInto(vault_->directory(), "tree-md-" + time);
             showStatus("The database is backed up.");
             dialogs::inform(*this, "The database is backed up.",
                             file.string() + "\n\nAll notes, their history, tasks and reminders are in it. The files of attachments are not; they are in " + vault_->attachmentsDirectory().string() + ".");
