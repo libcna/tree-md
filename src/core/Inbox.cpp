@@ -48,14 +48,14 @@ namespace treemd
         bool isOurs(const std::string& name)
         {
             const auto dash = name.find('-');
-            return dash != std::string::npos && dash > 0 && name.find_first_not_of("0123456789") == dash && name.size() == dash + 1 + 36 + 4;
+            return dash != std::string::npos && dash > 0 && name.find_first_not_of("0123456789") == dash && name.ends_with(".txt") && isUuid(std::string_view(name).substr(dash + 1, name.size() - dash - 1 - 4));
         }
 
         /// Whether another program may still be at work on the file: it has it open, or it has just written a part of it and
-        /// opens it again for the next one.
+        /// opens it again for the next one. Only that wait is spared for our files: whoever has one open is waited for.
         bool isUnfinished(const std::filesystem::path& file)
         {
-            return !isOurs(file.filename().string()) && (platform::isBeingWritten(file) || isFresh(file, std::chrono::seconds(5)));
+            return platform::isBeingWritten(file) || (!isOurs(file.filename().string()) && isFresh(file, std::chrono::seconds(5)));
         }
 
         std::filesystem::path folderOf(const std::filesystem::path& vault) { return vault / "inbox"; }

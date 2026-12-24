@@ -202,6 +202,33 @@ TEST_F(DailyTest, AFileThatIsStillWrittenIsLeftAlone)
     EXPECT_FALSE(std::filesystem::exists(file));
 }
 
+TEST_F(DailyTest, NoNameOfAFileHidesThatItIsWritten)
+{
+    const auto inbox = std::filesystem::path(root) / "inbox";
+    std::filesystem::create_directories(inbox);
+    // The first one is as long as a name that Tree MD gives and begins with a number, too; the second one is such a name.
+    const std::string looksLike = "2026-12-24-project-meeting-notes-december.txt", same = "1798132930000-" + newUuid() + ".txt";
+    for (const auto& name : {looksLike, same})
+    {
+        SCOPED_TRACE(name);
+        const auto file = inbox / name;
+        std::ofstream out(file);
+        out << "The first part" << std::flush;
+        EXPECT_TRUE(takeInbox(vault, tree).notes.empty());
+        out << " and the second" << std::flush;
+        out.close();
+        if (name == looksLike)
+        {
+            EXPECT_TRUE(takeInbox(vault, tree).notes.empty()) << "it may be opened again for more";
+            std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now() - std::chrono::minutes(2));
+        }
+        const auto taken = takeInbox(vault, tree);
+        ASSERT_EQ(taken.notes.size(), 1u);
+        EXPECT_EQ(store.note(taken.notes[0])->title, "The first part and the second");
+        EXPECT_FALSE(std::filesystem::exists(file));
+    }
+}
+
 TEST_F(DailyTest, AnEmptyFileWaitsForItsText)
 {
     const auto inbox = std::filesystem::path(root) / "inbox";
