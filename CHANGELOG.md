@@ -5,8 +5,12 @@
 The format of the database is the same as in 0.4.0.
 
 - **The notes for other programs (REST).** Programs on the same computer can read the notes, and change them if you allow it: trees, notes, tags, the
-  search, attachments, the trash. It is off until you make a token in *Settings, REST* and switch it on. What a program changes is shown at once,
+  search, attachments, the trash, tasks and reminders, the calendar, the history, wanted notes. It is off until you make a token in *Settings, REST* and switch it on. What a program changes is shown at once,
   and it cannot write over what you are typing. `tree-md --serve <directory>` does the same without a window. See `docs/rest-api.md`.
+- **The same requests in the window**, without a server and without a token: *File, Requests as over REST…*. One request with its method, address, parameters and
+  body, or several written as a text, where later ones can use the answers of earlier ones.
+- **Tree MD in a browser**: `tree-md-web`, a page without any other software, which uses REST. It looks like the window, and on small screens it has a look of its own.
+- **Help as a tree of notes**: *Help, Make the help tree 'Tree MD'…* writes a manual into the vault. If there is a tree of this name, Tree MD asks whether to overwrite it.
 - *AI, Write a new text here* (`Ctrl+G`): Claude writes a text by your instruction, and it is put where the caret is. Only the instruction is sent, unless
   you let Claude read the note, so that the new text fits in.
 - The model and the effort can be chosen where an instruction for Claude is written. They hold for all that Claude does from then on, until Tree MD ends; after

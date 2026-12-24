@@ -2,6 +2,7 @@
 
 #include <CNAUI/scene/control/ComboBox.hpp>
 
+#include "core/Api.hpp"
 #include "core/Markdown.hpp"
 #include "core/Tasks.hpp"
 #include "ui/Ui.hpp"
@@ -99,6 +100,16 @@ namespace treemd::ui::dialogs
     bool replacePassword(Host& host);
     /// Asks for the forgotten password of notes that were left behind. True if some can be read again.
     bool recoverNotes(Host& host);
+
+    /// What was written in the window for requests the last time, as long as the program runs.
+    struct RequestDraft
+    {
+        std::optional<api::Request> one;
+        std::string several;
+        bool isSeveral = false;
+    };
+    /// Lets the user do by hand what other programs do over REST. @p ask does a request and shows what it has changed.
+    void askApi(Host& host, Id note, Id tree, RequestDraft& draft, const std::function<api::Response(const api::Request&)>& ask);
 
     /// The notes and their links as a picture; the note that the user has clicked.
     std::optional<Id> showGraph(Host& host, Id note, Id tree);

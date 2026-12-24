@@ -17,6 +17,7 @@
 #include <CNAUI/scene/control/Spinner.hpp>
 #include <CNAUI/scene/control/skin/TextAreaSkin.hpp>
 
+#include "core/Help.hpp"
 #include "core/Query.hpp"
 #include "core/Inbox.hpp"
 #include "ui/Dialogs.hpp"
@@ -2313,6 +2314,76 @@ TEST_F(OtherProgramTest, TheSettingsSwitchItOnAndOff)
     ASSERT_NE(window->apiServer(), nullptr) << window->apiState();
     EXPECT_TRUE(startsWith(ask("GET", "/trees"), "200"));
     EXPECT_TRUE(startsWith(ask("POST", "/trees", R"({"name": "x"})"), "403"));
+}
+
+TEST_F(WindowTest, TheHelpIsWrittenAsATree)
+{
+    menu("Make the help tree 'Tree MD'…");
+    frames(5);
+    const auto tree = helpTree(store());
+    ASSERT_TRUE(tree.has_value());
+    EXPECT_TRUE(shows("Trees and notes"));
+    ASSERT_NE(page(), nullptr);
+    EXPECT_EQ(store().info(page()->noteId())->title, "Start here");
+    const Id own = store().createNote(tree->id, std::nullopt, "My own note").id;
+    show(own);
+
+    // It is there now, so the user is asked first.
+    answer([this](const std::shared_ptr<scene::Parent>& pane) { clickText(pane, "Cancel"); });
+    menu("Make the help tree 'Tree MD'…");
+    frames(5);
+    EXPECT_TRUE(store().info(own).has_value());
+    EXPECT_EQ(helpTree(store())->id, tree->id);
+
+    answer([this](const std::shared_ptr<scene::Parent>& pane) { clickText(pane, "Overwrite the tree"); });
+    menu("Make the help tree 'Tree MD'…");
+    frames(5);
+    EXPECT_FALSE(store().info(own).has_value());
+    EXPECT_NE(helpTree(store())->uuid, tree->uuid);
+    EXPECT_EQ(store().info(page()->noteId())->title, "Start here") << "the tab of the note that is gone is closed";
+}
+
+TEST_F(WindowTest, RequestsAreDoneWithoutAServer)
+{
+    const Id a = add("Mine", "first");
+    show(a);
+    editor()->appendText(" typed"); // counts as written
+    ASSERT_EQ(window->apiServer(), nullptr);
+    const auto shown = [](const std::shared_ptr<scene::Parent>& pane) { return lookup<TextArea>(pane, ".api-answer")->getText(); };
+    answer([&, this](const std::shared_ptr<scene::Parent>& pane) {
+        click(*find(pane, "Send"));
+        EXPECT_TRUE(startsWith(shown(pane), "200 OK\n")) << shown(pane);
+        const auto examples = std::dynamic_pointer_cast<MenuButton>(find(pane, "Examples"));
+        ASSERT_NE(examples, nullptr);
+        itemOf(examples->getItems(), "Add a text to its end")->fire();
+        frames(2);
+        clickText(pane, "Add to the several requests");
+        clickText(pane, "Send");
+        EXPECT_TRUE(startsWith(shown(pane), "### POST /notes/" + store().info(a)->uuid + "/append\n200 OK\n")) << shown(pane);
+        clickText(pane, "Close");
+    });
+    menu("Requests as over REST…");
+    frames(5);
+    EXPECT_EQ(store().note(a)->content, "first typed\nOne more line.");
+    EXPECT_EQ(editor()->getText(), "first typed\nOne more line.");
+
+    // What was written is there again.
+    answer([&, this](const std::shared_ptr<scene::Parent>& pane) {
+        clickText(pane, "Send");
+        clickText(pane, "Close");
+    });
+    menu("Requests as over REST…");
+    frames(5);
+    EXPECT_EQ(store().note(a)->content, "first typed\nOne more line.\nOne more line.");
+}
+
+TEST_F(OtherProgramTest, ATaskOfItIsShown)
+{
+    const Id a = add("Shared", "first");
+    show(a);
+    EXPECT_TRUE(startsWith(ask("POST", "/tasks", "{\"title\": \"From the script\", \"note\": \"" + store().info(a)->uuid + "\"}"), "201"));
+    frames(3);
+    EXPECT_TRUE(shows("From the script")) << "in the details of the note";
 }
 
 TEST_F(WindowTest, ANewVersionIsTold)

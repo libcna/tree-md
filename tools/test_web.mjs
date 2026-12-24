@@ -1,0 +1,416 @@
+// Goes through tree-md-web in a real browser, against a Tree MD that runs without a window on a vault of its own.
+//
+//   node --experimental-websocket tools/test_web.mjs [directory for pictures]
+//
+// CHROME names the browser, else a Chromium of Playwright or an installed Chrome is taken. TREEMD is the program, else
+// build/tree-md. Needs sqlite3. Nothing of the user is touched: the vault, the configuration and the profile are in a new directory.
+import {spawn, execFileSync} from 'node:child_process';
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {createServer} from 'node:net';
+import {homedir, tmpdir} from 'node:os';
+import {dirname, join, resolve} from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), pictures = process.argv[2] && resolve(process.argv[2]);
+const program = process.env.TREEMD || join(root, 'build/tree-md'), own = mkdtempSync(join(tmpdir(), 'tree-md-web-'));
+const playwright = join(homedir(), '.cache/ms-playwright');
+const chrome = process.env.CHROME || [...(existsSync(playwright) ? readdirSync(playwright) : []).filter(name => name.startsWith('chromium-')).map(name => join(playwright, name, 'chrome-linux64/chrome')), '/usr/bin/chromium', '/usr/bin/google-chrome'].find(existsSync);
+const environment = {...process.env, HOME: own, XDG_CONFIG_HOME: join(own, 'config'), XDG_DATA_HOME: join(own, 'data'), XDG_CACHE_HOME: join(own, 'cache')};
+const started = [];
+const wait = milliseconds => new Promise(done => setTimeout(done, milliseconds));
+const freePort = () => new Promise(done => { const server = createServer().listen(0, '127.0.0.1', () => { const {port} = server.address(); server.close(() => done(port)); }); });
+let failed = 0, passed = 0;
+function check(name, found, expected = true) {
+    const isGood = JSON.stringify(found) === JSON.stringify(expected);
+    if (isGood) ++passed; else { ++failed; console.log(`FAILED  ${name}\n        found    ${JSON.stringify(found)}\n        expected ${JSON.stringify(expected)}`); }
+}
+
+// --- the server ------------------------------------------------------------------------------------------------------
+
+const vault = join(own, 'Garden vault'), port = await freePort();
+mkdirSync(join(own, 'config'), {recursive: true});
+mkdirSync(vault);
+const samples = readdirSync(join(root, 'tests/data')).filter(name => /^vault-[\d.]+\.sqlite3$/.test(name)).sort((a, b) => a.localeCompare(b, 'en', {numeric: true}));
+copyFileSync(join(root, 'tests/data', samples.pop()), join(vault, 'tree-md.sqlite3')); // --serve makes no vault by itself
+execFileSync('sqlite3', [join(vault, 'tree-md.sqlite3'), 'pragma foreign_keys = on; delete from tree; delete from tag; delete from setting;']);
+const tokenOf = (...rights) => /treemd_\S+/.exec(execFileSync(program, ['--new-token', 'web', ...rights], {env: environment}).toString())[0];
+const token = tokenOf('write'), reader = tokenOf();
+started.push(spawn(program, ['--serve', vault, String(port)], {env: environment, stdio: 'ignore'}));
+async function api(method, path, body, headers = {}) {
+    const response = await fetch(`http://127.0.0.1:${port}/api/v1${path}`, {method, headers: {Authorization: 'Bearer ' + token, ...headers}, body: body && JSON.stringify(body)});
+    if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
+    return response.status === 204 ? null : response.json();
+}
+for (let i = 0; i < 100; ++i) try { await api('GET', '/'); break; } catch { await wait(50); }
+
+// --- its notes -------------------------------------------------------------------------------------------------------
+
+const TOMATOES = `# Tomatoes
+
+They want **sun, warmth and dry leaves**. Sow indoors in March, plant out *after the last frost* 🍅
+
+## Varieties
+
+| Variety | Height | Days to harvest |
+|:---|---:|---:|
+| Black Cherry | 180 cm | 65 |
+| San Marzano | 150 cm | 80 |
+| Tigerella | 160 cm | 70 |
+
+## Good neighbours
+
+[[Basil]] and [[Garlic]] grow well beside them, [[Potatoes]] do not: both catch [[Late blight]].
+
+> Water the soil, never the leaves.
+
+## This year
+
+- [x] order the seeds
+- [ ] mix the soil with [[Compost]]
+- [ ] put up the strings
+`;
+const tree = await api('POST', '/trees', {name: 'Garden'});
+const add = (title, content = '', parent = null, more = {}) => api('POST', `/trees/${tree.id}/notes`, {title, content, parent, ...more}).then(note => note.id);
+const beds = await add('Beds'), tomatoes = await add('Tomatoes', TOMATOES, beds, {tags: ['greenhouse', 'vegetable'], properties: {sow: 'March', bed: 'north'}, favorite: true});
+const basil = await add('Basil', 'Loves [[Tomatoes]].', beds, {tags: ['herb']});
+for (const name of ['Beans', 'Garlic', 'Potatoes']) await add(name, `Grows near [[Tomatoes]].`, beds);
+const soil = await add('Soil'), compost = await add('Compost', '```cpp\nint heap = 1; // warm\n```\n', soil);
+await add('Mulch', '', soil);
+const trouble = await add('Trouble', '', null, {properties: {icon: '🐛', color: 'orange'}});
+await add('Late blight', '', trouble);
+await add('Tools', '[[Seed drill]]');
+const day = by => { const date = new Date(Date.now() + by * 86400000); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; };
+await api('POST', '/tasks', {title: 'Order seeds of San Marzano', note: tomatoes, deadline: day(3), group: 'spring'});
+await api('POST', '/tasks', {title: 'Sharpen the hoe', tree: tree.id, deadline: day(-2)});
+await api('POST', '/tasks', {title: 'Water the seedlings', tree: tree.id, deadline: day(0), repeat_days: 7});
+
+// --- the browser -----------------------------------------------------------------------------------------------------
+
+const debugging = await freePort();
+const browser = spawn(chrome, ['--headless=new', `--remote-debugging-port=${debugging}`, '--user-data-dir=' + join(own, 'profile'), '--no-first-run', '--no-default-browser-check', '--hide-scrollbars=false', '--force-color-profile=srgb', 'about:blank'], {env: environment, stdio: 'ignore'});
+started.push(browser);
+let pages;
+for (let i = 0; i < 200 && !pages; ++i) try { pages = await (await fetch(`http://127.0.0.1:${debugging}/json`)).json(); } catch { await wait(50); }
+const socket = new WebSocket(pages.find(page => page.type === 'page').webSocketDebuggerUrl);
+await new Promise(done => { socket.onopen = done; });
+let last = 0;
+const waiting = new Map(), problems = [];
+socket.onmessage = ({data}) => {
+    const message = JSON.parse(data);
+    if (message.id) { waiting.get(message.id)(message); waiting.delete(message.id); }
+    else if (message.method === 'Runtime.exceptionThrown') problems.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
+    else if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') problems.push(message.params.args.map(each => each.description || each.value).join(' '));
+    else if (message.method === 'Log.entryAdded' && message.params.entry.source === 'security') problems.push(message.params.entry.text);
+};
+const call = (method, params = {}) => new Promise((done, fail) => { const id = ++last; waiting.set(id, answer => answer.error ? fail(new Error(method + ': ' + answer.error.message)) : done(answer.result)); socket.send(JSON.stringify({id, method, params})); });
+async function run(code) {
+    const {result, exceptionDetails} = await call('Runtime.evaluate', {expression: `(async () => { ${code.includes('return') ? code : 'return ' + code} })()`, awaitPromise: true, returnByValue: true, userGesture: true});
+    if (exceptionDetails) throw new Error((exceptionDetails.exception?.description || exceptionDetails.text) + '\n in ' + code);
+    return result.value;
+}
+/** Waits until something is so. */
+async function until(name, code, longest = 4000) {
+    for (const end = Date.now() + longest; Date.now() < end; await wait(40)) if (await run(code).catch(() => false)) return check(name, true); // a page that is being loaded knows nothing yet
+    check(name, false);
+}
+async function size(width, height, isPhone, scale = 1) { await call('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: scale, mobile: isPhone}); await call('Emulation.setTouchEmulationEnabled', {enabled: isPhone}); }
+async function picture(name) { if (pictures) { await wait(250); writeFileSync(join(pictures, name + '.png'), Buffer.from((await call('Page.captureScreenshot', {format: 'png'})).data, 'base64')); } }
+async function clickAt(x, y, options = {}) { for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', {type, x, y, button: type === 'mouseMoved' ? 'none' : options.button || 'left', clickCount: 1, modifiers: options.modifiers || 0}); }
+/** Clicks what a selector and, if given, its text mean. */
+async function click(selector, text, options) {
+    const find = `const all = [...document.querySelectorAll(${JSON.stringify(selector)})].filter(each => each.checkVisibility()${text === undefined ? '' : ` && each.textContent.trim() === ${JSON.stringify(text)}`}); const it = all[${selector.startsWith('.dialog') ? 'all.length - 1' : 0}]; if (!it) return null; it.scrollIntoView({block: 'nearest'}); const box = it.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2];`;
+    let place = null;
+    for (let i = 0; i < 60 && !place; ++i) { place = await run(find); if (!place) await wait(50); }
+    if (!place) { check(`there is ${selector} ${text ?? ''}`, false); return; }
+    await clickAt(...place, options);
+    await wait(60);
+}
+const type = text => call('Input.insertText', {text});
+async function key(name, {ctrl, shift, alt} = {}) {
+    const code = name.length === 1 ? (/\d/.test(name) ? 'Digit' + name : 'Key' + name.toUpperCase()) : name, virtual = {Enter: 13, Tab: 9, Escape: 27, Backspace: 8, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, F8: 119, Delete: 46, End: 35, Home: 36}[name] || name.toUpperCase().charCodeAt(0);
+    const event = {key: name, code, windowsVirtualKeyCode: virtual, modifiers: (alt ? 1 : 0) + (ctrl ? 2 : 0) + (shift ? 8 : 0)};
+    await call('Input.dispatchKeyEvent', {type: 'keyDown', ...event, ...(name === 'Enter' ? {text: '\r'} : {})});
+    await call('Input.dispatchKeyEvent', {type: 'keyUp', ...event});
+    await wait(40);
+}
+const text = id => api('GET', '/notes/' + id).then(note => note.content);
+async function eventually(name, find, expected) {
+    let found;
+    for (const end = Date.now() + 4000; Date.now() < end; await wait(60)) if (JSON.stringify(found = await find()) === JSON.stringify(expected)) break;
+    check(name, found, expected);
+}
+const PAGE = `TM.app.current()`;
+
+async function signIn(secret) {
+    await until('the page asks for the token', `!!document.querySelector('.sign-in')`);
+    await run(`const [host, port, token] = document.querySelectorAll('.sign-in .field'); host.value = '127.0.0.1'; port.value = '${port}'; token.value = '${secret}'; document.querySelector('.sign-in .first').click(); return true`);
+}
+
+// --- the tests -------------------------------------------------------------------------------------------------------
+
+try {
+    await call('Runtime.enable');
+    await call('Page.enable');
+    await call('Log.enable');
+    await size(1280, 800, false);
+    await call('Page.navigate', {url: pathToFileURL(join(root, 'tree-md-web/index.html')).href});
+    await signIn('treemd_wrong');
+    await until('a wrong token is refused', `/token/.test(document.querySelector('.sign-in .error').textContent)`);
+    await picture('sign-in');
+    await signIn(token);
+    await until('the tree is shown', `document.querySelectorAll('.tree-row').length >= 4`);
+    check('all of the first level is there', await run(`[...document.querySelectorAll('.tree-row .name')].map(each => each.textContent)`), ['Beds', 'Soil', 'Trouble', 'Tools']);
+
+    // The tree and a note.
+    await click('.tree-row .closed');
+    await until('it opens', `[...document.querySelectorAll('.tree-row .name')].some(each => each.textContent === '★ Tomatoes')`);
+    await click('.tree-row .name', '★ Tomatoes');
+    await until('the note is shown', `${PAGE} && ${PAGE}.title.value === 'Tomatoes' && document.querySelectorAll('.md-view h2').length === 3`);
+    check('the table', await run(`[...document.querySelectorAll('.md-view tr')].length`), 4);
+    check('the path', await run(`document.querySelector('.breadcrumbs').textContent`), 'Garden›Beds›Tomatoes');
+    check('linked from', await run(`[...document.querySelectorAll('.details .link-button.block')].map(each => each.textContent).sort()`), ['Basil', 'Beans', 'Garlic', 'Potatoes']);
+    check('one is overdue', await run(`document.querySelector('.overdue-badge').textContent`), '1 task overdue');
+    await run(`TM.app.expanded = new Set(TM.app.notes.map(note => note.id)); TM.app.shell.refresh(); return true`);
+    await picture('main');
+    await key('F8');
+    await picture('dark');
+    await key('F8');
+
+    // A box is ticked in the preview.
+    await click('.md-view li.task:nth-child(2) > input');
+    await eventually('a tick is stored', async () => (await text(tomatoes)).includes('- [x] mix the soil'), true);
+
+    // Writing, and what the browser can undo.
+    await run(`const {editor} = ${PAGE}; editor.focus(); editor.setSelectionRange(editor.value.length, editor.value.length); return true`);
+    await type('- [ ] tie them');
+    await key('Enter');
+    await type('last');
+    await eventually('typed text is stored', async () => (await text(tomatoes)).endsWith('- [ ] tie them\n- [ ] last'), true);
+    await key('Enter');
+    await key('Enter');
+    check('an empty item ends the list', await run(`${PAGE}.editor.value.endsWith('- [ ] last\\n')`));
+    await type('word');
+    await key('ArrowLeft', {ctrl: true, shift: true});
+    await key('b', {ctrl: true});
+    check('bold', await run(`${PAGE}.editor.value.endsWith('**word**')`));
+    await key('b', {ctrl: true});
+    check('and not any more', await run(`${PAGE}.editor.value.endsWith('\\nword')`));
+    await key('b', {ctrl: true});
+    await key('z', {ctrl: true});
+    check('undo', await run(`${PAGE}.editor.value.endsWith('\\nword')`));
+    await key('2', {ctrl: true});
+    check('heading', await run(`${PAGE}.editor.value.endsWith('\\n## word')`));
+    await key('0', {ctrl: true});
+
+    // A link is suggested.
+    await key('End');
+    await type(' [[Bas');
+    await until('notes are suggested', `[...document.querySelectorAll('.completion-row')].some(each => each.textContent.startsWith('Basil'))`);
+    await key('Enter');
+    if (process.env.SHOW) console.log(JSON.stringify(await run(`${PAGE}.editor.value.slice(-60)`)));
+    check('and written', await run(`${PAGE}.editor.value.includes('word [[Basil]]') || ${PAGE}.editor.value.includes('word [[${basil}|Basil]]')`));
+    await eventually('stored', async () => (await text(tomatoes)).includes('Basil]]\n') || (await text(tomatoes)).endsWith('Basil]]'), true);
+
+    // A table: the next cell, a row below.
+    await run(`const {editor} = ${PAGE}; editor.focus(); const at = editor.value.indexOf('Black Cherry'); editor.setSelectionRange(at, at); return true`);
+    await key('Tab');
+    check('the next cell is chosen', await run(`const {editor} = ${PAGE}; return editor.value.slice(editor.selectionStart, editor.selectionEnd)`), '180 cm');
+    check('the columns are below each other', await run(`${PAGE}.editor.value.includes('| Variety      | Height | Days to harvest |\\n|:-------------|-------:|----------------:|\\n| Black Cherry | 180 cm |              65 |')`));
+    await key('Enter', {ctrl: true});
+    check('a row below', await run(`${PAGE}.editor.value.split('\\n').filter(line => line.startsWith('|')).length`), 6);
+    await key('z', {ctrl: true});
+    await run(`${PAGE}.save()`);
+
+    // Another program changes the note: it is seen at once, and typed text is not lost.
+    await api('POST', `/notes/${tomatoes}/append`, {text: 'From elsewhere.'});
+    await until('a change of another program is shown', `${PAGE}.editor.value.endsWith('From elsewhere.')`);
+    await run(`const {editor} = ${PAGE}; editor.focus(); editor.setSelectionRange(0, 0); return true`);
+    await run(`${PAGE}.saveSoon.cancel(); TM.app.about.paused = clearInterval(TM.app.polling); return true`);
+    await type('Mine. ');
+    await api('PATCH', '/notes/' + tomatoes, {content: 'Theirs'}, {'If-Match': '*'});
+    await until('the user is asked which text stays', `document.querySelector('.dialog-header')?.textContent.includes('changed elsewhere')`);
+    await picture('conflict');
+    await click('.dialog .button', 'Mine');
+    await eventually('it is the own one', async () => (await text(tomatoes)).startsWith('Mine. # Tomatoes'), true);
+    await run(`TM.app.polling = setInterval(() => TM.app.poll(), 500); return true`);
+    await api('PATCH', '/notes/' + tomatoes, {content: TOMATOES}, {'If-Match': '*'});
+    await until('and the other again', `${PAGE}.editor.value.startsWith('# Tomatoes')`);
+
+    // Details.
+    await run(`const field = document.querySelector('.details [placeholder="Add a tag"]'); field.focus(); return true`);
+    await type('red');
+    await key('Enter');
+    await eventually('a tag', async () => (await api('GET', '/notes/' + tomatoes)).tags.includes('red'), true);
+    await run(`const file = new File(['a,b\\n1,2'], 'values.csv'); await ${PAGE}.attach([file], false); return true`);
+    check('an attachment', (await api('GET', '/notes/' + tomatoes)).attachments.map(each => [each.name, each.size]), [['values.csv', 7]]);
+    await until('it is listed', `[...document.querySelectorAll('.details .link-button')].some(each => each.textContent === 'values.csv')`);
+
+    // Notes: a new one, its name, its place, the trash.
+    await click('.tree-row .name', 'Soil');
+    await until('Soil is shown', `${PAGE}.title.value === 'Soil'`);
+    await click('.side-tools .tool-button', '+↳');
+    await until('a new note', `${PAGE}.title.value === 'Untitled' && document.activeElement === ${PAGE}.title`);
+    await type('Lime');
+    await key('Enter');
+    const lime = () => api('GET', `/notes?find=Lime`).then(({notes}) => notes[0] || {});
+    await eventually('its title', async () => (await lime()).title, 'Lime');
+    await eventually('below the other', async () => (await lime()).parent, soil);
+    const order = async () => (await api('GET', `/trees/${tree.id}/notes`)).notes.filter(note => note.parent === soil).map(note => note.title);
+    await until('it is in the tree', `[...document.querySelectorAll('.tree-row.selected .name')].some(each => each.textContent === 'Lime')`);
+    await click('.side-tools .tool-button', '▲');
+    await eventually('moved up', order, ['Compost', 'Lime', 'Mulch']);
+    await click('.side-tools .tool-button', '▶');
+    await eventually('below the one before', async () => (await lime()).parent, compost);
+    await until('the tree follows', `TM.app.byId.get(${PAGE}.noteId).parent === '${compost}'`);
+    await click('.side-tools .tool-button', '◀');
+    await eventually('and back', order, ['Compost', 'Lime', 'Mulch']);
+    await click('.side-tools .tool-button', 'Delete');
+    await click('.dialog .button', 'Move to the trash');
+    await eventually('in the trash', async () => (await api('GET', '/trash')).notes.some(note => note.title === 'Lime'), true);
+    await until('its tab is closed', `!TM.app.pages().some(page => page.note.title === 'Lime')`);
+
+    // A link to nothing, wanted notes.
+    await click('.tree-row .name', 'Tools');
+    await click('.md-view a.missing', 'Seed drill');
+    await click('.dialog .button', 'Create the note');
+    await until('the note that a link wants', `${PAGE}.title.value === 'Seed drill'`);
+    await click('.left .tab', 'Wanted');
+    await until('nothing is wanted now', `TM.app.shell.panels.wanted.list.textContent === 'No note is wanted in this tree.'`);
+
+    // Search, tags, tasks.
+    await key('f', {ctrl: true, shift: true});
+    await type('frost');
+    await until('found', `[...document.querySelectorAll('.hit .hit-title')].map(each => each.textContent).join() === 'Tomatoes' && document.querySelector('.snippet b').textContent === 'frost'`);
+    await click('.left .tab', 'Tags');
+    await until('all tags', `document.querySelectorAll('.tag-button').length === 4`);
+    await click('.overdue-badge');
+    await until('the tasks', `document.querySelectorAll('.tasks-list .task-row').length === 3`);
+    await click('.tasks-list .task-row input');
+    await eventually('done', async () => (await api('GET', '/tasks')).tasks.some(task => task.title === 'Sharpen the hoe'), false);
+    await click('.side-tools .tool-button', '+ Task');
+    await type('Mend the fence');
+    await picture('task');
+    await key('Enter');
+    await eventually('a new task', async () => (await api('GET', '/tasks')).tasks.some(task => task.title === 'Mend the fence' && task.tree === tree.id), true);
+    await api('POST', `/notes/${basil}/reminders`, {days: 1, text: 'pinch it'});
+    const [reminder] = (await api('GET', '/reminders')).reminders;
+    await api('PATCH', '/reminders/' + reminder.id, {due: '2026-01-01T00:00:00Z'});
+    await until('a reminder comes', `document.querySelector('.reminder-line')?.textContent.includes('pinch it')`);
+    await click('.reminder-line .button', 'Done');
+    await until('and goes', `document.querySelector('.reminder-bar').hidden`);
+
+    // Dialogs.
+    await run(`TM.command('calendar'); return true`);
+    await until('the calendar', `document.querySelectorAll('.calendar-day').length === 42 && document.querySelector('.calendar-list').textContent.includes('Water the seedlings')`);
+    await picture('calendar');
+    await key('Escape');
+    await run(`TM.command('graph'); return true`);
+    await until('the graph', `/\\d+ notes, \\d+ links/.test(document.querySelector('.graph-dialog')?.textContent || '')`);
+    await wait(1200);
+    await picture('graph');
+    await key('Escape');
+    await click('.left .tab', 'Notes');
+    await click('.tree-row .name', '★ Tomatoes');
+    await run(`TM.command('history'); return true`);
+    await until('the history', `document.querySelectorAll('.versions .pick-row').length > 0 && document.querySelectorAll('.diff-line').length > 0`);
+    await picture('history');
+    await key('Escape');
+    await click('.menubar button', 'Format');
+    await until('a menu', `document.querySelector('.menu')?.textContent.includes('Quotation')`);
+    await picture('menu');
+    await key('Escape');
+
+    // Two notes beside each other.
+    await run(`await TM.app.openNote('${basil}', {newTab: true}); await TM.command('openBeside'); return true`);
+    await until('two sides', `document.querySelectorAll('.notes-side').length === 2 && document.querySelectorAll('.page').length === 2`);
+    await picture('beside');
+    await run(`await TM.app.closePage(TM.app.current()); return true`);
+    check('one side', await run(`document.querySelectorAll('.notes-side').length`), 1);
+
+    // What was open is open again. The help is a tree.
+    await wait(500);
+    await call('Page.reload');
+    await until('the same note after a new start', `${PAGE}?.title.value === 'Tomatoes'`);
+    await run(`TM.command('helpTree'); return true`);
+    await until('the help', `${PAGE}?.title.value === 'Start here'`, 10000);
+    await until('its tree is there', `document.querySelectorAll('.tree-row').length > 10`);
+    check('no strange letters', await run(`document.querySelector('.md-view').textContent.includes('undefined')`), false);
+    await picture('help');
+    await run(`TM.command('helpTree'); return true`);
+    await until('it is not written over', `document.querySelector('.dialog-header')?.textContent.includes("There is a tree 'Tree MD' already")`);
+    await key('Escape');
+    await run(`await TM.app.showTree('${tree.id}'); await TM.app.openNote('${tomatoes}'); return true`);
+
+    // What a text brings with it is only text.
+    const evil = await add('Evil', '[x](javascript:alert(1)) <img src=x onerror="window.hit=1"> [[<b>t</b>]]\n\n![y](http://127.0.0.1:1/x.png)');
+    await run(`await TM.app.openNote('${evil}'); return true`);
+    await until('shown', `document.querySelector('.md-view:not([hidden])') && ${PAGE}.preview.shown?.includes('javascript')`);
+    check('nothing of it runs', await run(`[window.hit === undefined, ${PAGE}.preview.element.querySelectorAll('b, [href^=javascript]').length]`), [true, 0]);
+    await api('DELETE', '/notes/' + evil);
+
+    // --- a small screen ----------------------------------------------------------------------------------------------
+
+    await size(390, 844, true, 2);
+    await until('the other look', `!!document.querySelector('.bottom-nav') && document.querySelectorAll('.card').length >= 4`);
+    await picture('phone-notes');
+    await click('.card .inside');
+    await until('one level down', `document.querySelectorAll('.card').length === 6`);
+    await picture('phone-level');
+    await click('.card .name', '★ Tomatoes');
+    await until('the note to be read', `document.querySelector('.page')?.dataset.mode === 'preview' && document.querySelectorAll('.md-view h2').length === 3`);
+    check('nothing is wider than the screen', await run(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.mobile-head > *')].every(each => each.getBoundingClientRect().right <= innerWidth + 1)`));
+    await picture('phone-note');
+    await click('.action', 'Edit');
+    await until('and to be written', `document.querySelector('.page').dataset.mode === 'source' && document.activeElement === ${PAGE}.editor`);
+    await run(`const {editor} = ${PAGE}; editor.setSelectionRange(0, 0); return true`);
+    await type('Phone. ');
+    await picture('phone-edit');
+    await click('.action', 'Done');
+    await eventually('stored from the phone', async () => (await text(tomatoes)).startsWith('Phone. # Tomatoes'), true);
+    await click('.mobile-head .round', 'ℹ');
+    await until('the details', `document.querySelector('.sheet')?.textContent.includes('greenhouse')`);
+    await picture('phone-details');
+    await run(`TM.mobile.closeSheet(); history.back(); return true`);
+    await until('back to the list', `document.querySelectorAll('.card').length === 6`);
+    await click('.bottom-nav button:nth-child(3)');
+    await until('the tasks of the phone', `document.querySelectorAll('.tasks-list .task-row').length >= 2`);
+    await picture('phone-tasks');
+    await click('.bottom-nav button:nth-child(4)');
+    await picture('phone-more');
+    await click('.bottom-nav button:nth-child(1)');
+    await click('.fab');
+    await until('a new note', `${PAGE}.title.value === 'Untitled' && document.activeElement === ${PAGE}.title`);
+    await type('From the phone');
+    await click('.action', 'Done');
+    await eventually('it is there', async () => (await api('GET', '/notes?find=From the phone')).notes.length, 1);
+    await key('F8');
+    await run(`history.back(); return true`);
+    await picture('phone-dark');
+    await key('F8');
+    await size(1280, 800, false);
+    await until('and the look of the window again', `!!document.querySelector('.menubar') && !document.querySelector('.bottom-nav')`);
+
+    // A token that only reads.
+    await run(`TM.command('signOut'); return true`);
+    await signIn(reader);
+    await until('it comes in', `!!document.querySelector('.tree-row')`);
+    await run(`await TM.app.openNote('${tomatoes}'); return true`);
+    check('and can write nothing', await run(`[${PAGE}.editor.readOnly, ${PAGE}.title.readOnly, document.querySelector('.badge').textContent]`), [true, true, 'Reads only']);
+
+    // Tree MD ends, and says so here.
+    started[0].kill();
+    await until('nobody answers', `/does not answer/.test(document.querySelector('.message-text').textContent)`);
+    check('nothing went wrong on the way', problems.filter(text => !/net::ERR/.test(text)), []);
+} catch (error) {
+    ++failed;
+    console.log('FAILED  ' + error.stack);
+    await picture('failed').catch(() => {});
+    if (problems.length) console.log(problems.join('\n'));
+} finally {
+    socket.close();
+    for (const each of started) each.kill();
+    await wait(600);
+    rmSync(own, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
+}
+console.log(`${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

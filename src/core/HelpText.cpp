@@ -1,0 +1,960 @@
+#include "core/Help.hpp"
+
+// The text of the help, note by note. Links between the notes are written by title; no two notes have the same one. A table
+// must have no link in it, because the "|" that writeHelp() puts there would end the cell.
+namespace treemd
+{
+    const std::vector<HelpPage>& helpPages()
+    {
+        static const std::vector<HelpPage> pages{
+
+{0, "Start here", "🌳", R"md(# Welcome to Tree MD
+
+Tree MD keeps **markdown notes in trees**. This tree is its manual. You can read it, search it and change it like your own notes; *Help, Make the help tree* writes it anew.
+
+- New here? Read [[The window]] and [[Your first notes]].
+- Want to be quick? See [[All keys]].
+- Looking for something? Press `Ctrl+Shift+F` and type a word, with `tree:"Tree MD"` in front if you want only this manual.
+
+## What is in here
+
+1. [[Trees and notes]]: where notes live and how to move them
+2. [[Writing]]: markdown, pictures, tables, templates
+3. [[Links between notes]]: links, aliases, wanted notes, the graph
+4. [[Finding things]]: search, tags, properties
+5. [[Tasks and time]]: tasks, reminders, the calendar, daily notes
+6. [[Running code]]: programs in your notes
+7. [[Keeping notes safe]]: protection, encryption, history, backups
+8. [[Claude]]: help with writing, if you want it
+9. [[Taking notes out]]: web pages and markdown files
+10. [[Other programs]]: scripts, the browser and the command line
+11. [[Vaults and settings]]: where everything is kept
+)md"},
+
+{1, "The window", "🪟", R"md(# The window
+
+**At the left** are seven parts, as tabs or in one of them:
+
+- *Notes*: the notes of one tree. The box above them chooses the tree. See [[Trees and notes]].
+- *Search*: all texts. See [[Search all notes]].
+- *★*: your favourites. See [[Favourites and recent notes]].
+- *Tags*, *Tasks* and *Wanted*. See [[Tags]], [[Tasks]] and [[Wanted notes]].
+
+**In the middle** is the note: its title, the tool bar, the source and the preview. Notes open in tabs. See [[Tabs and the path]].
+
+**At the right** are the details: contents, tasks, tags, aliases, properties, attachments and the notes that link here. `F4` hides or shows them.
+
+**At the top** stands the path of the note. When something is overdue, or a reminder comes, you see it there, too.
+
+**At the bottom** the status line tells what has just happened, whether the note is saved, and how long it is.
+
+The lines between the parts can be dragged. `F6` jumps between the tree and the text, and `F11` fills the screen.
+)md"},
+
+{1, "Your first notes", "🌱", R"md(# Your first notes
+
+1. Choose a tree in the box at the left, or make one: *New tree…* in the same box.
+2. Press `Ctrl+N`. A note appears, and you can type its title at once.
+3. Press `Enter` or click into the text, and write. You do not have to save: Tree MD does that by itself.
+4. `Ctrl+Shift+N` makes a note **below** the one that is shown. So a tree grows.
+5. Type `[[` in the text and choose another note. Now the two know each other. See [[Write a link]].
+
+A small example of a tree:
+
+```
+Garden
+├── Vegetables
+│   ├── Tomatoes
+│   └── Garlic
+└── Tools
+```
+
+Do not think too long about the right place. Notes can be moved at any time, and links to them stay right. See [[Moving notes]].
+
+For an idea that has no place yet there is the [[Inbox]].
+)md"},
+
+{1, "All keys", "⌨️", R"md(# All keys
+
+`F1` shows them at any time.
+
+## Going somewhere
+
+| Keys | What they do |
+|---|---|
+| `Ctrl+P` | open a note by its title |
+| `Ctrl+J` | the notes that were opened last |
+| `Ctrl+Shift+F` | search all notes |
+| `Ctrl+F` | find in this note |
+| `Ctrl+Shift+O` | go to a heading |
+| `Alt+Left`, `Alt+Right` | back, forward |
+| `Ctrl+Tab`, `Alt+1` to `Alt+9` | the next tab, a tab by its number |
+| `Ctrl+W` | close the tab |
+| `F6` | tree or text |
+
+## Notes
+
+| Keys | What they do |
+|---|---|
+| `Ctrl+N`, `Ctrl+Shift+N` | new note behind this one, below it |
+| `Ctrl+Shift+D`, `Ctrl+Shift+U` | the note of today, a note from a template |
+| `Ctrl+Shift+A` | quick note for the Inbox |
+| `F2`, `F7`, `Delete` | rename, move elsewhere, into the trash (in the tree) |
+| `Alt+Up`, `Alt+Down` | move the note among its siblings |
+| `Ctrl+D`, `Ctrl+Shift+L` | favourite, copy a link |
+| `Ctrl+Shift+H` | history |
+| `Ctrl+Shift+P`, `Ctrl+Shift+X` | protect, encrypt |
+| `Ctrl+Shift+E`, `Ctrl+Shift+K` | export as web pages, as markdown |
+
+## Writing
+
+| Keys | What they do |
+|---|---|
+| `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+S`, `Ctrl+M` | bold, italic, strikethrough, code |
+| `Ctrl+H`, `Ctrl+1` to `Ctrl+6`, `Ctrl+0` | next level of heading, a level, none |
+| `Ctrl+U`, `Ctrl+O`, `Ctrl+T`, `Ctrl+Shift+Q` | bullets, numbers, check boxes, quotation |
+| `Ctrl+K`, `Ctrl+L`, `Ctrl+Shift+I` | link to an address, to a note, attachment |
+| `Ctrl+Shift+M`, `Ctrl+Shift+T`, `Ctrl+Shift+R` | code block, table, line |
+| `Tab`, `Shift+Tab` | move lines right and left; in a table, go from cell to cell |
+| `Ctrl+Enter` | in a table: a row below |
+| `Ctrl+Z`, `Ctrl+Y` | undo, redo |
+| `Ctrl+Shift+V` | paste the plain text |
+| `F5` | run the block of code |
+| `Shift+F7` | the next spelling mistake |
+
+## Time and the rest
+
+| Keys | What they do |
+|---|---|
+| `Ctrl+F9`, `F9` | new task, show the tasks |
+| `Ctrl+Shift+Y` | remind me of this note |
+| `Ctrl+Shift+C` | calendar |
+| `Ctrl+Shift+W` | graph of notes |
+| `Ctrl+Shift+B` | the note at the other side |
+| `Ctrl+E`, `F4` | source, split, preview; details |
+| `Ctrl+G`, `Ctrl+Shift+G`, `Ctrl+Shift+J` | Claude: new text, correct, own instruction |
+| `Ctrl++`, `Ctrl+-` | larger, smaller letters |
+| `F8`, `F11` | light or dark, full screen |
+| `Ctrl+,` | settings |
+)md"},
+
+{0, "Trees and notes", "🌲", R"md(# Trees and notes
+
+A **vault** has any number of trees, and each tree has notes. A note belongs to exactly one tree and stands either at its top or below another note of the same tree. There is no limit to the depth.
+
+The box above the notes chooses the tree. The same box makes, renames, orders and deletes trees.
+
+> Deleting a tree removes all its notes and their files **for good**, also those in the trash. Tree MD asks before.
+
+- [[Making and renaming notes]]
+- [[Moving notes]]
+- [[Icons and colours]]
+- [[Tabs and the path]]
+- [[Two notes side by side]]
+- [[Favourites and recent notes]]
+- [[The trash]]
+)md"},
+
+{1, "Making and renaming notes", "📝", R"md(# Making and renaming notes
+
+- `Ctrl+N` makes a note behind the one that is selected, `Ctrl+Shift+N` one below it. The buttons **+** and **+↳** above the tree do the same.
+- `Ctrl+Shift+U` makes one from a template. See [[Templates]].
+- Click a link to a note that does not exist, and Tree MD offers to make it. See [[Wanted notes]].
+
+To **rename** a note, click its title or press `F2`. Links to it in other notes follow the new title.
+
+Several notes may have the same title. When a link could mean more than one of them, Tree MD asks.
+)md"},
+
+{1, "Moving notes", "↔️", R"md(# Moving notes
+
+A note takes everything below it along.
+
+- **Drag** it in the tree: onto another note to put it below that one, or between two notes.
+- `Alt+Up` and `Alt+Down` change its place among its siblings.
+- `Alt+Right` in the tree puts it below the note before it, `Alt+Left` one level up. The buttons **▲ ▼ ◀ ▶** below the tree do the same.
+- `F7`, *Move to…*, finds any place, also in **another tree**.
+
+Links stay right, and so do attachments and the history.
+)md"},
+
+{1, "Icons and colours", "🎨", R"md(# Icons and colours
+
+*Note, Icon and colour…* gives a note an emoji and a colour in the tree, as the notes of this manual have.
+
+Both are ordinary properties, so you can write them yourself in the details at the right:
+
+| Key | Value |
+|---|---|
+| `icon` | an emoji |
+| `color` | a name such as `red`, or `#3b82e6` |
+
+A template can have them, too: every note that is made of it looks alike. See [[Templates]] and [[Properties]].
+)md"},
+
+{1, "Tabs and the path", "🗂️", R"md(# Tabs and the path
+
+A click on a note shows it in the tab that is open. `Ctrl` and a click, or the middle button, opens a **new tab**.
+
+- Each tab has its own history: `Alt+Left` and `Alt+Right`, or **◀ ▶** at the top, go back and forward.
+- `Ctrl+Tab` goes to the next tab, `Alt+1` to `Alt+9` to one by its number, `Ctrl+W` closes one.
+- The open tabs are there again at the next start.
+
+The **path** at the top shows where the note is: the tree, then all notes above it. Click any part to go there.
+)md"},
+
+{1, "Two notes side by side", "📖", R"md(# Two notes side by side
+
+`Ctrl+Shift+B` moves the note to the other side of the window. Now you can read one note and write in another.
+
+*Open beside the note that is shown* in the menu of the tree does it for a note there.
+
+- Each side has its own tabs. The side that you have clicked last has a coloured line; notes are opened there.
+- A note is open at one side only.
+- The details are hidden meanwhile. `F4` shows them.
+
+When the last tab of a side is closed, the side goes away.
+)md"},
+
+{1, "Favourites and recent notes", "⭐", R"md(# Favourites and recent notes
+
+- The star beside the title, or `Ctrl+D`, puts a note among your **favourites**. They are in the panel *★* at the left.
+- `Ctrl+J` lists the notes that were opened **last**. The one before is chosen already, so `Ctrl+J`, `Enter` jumps between two notes.
+- `Ctrl+P` opens any note by a part of its title or by one of its other names. See [[Aliases]].
+)md"},
+
+{1, "The trash", "🗑️", R"md(# The trash
+
+*Delete* puts a note, with all notes below it, into the trash. *File, Trash…* shows what is there.
+
+- **Restore** takes a note back to where it was. If the note above it is gone, it comes back at the top of its tree.
+- **Delete for good** and **Empty the trash** remove notes with their files. This cannot be undone.
+
+A protected note cannot be thrown away, and neither can a note that has one below it. See [[Protected notes]].
+)md"},
+
+{0, "Writing", "✍️", R"md(# Writing
+
+Notes are written in **markdown**: plain text with a few signs that say what is a heading, a list or a link. The tool bar and the menu *Format* write the signs for you.
+
+- [[Source, split and preview]]
+- [[Markdown in short]]
+- [[Pictures and attachments]]
+- [[Pasting from elsewhere]]
+- [[Spelling]]
+- [[Templates]]
+- [[Contents and headings]]
+
+Notes are saved by themselves a moment after you stop typing. `Ctrl+S` does it at once. What you wrote earlier can be brought back: see [[History]].
+)md"},
+
+{1, "Source, split and preview", "👁️", R"md(# Source, split and preview
+
+`Ctrl+E` goes through the three, and the buttons beside the title choose one:
+
+- **Source**: only the text
+- **Split**: the text and what it looks like. Both scroll together
+- **Preview**: only what it looks like
+
+In the preview you can
+
+- click links and **check boxes**,
+- select and copy text,
+- copy or run a block of code: the buttons come with the mouse,
+- click a picture to see it over the whole window.
+)md"},
+
+{1, "Markdown in short", "🔤", R"md(# Markdown in short
+
+| You write | You get |
+|---|---|
+| `**bold**` | **bold** |
+| `*italic*` | *italic* |
+| `~~struck~~` | ~~struck~~ |
+| `` `code` `` | `code` |
+| `# Heading` | a heading, up to `######` |
+| `- item` | a list |
+| `1. item` | a numbered list |
+| `- [ ] item` | a check box |
+| `> text` | a quotation |
+| `[text](https://…)` | a link to an address |
+| `[[Note]]` | a link to a note |
+| `---` | a line |
+
+An empty line begins a new paragraph. Two blanks at the end of a line, or a `\`, break the line.
+
+To show a sign itself, put a `\` before it: `\*` is \*.
+
+More about [[Lists and check boxes]], [[Tables]], [[Code blocks]] and [[HTML in notes]].
+)md"},
+
+{2, "Lists and check boxes", "☑️", R"md(# Lists and check boxes
+
+```
+- fruit
+    - apples
+    - pears
+- bread
+
+1. first
+2. second
+
+- [x] done
+- [ ] still to do
+```
+
+- fruit
+    - apples
+    - pears
+- bread
+
+1. first
+2. second
+
+- [x] done
+- [ ] still to do
+
+`Enter` at the end of an item begins the next one, and `Tab` and `Shift+Tab` change the level.
+
+Check boxes can be clicked in the preview: try it here. For things with a deadline there are real [[Tasks]].
+)md"},
+
+{2, "Tables", "▦", R"md(# Tables
+
+```
+| Plant  | Sow   | Plants |
+|--------|:-----:|-------:|
+| Tomato | March |     12 |
+| Garlic | Oct   |     40 |
+```
+
+| Plant  | Sow   | Plants |
+|--------|:-----:|-------:|
+| Tomato | March |     12 |
+| Garlic | Oct   |     40 |
+
+The colons in the second line align a column: left, in the middle or right.
+
+- `Ctrl+Shift+T` writes a new table.
+- `Tab` goes to the next cell and puts the columns below each other. At the last cell it adds a row.
+- `Ctrl+Enter` adds a row below.
+- *Format, Table* adds, moves and removes rows and columns, and makes a table of **CSV** on the clipboard or in a file.
+- Cells that were copied in a spreadsheet are pasted as a table.
+
+A `|` in a cell is written `\|`.
+)md"},
+
+{2, "Code blocks", "💻", R"md(# Code blocks
+
+Three backticks before and behind, with the name of the language:
+
+````
+```python
+for i in range(3):
+    print("Hello", i)
+```
+````
+
+```python
+for i in range(3):
+    print("Hello", i)
+```
+
+About thirty languages have colours. Such a block can also be **run**: see [[Running code]].
+
+`Ctrl+M` marks a few words in a line as `code`, `Ctrl+Shift+M` makes a block.
+)md"},
+
+{2, "HTML in notes", "🏷️", R"md(# HTML in notes
+
+The common tags of HTML work, too, when markdown has nothing for it: `<b>`, `<i>`, `<br>`, `<a>`, `<img>`, headings, lists and tables.
+
+Tags that Tree MD does not know are shown as they are. Scripts are never run.
+)md"},
+
+{1, "Pictures and attachments", "🖼️", R"md(# Pictures and attachments
+
+Drop files on the text or on *Attachments* at the right, press *Attach…*, or paste a picture with `Ctrl+V`. The files are **copied** into the vault, where they stay ordinary files. *Insert* writes one into the text.
+
+| You write | You get |
+|---|---|
+| `![[picture.png]]` | a picture among the attachments |
+| `![[picture.png\|300]]` | the same, 300 points wide |
+| `![name](https://…/p.png)` | a picture on the web |
+| `![[report.pdf]]` | a link that opens the file |
+
+- A click on a picture in the preview shows it large.
+- The right mouse button gives it a width, or keeps a picture of the web as an attachment.
+- Shown are PNG, JPEG, GIF, BMP, WebP and SVG.
+
+Pictures on the web are loaded when you look at the note, so their servers see your address. *Settings, Appearance* can switch that off.
+)md"},
+
+{1, "Pasting from elsewhere", "📋", R"md(# Pasting from elsewhere
+
+`Ctrl+V` understands what was copied:
+
+- a part of a **web page** or a document becomes markdown, with headings, lists, links, tables and pictures,
+- cells of a **spreadsheet** become a table,
+- a **picture** becomes an attachment and is shown in the text,
+- **files** from the file manager become attachments.
+
+`Ctrl+Shift+V` pastes the plain text only.
+)md"},
+
+{1, "Spelling", "🔎", R"md(# Spelling
+
+Words that are spelled wrong are underlined. The right mouse button suggests what could be meant, or adds the word to your own ones. `Shift+F7` goes to the next one.
+
+Czech and English come with Tree MD and are checked at once, so a note may have both. *Settings, Spelling* chooses the languages.
+
+Other dictionaries of **Hunspell** (a file `.dic` and one `.aff`) can be put into
+
+- `~/.config/tree-md/dictionaries` on Linux,
+- `%APPDATA%\tree-md\dictionaries` on Windows.
+)md"},
+
+{1, "Templates", "🧩", R"md(# Templates
+
+Any note with the tag `template` is a template. `Ctrl+Shift+U` makes a new note of it, with its text, tags, properties and attachments.
+
+These are filled in:
+
+| You write | You get |
+|---|---|
+| `{{title}}` | the title of the new note |
+| `{{date}}` | the day, as 2026-12-24 |
+| `{{time}}` | the time |
+| `{{weekday}}` | the day of the week |
+| `{{cursor}}` | nothing, but you go on writing there |
+
+An example for a meeting:
+
+```
+# {{title}}
+
+**Date:** {{date}}, {{weekday}}
+
+## Who was there
+
+{{cursor}}
+
+## What we decided
+```
+
+A template with the title *Daily note* is used for [[Daily notes]].
+)md"},
+
+{1, "Contents and headings", "🧭", R"md(# Contents and headings
+
+The headings of a note are listed at the top of its details at the right. A click goes to one, and so does `Ctrl+Shift+O` with a part of its name.
+
+`Ctrl+1` to `Ctrl+6` make the line a heading of that level, `Ctrl+H` goes to the next level, and `Ctrl+0` takes it away.
+
+Each level has a colour of its own, for the light and for the dark look: *Settings, Appearance*.
+)md"},
+
+{0, "Links between notes", "🔗", R"md(# Links between notes
+
+A tree gives every note one place. Links connect notes across all trees.
+
+- [[Write a link]]
+- [[Links in both directions]]
+- [[Aliases]]: other names of a note
+- [[Wanted notes]]: notes that you still want to write
+- [[The graph]]: all of it as a picture
+- [[Checking links]]
+)md"},
+
+{1, "Write a link", "✒️", R"md(# Write a link
+
+Type `[[` and a part of the title. Tree MD suggests notes; `Enter` takes the chosen one. `Ctrl+L` lets you choose from a list, too.
+
+| You write | It leads to |
+|---|---|
+| `[[Tomatoes]]` | the note with this title or alias |
+| `[[Tomatoes\|the red ones]]` | the same, with another text |
+| `[[0b9f6c1e-5a52-…]]` | the note with this identifier |
+
+- If several notes have the title, Tree MD asks which one you mean. The note in which the link stands is not counted.
+- If no note has it, the link has another colour, and a click offers to make the note.
+- *Copy link* (`Ctrl+Shift+L`) copies a link to the note that is shown. It uses the **identifier** when the title is not unique. The identifier never changes.
+
+When a note gets another title, links to it are changed in all other notes, but not in protected ones.
+)md"},
+
+{1, "Links in both directions", "🔁", R"md(# Links in both directions
+
+*Linked from* in the details at the right lists the notes that have a link to this one. This page, for example, is linked from [[Links between notes]].
+
+So a note can be a meeting point: write `[[Peter]]` wherever you mention him, and the note *Peter* shows all these places by itself.
+)md"},
+
+{1, "Aliases", "🎭", R"md(# Aliases
+
+A note can have other names: a nickname, a short form, a word in another language. Add them below *Aliases* in the details at the right.
+
+- `[[another name]]` leads to the note.
+- `Ctrl+P` and the suggestions after `[[` find it by them.
+
+An alias takes no link away from a note that has the same title: if both are called so, a click asks which one is meant.
+
+When a note gets another title, its aliases stay as they are. It can be handy to keep the old title as an alias.
+)md"},
+
+{1, "Wanted notes", "🌠", R"md(# Wanted notes
+
+The panel *Wanted* lists names of notes that you still want to write, for each tree.
+
+A name comes there
+
+- when you write a **link** to a note that is not there,
+- when you **add** it in the panel.
+
+*Create the note* makes it and takes the name off the list. A name that came by a link goes by itself when the last such link is gone.
+
+The list can be ordered by name or by the time.
+)md"},
+
+{1, "The graph", "🕸️", R"md(# The graph
+
+`Ctrl+Shift+W` draws the notes as circles and the links as lines. Choose this tree, all trees, or what is **around** the note that is shown.
+
+*Parents and children* draws the tree itself, too. The notes at the top hang on a point called *Root*.
+
+- Drag to move the picture, turn the wheel to come nearer.
+- A click on a note opens it.
+
+Up to 600 notes are drawn, those with the most links.
+)md"},
+
+{1, "Checking links", "🩺", R"md(# Checking links
+
+*Search, Check links and attachments…* lists
+
+- links that lead **nowhere**,
+- notes **without** any link,
+- attachments that no text shows.
+
+A click goes to the note, so that you can put it right.
+)md"},
+
+{0, "Finding things", "🔍", R"md(# Finding things
+
+- `Ctrl+P` opens a note by its title.
+- `Ctrl+Shift+F` searches all texts: [[Search all notes]].
+- `Ctrl+F` searches this note: [[Find and replace]].
+
+Notes can also be sorted by what they are: [[Tags]] and [[Properties]].
+)md"},
+
+{1, "Search all notes", "🔦", R"md(# Search all notes
+
+`Ctrl+Shift+F` opens the panel. The list follows every letter that you type.
+
+- All words must occur, in the title or in the text.
+- A word is found by its beginning: `tom` finds *Tomatoes*.
+- Capitals and accents do not matter: `kun` finds *Kůň*.
+- `"several words"` in quotes must follow each other.
+
+Notes in the trash are not found, and neither are encrypted texts.
+
+Make it precise with [[Conditions of a search]], and keep a good one as one of your [[Kept searches]].
+)md"},
+
+{1, "Conditions of a search", "🎚️", R"md(# Conditions of a search
+
+| You write | It keeps |
+|---|---|
+| `tag:garden`, `tag:"two words"` | notes with the tag |
+| `status:done` | notes whose property *status* is *done* |
+| `status:do*`, `status:*` | it begins so; it is there at all |
+| `changed:7d` | changed in the last seven days (`d`, `w`, `m`, `y`) |
+| `changed:today`, `created:2026-12` | in that time |
+| `changed:>2026-12-01` | after that day (also `<`, `>=`, `<=`) |
+| `tree:garden` | notes of trees whose name begins so |
+| `is:favourite`, `is:protected`, `is:encrypted` | such notes |
+
+A minus turns a condition round: `-tag:old` keeps the notes without that tag.
+
+They can be combined with words:
+
+```
+tomato tag:vegetable -status:done changed:1y
+```
+)md"},
+
+{1, "Kept searches", "📌", R"md(# Kept searches
+
+*Keep…* in the panel *Search* gives the present search a name. When the field is empty, the kept ones are listed there, one click away.
+
+Some useful ones:
+
+- `changed:7d` as *This week*
+- `status:open` as *Open matters*
+- `is:favourite tag:work` as *Work*
+)md"},
+
+{1, "Find and replace", "♻️", R"md(# Find and replace
+
+`Ctrl+F` finds in the note that is shown. `Enter` goes to the next place, `Shift+Enter` to the one before, `Esc` closes the line.
+
+`Ctrl+R`, *Replace in many notes…*, changes a text in many notes at once. It shows every change first, and you choose which notes get it. Protected and encrypted notes are left alone.
+
+The texts before are kept in the [[History]] of each note, unless you have switched it off.
+)md"},
+
+{1, "Tags", "🏷️", R"md(# Tags
+
+A tag is a word that you put on a note, in the details at the right. A note may have many.
+
+- The panel *Tags* at the left lists all tags with the number of their notes.
+- `tag:name` in the search keeps the notes with it.
+- The tag `template` is special: see [[Templates]].
+
+Tags or trees? A note has only **one place** in a tree, but as many tags as you like. Use the tree for where something belongs, and tags for what is true of notes in many places, such as *idea* or *to read*.
+)md"},
+
+{1, "Properties", "🧾", R"md(# Properties
+
+A property is a pair of a key and a value, such as `status: open` or `author: Čapek`. They are in the details at the right.
+
+- `status:open` in the search finds the notes with it.
+- The keys `icon` and `color` change how the tree shows the note: [[Icons and colours]].
+- When notes are exported as markdown, tags and properties become YAML front matter.
+)md"},
+
+{0, "Tasks and time", "⏰", R"md(# Tasks and time
+
+- [[Tasks]]: things to do, with a deadline
+- [[Reminders]]: a note comes back to mind
+- [[Calendar]]: both, and your daily notes, in a month
+- [[Daily notes]]: a note for every day
+- [[Inbox]]: ideas in a hurry
+)md"},
+
+{1, "Tasks", "✅", R"md(# Tasks
+
+`Ctrl+F9` makes a task. It belongs to a tree, or to one note of it. `F9` shows all of them in the panel *Tasks*, ordered by when they are due.
+
+A task can have
+
+- a **deadline**: when it is over, the task is told in red at the top of the window, with a sound,
+- **ASAP**, for what cannot wait,
+- a **group**, any word, to look at some of the tasks only,
+- a **description**,
+- a number of days after which it **comes again**, for the rent or for watering the plants. When you tick it, it gets its next deadline.
+
+The tasks of a note are also in its details at the right.
+
+Small steps inside a text do not need a task: a list with check boxes will do. See [[Lists and check boxes]].
+)md"},
+
+{1, "Reminders", "🔔", R"md(# Reminders
+
+`Ctrl+Shift+Y` brings the note back to mind after some days: a line above the notes shows it when the time has come.
+
+- **Done** settles it.
+- **Later** puts it off, from ten minutes to any number of days, or makes a task of it.
+
+All reminders are listed in the panel *Tasks*, below the tasks.
+
+While the window of Tree MD is behind others, the system shows a message about reminders and overdue tasks. *Settings, Appearance* can switch off the message and the sound.
+)md"},
+
+{1, "Calendar", "📅", R"md(# Calendar
+
+`Ctrl+Shift+C` shows a month. Each day has its daily note (✎), the deadlines of tasks and the reminders.
+
+- A click on a day shows what belongs to it. From there you go to the notes.
+- A double click opens the note of that day, or makes it.
+- Days on which a repeated task will come again are shown, too.
+)md"},
+
+{1, "Daily notes", "☀️", R"md(# Daily notes
+
+`Ctrl+Shift+D` opens the note of today. The first time in a day it is made, below the note *Daily notes*, with the date as its title. The newest day stands first.
+
+If there is a template with the title *Daily note*, the new note is made of it. See [[Templates]].
+
+Notes for other days, also in the future, are made in the [[Calendar]].
+)md"},
+
+{1, "Inbox", "📥", R"md(# Inbox
+
+`Ctrl+Shift+A` asks for an idea and makes a note of it below the note *Inbox*, the newest first. You stay where you are and sort the ideas later.
+
+It works from outside, too. Give a key in the settings of your desktop to one of these:
+
+| Command | What it does |
+|---|---|
+| `tree-md --capture` | opens a small window for the idea |
+| `tree-md --capture some words` | needs no window |
+| `… \| tree-md --capture -` | takes what another program writes |
+
+Tree MD may be open or not. If it is not, the idea waits for the next start.
+)md"},
+
+{0, "Running code", "▶️", R"md(# Running code
+
+*Run* on a block of code in the preview, or `F5` in the source, runs it. A terminal opens below the note with the output, and with a field for what the program asks.
+
+```python
+name = input("What is your name? ")
+print("Hello", name)
+```
+
+- *Stop* ends the program, also when it would run for ever.
+- *End of input* tells it that nothing more will come, as `Ctrl+D` does.
+- *Settings, Code* has the commands for each language: C++, C, Python, JavaScript, Java, Go, Rust, shell and others. You can change them and add your own.
+
+The compilers and interpreters are not part of Tree MD; install those that you need.
+
+> **Read code before you run it.** It runs with all your rights and is not locked in.
+)md"},
+
+{0, "Keeping notes safe", "🛡️", R"md(# Keeping notes safe
+
+- [[Protected notes]] cannot be changed by accident.
+- [[Encrypted notes]] can be read only with your password.
+- [[History]] brings back what you wrote before.
+- [[Backups]] help when the disk fails.
+- [[Checking the vault]] finds damage early.
+)md"},
+
+{1, "Protected notes", "🔒", R"md(# Protected notes
+
+`Ctrl+Shift+P` protects a note: its title, text, tags, properties and files cannot be changed, it cannot be thrown away, and no note can be made directly below it. A lock stands beside it in the tree.
+
+If there are notes below, Tree MD asks whether they are meant, too.
+
+The same key takes the protection away.
+
+> This keeps you from accidents. It is no secret: everybody can read a protected note. For that there are [[Encrypted notes]].
+)md"},
+
+{1, "Encrypted notes", "🔐", R"md(# Encrypted notes
+
+`Ctrl+Shift+X` encrypts the text of a note and its earlier states. The first time you choose a password; it is for all encrypted notes of the vault.
+
+The notes lock themselves when Tree MD ends, or when it was not used for ten minutes. *Note, Encryption* locks and unlocks them at once.
+
+> **Nobody can bring the texts back if you forget the password.** It is stored nowhere.
+
+*Not* encrypted are titles, tags, properties, aliases, tasks and attached files.
+
+- The search does not find encrypted texts.
+- Exports and other programs do not get them.
+- Backups that were made before still have the text readable. Delete them yourself if they should not.
+
+*Password forgotten…* in the same menu gives the vault a new password. Notes that are locked at that moment stay so, until the old password comes back to your mind.
+)md"},
+
+{1, "History", "🕰️", R"md(# History
+
+`Ctrl+Shift+H` shows the earlier states of a note. What was removed since is red, what was added is green. *Restore this version* brings a state back; the present one is kept, too, so nothing is lost.
+
+A state is kept every ten minutes while you write, and the last hundred of each note. *Settings, History* changes both.
+
+Titles and texts have a history. Tags, properties and attachments do not.
+)md"},
+
+{1, "Backups", "💾", R"md(# Backups
+
+Once a day Tree MD copies the database into the folder `backups` of the vault, and keeps the last ten copies. *Settings, Backups* says how often, how many, and where. A folder on **another disk** also helps when a disk fails.
+
+*File, Back up the database* makes a copy at once, next to the database. It stays until you delete it.
+
+The copies have everything but the files of attachments. For a whole backup close Tree MD and copy the folder of the vault.
+
+**To go back to a copy:**
+
+1. Close Tree MD.
+2. Move `tree-md.sqlite3` away, and `tree-md.sqlite3-wal` and `tree-md.sqlite3-shm` if they are there.
+3. Put the copy in its place, with the name `tree-md.sqlite3`.
+)md"},
+
+{1, "Checking the vault", "🧪", R"md(# Checking the vault
+
+*Search, Check the vault…* looks whether
+
+- the database is sound,
+- the search knows all notes,
+- the file of every attachment is there and has its right size.
+
+It changes nothing by itself.
+)md"},
+
+{0, "Claude", "✨", R"md(# Claude
+
+With your own key of the Claude API, Claude helps you with writing. Without a key this part sleeps, and nothing is sent anywhere.
+
+Put the key into *Settings, Claude*. The use is billed by Anthropic.
+
+- `Ctrl+G` writes a **new text** where the caret is, by your instruction.
+- `Ctrl+Shift+G` **corrects** the text that you have selected.
+- `Ctrl+Shift+J` does with the selected text what you write.
+
+You see the result first and can edit it. Nothing changes before you press *Apply*. Below it stand the tokens that were used and what they cost.
+
+**What is sent:** only the selected text and your instruction. For a new text it is the instruction alone, unless you tick *Let Claude read this note*.
+
+The model and the effort can be chosen where you write the instruction. They hold until Tree MD ends; after the next start those of the settings are used again.
+)md"},
+
+{0, "Taking notes out", "📤", R"md(# Taking notes out
+
+The notes are yours. A note and all notes below it can be exported at any time.
+
+**As web pages** (`Ctrl+Shift+E`): pages with the tree, the links, the tags and the pictures. They need no server and no scripts. Open `index.html`, or put the folder on a web server.
+
+**As markdown files** (`Ctrl+Shift+K`): the folders are the tree, tags, aliases and properties become YAML front matter, and links lead to the files. Other programs for markdown can read them.
+
+The text of an encrypted note is never exported; a remark stands in its place.
+)md"},
+
+{0, "Other programs", "🔌", R"md(# Other programs
+
+- [[The REST interface]] lets scripts read and change your notes.
+- [[Tree MD in the browser]] shows them in a web browser.
+- [[The command line]]
+)md"},
+
+{1, "The REST interface", "🛰️", R"md(# The REST interface
+
+Programs on the same computer can read and change your notes by HTTP and JSON. It is off until you switch it on:
+
+1. *Settings, REST*: make a token. It may only read, or read and change. Copy it at once: it is shown only once.
+2. Tick *Let other programs on this computer use the notes*.
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8737/api/v1/tasks"
+```
+
+- Other computers cannot connect.
+- A program cannot write over what you are typing.
+- Protected notes cannot be changed, and texts of encrypted notes are not given away.
+- Notes can be put into the trash, but not removed for good.
+
+All requests are described in `docs/rest-api.md`, which comes with Tree MD.
+
+## Without a server
+
+*File, Requests as over REST…* does the same requests in the window. No server runs, no port is opened and no token is needed.
+
+- **One request**: choose the method, write the address, its parameters and the body in JSON. *Examples* fills them in.
+- **Several requests** are written as a text and done one after the other, up to the first that fails:
+
+```http
+### tree
+POST /trees
+
+{"name": "Recipes"}
+
+### soup
+POST /trees/{{tree.id}}/notes
+
+{"title": "Soup"}
+```
+
+`###` begins a request and may give it a name, and `{{tree.id}}` is the `id` in the answer of the one named *tree*.
+
+> A token is as good as your notes. Remove it in the settings when it is not needed any more.
+)md"},
+
+{1, "Tree MD in the browser", "🌐", R"md(# Tree MD in the browser
+
+`tree-md-web` is a small web application that shows the same notes in a browser, and changes them. It has the tree, tabs, the editor with the preview, tasks, the calendar and the graph, and a look of its own for small screens.
+
+1. Switch on [[The REST interface]] and make a token.
+2. Open `tree-md-web/index.html`, which comes with Tree MD: beside the program on Windows, in `/usr/share/doc/tree-md` with the package for Debian and Ubuntu.
+3. Type the host `127.0.0.1`, the port and the token.
+
+Encryption, export, running code and Claude are only in Tree MD itself.
+)md"},
+
+{1, "The command line", "🖥️", R"md(# The command line
+
+| Command | What it does |
+|---|---|
+| `tree-md` | asks which vault to open |
+| `tree-md <directory>` | opens or makes the vault there |
+| `tree-md --capture [words]` | an idea for the Inbox |
+| `tree-md --serve <directory> [port]` | REST without a window |
+| `tree-md --new-token <name> [write]` | a token for REST |
+| `tree-md --version` | the version |
+
+A vault can be open in one program at a time.
+)md"},
+
+{0, "Vaults and settings", "🗄️", R"md(# Vaults and settings
+
+- [[Vaults]]: where the notes are
+- [[Settings]]
+- [[New versions]]
+- [[Questions and answers]]
+)md"},
+
+{1, "Vaults", "📦", R"md(# Vaults
+
+A vault is a folder with everything that belongs to your notes:
+
+```
+tree-md.sqlite3       the notes, in one SQLite database
+attachments/          the files of the notes, as ordinary files
+inbox/                ideas that wait for Tree MD
+backups/              copies of the database
+```
+
+At the start Tree MD asks which vault to open. *File, Open another vault…* shows the same list, and *Show the folder of the vault* opens the folder.
+
+You may have several vaults, for example for work and for home. To move one, close Tree MD and move the folder.
+
+> A folder that a cloud service keeps in step is no good place for a vault that is open on two computers: the database could be damaged. Copies of it may well go there.
+)md"},
+
+{1, "Settings", "⚙️", R"md(# Settings
+
+`Ctrl+,` opens them. They hold for all vaults.
+
+- **Appearance**: dark look (`F8`), colours of headings, sizes of the letters and of the whole interface, sounds and messages, pictures of the web
+- **Spelling**: the languages
+- **History**: how often a state is kept, and how many
+- **Backups**: how often, how many, where
+- **Encryption**: after how many minutes the notes are locked
+- **Code**: the commands that run code
+- **REST**: other programs
+- **Claude**: the key, the model, your own instructions
+)md"},
+
+{1, "New versions", "🚀", R"md(# New versions
+
+*Help, Look for a new version…* asks GitHub for the newest one. *Settings, Appearance* can do it once a day. Nothing about you or your notes is sent.
+
+Every version opens the vaults of the ones before. When the format of the database changes, a copy is put next to it first. An older version does not open an upgraded vault.
+
+A newer package takes the place of the older one and never touches your notes.
+
+After an update, *Help, Make the help tree* writes this manual anew.
+)md"},
+
+{1, "Questions and answers", "💡", R"md(# Questions and answers
+
+**Do I have to save?** No. Notes are saved by themselves.
+
+**I deleted a note.** It is in [[The trash]].
+
+**I deleted a paragraph.** Press `Ctrl+Z`, or look into the [[History]].
+
+**A note cannot be changed.** It has a lock, so it is protected: `Ctrl+Shift+P`. See [[Protected notes]].
+
+**Does it work without the internet?** Yes. Only pictures of the web, Claude and the look for new versions need it.
+
+**Can I open a vault on two computers at once?** No. One program at a time.
+
+**May I change this manual?** Yes, it is yours. But *Help, Make the help tree* writes it anew, and then your changes in it are gone. Keep your own notes in another tree.
+)md"},
+        };
+        return pages;
+    }
+}

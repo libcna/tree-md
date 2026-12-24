@@ -8,8 +8,18 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/Calendar.hpp"
+#include "core/CodeColors.hpp"
+#include "core/Diff.hpp"
+#include "core/Graph.hpp"
+#include "core/Help.hpp"
+#include "core/HtmlToMarkdown.hpp"
+#include "core/Inbox.hpp"
+#include "core/Markdown.hpp"
 #include "core/Platform.hpp"
 #include "core/Secrets.hpp"
+#include "core/Tasks.hpp"
+#include "core/Templates.hpp"
 #include "core/Util.hpp"
 
 namespace treemd::api
@@ -62,7 +72,7 @@ namespace treemd::api
 
     // --- requests --------------------------------------------------------------------------------
 
-    bool isChange(std::string_view method) { return method != "GET" && method != "HEAD"; }
+    bool isChange(std::string_view method, std::string_view path) { return method != "GET" && method != "HEAD" && path != "/markdown"; }
 
     namespace
     {
@@ -87,14 +97,110 @@ namespace treemd::api
             return text;
         }
 
+        /// The time of "2026-12-24T18:05:00Z", also with parts of a second.
+        std::optional<std::int64_t> timeOf(const std::string& text)
+        {
+            int hour = 0, minute = 0, second = 0, end = 0;
+            if (text.size() < 20 || text[10] != 'T' || text.back() != 'Z' || !isDate(text.substr(0, 10)) || std::sscanf(text.c_str() + 11, "%2d:%2d:%2d%n", &hour, &minute, &second, &end) != 3 || end != 8 ||
+                hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59 || (text[19] != 'Z' && text[19] != '.'))
+                return std::nullopt;
+            return ((daysBetween("1970-01-01", text.substr(0, 10)) * std::int64_t{24} + hour) * 60 + minute) * 60'000 + second * std::int64_t{1000};
+        }
+
+        // --- a markdown text as JSON; names are left out where they say nothing -----------------------
+
+        json spansOf(const std::vector<md::Span>& spans)
+        {
+            static constexpr const char* KINDS[] = {"text", "code", "emphasis", "strong", "strike", "link", "image", "note", "break", "softbreak"};
+            json list = json::array();
+            for (const auto& span : spans)
+            {
+                json one{{"kind", KINDS[static_cast<std::size_t>(span.kind)]}};
+                if (!span.text.empty())
+                    one["text"] = span.text;
+                if (!span.target.empty())
+                    one["target"] = span.target;
+                if (!span.title.empty())
+                    one["title"] = span.title;
+                if (span.embed)
+                    one["embed"] = true;
+                if (span.width > 0)
+                    one["width"] = span.width;
+                if (!span.children.empty())
+                    one["spans"] = spansOf(span.children);
+                list.push_back(std::move(one));
+            }
+            return list;
+        }
+        /// Places are told in units of UTF-16, as the strings of a browser count them; @p units has that number for each byte.
+        json blocksOf(const std::vector<md::Block>& blocks, const std::vector<std::uint32_t>& units)
+        {
+            static constexpr const char* KINDS[] = {"document", "paragraph", "heading", "quote", "bullets", "numbers", "item", "code", "rule", "table", "row", "cell"};
+            static constexpr const char* ALIGNS[] = {"", "left", "center", "right"};
+            static constexpr const char* COLOURS[] = {"", "keyword", "type", "string", "number", "comment", "directive", "name", "added", "removed"};
+            json list = json::array();
+            for (const auto& block : blocks)
+            {
+                json one{{"kind", KINDS[static_cast<std::size_t>(block.kind)]}};
+                if (block.place.offset != md::SourcePlace::UNKNOWN)
+                    one["offset"] = units.at(block.place.offset);
+                if (block.kind == md::BlockKind::Heading)
+                    one["level"] = block.level;
+                if (block.kind == md::BlockKind::OrderedList)
+                    one["start"] = block.start;
+                if (block.kind == md::BlockKind::BulletList || block.kind == md::BlockKind::OrderedList)
+                    one["tight"] = block.tight;
+                if (block.task)
+                {
+                    one["checked"] = block.checked;
+                    one["mark"] = units.at(block.taskOffset);
+                }
+                if (block.header)
+                    one["header"] = true;
+                if (block.align != md::Align::Default)
+                    one["align"] = ALIGNS[static_cast<std::size_t>(block.align)];
+                if (block.kind == md::BlockKind::CodeBlock)
+                {
+                    one["language"] = block.info;
+                    one["pieces"] = json::array();
+                    const std::string language = code::languageOf(block.info);
+                    for (const auto& piece : block.text.size() <= 100'000 ? code::colour(block.text, language) : std::vector<code::Piece>{{0, block.text.size(), code::Kind::Plain}})
+                        one["pieces"].push_back({COLOURS[static_cast<std::size_t>(piece.kind)], block.text.substr(piece.begin, piece.end - piece.begin)});
+                }
+                if (!block.spans.empty())
+                    one["spans"] = spansOf(block.spans);
+                if (!block.children.empty())
+                    one["blocks"] = blocksOf(block.children, units);
+                list.push_back(std::move(one));
+            }
+            return list;
+        }
+
+        /// The titles that links to notes name, in the whole text.
+        void collectLinks(const std::vector<md::Span>& spans, std::set<std::string>& into)
+        {
+            for (const auto& span : spans)
+            {
+                if (span.kind == md::SpanKind::WikiLink && !span.embed)
+                    into.insert(span.target);
+                collectLinks(span.children, into);
+            }
+        }
+        void collectLinks(const std::vector<md::Block>& blocks, std::set<std::string>& into)
+        {
+            for (const auto& block : blocks)
+            {
+                collectLinks(block.spans, into);
+                collectLinks(block.children, into);
+            }
+        }
+
         /// One request on its way.
         class Work
         {
         public:
-            Work(Vault& vault, const Request& request) : vault_(vault), store_(vault.store()), request_(request)
+            Work(Vault& vault, const Request& request, Access access) : vault_(vault), store_(vault.store()), request_(request), access_(access)
             {
-                for (const auto& tree : store_.trees())
-                    trees_.emplace(tree.id, tree.uuid);
             }
 
             Response run()
@@ -135,6 +241,48 @@ namespace treemd::api
                     ways = {{"GET", [&] { return tags(); }}};
                 else if (first == "trash" && path.size() == 1)
                     ways = {{"GET", [&] { return inTrash(); }}};
+                else if (first == "notes" && path.size() == 3 && last == "versions")
+                    ways = {{"GET", [&] { return versions(noteOf(id)); }}};
+                else if (first == "notes" && path.size() == 4 && last == "versions")
+                    ways = {{"GET", [&] { return shown(noteOf(id), versionOf(noteOf(id), path[3])); }}};
+                else if (first == "notes" && path.size() == 5 && last == "versions" && path[4] == "restore")
+                    ways = {{"POST", [&] { return restoreVersion(noteOf(id), path[3]); }}};
+                else if (first == "notes" && path.size() == 3 && last == "reminders")
+                    ways = {{"GET", [&] { return remindersOf(noteOf(id)); }}, {"POST", [&] { return remind(noteOf(id)); }}};
+                else if (first == "tasks" && path.size() == 1)
+                    ways = {{"GET", [&] { return allTasks(); }}, {"POST", [&] { return createTask(); }}};
+                else if (first == "tasks" && path.size() == 2)
+                    ways = {{"GET", [&] { return shown(taskOf(id)); }}, {"PATCH", [&] { return changeTask(taskOf(id)); }}, {"DELETE", [&] { return removeTask(taskOf(id)); }}};
+                else if (first == "tasks" && path.size() == 3 && (last == "complete" || last == "reopen"))
+                    ways = {{"POST", [&] { return last == "complete" ? completeTask(taskOf(id)) : reopenTask(taskOf(id)); }}};
+                else if (first == "reminders" && path.size() == 1)
+                    ways = {{"GET", [&] { return allReminders(); }}};
+                else if (first == "reminders" && path.size() == 2)
+                    ways = {{"GET", [&] { return said(described(reminderOf(id))); }}, {"PATCH", [&] { return snooze(reminderOf(id)); }}, {"DELETE", [&] { return removeReminder(reminderOf(id)); }}};
+                else if (first == "calendar" && path.size() == 1)
+                    ways = {{"GET", [&] { return days(); }}};
+                else if (first == "graph" && path.size() == 1)
+                    ways = {{"GET", [&] { return graph(); }}};
+                else if (first == "trees" && path.size() == 3 && last == "wanted")
+                    ways = {{"GET", [&] { return wantedNotes(treeOf(id)); }}, {"POST", [&] { return addWanted(treeOf(id)); }}};
+                else if (first == "wanted" && path.size() == 2)
+                    ways = {{"GET", [&] { return shown(wantedOf(id)); }}, {"DELETE", [&] { return removeWanted(wantedOf(id)); }}};
+                else if (first == "wanted" && path.size() == 3 && last == "create")
+                    ways = {{"POST", [&] { return createWanted(wantedOf(id)); }}};
+                else if (first == "searches" && path.size() == 1)
+                    ways = {{"GET", [&] { return searches(); }}, {"POST", [&] { return keepSearch(); }}};
+                else if (first == "searches" && path.size() == 2)
+                    ways = {{"DELETE", [&] { return removeSearch(id); }}};
+                else if (first == "inbox" && path.size() == 1)
+                    ways = {{"POST", [&] { return toInbox(); }}};
+                else if (first == "daily" && path.size() == 1)
+                    ways = {{"POST", [&] { return daily(); }}};
+                else if (first == "help" && path.size() == 1)
+                    ways = {{"POST", [&] { return makeHelp(); }}};
+                else if (first == "markdown" && path.size() == 1)
+                    ways = {{"POST", [&] { return markdown(); }}};
+                else if (first == "changes" && path.size() == 1)
+                    ways = {{"GET", [&] { return said({{"change", changeMark()}, {"today", today()}}); }}};
                 else
                     throw Refusal{404, "not_found", "There is nothing at this address."};
 
@@ -245,6 +393,14 @@ namespace treemd::api
                 throw Refusal{404, "not_found", "There is no such note."};
             }
             /// The number of the tree that 'tree' in the address names; 0 without it.
+            /// Read when it is needed: a request may have made the tree.
+            [[nodiscard]] const std::string& treeUuid(Id id)
+            {
+                if (!trees_.contains(id))
+                    for (const auto& tree : store_.trees())
+                        trees_[tree.id] = tree.uuid;
+                return trees_[id];
+            }
             [[nodiscard]] Id wantedTree() { return asked("tree").empty() ? 0 : treeOf(asked("tree")).id; }
 
             // --- rules ---------------------------------------------------------------------------
@@ -294,10 +450,16 @@ namespace treemd::api
             }
             [[nodiscard]] json brief(const NoteInfo& note)
             {
-                json result{{"id", note.uuid}, {"title", note.title}, {"tree", trees_[note.treeId]}, {"parent", nullptr}, {"children", note.childCount}, {"favorite", note.favorite},
+                json result{{"id", note.uuid}, {"title", note.title}, {"tree", treeUuid(note.treeId)}, {"parent", nullptr}, {"children", note.childCount}, {"favorite", note.favorite},
                             {"protected", note.isProtected}, {"encrypted", note.isEncrypted}, {"trashed", note.deleted}, {"created", isoTime(note.createdAt)}, {"updated", isoTime(note.updatedAt)}};
                 if (note.parentId)
                     result["parent"] = uuidOf(*note.parentId);
+                if (!note.icon.empty())
+                    result["icon"] = note.icon;
+                if (!note.color.empty())
+                    result["color"] = note.color;
+                if (!note.alias.empty())
+                    result["alias"] = note.alias; // by which it was found
                 return result;
             }
             [[nodiscard]] json listed(const std::vector<NoteInfo>& notes)
@@ -355,6 +517,11 @@ namespace treemd::api
                 const NoteInfo info = *store_.info(before.id);
                 json result = brief(info);
                 result["path"] = store_.pathText(info.id);
+                result["above"] = json::array();
+                for (const auto& each : store_.path(info.id))
+                    if (each.id != info.id)
+                        result["above"].push_back({{"id", each.uuid}, {"title", each.title}});
+                result["link"] = store_.linkTo(info.id);
                 result.update(contents(info));
                 result["attachments"] = json::array();
                 for (const auto& each : store_.attachments(info.id))
@@ -371,7 +538,7 @@ namespace treemd::api
 
             [[nodiscard]] Response about()
             {
-                return said({{"application", "tree-md"}, {"version", appVersion()}, {"api", 1}, {"vault", vault_.directory().filename().string()}, {"notes", store_.noteCount()}});
+                return said({{"application", "tree-md"}, {"version", appVersion()}, {"api", 1}, {"access", access_ == Access::Write ? "write" : "read"}, {"vault", vault_.directory().filename().string()}, {"notes", store_.noteCount()}});
             }
             [[nodiscard]] Response trees()
             {
@@ -387,7 +554,9 @@ namespace treemd::api
                 const auto most = static_cast<std::size_t>(limit());
                 std::vector<NoteInfo> notes;
                 if (const std::string title = asked("title"); !title.empty())
-                    notes = store_.resolveLink(title);
+                    notes = store_.resolveLink(title, asked("from").empty() ? 0 : noteOf(asked("from")).id);
+                else if (asked("favorite") == "true")
+                    notes = store_.favorites();
                 else if (const std::string tag = asked("tag"); !tag.empty())
                     notes = store_.notesWithTag(tag);
                 else
@@ -395,7 +564,13 @@ namespace treemd::api
                 std::erase_if(notes, [tree](const NoteInfo& note) { return tree != 0 && note.treeId != tree; });
                 if (notes.size() > most)
                     notes.resize(most);
-                return said({{"notes", listed(notes)}});
+                json list = listed(notes);
+                for (std::size_t i = 0; i < notes.size(); ++i)
+                {
+                    list[i]["path"] = store_.pathText(notes[i].id);
+                    list[i]["link"] = store_.linkTo(notes[i].id);
+                }
+                return said({{"notes", list}});
             }
             [[nodiscard]] Response search()
             {
@@ -405,9 +580,31 @@ namespace treemd::api
                 json list = json::array();
                 for (const auto& hit : store_.search(text, limit()))
                 {
-                    std::string snippet = hit.snippet;
-                    std::erase_if(snippet, [](char c) { return c == '\x01' || c == '\x02'; });
-                    list.push_back({{"note", brief(hit.note)}, {"snippet", snippet}});
+                    // The words that were found stand between two signs.
+                    std::string snippet;
+                    json parts = json::array();
+                    bool found = false;
+                    std::string run;
+                    const auto flush = [&] {
+                        if (!run.empty())
+                            parts.push_back({run, found});
+                        snippet += run;
+                        run.clear();
+                    };
+                    for (const char c : hit.snippet)
+                    {
+                        if (c != '\x01' && c != '\x02')
+                        {
+                            run += c;
+                            continue;
+                        }
+                        flush();
+                        found = c == '\x01';
+                    }
+                    flush();
+                    json note = brief(hit.note);
+                    note["path"] = store_.pathText(hit.note.id);
+                    list.push_back({{"note", note}, {"snippet", snippet}, {"parts", parts}});
                 }
                 return said({{"hits", list}});
             }
@@ -522,12 +719,22 @@ namespace treemd::api
             }
             [[nodiscard]] Response createNote(const Tree& tree)
             {
-                const json body = sent({"title", "content", "parent", "position", "tags", "aliases", "properties", "favorite"});
+                const json body = sent({"title", "content", "parent", "position", "tags", "aliases", "properties", "favorite", "template"});
                 if (!body.contains("title"))
                     throw Refusal{400, "bad_request", "A note needs a 'title'."};
                 Transaction transaction(store_.database());
                 const auto parent = parentIn(body);
-                const NoteInfo note = store_.createNote(tree.id, parent ? std::optional(parent->id) : std::nullopt, nameOf(body["title"], "title"), positionOf(body));
+                const auto below = parent ? std::optional(parent->id) : std::nullopt;
+                const std::string title = nameOf(body["title"], "title");
+                NoteInfo note;
+                if (body.contains("template"))
+                {
+                    const NoteInfo model = noteOf(textOf(body["template"], "template", true));
+                    requireReadable(model);
+                    note = *store_.info(createFromTemplate(vault_, model.id, tree.id, below, title, positionOf(body), Moment::now()).id);
+                }
+                else
+                    note = store_.createNote(tree.id, below, title, positionOf(body));
                 take(note, body, true);
                 transaction.commit();
                 Response response = shown(note, 201);
@@ -609,9 +816,399 @@ namespace treemd::api
                 return done(response);
             }
 
+            // --- earlier states ------------------------------------------------------------------
+
+            [[nodiscard]] static json described(const Version& version) { return {{"id", version.id}, {"title", version.title}, {"written", isoTime(version.writtenAt)}}; }
+            [[nodiscard]] Version versionOf(const NoteInfo& note, const std::string& number)
+            {
+                requireReadable(note);
+                const auto version = store_.version(numberOf(number));
+                if (!version || version->noteId != note.id)
+                    throw Refusal{404, "not_found", "There is no such version."};
+                return *version;
+            }
+            [[nodiscard]] Response versions(const NoteInfo& note)
+            {
+                requireReadable(note);
+                json list = json::array();
+                for (const auto& version : store_.versions(note.id))
+                    list.push_back(described(version));
+                return said({{"versions", list}});
+            }
+            [[nodiscard]] Response shown(const NoteInfo& note, const Version& version)
+            {
+                static constexpr const char* KINDS[] = {"same", "removed", "added"};
+                json result = described(version);
+                result["content"] = version.content;
+                result["since"] = json::array(); // what was done to the text from then to now
+                for (const auto& line : diffLines(version.content, store_.note(note.id)->content))
+                    result["since"].push_back({KINDS[static_cast<std::size_t>(line.kind)], line.text});
+                return said(result);
+            }
+            [[nodiscard]] Response restoreVersion(const NoteInfo& note, const std::string& number)
+            {
+                requireChangeable(note);
+                const Version version = versionOf(note, number);
+                requireSeen(note, false);
+                store_.restoreVersion(version.id);
+                return done(shown(note));
+            }
+            /// 0 for what is no number, which nothing has.
+            [[nodiscard]] static Id numberOf(const std::string& text) { return text.empty() || text.size() > 15 || text.find_first_not_of("0123456789") != std::string::npos ? 0 : std::stoll(text); }
+
+            // --- tasks and reminders -------------------------------------------------------------
+
+            [[nodiscard]] json described(const Task& task)
+            {
+                const auto time = [](std::int64_t millis) { return millis == 0 ? json(nullptr) : json(isoTime(millis)); };
+                json result{{"id", task.uuid}, {"title", task.title}, {"description", task.description}, {"group", task.group}, {"deadline", task.deadline.empty() ? json(nullptr) : json(task.deadline)},
+                            {"repeat_days", task.repeatDays}, {"asap", task.asap}, {"done", task.done()}, {"overdue", task.overdue(today())}, {"done_at", time(task.doneAt)}, {"last_done_at", time(task.lastDoneAt)},
+                            {"created", isoTime(task.createdAt)}, {"tree", treeUuid(task.treeId)}, {"tree_name", task.treeName}, {"note", nullptr}, {"note_title", nullptr}};
+                if (task.noteId)
+                {
+                    result["note"] = uuidOf(*task.noteId);
+                    result["note_title"] = task.noteTitle; // empty if the note is in the trash
+                }
+                return result;
+            }
+            [[nodiscard]] json described(const Reminder& reminder)
+            {
+                return {{"id", reminder.uuid}, {"note", uuidOf(reminder.noteId)}, {"note_title", reminder.noteTitle}, {"tree", treeUuid(reminder.treeId)}, {"text", reminder.text}, {"due", isoTime(reminder.dueAt)},
+                        {"is_due", reminder.dueAt <= nowMillis()}};
+            }
+            [[nodiscard]] Task taskOf(const std::string& uuid)
+            {
+                if (const auto task = isUuid(uuid) ? tasks_.taskByUuid(foldCase(uuid)) : std::nullopt)
+                    return *task;
+                throw Refusal{404, "not_found", "There is no such task."};
+            }
+            [[nodiscard]] Reminder reminderOf(const std::string& uuid)
+            {
+                if (const auto reminder = isUuid(uuid) ? tasks_.reminderByUuid(foldCase(uuid)) : std::nullopt)
+                    return *reminder;
+                throw Refusal{404, "not_found", "There is no such reminder."};
+            }
+            [[nodiscard]] Response shown(const Task& task) { return said(described(task)); }
+            [[nodiscard]] Response allTasks()
+            {
+                const Id tree = wantedTree();
+                const bool withDone = asked("done") == "true";
+                json list = json::array();
+                for (const auto& task : asked("note").empty() ? tasks_.all(withDone) : tasks_.ofNote(noteOf(asked("note")).id, withDone))
+                    if ((tree == 0 || task.treeId == tree) && (asked("group").empty() || task.group == asked("group")) && (asked("overdue") != "true" || task.overdue(today())))
+                        list.push_back(described(task));
+                return said({{"tasks", list}, {"groups", tasks_.groups()}});
+            }
+            /// Gives a task what stands in the request.
+            void take(Task& task, const json& body)
+            {
+                if (body.contains("title"))
+                    task.title = nameOf(body["title"], "title");
+                if (body.contains("description"))
+                    task.description = textOf(body["description"], "description", false);
+                if (body.contains("group"))
+                    task.group = textOf(body["group"], "group", true);
+                if (body.contains("deadline"))
+                {
+                    task.deadline = body["deadline"].is_null() ? std::string() : textOf(body["deadline"], "deadline", true);
+                    if (!task.deadline.empty() && !isDate(task.deadline))
+                        throw Refusal{400, "bad_request", "'deadline' has to be a day such as 2026-12-24, or null."};
+                }
+                if (body.contains("repeat_days"))
+                    task.repeatDays = daysOf(body["repeat_days"], "repeat_days", 0);
+                if (body.contains("asap"))
+                    task.asap = flagOf(body["asap"], "asap");
+                if (body.contains("tree"))
+                {
+                    task.treeId = treeOf(textOf(body["tree"], "tree", true)).id;
+                    if (!body.contains("note"))
+                        task.noteId.reset(); // or that of the note would count
+                }
+                if (body.contains("note"))
+                    task.noteId = body["note"].is_null() ? std::nullopt : std::optional(noteOf(textOf(body["note"], "note", true)).id);
+            }
+            [[nodiscard]] static int daysOf(const json& value, const std::string& name, int least)
+            {
+                if (!value.is_number_unsigned() || value.get<std::uint64_t>() < static_cast<std::uint64_t>(least) || value.get<std::uint64_t>() > static_cast<std::uint64_t>(Tasks::MAX_DAYS))
+                    throw Refusal{400, "bad_request", "'" + name + "' has to be a number of days from " + std::to_string(least) + " to " + std::to_string(Tasks::MAX_DAYS) + "."};
+                return value.get<int>();
+            }
+            [[nodiscard]] Response createTask()
+            {
+                const json body = sent({"title", "description", "group", "deadline", "repeat_days", "asap", "tree", "note"});
+                if (!body.contains("title") || (!body.contains("tree") && (!body.contains("note") || body["note"].is_null())))
+                    throw Refusal{400, "bad_request", "A task needs a 'title', and a 'note' or a 'tree' that it belongs to."};
+                Task task;
+                take(task, body);
+                task = *tasks_.task(tasks_.save(task));
+                Response response = said(described(task), 201);
+                response.location = "/tasks/" + task.uuid;
+                return done(response);
+            }
+            [[nodiscard]] Response changeTask(Task task)
+            {
+                take(task, sent({"title", "description", "group", "deadline", "repeat_days", "asap", "tree", "note"}));
+                return done(shown(*tasks_.task(tasks_.save(task))));
+            }
+            [[nodiscard]] Response completeTask(const Task& task)
+            {
+                if (task.done())
+                    throw Refusal{409, "done_already", "The task is done already."}; // so that one that repeats is not meant twice
+                (void)tasks_.complete(task.id, today());
+                return done(shown(*tasks_.task(task.id)));
+            }
+            [[nodiscard]] Response reopenTask(const Task& task)
+            {
+                tasks_.reopen(task.id);
+                return done(shown(*tasks_.task(task.id)));
+            }
+            [[nodiscard]] static Response removed()
+            {
+                Response response;
+                response.status = 204;
+                return done(response);
+            }
+            [[nodiscard]] Response removeTask(const Task& task)
+            {
+                tasks_.remove(task.id);
+                return removed();
+            }
+            [[nodiscard]] Response listed(const std::vector<Reminder>& reminders)
+            {
+                json list = json::array();
+                for (const auto& reminder : reminders)
+                    list.push_back(described(reminder));
+                return said({{"reminders", list}});
+            }
+            [[nodiscard]] Response allReminders()
+            {
+                const Id tree = wantedTree();
+                auto reminders = asked("due") == "true" ? tasks_.due(nowMillis()) : tasks_.reminders();
+                std::erase_if(reminders, [tree](const Reminder& reminder) { return tree != 0 && reminder.treeId != tree; });
+                return listed(reminders);
+            }
+            [[nodiscard]] Response remindersOf(const NoteInfo& note) { return listed(tasks_.remindersOf(note.id)); }
+            [[nodiscard]] Response remind(const NoteInfo& note)
+            {
+                const json body = sent({"days", "text"});
+                if (!body.contains("days"))
+                    throw Refusal{400, "bad_request", "'days' says after how many days the note is to come back to mind."};
+                const Id made = tasks_.remind(note.id, daysOf(body["days"], "days", 1), body.contains("text") ? textOf(body["text"], "text", true) : std::string(), nowMillis());
+                const Reminder reminder = *tasks_.reminder(made);
+                Response response = said(described(reminder), 201);
+                response.location = "/reminders/" + reminder.uuid;
+                return done(response);
+            }
+            [[nodiscard]] Response snooze(const Reminder& reminder)
+            {
+                const json body = sent({"due"});
+                const auto due = body.contains("due") ? timeOf(textOf(body["due"], "due", true)) : std::nullopt;
+                if (!due)
+                    throw Refusal{400, "bad_request", "'due' has to be a time in UTC such as 2026-12-24T18:05:00Z."};
+                tasks_.snooze(reminder.id, *due);
+                return done(said(described(*tasks_.reminder(reminder.id))));
+            }
+            [[nodiscard]] Response removeReminder(const Reminder& reminder)
+            {
+                tasks_.removeReminder(reminder.id);
+                return removed();
+            }
+
+            // --- the calendar and the graph ------------------------------------------------------
+
+            [[nodiscard]] Response days()
+            {
+                const std::string from = asked("from"), to = asked("to");
+                if (!isDate(from) || !isDate(to) || from > to || daysBetween(from, to) > 366)
+                    throw Refusal{400, "bad_request", "'from' and 'to' have to be days such as 2026-12-24, not more than a year apart."};
+                json result = json::object();
+                for (const auto& [day, entries] : calendar(store_, from, to, today()))
+                    for (const auto& entry : entries)
+                    {
+                        const bool isTask = entry.kind == CalendarEntry::Kind::Task, isReminder = entry.kind == CalendarEntry::Kind::Reminder;
+                        json one{{"kind", isTask ? "task" : isReminder ? "reminder" : "note"}, {"text", entry.text}, {"note", entry.noteId != 0 ? json(uuidOf(entry.noteId)) : json(nullptr)}};
+                        if (isTask)
+                            one.update({{"task", tasks_.task(entry.id)->uuid}, {"done", entry.done}, {"overdue", entry.overdue}, {"again", entry.again}});
+                        if (isReminder)
+                            one.update({{"reminder", tasks_.reminder(entry.id)->uuid}, {"time", entry.time}});
+                        result[day].push_back(one);
+                    }
+                return said({{"today", today()}, {"days", result}});
+            }
+            [[nodiscard]] Response graph()
+            {
+                GraphWish wish;
+                const std::string scope = asked("scope");
+                if (scope != "around" && scope != "tree" && scope != "all")
+                    throw Refusal{400, "bad_request", "'scope' has to be around, tree or all."};
+                wish.scope = scope == "around" ? GraphWish::Scope::Around : scope == "tree" ? GraphWish::Scope::Tree : GraphWish::Scope::All;
+                if (wish.scope == GraphWish::Scope::Around)
+                    wish.note = noteOf(asked("note")).id;
+                if (wish.scope == GraphWish::Scope::Tree)
+                    wish.tree = treeOf(asked("tree")).id;
+                wish.parents = asked("parents") == "true";
+                const NoteGraph found = noteGraph(store_, wish);
+                json nodes = json::array(), edges = json::array();
+                for (const auto& node : found.nodes)
+                    nodes.push_back({{"note", node.isRoot ? json(nullptr) : json(uuidOf(node.id))}, {"tree", treeUuid(node.treeId)}, {"title", node.title}, {"links", node.links}, {"x", node.x}, {"y", node.y}});
+                for (const auto& edge : found.edges)
+                    edges.push_back({{"from", edge.from}, {"to", edge.to}, {"kind", edge.isLink ? "link" : "parent"}});
+                return said({{"nodes", nodes}, {"edges", edges}, {"left_out", found.leftOut}});
+            }
+
+            // --- wanted notes, kept searches -----------------------------------------------------
+
+            [[nodiscard]] json described(const WantedNote& wanted)
+            {
+                return {{"id", wanted.id}, {"tree", treeUuid(wanted.treeId)}, {"title", wanted.title}, {"by_link", wanted.byLink}, {"links", wanted.links}, {"exists", wanted.exists}, {"created", isoTime(wanted.createdAt)}};
+            }
+            [[nodiscard]] WantedNote wantedOf(const std::string& number)
+            {
+                if (const auto wanted = store_.wantedNote(numberOf(number)))
+                    return *wanted;
+                throw Refusal{404, "not_found", "There is no such wanted note."};
+            }
+            [[nodiscard]] Response wantedNotes(const Tree& tree)
+            {
+                json list = json::array();
+                for (const auto& wanted : store_.wantedNotes(tree.id))
+                    list.push_back(described(wanted));
+                return said({{"wanted", list}});
+            }
+            [[nodiscard]] Response shown(const WantedNote& wanted)
+            {
+                json result = described(wanted);
+                result["linked_from"] = json::array();
+                for (const auto& note : store_.wantedBy(wanted.id))
+                    result["linked_from"].push_back({{"id", note.uuid}, {"title", note.title}});
+                return said(result);
+            }
+            [[nodiscard]] Response addWanted(const Tree& tree)
+            {
+                const json body = sent({"title"});
+                if (!body.contains("title"))
+                    throw Refusal{400, "bad_request", "A wanted note needs a 'title'."};
+                const std::string title = nameOf(body["title"], "title");
+                const bool isNew = store_.addWanted(tree.id, title);
+                return done(said(described(*store_.wantedNamed(tree.id, title)), isNew ? 201 : 200));
+            }
+            [[nodiscard]] Response removeWanted(const WantedNote& wanted)
+            {
+                store_.removeWanted(wanted.id);
+                return removed();
+            }
+            [[nodiscard]] Response createWanted(const WantedNote& wanted)
+            {
+                const json body = request_.body.empty() ? json::object() : sent({"parent"});
+                const auto parent = parentIn(body);
+                const NoteInfo note = store_.createWanted(wanted.id, parent ? std::optional(parent->id) : std::nullopt);
+                Response response = shown(note, 201);
+                response.location = "/notes/" + note.uuid;
+                return done(response);
+            }
+            [[nodiscard]] Response searches()
+            {
+                json list = json::array();
+                for (const auto& search : store_.savedSearches())
+                    list.push_back({{"id", search.id}, {"name", search.name}, {"query", search.query}});
+                return said({{"searches", list}});
+            }
+            [[nodiscard]] Response keepSearch()
+            {
+                const json body = sent({"name", "query"});
+                if (!body.contains("name") || !body.contains("query"))
+                    throw Refusal{400, "bad_request", "A kept search needs a 'name' and a 'query'."};
+                store_.saveSearch(nameOf(body["name"], "name"), nameOf(body["query"], "query"));
+                return done(searches());
+            }
+            [[nodiscard]] Response removeSearch(const std::string& number)
+            {
+                const auto kept = store_.savedSearches();
+                if (std::ranges::find(kept, numberOf(number), &SavedSearch::id) == kept.end())
+                    throw Refusal{404, "not_found", "There is no such search."};
+                store_.removeSavedSearch(numberOf(number));
+                return removed();
+            }
+
+            // --- notes that are made at once, and the rest ---------------------------------------
+
+            [[nodiscard]] Response made(Id id)
+            {
+                const NoteInfo note = *store_.info(id);
+                Response response = shown(note, 201);
+                response.location = "/notes/" + note.uuid;
+                return done(response);
+            }
+            [[nodiscard]] Response toInbox()
+            {
+                const json body = sent({"text", "tree"});
+                const std::string text = body.contains("text") ? textOf(body["text"], "text", false) : std::string();
+                if (trim(text).empty())
+                    throw Refusal{400, "bad_request", "'text' is what the note is to say."};
+                return made(addToInbox(vault_, body.contains("tree") ? treeOf(textOf(body["tree"], "tree", true)).id : 0, text));
+            }
+            [[nodiscard]] Response daily()
+            {
+                const json body = request_.body.empty() ? json::object() : sent({"day", "tree"});
+                const std::string day = body.contains("day") ? textOf(body["day"], "day", true) : today();
+                if (!isDate(day))
+                    throw Refusal{400, "bad_request", "'day' has to be a day such as 2026-12-24."};
+                const auto trees = store_.trees();
+                if (trees.empty())
+                    throw Refusal{409, "not_possible", "The vault has no tree yet."};
+                const CreatedNote note = dailyNote(vault_, body.contains("tree") ? treeOf(textOf(body["tree"], "tree", true)).id : trees.front().id, Moment::ofDay(day));
+                return note.existed ? shown(*store_.info(note.id)) : made(note.id);
+            }
+            [[nodiscard]] Response makeHelp()
+            {
+                if (helpTree(store_))
+                    throw Refusal{409, "exists", std::string("There is a tree '") + HELP_TREE + "' already. Only Tree MD itself can write it anew."};
+                return made(writeHelp(vault_));
+            }
+            [[nodiscard]] Response markdown()
+            {
+                const json body = sent({"text", "from", "html"});
+                if (body.contains("html"))
+                {
+                    const auto made = html::toMarkdown(textOf(body["html"], "html", false));
+                    return said({{"text", made ? json(*made) : json(nullptr)}}); // null: the plain text is as good
+                }
+                const std::string text = body.contains("text") ? textOf(body["text"], "text", false) : std::string();
+                const Id from = body.contains("from") ? noteOf(textOf(body["from"], "from", true)).id : 0;
+                std::vector<std::uint32_t> units;
+                units.reserve(text.size() + 1);
+                std::uint32_t count = 0;
+                for (const char c : text)
+                {
+                    units.push_back(count);
+                    const auto byte = static_cast<unsigned char>(c);
+                    count += byte >= 0xF0 ? 2 : (byte & 0xC0) != 0x80 ? 1 : 0;
+                }
+                units.push_back(count);
+                const auto blocks = md::parse(text).children;
+                std::set<std::string> targets;
+                collectLinks(blocks, targets);
+                json notes = json::object();
+                for (const auto& target : targets)
+                {
+                    notes[target] = json::array();
+                    for (const auto& note : store_.resolveLink(target, from))
+                        notes[target].push_back({{"id", note.uuid}, {"title", note.title}, {"path", store_.pathText(note.id)}});
+                }
+                return said({{"blocks", blocksOf(blocks, units)}, {"notes", notes}});
+            }
+            /// Another one after every change, and after every start of the program.
+            [[nodiscard]] std::string changeMark()
+            {
+                static const std::int64_t begun = nowMillis();
+                return std::to_string(begun) + "-" + std::to_string(store_.database().totalChanges());
+            }
+
             Vault& vault_;
             Store& store_;
+            Tasks tasks_{store_};
             const Request& request_;
+            Access access_;
             std::map<Id, std::string> trees_, uuids_;
         };
     }
@@ -628,9 +1225,9 @@ namespace treemd::api
     {
         try
         {
-            if (isChange(request.method) && access != Access::Write)
+            if (isChange(request.method, request.path) && access != Access::Write)
                 return failure(403, "read_only", "This token may only read.");
-            return Work(vault, request).run();
+            return Work(vault, request, access).run();
         }
         catch (const Refusal& refusal)
         {

@@ -1,0 +1,27 @@
+/* The desktop look: the window of the application. */
+.menubar { display: flex; background: var(--menubar); border-bottom: 1px solid var(--border); padding: 0 .6rem; flex: none; }
+.menubar button { padding: .42rem .73rem; border-radius: 0; }
+.menubar button:hover, .menubar button.menu-button-open { background: var(--accent); color: #fff; }
+.path-line { display: flex; align-items: center; gap: .35rem; background: var(--bar); border-bottom: 1px solid var(--line); padding: .35rem .6rem; flex: none; min-height: 2.5rem; }
+.breadcrumbs { flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden; }
+.crumb { color: var(--link); padding: .15rem .35rem; border-radius: 3px; white-space: nowrap; cursor: pointer; } .crumb:hover { background: var(--hover); }
+.crumb-tree { color: var(--soft); } .crumb-current { font-weight: bold; padding: .15rem .35rem; } .crumb-separator { color: var(--dim); }
+.overdue-badge, .today-badge { color: #fff; border-radius: .75rem; padding: .15rem .75rem; cursor: pointer; white-space: nowrap; } .overdue-badge { background: #c62828; font-weight: bold; } .today-badge { background: #a16207; }
+.window { flex: 1; display: flex; min-height: 0; }
+.left { flex: none; display: flex; flex-direction: column; min-width: 0; }
+.left .tabs .tab { padding-left: .33rem; padding-right: .33rem; }
+.left .tab.active { color: var(--link); }
+.left > .side-bar { min-height: 0; }
+.notes-side { flex: 1; display: flex; flex-direction: column; min-width: 0; border-top: 2px solid transparent; }
+.notes-side + .notes-side { border-left: 6px solid var(--strip); }
+.active-side { border-top-color: var(--link); }
+.notes-side .tabs { overflow: hidden; }
+.notes-side .tab { flex: 0 1 auto; max-width: 15rem; }
+.notes-side .tab > span { overflow: hidden; text-overflow: ellipsis; }
+.tab-close { font-size: .85rem; padding: 0 .1rem; border-radius: 3px; flex: none; } .tab-close:hover { background: var(--pressed); }
+.holder { flex: 1; display: flex; min-height: 0; min-width: 0; }
+.note-row { flex: 1; display: flex; min-height: 0; min-width: 0; }
+.details-scroll { flex: none; overflow: auto; background: var(--side); }
+.nothing { flex: 1; display: flex; align-items: center; justify-content: center; background: var(--back); color: var(--dim); text-align: center; padding: 1rem; }
+.status-bar { flex: none; display: flex; gap: 1.1rem; background: var(--bar); border-top: 1px solid var(--line); padding: .23rem .75rem; color: var(--dim); min-height: 1.85rem; }
+.status-bar .message-text { color: var(--text); }

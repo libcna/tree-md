@@ -18,6 +18,8 @@ namespace treemd
 
 Tree MD keeps **markdown notes in trees**. Every note belongs to one tree and may have notes below it.
 
+*Help, Make the help tree* writes a manual into this vault, as a tree of notes about everything that Tree MD can do.
+
 ## Finding your way
 
 - The panel at the left shows the notes of the chosen tree. *Trees* are chosen in the box above it.

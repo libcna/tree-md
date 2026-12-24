@@ -48,6 +48,8 @@
         <li><a href="#run">Run code</a></li>
         <li><a href="#protect">Protect</a></li>
         <li><a href="#own">Own your notes</a></li>
+        <li><a href="#browser">In a browser</a></li>
+        <li><a href="#scripts">Scripts</a></li>
         <li><a href="#claude">Ask Claude</a></li>
         <li><a href="#keys">Keys</a></li>
     </ul>
@@ -110,7 +112,7 @@
     <div class="pair">
         <figure>
             <a class="shot" href="images/graph.webp"><img loading="lazy" src="images/graph.webp" width="1322" height="952" alt="The graph of notes: circles with titles such as Tomatoes, Garlic and Compost, joined by lines"></a>
-            <figcaption>The graph of a tree, of all trees or around one note. It draws up to 600 notes at once, those with the most links.</figcaption>
+            <figcaption>The graph of a tree, of all trees or around one note. It draws up to 600 notes at once, those with the most links, and the lines from parents to children if you like.</figcaption>
         </figure>
         <figure>
             <a class="shot" href="images/links.webp"><img loading="lazy" src="images/links.webp" width="1130" height="814" alt="A list of notes suggested below the text while a link is typed"></a>
@@ -119,7 +121,7 @@
     </div>
     <ul class="notes">
         <li><h3>Other names for a note</h3><p>Give a note aliases. Links by them lead to it, and searches find it.</p></li>
-        <li><h3>Wanted notes</h3><p>A list of the notes you still want to write. Add a name yourself, or link to a note that is not there yet and it is added for you.</p></li>
+        <li><h3>Wanted notes</h3><p>A list of the notes you still want to write. Add a name yourself, or link to a note that is not there yet and it is added for you. The list goes by name or by time.</p></li>
         <li><h3>Links to nowhere</h3><p>A check lists broken links, notes without links and attachments that no text shows.</p></li>
         <li><h3>Links that last</h3><p>A link can also use the identifier of the note, which never changes.</p></li>
     </ul>
@@ -190,14 +192,47 @@
     </ul>
 </section>
 
+<section id="browser">
+    <h2>The same notes in a browser</h2>
+    <p class="soon">Comes with version 0.5.0</p>
+    <p>tree-md-web is one page without any other software. It connects to the Tree MD on your computer with a token that you give it, and shows and changes the same notes: tree, tabs, source and preview, tasks, calendar, graph. What you write on one side is on the other a moment later.</p>
+    <a class="shot" href="images/browser.webp"><img loading="lazy" src="images/browser.webp" width="1920" height="1200" alt="Tree MD in a browser: the same menus, the tree, the source, the preview and the details of the note Tomatoes"></a>
+    <div class="pair phones">
+        <figure>
+            <a class="shot" href="images/phone-level.webp"><img loading="lazy" src="images/phone-level.webp" width="780" height="1688" alt="A small screen with the notes below Beds as a list and a bar with Notes, Search, Tasks and More at the bottom"></a>
+            <figcaption>Small screens have a look of their own: you go down into the tree level by level.</figcaption>
+        </figure>
+        <figure>
+            <a class="shot" href="images/phone-note.webp"><img loading="lazy" src="images/phone-note.webp" width="780" height="1688" alt="The note Tomatoes on a small screen, with a button Edit at the top"></a>
+            <figcaption>A note is there to be read, and <em>Edit</em> opens the text with the tool bar above the keyboard.</figcaption>
+        </figure>
+    </div>
+    <p class="warn"><strong>Tree MD listens on your own computer only.</strong> To reach it from a phone you need a safe tunnel, such as one of SSH. Encrypted notes, exports, running code and Claude stay in the application.</p>
+</section>
+
+<section id="scripts">
+    <h2>Notes for your scripts</h2>
+    <p class="soon">Comes with version 0.5.0</p>
+    <p>Programs on your computer can read the notes, and change them if you allow it: notes, tasks, reminders, tags, the search, attachments, the history. It is plain HTTP and JSON. It is off until you switch it on, and a script can never write over what you are typing.</p>
+    <pre><code>curl -H "Authorization: Bearer $TOKEN" -d '{"text": "- one more line"}' \
+     http://127.0.0.1:8737/api/v1/notes/$NOTE/append</code></pre>
+    <a class="shot" href="images/requests.webp"><img loading="lazy" src="images/requests.webp" width="1920" height="1200" alt="The window Requests with the method, the address and the body of a request, and its answer in JSON below"></a>
+    <ul class="notes">
+        <li><h3>Without a server, too</h3><p><em>File, Requests as over REST…</em> does the same requests in the window. Nothing listens then, and no token is needed.</p></li>
+        <li><h3>Several at once</h3><p>Write requests as a text, one below the other. Later ones can use the answers of earlier ones.</p></li>
+        <li><h3>Tokens for each program</h3><p>One may only read, another may change. Take a token away and that program is out.</p></li>
+        <li><h3>Without a window</h3><p><code>tree-md --serve</code> gives the notes to your programs on a computer where nobody sits.</p></li>
+    </ul>
+</section>
+
 <section id="claude">
     <h2>Ask Claude, if you like</h2>
-    <p>With your own key of the Claude API, Claude writes a new text where your caret is, corrects the text that you have selected, or does with it what you write. You see the result and its price first, and nothing changes before you press <em>Apply</em>. Only the selected text and your instruction are sent, and the whole note only if you allow it for a new text. Without a key, this part stays asleep.</p>
+    <p>With your own key of the Claude API, Claude corrects the text that you have selected, or does with it what you write. From version 0.5.0 on, it also writes a new text where your caret is. You see the result and its price first, and nothing changes before you press <em>Apply</em>. Only the selected text and your instruction are sent, and the whole note only if you allow it for a new text. The model and its effort can be chosen right there. Without a key, this part stays asleep.</p>
 </section>
 
 <section id="keys">
     <h2>Hands on the keyboard</h2>
-    <p><kbd>F1</kbd> shows all keys. These are the ones to begin with.</p>
+    <p><kbd>F1</kbd> shows all keys. These are the ones to begin with. From version 0.5.0 on, <em>Help, Make the help tree</em> writes a manual into your vault: more than sixty notes about what Tree MD can do.</p>
     <div class="scroll">
     <table>
         <tr><td><kbd>Ctrl+P</kbd></td><td>Open a note by its title</td></tr>

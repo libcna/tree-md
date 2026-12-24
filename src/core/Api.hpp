@@ -61,11 +61,11 @@ namespace treemd::api
         bool changed = false; ///< something in the vault is different now
     };
 
-    /// Whether a request of this method wants to change something.
-    [[nodiscard]] bool isChange(std::string_view method);
+    /// Whether a request wants to change something. @p path is that behind ROOT.
+    [[nodiscard]] bool isChange(std::string_view method, std::string_view path);
     [[nodiscard]] Response failure(int status, const std::string& code, const std::string& message);
 
-    /// Does what is asked. Nothing is ever removed for good, no protected note is changed, and the text of an encrypted note is
-    /// not given away, also while it is unlocked. Throws nothing.
+    /// Does what is asked. No note, tree or file is ever removed for good, no protected note is changed, and the text of an
+    /// encrypted note is not given away, also while it is unlocked. Throws nothing.
     [[nodiscard]] Response answer(Vault& vault, const Request& request, Access access);
 }

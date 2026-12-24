@@ -1,0 +1,578 @@
+'use strict';
+/* A note that is open in a tab: its title, source, preview and details, and how they are stored. */
+{
+    const {h} = TM;
+
+    /** Where places of a text are drawn in a field: {top, left, height} for each of the numbers. */
+    function placesIn(field, numbers) {
+        const style = getComputedStyle(field), text = field.value;
+        const mirror = h('div.mirror', {style: {width: field.clientWidth + 'px', font: style.font, lineHeight: style.lineHeight, padding: style.padding, tabSize: style.tabSize, letterSpacing: style.letterSpacing}});
+        const marks = [];
+        let from = 0;
+        for (const number of numbers) {
+            mirror.append(text.slice(from, number));
+            const mark = h('span', '\u200b');
+            mirror.append(mark);
+            marks.push(mark);
+            from = number;
+        }
+        mirror.append(text.slice(from) + '\n');
+        document.body.append(mirror);
+        const places = marks.map(mark => ({top: mark.offsetTop, left: mark.offsetLeft, height: mark.offsetHeight}));
+        mirror.remove();
+        return places;
+    }
+
+    TM.Page = class {
+        /** Loads a note and gives a page with it. */
+        static async open(id) {
+            const page = new TM.Page(await TM.api.get('/notes/' + id));
+            return page;
+        }
+
+        constructor(note) {
+            this.past = [note.id]; // the notes that this tab has shown
+            this.at = 0;
+            this.mode = TM.app.settings.mode;
+            this.outline = [];
+            this.isClosed = false;
+            this.build();
+            this.arrange(document.documentElement.classList.contains('mobile'));
+            this.take(note, true);
+        }
+        get noteId() { return this.note.id; }
+
+        // --- the parts --------------------------------------------------------------------------------------------
+
+        build() {
+            this.title = h('input.note-title', {type: 'text', placeholder: 'Title', spellcheck: true, autocomplete: 'off', oninput: () => this.edited(), onblur: () => this.save(),
+                onkeydown: event => { if (event.key === 'Enter') { event.preventDefault(); if (this.mode === 'preview') this.setMode('split'); this.editor.focus(); } }});
+            this.star = TM.tool('☆', 'Favourite (Ctrl+D)', () => TM.command('favorite', this.noteId));
+            this.badge = h('span.badge');
+            this.modes = ['source', 'split', 'preview'].map(mode => TM.tool(mode[0].toUpperCase() + mode.slice(1), 'Source, split, preview (Ctrl+E)', () => this.setMode(mode), {data: {mode}}));
+            this.detailsButton = TM.tool('Details', 'Details of the note (F4)', () => TM.command('details'));
+            this.header = h('div.note-header');
+
+            this.editor = h('textarea.editor', {placeholder: 'Write markdown here', spellcheck: true, 'aria-label': 'Source',
+                oninput: () => { this.edited(); this.suggest(); }, onblur: () => { this.save(); setTimeout(() => this.closeSuggestions(), 200); }, onscroll: () => this.follow('editor'),
+                onkeydown: event => this.key(event), onclick: () => this.closeSuggestions(), onpaste: event => this.paste(event),
+                ondragover: event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); },
+                ondrop: event => { if (event.dataTransfer.files.length) { event.preventDefault(); this.attach([...event.dataTransfer.files], true); } }});
+            this.preview = new TM.Preview(this);
+            this.previewBox = h('div.preview-scroll', {tabIndex: 0, onscroll: () => this.follow('preview')}, this.preview.element);
+            this.divider = TM.divider(() => this.source.getBoundingClientRect().width, (value, by) => {
+                const all = this.body.clientWidth;
+                TM.app.settings.sourceShare = Math.max(0.15, Math.min(0.85, (value + by) / all));
+                this.body.style.setProperty('--source-share', TM.app.settings.sourceShare);
+            }, () => { TM.app.saveSettings({}); this.places = null; });
+            this.source = h('div.source', this.editor);
+            this.body = h('div.note-body', {style: {}}, this.source, this.divider, this.previewBox);
+            this.body.style.setProperty('--source-share', TM.app.settings.sourceShare);
+            this.bar = h('div.markdown-bar');
+            this.find = this.findBar();
+            this.locked = h('div.locked');
+            this.details = h('div.details');
+            this.element = h('div.page');
+            this.renderSoon = TM.delayed(150, () => this.render());
+            this.saveSoon = TM.delayed(900, () => this.save());
+            new ResizeObserver(() => { this.places = null; }).observe(this.body);
+        }
+
+        /** Puts the parts together for the desktop or for a small screen. */
+        arrange(isMobile) {
+            this.isMobile = isMobile;
+            const line = () => h('span.bar-line');
+            const button = (text, tip, what, properties) => TM.tool(text, tip, () => TM.command('format', what), properties);
+            const wide = [button('B', 'Bold (Ctrl+B)', 'bold', {class: 'bold'}), button('I', 'Italic (Ctrl+I)', 'italic', {class: 'italic'}), button('S', 'Strikethrough (Ctrl+Shift+S)', 'strike', {class: 'strike'}),
+                button('<>', 'Code (Ctrl+M)', 'code'), line(), button('H1', 'Heading 1 (Ctrl+1)', 'heading1'), button('H2', 'Heading 2 (Ctrl+2)', 'heading2'), button('H3', 'Heading 3 (Ctrl+3)', 'heading3'), line(),
+                button('• List', 'Bullet list (Ctrl+U)', 'bullets'), button('1. List', 'Numbered list (Ctrl+O)', 'numbers'), button('☑ Task', 'Task list', 'tasks'), button('❝ Quote', 'Quotation (Ctrl+Shift+Q)', 'quote'), line(),
+                button('Link', 'Link to an address (Ctrl+K)', 'link'), button('[[Note]]', 'Link to a note (Ctrl+L)', 'noteLink'), button('Attach', 'Attach a file (Ctrl+Shift+I)', 'attach'), line(),
+                button('{ } Code', 'Code block (Ctrl+Shift+M)', 'codeBlock'), button('Table', 'Table', 'table'), button('— Rule', 'Horizontal line (Ctrl+Shift+R)', 'rule')];
+            TM.set(this.bar, wide);
+            for (const each of this.bar.children) each.addEventListener('mousedown', event => event.preventDefault()); // the text keeps the focus and its selection
+            if (isMobile) {
+                if (this.mode === 'split') this.mode = 'preview';
+                TM.set(this.header, this.title, this.badge);
+                TM.set(this.element, this.header, this.locked, this.find, this.body, this.bar);
+            } else {
+                this.mode = TM.app.settings.mode;
+                TM.set(this.header, this.title, this.star, this.badge, line(), this.modes, line(), this.detailsButton);
+                TM.set(this.element, this.header, this.bar, this.locked, this.find, this.body);
+            }
+            this.setMode(this.mode, true);
+        }
+
+        // --- the note ---------------------------------------------------------------------------------------------
+
+        mayWrite() { return TM.app.mayWrite() && !this.note.protected && !this.note.encrypted && !this.note.trashed; }
+        mayWriteDetails() { return TM.app.mayWrite() && !this.note.protected && !this.note.trashed; }
+        isDirty() { return !this.isClosed && Boolean(this.note) && (this.isTitleDirty() || this.isTextDirty()); }
+        isTitleDirty() { return this.mayWriteDetails() && this.title.value.trim() !== '' && this.title.value.trim() !== this.note.title; }
+        isTextDirty() { return this.mayWrite() && this.editor.value !== this.note.content; }
+
+        /** What the server has now. What the user is writing stays unless @p all is to be shown. */
+        take(note, all) {
+            const titleTyped = !all && this.note && this.isTitleDirty(), textTyped = !all && this.note && this.isTextDirty();
+            this.note = note;
+            if (!titleTyped && this.title.value !== note.title) this.title.value = note.title;
+            const text = note.content || '';
+            if (!textTyped && this.editor.value !== text) {
+                // The caret stays at its letters if only something behind or before it is different.
+                const {selectionStart: from, selectionEnd: to, scrollTop} = this.editor, before = this.editor.value;
+                let same = 0;
+                while (same < before.length && same < text.length && before[same] === text[same]) ++same;
+                const moved = at => Math.max(0, at <= same ? at : Math.max(same, at + text.length - before.length));
+                this.editor.value = text;
+                this.editor.setSelectionRange(moved(from), moved(to));
+                this.editor.scrollTop = scrollTop;
+                this.places = null;
+            }
+            this.editor.readOnly = !this.mayWrite();
+            this.title.readOnly = !this.mayWriteDetails();
+            this.star.textContent = note.favorite ? '★' : '☆';
+            this.star.classList.toggle('selected', note.favorite);
+            this.star.disabled = !this.mayWriteDetails();
+            TM.set(this.badge, note.protected ? [TM.lock(), 'Protected'] : note.encrypted ? '🔑 Encrypted' : note.trashed ? 'In the trash' : TM.app.mayWrite() ? '' : 'Reads only');
+            this.badge.title = note.protected ? 'Nothing of it can be changed. Tree MD itself can take the protection away.' : '';
+            this.bar.classList.toggle('disabled', !this.mayWrite());
+            TM.set(this.locked, note.encrypted && [h('b', 'This note is encrypted.'), ' Its text can be read in Tree MD itself only.']);
+            this.locked.hidden = this.body.classList.contains('unused') || !note.encrypted;
+            this.element.classList.toggle('is-encrypted', note.encrypted);
+            this.buildDetails();
+            this.render();
+            this.told();
+        }
+        told() { if (TM.app.shell) TM.app.shell.pageChanged(this); }
+
+        async go(id) {
+            const note = await TM.api.get('/notes/' + id);
+            if (id === this.noteId) return this.take(note);
+            this.past.splice(this.at + 1, Infinity, id);
+            this.at = this.past.length - 1;
+            this.enter(note);
+        }
+        async travel(by) {
+            const note = await TM.api.get('/notes/' + this.past[this.at + by]);
+            this.at += by;
+            this.enter(note);
+        }
+        enter(note) {
+            this.closeFind();
+            this.closeSuggestions();
+            this.take(note, true);
+            this.editor.setSelectionRange(0, 0);
+            this.editor.scrollTop = 0;
+            this.previewBox.scrollTop = 0;
+        }
+        async refresh() {
+            try {
+                const id = this.noteId, note = await TM.api.get('/notes/' + id);
+                if (this.isClosed || id !== this.noteId || this.saving) return;
+                if (note.trashed && !this.note.trashed) return TM.app.takeOut(this);
+                // What is typed was made for the text of before: saving finds out whether both can stand.
+                if (this.isTextDirty() && note.content !== this.note.content || this.isTitleDirty() && note.title !== this.note.title) return;
+                if (note.revision !== this.note.revision || note.favorite !== this.note.favorite || note.protected !== this.note.protected || note.path !== this.note.path || JSON.stringify([note.attachments, note.linked_from]) !== JSON.stringify([this.note.attachments, this.note.linked_from])) this.take(note);
+                else this.buildDetails();
+            } catch (error) {
+                if (error instanceof TM.ApiError && error.status === 404) TM.app.takeOut(this);
+                else throw error;
+            }
+        }
+
+        // --- storing ----------------------------------------------------------------------------------------------
+
+        edited() {
+            this.places = null;
+            this.renderSoon();
+            this.saveSoon();
+            this.told();
+        }
+        /** True if nothing is left to be stored. */
+        async save() {
+            this.saveSoon.cancel();
+            while (this.saving) await this.saving;
+            if (!this.isDirty()) return true;
+            this.saving = this.store();
+            try {
+                return await this.saving;
+            } finally {
+                this.saving = null;
+                this.told();
+                if (this.isDirty() && !this.failed) this.saveSoon(); // something was written meanwhile
+            }
+        }
+        async store() {
+            const wanted = {};
+            if (this.isTitleDirty()) wanted.title = this.title.value.trim();
+            if (this.isTextDirty()) wanted.content = this.editor.value;
+            this.failed = false;
+            try {
+                let note;
+                try {
+                    note = await TM.api.patch('/notes/' + this.noteId, wanted, this.note.revision);
+                } catch (error) {
+                    if (!(error instanceof TM.ApiError) || error.status !== 412) throw error;
+                    note = await this.settle(wanted);
+                    if (!note) return !this.isDirty();
+                }
+                const renamed = wanted.title !== undefined && note.title !== this.note.title;
+                const written = this.note;
+                this.note = {...note};
+                this.take(note);
+                if (renamed) {
+                    await TM.app.nameGiven(note.tree, note.title);
+                    TM.app.refresh();
+                } else if (written.links !== note.links) TM.app.remember();
+                return true;
+            } catch (error) {
+                this.failed = true;
+                if (error instanceof TM.ApiError && error.status === 401) TM.app.signOut('The token is not known any more.');
+                else TM.app.status('Not saved: ' + error.message);
+                return false;
+            }
+        }
+        /** The note has changed elsewhere since it was read. */
+        async settle(wanted) {
+            const there = await TM.api.get('/notes/' + this.noteId);
+            const isOther = wanted.content !== undefined && there.content !== this.note.content && there.content !== wanted.content || wanted.title !== undefined && there.title !== this.note.title && there.title !== wanted.title;
+            // Another part of the note, such as a tag, does not matter to what is written here.
+            if (!isOther) return TM.api.patch('/notes/' + this.noteId, wanted, there.revision);
+            const mine = await TM.dialog({title: 'Tree MD', header: `'${this.note.title}' was changed elsewhere while you were writing.`}, () =>
+                h('p.message', 'Which text shall stay? If it is yours, the other one is kept in the history of the note.'), [['Mine', true, 'first'], ['The other one', false]]);
+            if (mine === null) { this.failed = true; return null; }
+            if (mine) return TM.api.patch('/notes/' + this.noteId, wanted, there.revision);
+            this.take(there, true);
+            return null;
+        }
+        /** Changes tags, aliases and the like. @p change gets the present note and gives what is to be stored. */
+        async change(change) {
+            if (!await this.save()) return;
+            await TM.app.act(async () => {
+                const send = () => TM.api.patch('/notes/' + this.noteId, change(this.note), this.note.revision);
+                let note;
+                try {
+                    note = await send();
+                } catch (error) {
+                    if (!(error instanceof TM.ApiError) || error.status !== 412) throw error;
+                    this.take(await TM.api.get('/notes/' + this.noteId)); // the change is made anew from what is there now
+                    note = await send();
+                }
+                this.take(note);
+            });
+        }
+
+        // --- how it is shown --------------------------------------------------------------------------------------
+
+        setMode(mode, quiet) {
+            this.mode = mode;
+            this.body.dataset.mode = mode;
+            this.element.dataset.mode = mode;
+            for (const button of this.modes) button.classList.toggle('selected', button.dataset.mode === mode);
+            this.places = null;
+            if (!quiet && !this.isMobile) TM.app.saveSettings({mode});
+            if (this.note) this.render();
+        }
+        cycle() {
+            const all = this.isMobile ? ['source', 'preview'] : ['source', 'split', 'preview'];
+            this.setMode(all[(all.indexOf(this.mode) + 1) % all.length]);
+        }
+        async render() {
+            this.renderSoon.cancel();
+            const {blocks} = await this.preview.show(this.editor.value).then(() => ({blocks: this.preview.element}), error => { TM.app.status(error.message); return {}; });
+            if (!blocks) return;
+            const outline = [...blocks.querySelectorAll('h1, h2, h3, h4, h5, h6')].map(each => ({level: Number(each.tagName[1]), text: each.textContent, offset: Number(each.dataset.offset || 0), element: each}));
+            const isSame = JSON.stringify(outline.map(({level, text}) => [level, text])) === JSON.stringify(this.outline.map(({level, text}) => [level, text]));
+            this.outline = outline;
+            this.places = null;
+            if (!isSame) this.buildContents();
+        }
+        /** Goes to a heading in what is shown. */
+        goTo(heading) {
+            if (this.mode !== 'source') heading.element.scrollIntoView({block: 'start'});
+            if (this.mode !== 'preview') {
+                const [{top}] = placesIn(this.editor, [heading.offset]);
+                this.editor.scrollTop = top - 8;
+                if (!this.isMobile) this.editor.focus();
+                this.editor.setSelectionRange(heading.offset, heading.offset);
+            }
+        }
+        /** The other side scrolls to the same place. */
+        follow(from) {
+            if (this.mode !== 'split' || (this.leader && this.leader !== from)) return;
+            this.leader = from;
+            clearTimeout(this.leaderEnds);
+            this.leaderEnds = setTimeout(() => { this.leader = null; }, 150);
+            cancelAnimationFrame(this.frame);
+            this.frame = requestAnimationFrame(() => {
+                if (!this.places) {
+                    const blocks = [...this.preview.element.children].filter(each => each.dataset.offset !== undefined);
+                    const tops = placesIn(this.editor, blocks.map(each => Number(each.dataset.offset)));
+                    const pad = this.previewBox.getBoundingClientRect().top - this.previewBox.scrollTop;
+                    this.places = [{source: 0, shown: 0}, ...blocks.map((each, i) => ({source: tops[i].top, shown: each.getBoundingClientRect().top - pad}))];
+                    this.places.push({source: this.editor.scrollHeight, shown: this.previewBox.scrollHeight});
+                }
+                const [one, other, a, b] = from === 'editor' ? [this.editor, this.previewBox, 'source', 'shown'] : [this.previewBox, this.editor, 'shown', 'source'];
+                const end = one.scrollHeight - one.clientHeight;
+                if (one.scrollTop >= end - 1) { other.scrollTop = other.scrollHeight; return; }
+                let i = 1;
+                while (i < this.places.length - 1 && this.places[i][a] <= one.scrollTop) ++i;
+                const low = this.places[i - 1], high = this.places[i], part = Math.max(0, Math.min(1, (one.scrollTop - low[a]) / Math.max(1, high[a] - low[a])));
+                other.scrollTop = low[b] + part * (high[b] - low[b]);
+            });
+        }
+        counts() {
+            const text = this.editor.value;
+            return this.note.encrypted ? '' : `${TM.plural((text.match(/[^ \t\n\r\f\v]+/g) || []).length, 'word')}, ${TM.plural([...text].length, 'character')}`;
+        }
+        focusTitle() { this.title.focus(); this.title.select(); }
+
+        // --- what the preview asks --------------------------------------------------------------------------------
+
+        attachment(name) { return this.note.attachments.find(file => file.name === name) || this.note.attachments.find(file => file.name.toLowerCase() === name.toLowerCase()); }
+        async openAttachment(name) {
+            const file = this.attachment(name);
+            if (!file) return TM.app.status(`The note has no attachment '${name}'.`);
+            await TM.app.attempt(async () => {
+                if (TM.isPicture(file.name)) return TM.showPicture(await TM.api.picture(file.id, file.name));
+                const address = URL.createObjectURL(await TM.api.file(file.id));
+                h('a', {href: address, download: file.name}).click();
+                setTimeout(() => URL.revokeObjectURL(address), 60000);
+            });
+        }
+        openNote(target, notes, newTab) { TM.app.follow(target, notes, this.note, newTab); }
+        /** Ticks a check box: @p mark is where the letter between the brackets is. */
+        toggle(mark) {
+            const letter = this.editor.value[mark];
+            if (!this.mayWrite() || !/[ xX]/.test(letter) || this.preview.shown !== this.editor.value) return;
+            this.editor.setRangeText(letter === ' ' ? 'x' : ' ', mark, mark + 1, 'preserve');
+            this.edited();
+            this.render();
+        }
+
+        // --- writing ----------------------------------------------------------------------------------------------
+
+        key(event) {
+            if (this.suggestions && this.suggestionKey(event)) return;
+            if (this.mayWrite() && !event.isComposing && TM.editKey(this.editor, event)) event.preventDefault();
+        }
+        format(what) {
+            if (!this.mayWrite()) return;
+            if (this.mode === 'preview') this.setMode(this.isMobile ? 'source' : 'split');
+            TM.format(this.editor, what);
+        }
+        insert(text) {
+            if (!this.mayWrite()) return;
+            if (this.mode === 'preview') this.setMode(this.isMobile ? 'source' : 'split');
+            TM.insert(this.editor, text);
+        }
+        async attach(files, isWritten) {
+            if (!this.mayWrite() || !files.length) return;
+            await this.save();
+            await TM.app.act(async () => {
+                for (const file of files) {
+                    if (file.size > 64 * 1024 * 1024) throw new Error(`'${file.name}' has more than 64 MB.`);
+                    const response = await TM.api.raw('POST', `/notes/${this.noteId}/attachments?name=${encodeURIComponent(file.name)}`, {body: await file.arrayBuffer()});
+                    const made = await response.json();
+                    this.note.attachments.push(made);
+                    if (isWritten) this.insert(`![[${made.name}]]`);
+                }
+            });
+        }
+        chooseFiles(isWritten) {
+            const input = h('input', {type: 'file', multiple: true, onchange: () => this.attach([...input.files], isWritten)});
+            input.click();
+        }
+        async paste(event) {
+            const data = event.clipboardData, files = [...data.files];
+            if (!this.mayWrite() || this.pastesPlain) return;
+            const html = data.getData('text/html');
+            if (files.length && !html) {
+                event.preventDefault();
+                const now = new Date(), stamp = `${TM.dayOf(now)}-${TM.pad(now.getHours())}${TM.pad(now.getMinutes())}${TM.pad(now.getSeconds())}`;
+                return this.attach(files.map(file => file.name === 'image.png' ? new File([file], `picture-${stamp}.png`, {type: file.type}) : file), true);
+            }
+            if (!html || TM.isInCode(this.editor.value, this.editor.selectionStart)) return;
+            event.preventDefault();
+            const plain = data.getData('text/plain');
+            const {text} = await TM.api.post('/markdown', {html}).catch(() => ({text: null}));
+            TM.insert(this.editor, text === null || text === undefined ? plain : text.replace(/\n+$/, ''));
+        }
+
+        // --- suggestions after "[[" -------------------------------------------------------------------------------
+
+        async suggest() {
+            const {value, selectionStart: at, selectionEnd} = this.editor, line = value.slice(value.lastIndexOf('\n', at - 1) + 1, at), typed = /(!?)\[\[([^[\]|]*)$/.exec(line);
+            const number = this.suggesting = (this.suggesting || 0) + 1;
+            if (!typed || at !== selectionEnd || TM.isInCode(value, at) || !this.mayWrite()) return this.closeSuggestions();
+            const begin = at - typed[2].length;
+            let rows;
+            if (typed[1]) rows = this.note.attachments.filter(file => TM.key(file.name).includes(TM.key(typed[2]))).slice(0, 8).map(file => ({text: file.name, detail: TM.size(file.size), link: `[[${file.name}]]`}));
+            else {
+                const [{notes}, {wanted}] = await Promise.all([TM.api.get('/notes', {find: typed[2], limit: 9}), typed[2].trim() ? TM.api.get(`/trees/${this.note.tree}/wanted`) : {wanted: []}]).catch(() => [{notes: []}, {wanted: []}]);
+                rows = notes.filter(note => note.id !== this.noteId).slice(0, 8).map(note => ({text: note.alias ? `${note.title}  (${note.alias})` : note.title, detail: note.path, link: note.link}));
+                for (const each of wanted) if (!each.exists && rows.length < 10 && TM.key(each.title).includes(TM.key(typed[2]))) rows.push({text: each.title, detail: 'a wanted note', link: `[[${each.title}]]`});
+            }
+            if (number !== this.suggesting || this.editor.selectionStart !== at) return;
+            if (!rows.length) return this.closeSuggestions();
+            if (!this.suggestions) document.body.append(this.suggestions = h('div.completion'));
+            Object.assign(this.suggestions, {rows, begin, chosen: 0});
+            TM.set(this.suggestions, rows.map((row, index) => h('div.completion-row', {onpointerdown: event => { event.preventDefault(); this.choose(index); }}, h('span', row.text), h('span.dim.small', row.detail))));
+            this.suggestions.children[0].classList.add('completion-chosen');
+            const [place] = placesIn(this.editor, [begin]), box = this.editor.getBoundingClientRect(), own = this.suggestions.getBoundingClientRect();
+            const y = box.top + place.top - this.editor.scrollTop + place.height;
+            this.suggestions.style.left = Math.max(4, Math.min(box.left + place.left, innerWidth - own.width - 6)) + 'px';
+            this.suggestions.style.top = (y + own.height > innerHeight ? Math.max(4, y - own.height - place.height - 4) : y + 2) + 'px';
+        }
+        suggestionKey(event) {
+            const {rows, chosen, children} = this.suggestions, step = {ArrowDown: 1, ArrowUp: -1}[event.key];
+            if (step) {
+                children[chosen].classList.remove('completion-chosen');
+                this.suggestions.chosen = (chosen + step + rows.length) % rows.length;
+                children[this.suggestions.chosen].classList.add('completion-chosen');
+            } else if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && !event.ctrlKey) this.choose(chosen);
+            else if (event.key === 'Escape') this.closeSuggestions();
+            else return false;
+            event.preventDefault();
+            event.stopPropagation();
+            return true;
+        }
+        choose(index) {
+            const {rows, begin} = this.suggestions, {value, selectionStart: at} = this.editor;
+            const isClosed = value.slice(at, at + 2) === ']]';
+            this.closeSuggestions();
+            TM.replaceText(this.editor, begin - 2, at + (isClosed ? 2 : 0), rows[index].link);
+            this.closeSuggestions();
+        }
+        closeSuggestions() {
+            if (this.suggestions) this.suggestions.remove();
+            this.suggestions = null;
+            this.suggesting = (this.suggesting || 0) + 1;
+        }
+
+        // --- finding ----------------------------------------------------------------------------------------------
+
+        findBar() {
+            const go = forward => {
+                const text = TM.key(field.value), all = TM.key(this.editor.value);
+                if (!text) return;
+                // Letters with accents may be of another length without them; then only the case does not matter.
+                const [here, wanted] = all.length === this.editor.value.length ? [all, text] : [this.editor.value.toLowerCase(), field.value.toLowerCase()];
+                const matches = [];
+                for (let at = here.indexOf(wanted); at >= 0; at = here.indexOf(wanted, at + wanted.length)) matches.push(at);
+                if (!matches.length) { state.textContent = 'Nothing found'; return; }
+                const {selectionStart: from, selectionEnd: to} = this.editor;
+                let index = forward ? matches.findIndex(at => at >= to) : matches.findLastIndex(at => at < from);
+                if (index < 0) index = forward ? 0 : matches.length - 1;
+                if (this.mode === 'preview') this.setMode(this.isMobile ? 'source' : 'split');
+                this.editor.setSelectionRange(matches[index], matches[index] + wanted.length);
+                const [{top}] = placesIn(this.editor, [matches[index]]);
+                this.editor.scrollTop = top - this.editor.clientHeight / 3;
+                this.editor.classList.add('shows-find');
+                state.textContent = `${index + 1} of ${matches.length}`;
+            };
+            const field = this.findField = TM.field('', 'Find in this note', {onkeydown: event => {
+                if (event.key === 'Enter') go(!event.shiftKey);
+                else if (event.key === 'Escape') { this.closeFind(); this.editor.focus(); }
+                else return;
+                event.preventDefault();
+                event.stopPropagation();
+            }});
+            const state = h('span.dim');
+            return h('div.find-bar', {hidden: true}, h('span', 'Find:'), field, TM.tool('Previous', 'The match before (Shift+Enter)', () => go(false)), TM.tool('Next', 'The next match (Enter)', () => go(true)), state, TM.spring(),
+                TM.tool('✕', 'Close (Esc)', () => this.closeFind()));
+        }
+        showFind() {
+            this.find.hidden = false;
+            const chosen = this.editor.value.slice(this.editor.selectionStart, this.editor.selectionEnd);
+            if (chosen && !chosen.includes('\n')) this.findField.value = chosen;
+            this.findField.focus();
+            this.findField.select();
+        }
+        closeFind() {
+            this.find.hidden = true;
+            this.editor.classList.remove('shows-find');
+        }
+
+        // --- the details ------------------------------------------------------------------------------------------
+
+        buildContents() {
+            if (!this.contents) return;
+            TM.set(this.contents, this.outline.length > 0 && [h('div.side-heading', 'Contents'), this.outline.map(heading =>
+                h('button.link-button.contents-row', {type: 'button', style: {paddingLeft: (heading.level - 1) * 12 + 'px'}, onclick: () => { if (this.isMobile) TM.mobile.closeSheet(); this.goTo(heading); }}, heading.text))]);
+        }
+        buildDetails() {
+            const {note} = this, may = this.mayWriteDetails();
+            // What is being typed there stays.
+            const typing = this.details.contains(document.activeElement) && document.activeElement.matches('input[type=text]') && (document.activeElement.value || document.activeElement.dataset.key) ? document.activeElement : null;
+            if (typing) return;
+            const heading = (text, ...more) => h('div.side-line', h('span.side-heading', text), more);
+            const chip = (text, tip, action, remove) => h('span.tag-chip', h('button.chip-text', {type: 'button', title: tip, onclick: action}, text), may && h('button.chip-remove', {type: 'button', title: 'Remove', onclick: remove}, '✕'));
+            const adder = (placeholder, add) => may && TM.field('', placeholder, {onkeydown: event => {
+                const text = event.target.value.trim();
+                if (event.key !== 'Enter' || !text) return;
+                event.preventDefault();
+                event.target.value = '';
+                add(text);
+            }});
+            this.contents = h('div');
+            this.tasks = h('div');
+            const names = Object.entries(note.properties);
+            const setProperty = (key, name, value) => this.change(now => {
+                const all = Object.entries(now.properties).flatMap(([each, text]) => each === key ? (name ? [[name, value]] : []) : [[each, text]]);
+                return {properties: Object.fromEntries(key === null ? [...all, [name, value]] : all)};
+            });
+            const newKey = TM.field('', 'Key'), newValue = TM.field('', 'Value');
+            const addProperty = event => {
+                if (event.key !== 'Enter' || !newKey.value.trim()) return;
+                event.preventDefault();
+                const [key, value] = [newKey.value.trim(), newValue.value];
+                newKey.value = newValue.value = '';
+                setProperty(key in note.properties ? key : null, key, value);
+            };
+            newKey.addEventListener('keydown', addProperty);
+            newValue.addEventListener('keydown', addProperty);
+            TM.set(this.details,
+                this.contents,
+                heading('Tasks', TM.app.mayWrite() && !note.trashed && [TM.tool('+ Task', 'New task for this note', () => TM.command('newNoteTask', note.id)), TM.tool('+ Reminder', 'Bring this note back to mind after some days (Ctrl+Shift+Y)', () => TM.command('newReminder', note.id))]),
+                this.tasks,
+                heading('Tags'),
+                note.tags.length > 0 && h('div.chips', note.tags.map(tag => chip(tag, 'Show the notes with this tag', () => TM.command('showTag', tag), () => this.change(now => ({tags: now.tags.filter(each => each !== tag)}))))),
+                adder('Add a tag', tag => this.change(now => ({tags: [...now.tags, tag]}))),
+                heading('Aliases'),
+                note.aliases.length > 0 && h('div.chips', note.aliases.map(alias => chip(alias, `[[${alias}]] leads to this note, too`, () => {}, () => this.change(now => ({aliases: now.aliases.filter(each => each !== alias)}))))),
+                adder('Add another name', async alias => { await this.change(now => ({aliases: [...now.aliases, alias]})); if (this.note.aliases.includes(alias)) TM.app.act(() => TM.app.nameGiven(note.tree, alias)); }),
+                heading('Properties'),
+                names.map(([key, value]) => h('div.property', TM.field(key, 'Key', {readOnly: !may, onchange: event => setProperty(key, event.target.value.trim(), value), data: {key}}),
+                    TM.field(value, 'Value', {readOnly: !may, onchange: event => setProperty(key, key, event.target.value), data: {key}}), may && h('button.chip-remove', {type: 'button', title: 'Remove', onclick: () => setProperty(key, '', '')}, '✕'))),
+                may && h('div.property', newKey, newValue),
+                heading('Attachments', this.mayWrite() && TM.tool('Attach…', 'Copy files into the vault as attachments of this note', () => this.chooseFiles(false))),
+                note.attachments.length ? note.attachments.map(file => h('div.side-row', h('button.link-button', {type: 'button', title: `${file.name}\n${TM.size(file.size)}`, disabled: note.encrypted, onclick: () => this.openAttachment(file.name)}, file.name),
+                    this.mayWrite() && TM.tool('Insert', 'Write this attachment into the text', () => this.insert(`![[${file.name}]]`)))) : h('div.dim.small', this.mayWrite() ? 'Drop files here or on the text.' : 'None'),
+                heading('Linked from'),
+                note.linked_from.length ? note.linked_from.map(each => h('button.link-button.block', {type: 'button', onclick: event => TM.app.openNote(each.id, {newTab: event.ctrlKey})}, each.title)) : h('div.dim.small', 'No other note links here.'),
+                heading('Note', !note.encrypted && TM.tool('History', 'Earlier states of this note (Ctrl+Shift+H)', () => TM.command('history', note.id)), TM.tool('Copy link', 'Copy a link to this note, to paste it into another note', () => TM.command('copyLink', note.id))),
+                h('div.dim.small', 'Created ' + TM.time(note.created)), h('div.dim.small', 'Changed ' + TM.time(note.updated)), h('div.dim.small.uuid', {title: 'The identifier of this note; it never changes'}, note.id));
+            this.details.ondragover = event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); };
+            this.details.ondrop = event => { if (event.dataTransfer.files.length) { event.preventDefault(); this.attach([...event.dataTransfer.files], false); } };
+            this.buildContents();
+            this.loadTasks();
+        }
+        async loadTasks() {
+            const holder = this.tasks, id = this.noteId;
+            try {
+                const [{tasks}, {reminders}] = await Promise.all([TM.api.get('/tasks', {note: id, done: 'true'}), TM.api.get(`/notes/${id}/reminders`)]);
+                if (holder !== this.tasks) return;
+                TM.set(holder, tasks.map(task => TM.taskRow(task, false)), reminders.map(reminder => TM.reminderRow(reminder, false)));
+            } catch { /* it is only less to see */ }
+        }
+
+        close() {
+            this.isClosed = true;
+            this.renderSoon.cancel();
+            this.saveSoon.cancel();
+            this.closeSuggestions();
+            this.element.remove();
+            this.details.remove();
+        }
+    };
+}

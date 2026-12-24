@@ -102,15 +102,26 @@ namespace treemd::api
         std::thread thread;
         int port = 0;
 
+        [[nodiscard]] static std::string behindRoot(const std::string& path) { return startsWith(path, ROOT) ? path.substr(std::string_view(ROOT).size()) : std::string(); }
+
         /// Refuses who may not come in, before anything of the body is read.
         bool isRefused(const httplib::Request& request, httplib::Response& response) const
         {
             const std::string secret = httplib::get_bearer_token_auth(request);
             if (!isLocal(request.get_header_value("Host")))
                 put(failure(403, "wrong_host", "Requests have to go to 127.0.0.1 or localhost."), response);
+            else if (request.method == "OPTIONS" && request.has_header("Access-Control-Request-Method"))
+            {
+                // A browser asks before it lets a page send the token. Nothing is told that would need one.
+                response.status = 204;
+                response.set_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE");
+                response.set_header("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match");
+                response.set_header("Access-Control-Allow-Private-Network", "true");
+                response.set_header("Access-Control-Max-Age", "600");
+            }
             else if (const Token* token = tokenOf(tokens, secret); token == nullptr)
                 put(failure(401, "no_token", "The header 'Authorization: Bearer <token>' is missing, or its token is not known."), response);
-            else if (isChange(request.method) && token->access != Access::Write)
+            else if (isChange(request.method, behindRoot(request.path)) && token->access != Access::Write)
                 put(failure(403, "read_only", "This token may only read."), response);
             else
                 return false;
@@ -172,12 +183,13 @@ namespace treemd::api
             (void)setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on); // right after a restart, but not together
 #endif
         });
-        http.new_task_queue = [] { return new httplib::ThreadPool(4); };
+        http.new_task_queue = [] { return new httplib::ThreadPool(4, 32); }; // browsers hold connections on which they say nothing
         http.set_keep_alive_max_count(1); // a connection that waits would keep a thread
         http.set_read_timeout(5);
         http.set_write_timeout(5);
         http.set_payload_max_length(MOST_FILE);
-        http.set_default_headers({{"Cache-Control", "no-store"}, {"X-Content-Type-Options", "nosniff"}});
+        // Any page may ask, such as tree-md-web, but only one that was given a token is answered: a browser sends none by itself.
+        http.set_default_headers({{"Cache-Control", "no-store"}, {"X-Content-Type-Options", "nosniff"}, {"Access-Control-Allow-Origin", "*"}, {"Access-Control-Expose-Headers", "ETag, Location, Content-Disposition"}});
         http.set_pre_routing_handler([impl = impl_.get()](const httplib::Request& request, httplib::Response& response) {
             return impl->isRefused(request, response) ? httplib::Server::HandlerResponse::Handled : httplib::Server::HandlerResponse::Unhandled;
         });

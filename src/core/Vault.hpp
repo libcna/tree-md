@@ -55,6 +55,8 @@ namespace treemd
         /// Only reads a few bytes of the database and its journal, so nothing changes and no lock is needed.
         [[nodiscard]] static VaultState look(const std::filesystem::path& directory);
 
+        /// Removes the directories of notes that are not there any more.
+        void removeFiles(const std::vector<std::string>& noteUuids);
         /// A first tree with a note that explains the application, if the vault is new.
         void createFirstContent();
 
@@ -91,7 +93,6 @@ namespace treemd
         /// changed would be somewhere else.
         [[nodiscard]] std::filesystem::path ownDirectory(const std::string& noteUuid) const;
         [[nodiscard]] std::string freeName(Id noteId, const std::filesystem::path& directory, const std::string& wanted);
-        void removeFiles(const std::vector<std::string>& noteUuids);
 
         std::filesystem::path directory_;
         std::unique_ptr<platform::FileLock> lock_;

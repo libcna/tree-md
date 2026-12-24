@@ -11,7 +11,10 @@
 
 #include "RemovedDirectory.hpp"
 #include "core/ApiServer.hpp"
+#include "core/ApiScript.hpp"
+#include "core/Help.hpp"
 #include "core/Settings.hpp"
+#include "core/Tasks.hpp"
 #include "core/Util.hpp"
 
 using namespace treemd;
@@ -200,6 +203,235 @@ TEST_F(ApiTest, NotesAreMovedAndThrownAway)
     EXPECT_EQ(code("POST", at(a, "/restore")), "409 not_in_trash");
 }
 
+TEST_F(ApiTest, TasksAndReminders)
+{
+    const Note a = add("A");
+    EXPECT_EQ(code("POST", "/tasks", R"({"title": "x"})"), "400 bad_request") << "it belongs to nothing";
+    json task = ask("POST", "/tasks", json{{"title", " Water "}, {"note", a.uuid}, {"deadline", "2026-01-01"}, {"repeat_days", 7}, {"group", "home"}, {"asap", true}, {"description", "all\nof them"}}.dump());
+    ASSERT_EQ(last.status, 201) << last.body;
+    EXPECT_TRUE(last.changed);
+    const std::string at = last.location;
+    EXPECT_EQ(at, "/tasks/" + task["id"].get<std::string>());
+    EXPECT_EQ(task["title"], "Water");
+    EXPECT_EQ(task["tree"], tree.uuid);
+    EXPECT_EQ(task["note"], a.uuid);
+    EXPECT_EQ(task["note_title"], "A");
+    EXPECT_EQ(task["overdue"], true);
+    EXPECT_TRUE(task["done_at"].is_null());
+
+    task = ask("POST", at + "/complete");
+    EXPECT_EQ(task["done"], false) << "it comes again";
+    EXPECT_GT(task["deadline"].get<std::string>(), today());
+    EXPECT_FALSE(task["last_done_at"].is_null());
+    task = ask("PATCH", at, R"({"deadline": null, "repeat_days": 0, "asap": false, "title": "Once"})");
+    EXPECT_TRUE(task["deadline"].is_null());
+    EXPECT_EQ(task["description"], "all\nof them") << "what is not named stays";
+    EXPECT_EQ(ask("POST", at + "/complete")["done"], true);
+    EXPECT_EQ(code("POST", at + "/complete"), "409 done_already");
+    EXPECT_TRUE(ask("GET", "/tasks")["tasks"].empty());
+    EXPECT_EQ(ask("GET", "/tasks", {}, {}, {{"done", "true"}})["tasks"].size(), 1u);
+    EXPECT_EQ(ask("POST", at + "/reopen")["done"], false);
+
+    const Tree other = store.createTree("Other");
+    EXPECT_TRUE(ask("PATCH", at, json{{"tree", other.uuid}}.dump())["note"].is_null()) << "a tree instead of the note";
+    EXPECT_EQ(ask("GET", "/tasks", {}, {}, {{"tree", other.uuid}, {"group", "home"}})["tasks"].size(), 1u);
+    EXPECT_TRUE(ask("GET", "/tasks", {}, {}, {{"note", a.uuid}})["tasks"].empty());
+    EXPECT_EQ(ask("GET", "/tasks")["groups"], json({"home"}));
+    for (const char* body : {R"({"deadline": "2026-02-30"})", R"({"deadline": "soon"})", R"({"repeat_days": -1})", R"({"repeat_days": 99999})", R"({"asap": 1})", R"({"title": ""})", R"({"done": true})"})
+        EXPECT_EQ(code("PATCH", at, body), "400 bad_request") << body;
+    EXPECT_EQ(code("PATCH", at, json{{"note", newUuid()}}.dump()), "404 not_found");
+    EXPECT_EQ(code("DELETE", at), "204");
+    EXPECT_EQ(code("GET", at), "404 not_found");
+
+    json reminder = ask("POST", this->at(a, "/reminders"), R"({"days": 3, "text": "look"})");
+    ASSERT_EQ(last.status, 201) << last.body;
+    const std::string reminds = last.location;
+    EXPECT_EQ(reminder["note_title"], "A");
+    EXPECT_EQ(reminder["is_due"], false);
+    EXPECT_TRUE(ask("GET", "/reminders", {}, {}, {{"due", "true"}})["reminders"].empty());
+    reminder = ask("PATCH", reminds, R"({"due": "2026-01-02T03:04:05.678Z"})");
+    EXPECT_EQ(reminder["due"], "2026-01-02T03:04:05.000Z");
+    EXPECT_EQ(reminder["is_due"], true);
+    EXPECT_EQ(ask("GET", "/reminders", {}, {}, {{"due", "true"}})["reminders"].size(), 1u);
+    EXPECT_EQ(ask("GET", this->at(a, "/reminders"))["reminders"][0]["text"], "look");
+    for (const char* body : {R"({"due": "tomorrow"})", R"({"due": "2026-01-02 03:04:05Z"})", R"({"due": "2026-01-02T25:04:05Z"})", R"({"due": "2026-01-02T03:04:05+01:00"})", "{}"})
+        EXPECT_EQ(code("PATCH", reminds, body), "400 bad_request") << body;
+    EXPECT_EQ(code("POST", this->at(a, "/reminders"), R"({"days": 0})"), "400 bad_request");
+
+    const json days = ask("GET", "/calendar", {}, {}, {{"from", "2026-01-01"}, {"to", "2026-01-31"}})["days"];
+    EXPECT_EQ(days["2026-01-02"][0]["kind"], "reminder");
+    EXPECT_EQ(days["2026-01-02"][0]["note"], a.uuid);
+    EXPECT_EQ(code("GET", "/calendar", {}, {}, {{"from", "2026-01-01"}, {"to", "2028-01-31"}}), "400 bad_request");
+    EXPECT_EQ(code("DELETE", reminds), "204");
+    EXPECT_EQ(code("GET", reminds), "404 not_found");
+    ask("POST", "/tasks", json{{"title", "x"}, {"tree", tree.uuid}}.dump(), {}, {}, api::Access::Read);
+    EXPECT_EQ(last.status, 403);
+}
+
+TEST_F(ApiTest, EarlierStatesComeBack)
+{
+    const Note a = add("A", "one\ntwo"), b = add("B", "other");
+    ask("PATCH", at(a), R"({"content": "one\nthree"})", "*");
+    const json versions = ask("GET", at(a, "/versions"))["versions"];
+    ASSERT_FALSE(versions.empty());
+    const std::string number = std::to_string(versions[0]["id"].get<int>());
+    const json version = ask("GET", at(a, "/versions/") + number);
+    EXPECT_EQ(version["content"], "one\ntwo");
+    EXPECT_EQ(version["since"], json::parse(R"([["same", "one"], ["removed", "two"], ["added", "three"]])"));
+    EXPECT_EQ(code("GET", at(b, "/versions/") + number), "404 not_found") << "it is of another note";
+    EXPECT_EQ(code("GET", at(a, "/versions/x")), "404 not_found");
+    EXPECT_EQ(ask("POST", at(a, "/versions/") + number + "/restore")["content"], "one\ntwo");
+    store.choosePassword("password");
+    store.encrypt({a.id});
+    EXPECT_EQ(code("GET", at(a, "/versions")), "403 encrypted");
+    EXPECT_EQ(code("GET", at(a, "/versions/") + number), "403 encrypted");
+}
+
+TEST_F(ApiTest, WantedNotesSearchesAndTheRest)
+{
+    const Note a = add("A", "[[Later]]");
+    const std::string wanted = "/trees/" + tree.uuid + "/wanted";
+    json list = ask("GET", wanted)["wanted"];
+    ASSERT_EQ(list.size(), 1u);
+    EXPECT_EQ(list[0]["title"], "Later");
+    EXPECT_EQ(list[0]["by_link"], true);
+    EXPECT_EQ(ask("GET", "/wanted/" + std::to_string(list[0]["id"].get<int>()))["linked_from"][0]["title"], "A");
+    EXPECT_EQ(ask("POST", wanted, R"({"title": "Mine"})")["by_link"], false);
+    const std::string mine = "/wanted/" + std::to_string(json::parse(last.body)["id"].get<int>());
+    EXPECT_EQ(ask("POST", mine + "/create", json{{"parent", a.uuid}}.dump())["parent"], a.uuid);
+    EXPECT_EQ(code("GET", mine), "404 not_found");
+    EXPECT_EQ(code("DELETE", "/wanted/" + std::to_string(list[0]["id"].get<int>())), "204");
+    EXPECT_EQ(code("POST", wanted, R"({"title": "A"})"), "409 not_possible");
+
+    EXPECT_EQ(ask("POST", "/searches", R"({"name": "Week", "query": "changed:7d"})")["searches"].size(), 1u);
+    const json kept = ask("GET", "/searches")["searches"][0];
+    EXPECT_EQ(kept["query"], "changed:7d");
+    EXPECT_EQ(code("DELETE", "/searches/" + std::to_string(kept["id"].get<int>())), "204");
+    EXPECT_EQ(code("DELETE", "/searches/77"), "404 not_found");
+
+    EXPECT_EQ(ask("POST", "/inbox", R"({"text": "Idea\nmore"})")["title"], "Idea");
+    EXPECT_EQ(code("POST", "/inbox", R"({"text": " "})"), "400 bad_request");
+    const json day = ask("POST", "/daily", R"({"day": "2026-12-24"})");
+    EXPECT_EQ(last.status, 201);
+    EXPECT_EQ(day["title"], "2026-12-24");
+    EXPECT_EQ(ask("POST", "/daily", R"({"day": "2026-12-24"})")["id"], day["id"]);
+    EXPECT_EQ(last.status, 200);
+    EXPECT_FALSE(last.changed);
+    EXPECT_EQ(code("POST", "/daily", R"({"day": "24.12."})"), "400 bad_request");
+
+    const Note model = add("Meeting", "# {{title}}");
+    store.addTag(model.id, "template");
+    store.setProperty(model.id, "icon", "🌱");
+    const json made = ask("POST", "/trees/" + tree.uuid + "/notes", json{{"title", "Monday"}, {"template", model.uuid}}.dump());
+    EXPECT_EQ(made["content"], "# Monday");
+    for (const auto& note : ask("GET", "/trees/" + tree.uuid + "/notes")["notes"])
+        EXPECT_EQ(note.value("icon", ""), note["title"] == "Monday" || note["title"] == "Meeting" ? "🌱" : "");
+
+    store.setFavorite(a.id, true);
+    EXPECT_EQ(titles(ask("GET", "/notes", {}, {}, {{"favorite", "true"}})["notes"]), Titles{"A"});
+    const Note twin = add("A");
+    EXPECT_EQ(ask("GET", "/notes", {}, {}, {{"title", "A"}, {"from", twin.uuid}})["notes"].size(), 1u) << "a link never means its own note";
+    EXPECT_EQ(ask("GET", at(a))["link"], "[[" + a.uuid + "|A]]");
+
+    const json graph = ask("GET", "/graph", {}, {}, {{"scope", "tree"}, {"tree", tree.uuid}, {"parents", "true"}});
+    EXPECT_GE(graph["nodes"].size(), 5u);
+    EXPECT_EQ(std::ranges::count_if(graph["nodes"], [](const json& node) { return node["note"].is_null(); }), 1) << "the root";
+    EXPECT_EQ(code("GET", "/graph"), "400 bad_request");
+
+    const json mark = ask("GET", "/changes")["change"];
+    EXPECT_EQ(ask("GET", "/changes")["change"], mark);
+    store.setContent(a.id, "different");
+    EXPECT_NE(ask("GET", "/changes")["change"], mark);
+}
+
+TEST_F(ApiTest, MarkdownIsTakenApart)
+{
+    const std::string text = "# Žluť 🌱\n\n- [x] **done**\n\n```cpp\nint a;\n```\n\n|a|\n|-:|\n|[[B\\|b]]|\n";
+    const json blocks = ask("POST", "/markdown", json{{"text", text}}.dump(), {}, {}, api::Access::Read)["blocks"];
+    EXPECT_EQ(last.status, 200);
+    EXPECT_FALSE(last.changed);
+    ASSERT_EQ(blocks.size(), 4u) << blocks;
+    EXPECT_EQ(blocks[0]["kind"], "heading");
+    EXPECT_EQ(blocks[0]["level"], 1);
+    const json& item = blocks[1]["blocks"][0];
+    EXPECT_EQ(item["checked"], true);
+    EXPECT_EQ(item["mark"], 14) << "as JavaScript counts: the emoji is two";
+    EXPECT_EQ(blocks[2]["language"], "cpp");
+    EXPECT_EQ(blocks[2]["pieces"][0], json::parse(R"(["type", "int"])"));
+    const json& cell = blocks[3]["blocks"][1]["blocks"][0];
+    EXPECT_EQ(cell["align"], "right");
+    EXPECT_EQ(cell["spans"][0]["kind"], "note");
+    EXPECT_EQ(cell["spans"][0]["target"], "B");
+    const Note b = add("B");
+    EXPECT_EQ(ask("POST", "/markdown", R"({"text": "[[B]] [[None]]"})")["notes"], json({{"B", {{{"id", b.uuid}, {"title", "B"}, {"path", "T / B"}}}}, {"None", json::array()}}));
+    const Note other = add("B");
+    EXPECT_EQ(ask("POST", "/markdown", R"({"text": "[[B]]"})")["notes"]["B"].size(), 2u);
+    const json seen = ask("POST", "/markdown", json{{"text", "[[B]]"}, {"from", b.uuid}}.dump())["notes"]["B"];
+    ASSERT_EQ(seen.size(), 1u) << "another note than its own";
+    EXPECT_EQ(seen[0]["id"], other.uuid);
+    EXPECT_EQ(ask("POST", "/markdown", R"({"html": "<h1>A</h1><p><b>x</b></p>"})")["text"], "# A\n\n**x**");
+    EXPECT_TRUE(ask("POST", "/markdown", R"({"html": "x"})")["text"].is_null());
+}
+
+TEST_F(ApiTest, RequestsAsAText)
+{
+    const auto steps = api::readRequests("# a remark\n### tree\nPOST /trees HTTP/1.1\nContent-Type: application/json\n\n{\"name\": \"R \\\"x\\\"\"}\n\n"
+                                         "### note\r\npost http://127.0.0.1:8737/api/v1/trees/{{tree.id}}/notes\r\n{\"title\": \"{{tree.name}}\",\r\n \"content\": \"{{date}} {{other.id}}\"}\r\n\n"
+                                         "###\nPATCH /notes/{{note.id}}\nIf-Match: \"{{note.etag}}\"\n\n{\"content\": \"changed\"}\n###\nGET /search?q=changed%20tag%3Aa+b&limit=3\n");
+    ASSERT_EQ(steps.size(), 4u);
+    EXPECT_EQ(steps[0].name, "tree");
+    EXPECT_EQ(steps[1].request.method, "POST");
+    EXPECT_EQ(steps[1].request.path, "/trees/{{tree.id}}/notes");
+    EXPECT_EQ(steps[3].request.query.at("q"), "changed tag:a b");
+    EXPECT_EQ(api::written(steps[3].request), "GET /search?limit=3&q=changed%20tag:a%20b\n");
+    for (const auto& step : steps) // what is written is read as the same
+    {
+        const auto again = api::readRequests(api::written(step.request));
+        ASSERT_EQ(again.size(), 1u);
+        EXPECT_EQ(again[0].request.path, step.request.path);
+        EXPECT_EQ(again[0].request.query, step.request.query);
+        EXPECT_EQ(again[0].request.ifMatch, step.request.ifMatch);
+        EXPECT_EQ(again[0].request.body, step.request.body);
+    }
+
+    const auto here = [this](const api::Request& request) { return api::answer(*vault, request, api::Access::Write); };
+    const auto outcomes = api::run(steps, here);
+    ASSERT_EQ(outcomes.size(), 4u) << outcomes.back().response.body;
+    EXPECT_EQ(outcomes[2].response.status, 200) << outcomes[2].response.body;
+    EXPECT_EQ(json::parse(outcomes[1].response.body)["title"], "R \"x\"");
+    EXPECT_EQ(json::parse(outcomes[1].response.body)["content"], "{{date}} {{other.id}}") << "what is no answer stays";
+    EXPECT_TRUE(api::described(outcomes[1].response).starts_with("201 Created\nETag: \"")) << api::described(outcomes[1].response);
+
+    // It stops at the first that fails.
+    const auto failed = api::run(api::readRequests("### a\nGET /trees\n###\nGET /notes/{{a.trees.9.id}}\n###\nPOST /inbox\n\n{\"text\": \"x\"}"), here);
+    ASSERT_EQ(failed.size(), 2u);
+    EXPECT_EQ(failed[1].response.status, 400);
+    EXPECT_NE(failed[1].response.body.find("trees.9.id"), std::string::npos);
+    EXPECT_EQ(api::run(api::readRequests("### a\nGET /trees\n###\nGET /trees/{{a.trees.0.id}}"), here).back().response.status, 200);
+
+    EXPECT_TRUE(api::readRequests(" \n### nothing\n").empty());
+    for (const char* text : {"hello", "GET", "FETCH /trees", "GET /trees\nnonsense"})
+        EXPECT_THROW((void)api::readRequests(text), std::runtime_error) << text;
+}
+
+TEST_F(ApiTest, HitsAndPathsForAWindow)
+{
+    const Note a = add("A"), b = store.createNote(tree.id, a.id, "B");
+    store.setContent(b.id, "some salt here");
+    EXPECT_EQ(ask("GET", "/search", {}, {}, {{"q", "salt"}})["hits"][0]["parts"], json::parse(R"([["some ", false], ["salt", true], [" here", false]])"));
+    EXPECT_EQ(ask("GET", at(b))["above"], json::array({{{"id", a.uuid}, {"title", "A"}}}));
+    EXPECT_EQ(ask("GET", "/")["access"], "write");
+}
+
+TEST_F(ApiTest, TheHelpIsMadeOnce)
+{
+    const json made = ask("POST", "/help");
+    EXPECT_EQ(made["title"], "Start here");
+    EXPECT_EQ(made["tree"], helpTree(store)->uuid);
+    EXPECT_EQ(last.status, 201);
+    EXPECT_EQ(code("POST", "/help"), "409 exists") << "nothing is removed for good";
+}
+
 TEST_F(ApiTest, ProtectedNotesStayAsTheyAre)
 {
     const Note a = add("A", "text"), b = add("B", {}, a.id);
@@ -372,7 +604,16 @@ TEST_F(ApiServerTest, OnlyATokenOpensIt)
     answer = client(writer.second).Get(root("/trees"), httplib::Headers{{"Host", "evil.example:" + std::to_string(server->port())}});
     ASSERT_TRUE(answer);
     EXPECT_EQ(answer->status, 403);
-    EXPECT_EQ(answer->get_header_value("Access-Control-Allow-Origin"), "");
+    // A browser asks first whether a page may send the token; without one nobody learns anything.
+    answer = nobody.Options(root("/trees"), httplib::Headers{{"Origin", "null"}, {"Access-Control-Request-Method", "PATCH"}, {"Access-Control-Request-Headers", "authorization, if-match"}});
+    ASSERT_TRUE(answer);
+    EXPECT_EQ(answer->status, 204);
+    EXPECT_EQ(answer->get_header_value("Access-Control-Allow-Origin"), "*");
+    EXPECT_NE(answer->get_header_value("Access-Control-Allow-Headers").find("Authorization"), std::string::npos);
+    EXPECT_EQ(answer->get_header_value("Access-Control-Allow-Credentials"), "");
+    EXPECT_TRUE(answer->body.empty());
+    EXPECT_EQ(nobody.Options(root("/trees"))->status, 401);
+    EXPECT_EQ(client(reader.second).Post(root("/markdown"), R"({"text": "# x"})", "application/json")->status, 200) << "changes nothing";
     EXPECT_THROW(api::Server(server->port(), {writer.first}, [](const auto&) {}, [](const auto&, const auto&) { return api::Response{}; }), std::runtime_error) << "nobody shares the port";
 }
 

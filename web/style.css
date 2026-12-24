@@ -67,6 +67,9 @@ section > .shot, section > .pair { margin-top: 28px; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
 .pair.uneven { grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); }
 .pair.narrow { grid-template-columns: minmax(0, 7fr) minmax(0, 3fr); }
+.pair.phones { grid-template-columns: repeat(2, minmax(0, 320px)); gap: 44px; }
+section > pre { margin-top: 28px; padding: 16px 20px; background: #14171c; color: #e6e9ee; border-radius: 10px; line-height: 1.6; overflow-x: auto; }
+.soon { display: inline-block; font-size: 15px !important; color: var(--deep); background: #e4eefc; border-radius: 20px; padding: 3px 14px; }
 figure { margin: 0; }
 figcaption { margin-top: 12px; color: var(--soft); font-size: 15px; line-height: 1.5; }
 
@@ -116,10 +119,10 @@ footer p { margin-right: auto; }
     .tree li { break-inside: avoid; }
 }
 @media (max-width: 760px) {
-    .hero, .pair, .pair.uneven, .pair.narrow, .packages { grid-template-columns: minmax(0, 1fr); }
+    .hero, .pair, .pair.uneven, .pair.narrow, .pair.phones, .packages { grid-template-columns: minmax(0, 1fr); }
     .notes { grid-template-columns: minmax(0, 1fr); }
     .notes li:nth-last-child(2)::before { bottom: 0; height: auto; }
-    .narrow figure:last-child { max-width: 420px; }
+    .narrow figure:last-child, .phones figure { max-width: 420px; }
     .hero p { font-size: 18px; }
     .bar .brand { width: 100%; }
     td, th { padding-right: 12px; }

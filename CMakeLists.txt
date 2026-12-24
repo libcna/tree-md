@@ -60,6 +60,7 @@ add_library(treemd_core STATIC
     src/core/Ai.cpp
     src/core/AiHttp.cpp
     src/core/Api.cpp
+    src/core/ApiScript.cpp
     src/core/ApiServer.cpp
     src/core/Attachments.cpp
     src/core/Backup.cpp
@@ -69,6 +70,8 @@ add_library(treemd_core STATIC
     src/core/Diff.cpp
     src/core/EmojiText.cpp
     src/core/Graph.cpp
+    src/core/Help.cpp
+    src/core/HelpText.cpp
     src/core/Http.cpp
     src/core/Inbox.cpp
     src/core/Markdown.cpp
@@ -140,6 +143,7 @@ if(TREEMD_BUILD_APP)
         src/ui/PreviewSelection.cpp
         src/ui/NotePage.cpp
         src/ui/NoteTree.cpp
+        src/ui/RequestDialog.cpp
         src/ui/RunPane.cpp
         src/ui/SecretDialogs.cpp
         src/ui/SettingsDialog.cpp
@@ -202,6 +206,7 @@ if(TREEMD_BUILD_APP)
         install(FILES packaging/tree-md.svg DESTINATION share/icons/hicolor/scalable/apps COMPONENT tree-md)
         install(FILES README.md CHANGELOG.md LICENSE DESTINATION share/doc/tree-md COMPONENT tree-md)
         install(FILES docs/screenshot.png docs/rest-api.md DESTINATION share/doc/tree-md/docs COMPONENT tree-md)
+        install(DIRECTORY tree-md-web DESTINATION share/doc/tree-md COMPONENT tree-md)
         install(FILES third_party/md4c/LICENSE.md DESTINATION share/doc/tree-md/licenses RENAME md4c.md COMPONENT tree-md)
         install(FILES third_party/cpp-httplib/LICENSE DESTINATION share/doc/tree-md/licenses RENAME cpp-httplib.txt COMPONENT tree-md)
         install(FILES third_party/libwebp/COPYING DESTINATION share/doc/tree-md/licenses RENAME libwebp.txt COMPONENT tree-md)
@@ -249,6 +254,7 @@ database.")
         install(FILES third_party/noto-emoji/NotoEmoji-Regular.ttf DESTINATION fonts COMPONENT tree-md)
         install(FILES README.md CHANGELOG.md LICENSE DESTINATION . COMPONENT tree-md)
         install(FILES docs/screenshot.png docs/rest-api.md DESTINATION docs COMPONENT tree-md)
+        install(DIRECTORY tree-md-web DESTINATION . COMPONENT tree-md)
         install(FILES third_party/md4c/LICENSE.md DESTINATION licenses RENAME md4c.md COMPONENT tree-md)
         install(FILES third_party/cpp-httplib/LICENSE DESTINATION licenses RENAME cpp-httplib.txt COMPONENT tree-md)
         install(FILES third_party/libwebp/COPYING DESTINATION licenses RENAME libwebp.txt COMPONENT tree-md)
@@ -297,6 +303,7 @@ if(TREEMD_BUILD_TESTS)
         tests/CodeRunTests.cpp
         tests/DiffTests.cpp
         tests/GraphTests.cpp
+        tests/HelpTests.cpp
         tests/HtmlToMarkdownTests.cpp
         tests/MarkdownEditTests.cpp
         tests/MarkdownExportTests.cpp

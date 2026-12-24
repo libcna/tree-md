@@ -34,11 +34,11 @@ namespace treemd
         const std::string SELECT_TASK = "SELECT t.id, t.uuid, t.tree_id, t.note_id, t.title, t.description, t.group_name, t.deadline, t.repeat_days, t.asap, t.done_at, t.last_done_at, t.created_at, "
                                         "tree.name, CASE WHEN n.deleted_at IS NULL THEN n.title END FROM task t JOIN tree ON tree.id = t.tree_id LEFT JOIN note n ON n.id = t.note_id ";
         constexpr const char* TASK_ORDER = " ORDER BY t.done_at != 0, t.done_at DESC, t.asap DESC, t.deadline = '', t.deadline, t.title, t.id";
-        const std::string SELECT_REMINDER = "SELECT r.id, r.note_id, r.text, r.days, r.due_at, n.title, n.tree_id FROM reminder r JOIN note n ON n.id = r.note_id ";
+        const std::string SELECT_REMINDER = "SELECT r.id, r.note_id, r.text, r.days, r.due_at, n.title, n.tree_id, r.uuid FROM reminder r JOIN note n ON n.id = r.note_id ";
 
         Reminder readReminder(const Statement& row)
         {
-            return {row.integer(0), row.integer(1), row.text(2), row.number(3), row.integer(4), row.text(5), row.integer(6)};
+            return {row.integer(0), row.integer(1), row.text(2), row.number(3), row.integer(4), row.text(5), row.integer(6), row.text(7)};
         }
         std::vector<Reminder> readReminders(Statement rows)
         {
@@ -135,6 +135,12 @@ namespace treemd
         return found.empty() ? std::nullopt : std::optional(std::move(found.front()));
     }
 
+    std::optional<Task> Tasks::taskByUuid(const std::string& uuid)
+    {
+        auto found = read(store_.database().query(SELECT_TASK + "WHERE t.uuid = ?", uuid));
+        return found.empty() ? std::nullopt : std::optional(std::move(found.front()));
+    }
+
     std::vector<Task> Tasks::all(bool withDone) { return read(store_.database().query(SELECT_TASK + "WHERE (t.done_at = 0 OR ?)" + TASK_ORDER, withDone)); }
     std::vector<Task> Tasks::ofNote(Id noteId, bool withDone) { return read(store_.database().query(SELECT_TASK + "WHERE t.note_id = ? AND (t.done_at = 0 OR ?)" + TASK_ORDER, noteId, withDone)); }
     std::vector<Task> Tasks::overdue(const std::string& day) { return read(store_.database().query(SELECT_TASK + "WHERE t.done_at = 0 AND t.deadline != '' AND t.deadline < ?" + TASK_ORDER, day)); }
@@ -185,6 +191,11 @@ namespace treemd
     std::optional<Reminder> Tasks::reminder(Id id)
     {
         auto rows = store_.database().query(SELECT_REMINDER + "WHERE r.id = ?", id);
+        return rows.step() ? std::optional(readReminder(rows)) : std::nullopt;
+    }
+    std::optional<Reminder> Tasks::reminderByUuid(const std::string& uuid)
+    {
+        auto rows = store_.database().query(SELECT_REMINDER + "WHERE r.uuid = ?", uuid);
         return rows.step() ? std::optional(readReminder(rows)) : std::nullopt;
     }
     std::vector<Reminder> Tasks::remindersOf(Id noteId) { return readReminders(store_.database().query(SELECT_REMINDER + "WHERE r.note_id = ? ORDER BY r.due_at, r.id", noteId)); }

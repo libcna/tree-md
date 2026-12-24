@@ -1,3 +1,4 @@
+#include "core/Help.hpp"
 #include "core/Platform.hpp"
 #include "ui/MainWindow.hpp"
 
@@ -215,6 +216,38 @@ namespace treemd::ui
         }
     }
 
+    void MainWindow::makeHelpTree()
+    {
+        if (!finishPages())
+            return;
+        Store& store = vault_->store();
+        if (const auto there = helpTree(store))
+        {
+            const auto notes = store.treeNotes(there->id).size();
+            if (!dialogs::confirm(*this, "There is a tree '" + there->name + "' already. Overwrite it?",
+                                  "Its " + std::to_string(notes) + (notes == 1 ? " note" : " notes") +
+                                      " with all attachments, and its notes in the trash, are removed for good, also what you have added or changed there. Then the help is written anew. This cannot be undone.\n\nCancel leaves everything as it is.",
+                                  "Overwrite the tree"))
+                return;
+        }
+        try
+        {
+            const Id first = writeHelp(*vault_);
+            closeMissingPages();
+            tree_->showTree(store.info(first)->treeId);
+            tree_->reload();
+            side_->getSelectionModel()->select(0);
+            openNote(first, false);
+            notesChanged();
+            tasksChanged();
+            showStatus("The help is in the tree 'Tree MD', with " + std::to_string(helpPages().size()) + " notes.");
+        }
+        catch (const std::exception& error)
+        {
+            dialogs::showError(*this, "The help was not written, and nothing was changed.", error.what());
+        }
+    }
+
     void MainWindow::startApi()
     {
         api_.reset();
@@ -245,16 +278,29 @@ namespace treemd::ui
 
     api::Response MainWindow::answerApi(const api::Request& request, const api::Token& token)
     {
-        if (!api::isChange(request.method) || token.access != api::Access::Write)
+        if (!api::isChange(request.method, request.path) || token.access != api::Access::Write)
             return api::answer(*vault_, request, token.access);
         // What a dialog shows stays as it is; it may even belong to a page that would have to go.
         if (dialogs::isOpen())
             return api::failure(503, "busy", "A dialog of Tree MD is open. Try again later.");
+        return changeByRequest(request, "Changed by another program with the token '" + token.name + "'.");
+    }
+
+    void MainWindow::askApi()
+    {
+        const auto open = current();
+        dialogs::askApi(*this, open ? open->page->noteId() : 0, tree_->treeId(), requestDraft_, [this](const api::Request& request) {
+            return api::isChange(request.method, request.path) ? changeByRequest(request, "Changed by a request.") : api::answer(*vault_, request, api::Access::Write);
+        });
+    }
+
+    api::Response MainWindow::changeByRequest(const api::Request& request, const std::string& told)
+    {
         // What is being typed counts as written before the request, so that a program that has not seen it is refused.
         for (const auto& open : pages_)
             if (!open->page->save())
                 return api::failure(503, "busy", "The text of '" + open->page->title() + "' could not be saved in Tree MD.");
-        auto response = api::answer(*vault_, request, token.access);
+        auto response = api::answer(*vault_, request, api::Access::Write);
         if (response.changed)
         {
             // At once: the next key that is pressed must not bring the text of before back.
@@ -263,7 +309,8 @@ namespace treemd::ui
                 open->page->refresh();
             wanted_->refresh();
             notesChanged();
-            showStatus("Changed by another program with the token '" + token.name + "'.");
+            tasksChanged();
+            showStatus(told);
         }
         return response;
     }
@@ -542,6 +589,7 @@ namespace treemd::ui
                                                 notesChanged();
                                         }),
                                    item("Settings…", "Shortcut+COMMA", [this] { dialogs::showSettings(*this); }),
+                                   item("Requests as over REST…", "", [this] { later([this] { askApi(); }); }),
                                    separator(), item("Quit", "Shortcut+Q",
                                                      [this] {
                                                          if (mayClose())
@@ -706,6 +754,7 @@ namespace treemd::ui
                                         }),
                                    item("Full screen", "F11", [this] { stage_.setFullScreen(!stage_.isFullScreen()); })});
         auto help = menu("_Help", {item("Keys", "F1", [this] { dialogs::showHelp(*this); }),
+                                   item("Make the help tree 'Tree MD'…", "", [this] { later([this] { makeHelpTree(); }); }),
                                    item("Look for a new version…", "", [this] { later([this] { lookForUpdate(true); }); }),
                                    item("About Tree MD", "", [this] {
                                        dialogs::inform(*this, std::string(APP_NAME) + " " + appVersion(), "Markdown notes in trees.\n\nThis vault: " + vault_->directory().string());

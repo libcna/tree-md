@@ -47,6 +47,7 @@ namespace treemd
         std::int64_t dueAt = 0;
         std::string noteTitle;
         Id treeId = 0; ///< that of the note
+        std::string uuid{};
     };
 
     /// The tasks and the reminders of a vault.
@@ -60,6 +61,7 @@ namespace treemd
         Id save(const Task& task);
         void remove(Id id);
         [[nodiscard]] std::optional<Task> task(Id id);
+        [[nodiscard]] std::optional<Task> taskByUuid(const std::string& uuid);
         /// Open tasks first: what is wanted at once, then by the deadline. Done ones follow, the last one first.
         [[nodiscard]] std::vector<Task> all(bool withDone);
         [[nodiscard]] std::vector<Task> ofNote(Id noteId, bool withDone);
@@ -73,6 +75,7 @@ namespace treemd
 
         Id remind(Id noteId, int days, const std::string& text, std::int64_t now);
         [[nodiscard]] std::optional<Reminder> reminder(Id id);
+        [[nodiscard]] std::optional<Reminder> reminderByUuid(const std::string& uuid);
         [[nodiscard]] std::vector<Reminder> remindersOf(Id noteId);
         /// All that are waiting or whose time has come, by their time. Without those of notes in the trash.
         [[nodiscard]] std::vector<Reminder> reminders();

@@ -186,19 +186,30 @@ namespace treemd::test
             ASSERT_FALSE(button->isDisabled()) << text;
             button->fire();
         }
+        static std::shared_ptr<MenuItem> itemOf(const collections::ObservableList<MenuItemPtr>& items, const std::string& text)
+        {
+            for (const auto& item : items)
+            {
+                if (item->getText() == text)
+                    return item;
+                if (const auto sub = std::dynamic_pointer_cast<Menu>(item))
+                    if (const auto found = itemOf(sub->getItems(), text))
+                        return found;
+            }
+            return nullptr;
+        }
         /// Chooses an item of the context menu that is open.
         void chooseFromMenu(const std::string& text)
         {
             for (stage::Window* each : std::vector<stage::Window*>(stage::Window::getWindows().asVector()))
                 if (auto* open = dynamic_cast<ContextMenu*>(each); open != nullptr && open->isShowing())
-                    for (const auto& item : std::vector<MenuItemPtr>(open->getItems().asVector()))
-                        if (item->getText() == text)
-                        {
-                            open->hide();
-                            item->fire();
-                            frames(2);
-                            return;
-                        }
+                    if (const auto item = itemOf(open->getItems(), text))
+                    {
+                        open->hide();
+                        item->fire();
+                        frames(2);
+                        return;
+                    }
             ADD_FAILURE() << "no open menu has the item '" << text << "'";
         }
         /// Chooses an item of the menu of the window.

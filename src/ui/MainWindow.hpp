@@ -5,6 +5,7 @@
 
 #include "core/ApiServer.hpp"
 #include "core/Update.hpp"
+#include "ui/Dialogs.hpp"
 #include "ui/TaskViews.hpp"
 #include "ui/WantedPanel.hpp"
 #include "ui/Breadcrumbs.hpp"
@@ -166,8 +167,15 @@ namespace treemd::ui
         void takeIdeas();
         /// Lets other programs use the notes, or ends that, as the settings say.
         void startApi();
+        /// Writes the help as a tree of notes. If there is such a tree, only after the user has agreed that it is overwritten.
+        void makeHelpTree();
         /// Answers a request of another program and shows what it has changed.
         [[nodiscard]] api::Response answerApi(const api::Request& request, const api::Token& token);
+        /// Does a request that may change something, and shows what it has changed. @p told is for the status bar.
+        api::Response changeByRequest(const api::Request& request, const std::string& told);
+        /// The window in which the user writes such requests; no server is needed for it.
+        void askApi();
+        dialogs::RequestDraft requestDraft_;
         /// Looks for a new version; tells the answer if the user has @p asked, else only a new version.
         void lookForUpdate(bool asked);
 
