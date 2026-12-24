@@ -6,6 +6,7 @@
 #include <CNAUI/scene/control/Spinner.hpp>
 
 #include "core/Backup.hpp"
+#include "core/Platform.hpp"
 #include "ui/Dialogs.hpp"
 
 namespace treemd::ui::dialogs
@@ -99,6 +100,28 @@ namespace treemd::ui::dialogs
         history->add(std::make_shared<Label>("Earlier states of a note that are kept"), 0, 1);
         history->add(count, 1, 1);
 
+        // --- spelling
+        auto languages = std::make_shared<VBox>(6.0);
+        languages->setPadding(Insets(14));
+        languages->getChildren().add(styledLabel("A word is right if it is in one of these languages:", "dim"));
+        std::vector<std::pair<std::string, std::shared_ptr<CheckBox>>> languageBoxes;
+        auto languageGrid = std::make_shared<FlowPane>(16.0, 6.0);
+        languageGrid->setPrefWrapLength(px(520));
+        for (const auto& language : host.spelling().languages())
+        {
+            auto box = std::make_shared<CheckBox>(language);
+            box->setMnemonicParsing(false);
+            box->setSelected(std::ranges::find(before.spelling, language) != before.spelling.end());
+            languageBoxes.emplace_back(language, box);
+            languageGrid->getChildren().add(box);
+        }
+        languages->getChildren().add(languageGrid);
+        auto spellingNote = styledLabel("Wrong words are underlined in the source; the right mouse button or Shift+F7 shows what could be meant. All happens on this computer. Without a language nothing is checked.\n\n"
+                                        "Dictionaries of Hunspell for more languages (two files, .aff and .dic, in UTF-8) can be put into\n" + (platform::configDirectory() / "dictionaries").string(), "dim small");
+        spellingNote->setWrapText(true);
+        spellingNote->setPrefWidth(px(520));
+        languages->getChildren().add(spellingNote);
+
         // --- copies of the database
         auto backups = form();
         auto backupDays = std::make_shared<Spinner<int>>(0, 365, before.backupDays), backupKeep = std::make_shared<Spinner<int>>(1, 1000, before.backupKeep);
@@ -167,7 +190,7 @@ namespace treemd::ui::dialogs
         claude->add(note, 0, 5, 2, 1);
 
         auto claudeTab = std::make_shared<Tab>("Claude", claude);
-        auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Appearance", look), std::make_shared<Tab>("History", history), std::make_shared<Tab>("Backups", backups), claudeTab);
+        auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Appearance", look), std::make_shared<Tab>("Spelling", languages), std::make_shared<Tab>("History", history), std::make_shared<Tab>("Backups", backups), claudeTab);
         if (page == "Claude")
             pages->getSelectionModel()->select(claudeTab);
         pages->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
@@ -189,6 +212,10 @@ namespace treemd::ui::dialogs
         after.previewFontSize = previewSize->getValue();
         after.historyMinutes = minutes->getValue();
         after.historyCount = count->getValue();
+        after.spelling.clear();
+        for (const auto& [language, box] : languageBoxes)
+            if (box->isSelected())
+                after.spelling.push_back(language);
         after.backupDays = backupDays->getValue();
         after.backupKeep = backupKeep->getValue();
         after.backupFolder = trim(backupFolder->getText());

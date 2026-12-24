@@ -71,6 +71,7 @@ namespace treemd::ui
             double fontSize = 14; ///< of a paragraph; headings and code follow
             Color text, link, missing, code, codeBlock, selection;
             std::array<Color, 6> headings;
+            std::array<Color, 10> syntax; ///< by code::Kind
             friend bool operator==(const Look&, const Look&) = default;
         };
         /// The look for the settings.
@@ -106,7 +107,7 @@ namespace treemd::ui
         void addText(const std::string& content, const Style& style, EmojiFlow& flow);
         void addPicture(const std::filesystem::path& file, std::shared_ptr<EmojiFlow>& flow, Pane& into);
         [[nodiscard]] std::shared_ptr<EmojiFlow> newFlow(double lineSpacing = 3) const;
-        [[nodiscard]] NodePtr codeBlock(const std::string& code, double size);
+        [[nodiscard]] NodePtr codeBlock(const md::Block& block, double size);
         [[nodiscard]] NodePtr list(const md::Block& block, double size);
         [[nodiscard]] NodePtr table(const md::Block& block, double size);
         void fitPictures();

@@ -5,6 +5,7 @@
 #include <cstdlib>
 
 #include "core/Ai.hpp"
+#include "core/Util.hpp"
 #include "core/Vault.hpp"
 
 namespace treemd
@@ -80,6 +81,13 @@ namespace treemd
         settings.backupDays = number(config.get("backup.days"), settings.backupDays, 0, 365);
         settings.backupKeep = number(config.get("backup.keep"), settings.backupKeep, 1, 1000);
         settings.backupFolder = config.get("backup.folder");
+        if (const std::string languages = config.get("spelling", "?"); languages != "?")
+        {
+            settings.spelling.clear();
+            for (const auto& language : split(languages, ','))
+                if (!trim(language).empty())
+                    settings.spelling.push_back(trim(language));
+        }
         settings.aiKey = config.get("ai.key");
         if (const std::string model = config.get("ai.model"); !model.empty())
             settings.aiModel = model;
@@ -108,6 +116,7 @@ namespace treemd
         config.set("backup.days", std::to_string(backupDays));
         config.set("backup.keep", std::to_string(backupKeep));
         config.set("backup.folder", backupFolder);
+        config.set("spelling", join(spelling, ","));
         config.set("ai.key", aiKey);
         config.set("ai.model", aiModel);
         config.set("ai.effort", aiEffort);

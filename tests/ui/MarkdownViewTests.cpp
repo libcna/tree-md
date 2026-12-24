@@ -239,3 +239,16 @@ TEST_F(ViewTest, TheTextScrollsWhileTheMouseIsHeldBelowIt)
     EXPECT_NE(view()->selection().text().find("paragraph " + std::to_string(lowest - 1) + "\n\n"), std::string::npos);
     EXPECT_EQ(view()->selection().text().find("paragraph " + std::to_string(lowest + 2)), std::string::npos);
 }
+
+TEST_F(ViewTest, CellsAreAligned)
+{
+    show(add("A", "| a long head | another head |\n| :-- | --: |\n| x | y |"));
+    const auto offset = [this](const std::string& letter) {
+        const auto text = find(lookup<GridPane>(page(), ".md-table"), letter);
+        const auto cell = text->getParent()->getParent();
+        const auto inner = text->localToScene(text->getLayoutBounds()), outer = cell->localToScene(cell->getLayoutBounds());
+        return std::pair(inner.getMinX() - outer.getMinX(), outer.getMaxX() - inner.getMaxX());
+    };
+    EXPECT_LT(offset("x").first, offset("x").second);
+    EXPECT_GT(offset("y").first, offset("y").second + 20);
+}

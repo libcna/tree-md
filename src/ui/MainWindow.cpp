@@ -59,6 +59,7 @@ namespace treemd::ui
         loadEmojiFont();
         applyScale(environment_.settings);
         vault_->store().setHistoryRules(environment_.settings.historyMinutes, environment_.settings.historyCount);
+        environment_.spelling->use(environment_.settings.spelling);
         build();
         // CNAUI gives a popup the style sheets of its window whenever it opens, but never takes back those of the time
         // before. A menu that was open in the dark look would stay dark.
@@ -287,6 +288,11 @@ namespace treemd::ui
                                                 side_->getSelectionModel()->select(searchTab_);
                                                 later([this] { search_->focusField(); });
                                             }),
+                                       item("Next spelling mistake", "Shift+F7",
+                                            [this] {
+                                                if (const auto open = current())
+                                                    open->page->nextMistake();
+                                            }),
                                        separator(), item("Replace in many notes…", "Shortcut+R",
                                                          [this] {
                                                              if (!finishPages() || !dialogs::replaceInNotes(*this, tree_->treeId()))
@@ -312,11 +318,24 @@ namespace treemd::ui
         auto headings = menu("Heading", {format("Next level", "Shortcut+H", Format::NextHeading), separator(), format("Heading 1", "Shortcut+1", Format::Heading1), format("Heading 2", "Shortcut+2", Format::Heading2),
                                          format("Heading 3", "Shortcut+3", Format::Heading3), format("Heading 4", "Shortcut+4", Format::Heading4), format("Heading 5", "Shortcut+5", Format::Heading5),
                                          format("Heading 6", "Shortcut+6", Format::Heading6), format("No heading", "Shortcut+0", Format::NoHeading)});
+        using edit::TableAction;
+        const auto table = [this](const std::string& text, const char* keys, TableAction action) {
+            return item(text, keys, [this, action] {
+                if (const auto open = current())
+                    open->page->editTable(action);
+            });
+        };
+        auto tables = menu("Table", {format("New table", "Shortcut+Shift+T", Format::Table), table("Put the columns below each other", "", TableAction::Align), separator(),
+                                     table("Row above", "", TableAction::RowAbove), table("Row below", "Shortcut+ENTER", TableAction::RowBelow), table("Move the row up", "", TableAction::MoveRowUp),
+                                     table("Move the row down", "", TableAction::MoveRowDown), table("Delete the row", "", TableAction::DeleteRow), separator(),
+                                     table("Column to the left", "", TableAction::ColumnLeft), table("Column to the right", "", TableAction::ColumnRight), table("Move the column left", "", TableAction::MoveColumnLeft),
+                                     table("Move the column right", "", TableAction::MoveColumnRight), table("Delete the column", "", TableAction::DeleteColumn), separator(),
+                                     table("Align left", "", TableAction::AlignLeft), table("Centre", "", TableAction::AlignCenter), table("Align right", "", TableAction::AlignRight)});
         auto formats = menu("F_ormat", {format("Bold", "Shortcut+B", Format::Bold), format("Italic", "Shortcut+I", Format::Italic), format("Strikethrough", "Shortcut+Shift+S", Format::Strikethrough),
                                         format("Code", "Shortcut+M", Format::Code), headings, separator(), format("Bullet list", "Shortcut+U", Format::BulletList),
                                         format("Numbered list", "Shortcut+O", Format::NumberedList), format("Task list", "Shortcut+T", Format::TaskList), format("Quotation", "Shortcut+Shift+Q", Format::Quote), separator(),
                                         format("Link to an address", "Shortcut+K", Format::Link), format("Link to a note…", "Shortcut+L", Format::NoteLink), format("Attachment…", "Shortcut+Shift+I", Format::Attachment),
-                                        separator(), format("Code block", "Shortcut+Shift+M", Format::CodeBlock), format("Table", "Shortcut+Shift+T", Format::Table), format("Horizontal line", "Shortcut+Shift+R", Format::Rule)});
+                                        separator(), format("Code block", "Shortcut+Shift+M", Format::CodeBlock), tables, format("Horizontal line", "Shortcut+Shift+R", Format::Rule)});
         const auto claude = [this](const std::string& text, const char* keys, bool own) {
             return item(text, keys, [this, own] {
                 if (const auto open = current())
@@ -780,6 +799,7 @@ namespace treemd::ui
             scene->getStylesheets().setAll(stylesheet(settings));
         environment_.settings = settings;
         vault_->store().setHistoryRules(settings.historyMinutes, settings.historyCount);
+        environment_.spelling->use(settings.spelling);
         for (const auto& open : pages_)
             open->page->applySettings();
         environment_.saveSettings(settings);

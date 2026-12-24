@@ -56,6 +56,7 @@ namespace treemd::test
             environment.clipboard = [this] { return pasted; };
             environment.playSound = [this] { ++sounds; };
             environment.settings = settings;
+            environment.spelling = std::make_shared<Spelling>(std::vector<std::filesystem::path>{TREEMD_DICTIONARIES}, directory / "words.txt");
             // No test speaks with a server: the answer is prepared, and the request is kept.
             environment.startAi = [this](const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) {
                 aiRequests.push_back(request);
@@ -169,6 +170,21 @@ namespace treemd::test
             ASSERT_NE(button, nullptr) << text;
             ASSERT_FALSE(button->isDisabled()) << text;
             button->fire();
+        }
+        /// Chooses an item of the context menu that is open.
+        void chooseFromMenu(const std::string& text)
+        {
+            for (stage::Window* each : std::vector<stage::Window*>(stage::Window::getWindows().asVector()))
+                if (auto* open = dynamic_cast<ContextMenu*>(each); open != nullptr && open->isShowing())
+                    for (const auto& item : std::vector<MenuItemPtr>(open->getItems().asVector()))
+                        if (item->getText() == text)
+                        {
+                            open->hide();
+                            item->fire();
+                            frames(2);
+                            return;
+                        }
+            ADD_FAILURE() << "no open menu has the item '" << text << "'";
         }
         /// Chooses an item of the menu of the window.
         void menu(const std::string& text)

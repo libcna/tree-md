@@ -1,3 +1,6 @@
+#include <CNAUI/scene/shape/MoveTo.hpp>
+#include <CNAUI/scene/shape/Path.hpp>
+
 #include "WindowFixture.hpp"
 
 #include <CNAUI/scene/control/ComboBox.hpp>
@@ -1434,4 +1437,72 @@ TEST_F(WindowTest, LinksToNowhereAreListed)
     menu("Check links and attachments…");
     frames(5);
     EXPECT_EQ(page()->noteId(), a);
+}
+
+TEST_F(WindowTest, TabGoesThroughATable)
+{
+    const Id id = add("Table", "| a | b |\n|---|---|\n| 1 | 2 |");
+    show(id);
+    editor()->requestFocus();
+    editor()->positionCaret(2);
+    key(KeyCode::TAB);
+    EXPECT_EQ(editor()->getText(), "| a   | b   |\n| --- | --- |\n| 1   | 2   |");
+    EXPECT_EQ(editor()->getSelectedText(), "b");
+    key(KeyCode::TAB);
+    key(KeyCode::TAB);
+    key(KeyCode::TAB);
+    EXPECT_EQ(std::ranges::count(editor()->getText(), '\n'), 3) << "a new row";
+    menu("Delete the row");
+    menu("Column to the right");
+    EXPECT_EQ(editor()->getText(), "| a   |     | b   |\n| --- | --- | --- |\n| 1   |     | 2   |");
+    editor()->undo();
+    EXPECT_EQ(editor()->getText(), "| a   | b   |\n| --- | --- |\n| 1   | 2   |");
+}
+
+TEST_F(WindowTest, WrongWordsAreUnderlinedAndCorrected)
+{
+    const Id id = add("Words", "A beatiful kočka and `beatifull` Tremd.");
+    show(id);
+    editor()->positionCaret(0);
+    frames(4);
+    const auto count = [&] {
+        int moves = 0;
+        for (const auto& element : lookup<scene::shape::Path>(page(), ".spell-lines")->getElements())
+            moves += std::dynamic_pointer_cast<scene::shape::MoveTo>(element) != nullptr;
+        return moves;
+    };
+    EXPECT_EQ(count(), 2);
+    menu("Next spelling mistake");
+    frames(4);
+    EXPECT_EQ(editor()->getSelectedText(), "beatiful");
+    chooseFromMenu("beautiful");
+    EXPECT_EQ(editor()->getText(), "A beautiful kočka and `beatifull` Tremd.");
+    frames(3);
+    EXPECT_EQ(count(), 1);
+    menu("Next spelling mistake");
+    frames(4);
+    chooseFromMenu("Add 'Tremd' to the dictionary");
+    frames(3);
+    EXPECT_EQ(count(), 0);
+    EXPECT_TRUE(std::filesystem::exists(directory / "words.txt"));
+}
+
+TEST_F(WindowTest, NoTwoMenuItemsHaveTheSameKeys)
+{
+    std::map<std::string, std::string> seen;
+    const std::function<void(const collections::ObservableList<MenuItemPtr>&)> look = [&](const auto& items) {
+        for (const auto& item : items)
+        {
+            const std::string keys = item->getAccelerator().getDisplayText();
+            if (!keys.empty())
+            {
+                EXPECT_TRUE(seen.emplace(keys, item->getText()).second) << keys << ": '" << item->getText() << "' and '" << seen[keys] << "'";
+            }
+            if (const auto sub = std::dynamic_pointer_cast<Menu>(item))
+                look(sub->getItems());
+        }
+    };
+    for (const auto& each : lookup<MenuBar>(window->root(), ".menu-bar")->getMenus())
+        look(each->getItems());
+    EXPECT_GT(seen.size(), 40u);
 }

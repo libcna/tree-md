@@ -12,6 +12,9 @@ and Windows; both packages are at [Releases](https://github.com/libcna/tree-md/r
 - **The path** of the note stands at the top; every part of it can be clicked.
 - **Editing** with a tool bar, a menu and keys; source, source with preview, or preview. Both sides scroll together. Notes are saved by themselves.
   Text can be selected with the mouse and copied in the preview, too; a block of code has a button for it.
+- **Tables**: `Tab` goes to the next cell and writes the columns below each other; *Format, Table* does the rest.
+- **Code** in the preview has syntax colours.
+- **Spelling**: wrong words are underlined, in Czech and English at once. More dictionaries of Hunspell can be put into `~/.config/tree-md/dictionaries` (`%APPDATA%\tree-md\dictionaries`).
 - **Contents**: the headings of the note in the panel at the right; a click, or `Ctrl+Shift+O`, goes to one.
 - **Templates**: any note with the tag `template`. `{{date}}`, `{{time}}`, `{{weekday}}` and `{{title}}` in it are filled in and the caret goes to `{{cursor}}`. `Ctrl+Shift+D` opens the note of today, made of
   the template with the title "Daily note" if there is one.

@@ -1,8 +1,10 @@
 #pragma once
 
 #include "core/MarkdownEdit.hpp"
+#include "core/TableEdit.hpp"
 #include "ui/Completion.hpp"
 #include "ui/MarkdownView.hpp"
+#include "ui/SpellMarks.hpp"
 #include "ui/Ui.hpp"
 
 namespace treemd::ui
@@ -77,6 +79,8 @@ namespace treemd::ui
         [[nodiscard]] bool isDetailsShown() const { return detailsShown_; }
 
         void format(Format format);
+        /// Changes the table where the caret is; tells the user if there is none.
+        void editTable(edit::TableAction action);
         /// Has Claude correct the selected text, or do with it what the user says. Nothing is changed before the user has
         /// seen the result and agreed.
         void askClaude(bool ownInstruction);
@@ -89,6 +93,8 @@ namespace treemd::ui
         /// Goes into the text, to a place of it or to its end.
         void placeCaret(std::optional<std::size_t> place);
         void showFind();
+        /// Goes to the next word that is spelled wrong.
+        void nextMistake();
         /// Copies files into the vault as attachments of the note and writes them into the text at the caret.
         void attachFiles(const std::vector<std::filesystem::path>& files);
         void chooseAttachments();
@@ -154,6 +160,8 @@ namespace treemd::ui
         std::shared_ptr<ToggleButton> star_, lock_;
         std::shared_ptr<ToggleButton> editMode_, splitMode_, previewMode_, detailsToggle_;
         std::shared_ptr<TextArea> editor_;
+        std::shared_ptr<SpellMarks> spellMarks_;
+        std::shared_ptr<StackPane> source_; ///< the editor with the marks over it
         std::shared_ptr<VBox> contents_ = std::make_shared<VBox>(); ///< the headings
         std::shared_ptr<VBox> contentsPart_;
         std::optional<std::vector<md::Heading>> headings_; ///< those that are listed

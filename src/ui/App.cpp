@@ -152,6 +152,7 @@ namespace treemd::ui
             environment.clipboard = readClipboard;
             environment.playSound = playChime;
             environment.settings = Settings::read(config_);
+            environment.spelling = std::make_shared<Spelling>(Spelling::defaultFolders(), platform::configDirectory() / "words.txt");
             auto next = std::make_unique<MainWindow>(*stage_, std::move(vault), std::move(environment));
             stage_->getScene()->setRoot(next->root());
             next->installKeys(*stage_->getScene());

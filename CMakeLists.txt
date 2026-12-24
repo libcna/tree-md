@@ -28,12 +28,19 @@ find_package(nlohmann_json 3.11 REQUIRED)
 add_library(treemd_md4c STATIC third_party/md4c/md4c.c)
 target_include_directories(treemd_md4c SYSTEM PUBLIC third_party/md4c)
 
+file(GLOB hunspell_sources third_party/hunspell/*.cxx)
+add_library(treemd_hunspell STATIC ${hunspell_sources})
+target_include_directories(treemd_hunspell SYSTEM PUBLIC third_party/hunspell)
+target_compile_definitions(treemd_hunspell PUBLIC HUNSPELL_STATIC)
+target_compile_options(treemd_hunspell PRIVATE -w)
+
 # --- core: storage, links, markdown model; no user interface ---------------------------------
 add_library(treemd_core STATIC
     src/core/Ai.cpp
     src/core/AiHttp.cpp
     src/core/Attachments.cpp
     src/core/Backup.cpp
+    src/core/CodeColors.cpp
     src/core/Database.cpp
     src/core/Diff.cpp
     src/core/EmojiText.cpp
@@ -43,7 +50,9 @@ add_library(treemd_core STATIC
     src/core/Platform.cpp
     src/core/Query.cpp
     src/core/Settings.cpp
+    src/core/Spelling.cpp
     src/core/Store.cpp
+    src/core/TableEdit.cpp
     src/core/Tasks.cpp
     src/core/Templates.cpp
     src/core/Upkeep.cpp
@@ -53,7 +62,7 @@ add_library(treemd_core STATIC
     src/core/WikiLink.cpp)
 target_include_directories(treemd_core PUBLIC src)
 set_source_files_properties(src/core/Util.cpp PROPERTIES COMPILE_DEFINITIONS "TREEMD_VERSION=\"${PROJECT_VERSION}\"")
-target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c nlohmann_json::nlohmann_json CURL::libcurl treemd_flags)
+target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c treemd_hunspell nlohmann_json::nlohmann_json CURL::libcurl treemd_flags)
 
 # --- the application --------------------------------------------------------------------------
 if(TREEMD_BUILD_APP)
@@ -91,6 +100,7 @@ if(TREEMD_BUILD_APP)
         src/ui/TaskDialogs.cpp
         src/ui/TaskViews.cpp
         src/ui/UpkeepDialogs.cpp
+        src/ui/SpellMarks.cpp
         src/ui/Style.cpp)
     target_link_libraries(treemd_ui PUBLIC treemd_core cnaui::controls cnaui::application PRIVATE cnaui_harfbuzz treemd_flags)
     target_compile_definitions(treemd_ui PRIVATE TREEMD_FONTS="${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji")
@@ -115,7 +125,8 @@ if(TREEMD_BUILD_APP)
         endif()
     endif()
     add_custom_command(TARGET tree-md POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji/NotoEmoji-Regular.ttf" "$<TARGET_FILE_DIR:tree-md>/fonts/NotoEmoji-Regular.ttf")
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji/NotoEmoji-Regular.ttf" "$<TARGET_FILE_DIR:tree-md>/fonts/NotoEmoji-Regular.ttf"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${CMAKE_CURRENT_SOURCE_DIR}/third_party/dictionaries" "$<TARGET_FILE_DIR:tree-md>/dictionaries")
 
     # --- the package: `cpack` in the build directory writes dist/tree-md-<version>-<system>.tar.gz ---------------------
     # It has the libraries of CNA and SDL with it and does not need the build directory. They are in a directory of their
@@ -136,11 +147,14 @@ if(TREEMD_BUILD_APP)
                 file(INSTALL \"\${file}\" DESTINATION \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/lib/tree-md\" RENAME ${library})" COMPONENT tree-md)
         endforeach()
         install(FILES third_party/noto-emoji/NotoEmoji-Regular.ttf DESTINATION share/tree-md/fonts COMPONENT tree-md)
+        install(DIRECTORY third_party/dictionaries DESTINATION share/tree-md COMPONENT tree-md)
         install(FILES packaging/tree-md.desktop DESTINATION share/applications COMPONENT tree-md)
         install(FILES packaging/tree-md.svg DESTINATION share/icons/hicolor/scalable/apps COMPONENT tree-md)
         install(FILES README.md CHANGELOG.md DESTINATION share/doc/tree-md COMPONENT tree-md)
         install(FILES docs/screenshot.png DESTINATION share/doc/tree-md/docs COMPONENT tree-md)
         install(FILES third_party/md4c/LICENSE.md DESTINATION share/doc/tree-md/licenses RENAME md4c.md COMPONENT tree-md)
+        install(FILES third_party/hunspell/license.hunspell DESTINATION share/doc/tree-md/licenses RENAME hunspell.txt COMPONENT tree-md)
+        install(FILES third_party/hunspell/COPYING.MPL DESTINATION share/doc/tree-md/licenses RENAME hunspell-MPL.txt COMPONENT tree-md)
         install(FILES third_party/noto-emoji/OFL.txt DESTINATION share/doc/tree-md/licenses RENAME noto-emoji.txt COMPONENT tree-md)
         install(DIRECTORY "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/share/licenses/" DESTINATION share/doc/tree-md/licenses COMPONENT tree-md)
         set(CPACK_GENERATOR TGZ)
@@ -162,6 +176,9 @@ if(TREEMD_BUILD_APP)
         install(FILES README.md CHANGELOG.md DESTINATION . COMPONENT tree-md)
         install(FILES docs/screenshot.png DESTINATION docs COMPONENT tree-md)
         install(FILES third_party/md4c/LICENSE.md DESTINATION licenses RENAME md4c.md COMPONENT tree-md)
+        install(DIRECTORY third_party/dictionaries DESTINATION . COMPONENT tree-md)
+        install(FILES third_party/hunspell/license.hunspell DESTINATION licenses RENAME hunspell.txt COMPONENT tree-md)
+        install(FILES third_party/hunspell/COPYING.MPL DESTINATION licenses RENAME hunspell-MPL.txt COMPONENT tree-md)
         install(FILES third_party/noto-emoji/OFL.txt DESTINATION licenses RENAME noto-emoji.txt COMPONENT tree-md)
         install(DIRECTORY "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/share/licenses/" DESTINATION licenses COMPONENT tree-md)
         set(CPACK_GENERATOR ZIP)
@@ -193,6 +210,7 @@ if(TREEMD_BUILD_TESTS)
     add_executable(treemd_tests
         tests/AiTests.cpp
         tests/BackupTests.cpp
+        tests/CodeColorsTests.cpp
         tests/DiffTests.cpp
         tests/MarkdownEditTests.cpp
         tests/MarkdownExportTests.cpp
@@ -200,7 +218,9 @@ if(TREEMD_BUILD_TESTS)
         tests/QueryTests.cpp
         tests/ReleasedVaultTests.cpp
         tests/SettingsTests.cpp
+        tests/SpellingTests.cpp
         tests/StoreTests.cpp
+        tests/TableEditTests.cpp
         tests/TaskTests.cpp
         tests/TemplateTests.cpp
         tests/UpkeepTests.cpp
@@ -208,7 +228,7 @@ if(TREEMD_BUILD_TESTS)
         tests/WebExportTests.cpp
         tests/WikiLinkTests.cpp)
     target_link_libraries(treemd_tests PRIVATE treemd_core GTest::gtest_main treemd_flags)
-    target_compile_definitions(treemd_tests PRIVATE TREEMD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+    target_compile_definitions(treemd_tests PRIVATE TREEMD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data" TREEMD_DICTIONARIES="${CMAKE_CURRENT_SOURCE_DIR}/third_party/dictionaries")
     if(MINGW)
         target_link_options(treemd_tests PRIVATE -static)
         target_link_libraries(treemd_tests PRIVATE ws2_32)
@@ -218,6 +238,7 @@ if(TREEMD_BUILD_TESTS)
     if(TREEMD_BUILD_APP)
         # The whole window in a host of CNAUI that has no display; the test plays the user.
         add_executable(treemd_ui_tests src/ui/App.cpp tests/ui/AppTests.cpp tests/ui/MainWindowTests.cpp tests/ui/MarkdownViewTests.cpp)
+        target_compile_definitions(treemd_ui_tests PRIVATE TREEMD_DICTIONARIES="${CMAKE_CURRENT_SOURCE_DIR}/third_party/dictionaries")
         target_link_libraries(treemd_ui_tests PRIVATE treemd_ui GTest::gtest_main treemd_flags)
         add_test(NAME treemd_ui_tests COMMAND treemd_ui_tests)
     endif()

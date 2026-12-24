@@ -5,6 +5,10 @@
 The database gets format 5; a copy of it as it was is made first.
 
 - The search takes conditions: properties (`status:done`), times (`changed:7d`), trees and more, and `-` turns one round. A search can be kept under a name.
+- Code blocks in the preview have syntax colours, for about thirty languages.
+- `Tab` goes from cell to cell in a table and writes its columns below each other; *Format, Table* adds, moves and removes rows and columns. Columns are aligned in the preview as the table says.
+- Words that are spelled wrong are underlined, in Czech and English at once; the right mouse button shows what could be meant. More dictionaries can be added.
+- The text has a menu for cutting, copying and pasting under the right mouse button.
 - The database is copied by itself once a day, and the last ten copies are kept; see *Settings, Backups*.
 - *Search, Replace in many notes* shows what would change before it changes the notes that you choose.
 - *Search, Check links and attachments* lists links to nowhere, notes without links and attachments that no text shows.

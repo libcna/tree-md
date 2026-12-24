@@ -33,6 +33,7 @@ namespace treemd::ui
             /// The sound for overdue tasks and reminders.
             std::function<void()> playSound;
             Settings settings;
+            std::shared_ptr<Spelling> spelling;
             /// ai::start() if it is empty; the tests put something in its place.
             std::function<std::unique_ptr<ai::Job>(const ai::Request&, std::function<void(const std::string&)>, std::function<void(const ai::Result&)>)> startAi;
         };
@@ -61,6 +62,7 @@ namespace treemd::ui
 
         // Host
         [[nodiscard]] Vault& vault() override { return *vault_; }
+        [[nodiscard]] Spelling& spelling() override { return *environment_.spelling; }
         [[nodiscard]] stage::Stage& stage() override { return stage_; }
         [[nodiscard]] const Settings& settings() const override { return environment_.settings; }
         void setSettings(const Settings& settings) override;

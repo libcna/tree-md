@@ -6,12 +6,14 @@
 #include <CNAUI/scene/image/Image.hpp>
 #include <CNAUI/scene/image/ImageView.hpp>
 
+#include "core/CodeColors.hpp"
 #include "core/EmojiText.hpp"
 
 namespace treemd::ui
 {
     namespace
     {
+        constexpr std::size_t MOST_COLOURED = 20'000; ///< bytes of a block of code
         double headingSize(int level, double size)
         {
             static constexpr double factors[] = {1.85, 1.5, 1.25, 1.1, 1.0, 0.95};
@@ -154,6 +156,12 @@ namespace treemd::ui
         look.code = Color::web(settings.dark ? "#f0a0c0" : "#8a2c52");
         look.codeBlock = Color::web(settings.dark ? "#d5dae1" : "#24292f");
         look.selection = Color::web(settings.dark ? "#2d5380" : "#b5d3f7");
+        // Plain, keyword, type, string, number, comment, directive, name, added, removed. All have a contrast of 4.5 or
+        // more to the background of a block.
+        constexpr std::array<const char*, 10> LIGHT{"#24292f", "#a0269b", "#0b6e8a", "#1a6b2e", "#a34a00", "#66707b", "#8a5a00", "#0a4fa3", "#1a6b2e", "#b3261e"};
+        constexpr std::array<const char*, 10> DARK{"#d5dae1", "#e08bdc", "#6cc7dc", "#93cf8e", "#e8a868", "#97a1ac", "#d9b768", "#82b4f5", "#93cf8e", "#f1948c"};
+        for (std::size_t i = 0; i < look.syntax.size(); ++i)
+            look.syntax[i] = Color::web((settings.dark ? DARK : LIGHT)[i]);
         for (std::size_t i = 0; i < look.headings.size(); ++i)
             look.headings[i] = Color::web((settings.dark ? settings.darkHeadingColors : settings.headingColors)[i]);
         return look;
@@ -218,20 +226,27 @@ namespace treemd::ui
         }
         case md::BlockKind::BulletList:
         case md::BlockKind::OrderedList: into.getChildren().add(list(block, size)); break;
-        case md::BlockKind::CodeBlock: into.getChildren().add(codeBlock(block.text, size)); break;
+        case md::BlockKind::CodeBlock: into.getChildren().add(codeBlock(block, size)); break;
         case md::BlockKind::Rule: into.getChildren().add(std::make_shared<Separator>()); break;
         case md::BlockKind::Table: into.getChildren().add(table(block, size)); break;
         default: addBlocks(block.children, into, size); break;
         }
     }
 
-    NodePtr MarkdownView::codeBlock(const std::string& code, double size)
+    NodePtr MarkdownView::codeBlock(const md::Block& block, double size)
     {
-        auto text = std::make_shared<Text>(code);
-        text->setFont(Font::font(monospaceFamily(), std::round(size * 0.93)));
-        text->setFill(look_.codeBlock);
+        const std::string& code = block.text;
+        const std::string language = code::languageOf(block.info);
         auto flow = newFlow(2);
-        flow->addText(text);
+        // Each piece is a node; a block that somebody pastes a whole file into would need too many of them.
+        const auto pieces = code.size() <= MOST_COLOURED ? code::colour(code, language) : std::vector<code::Piece>{{0, code.size(), code::Kind::Plain}};
+        for (const auto& piece : pieces)
+        {
+            auto text = std::make_shared<Text>(code.substr(piece.begin, piece.end - piece.begin));
+            text->setFont(Font::font(monospaceFamily(), std::round(size * 0.93)));
+            text->setFill(look_.syntax[static_cast<std::size_t>(piece.kind)]);
+            flow->addText(text);
+        }
         auto box = std::make_shared<VBox>(flow);
         box->getStyleClass().add("md-code-block");
 
@@ -316,6 +331,10 @@ namespace treemd::ui
                 if (md::plainText(cell.spans).size() > 48)
                     box->setPrefWidth(size * 24);
                 box->setAlignment(cell.align == md::Align::Right ? Pos::TOP_RIGHT : cell.align == md::Align::Center ? Pos::TOP_CENTER : Pos::TOP_LEFT);
+                // A paragraph is as wide as its cell, so its lines need to know too.
+                for (const auto& child : box->getChildren())
+                    if (const auto flow = std::dynamic_pointer_cast<TextFlow>(child); flow && cell.align != md::Align::Default)
+                        flow->setTextAlignment(cell.align == md::Align::Right ? scene::text::TextAlignment::RIGHT : cell.align == md::Align::Center ? scene::text::TextAlignment::CENTER : scene::text::TextAlignment::LEFT);
                 grid->add(box, column++, rowIndex);
             }
             ++rowIndex;

@@ -29,6 +29,9 @@ namespace treemd
         int backupDays = 1, backupKeep = 10;
         std::string backupFolder;
 
+        /// Languages whose words are right, such as "cs_CZ"; without one nothing is underlined. See Spelling.
+        std::vector<std::string> spelling{"cs_CZ", "en_US"};
+
         /// @name Claude; see ai::Request
         /// @{
         std::string aiKey; ///< without one, that of the environment variable ANTHROPIC_API_KEY is used, if it is set

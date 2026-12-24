@@ -153,6 +153,9 @@ namespace treemd::ui
                 event.consume();
         });
 
+        spellMarks_ = std::make_shared<SpellMarks>(host_, *editor_);
+        source_ = std::make_shared<StackPane>(editor_, spellMarks_);
+
         preview_ = std::make_shared<MarkdownView>();
         MarkdownView::Callbacks callbacks;
         callbacks.openLink = [this](const std::string& address) {
@@ -293,6 +296,7 @@ namespace treemd::ui
         const Settings& settings = host_.settings();
         editor_->setFont(Font::font(monospaceFamily(), px(settings.editorFontSize)));
         preview_->setLook(MarkdownView::lookOf(settings));
+        spellMarks_->ask();
     }
 
     NodePtr NotePage::buildMarkdownBar()
@@ -411,6 +415,7 @@ namespace treemd::ui
         lock_->setSelected(note_.isProtected);
         title_->setEditable(!note_.isProtected);
         editor_->setEditable(!note_.isProtected);
+        spellMarks_->setOn(!note_.isProtected);
         markdownBar_->setDisable(note_.isProtected);
         editor_->getStyleClass().remove("protected-text");
         if (note_.isProtected)
@@ -540,10 +545,10 @@ namespace treemd::ui
         setCenter(nullptr);
         content_ = nullptr;
         outer_ = nullptr;
-        NodePtr center = mode_ == Mode::Preview ? NodePtr(previewScroll_) : NodePtr(editor_);
+        NodePtr center = mode_ == Mode::Preview ? NodePtr(previewScroll_) : NodePtr(source_);
         if (mode_ == Mode::Split)
         {
-            content_ = std::make_shared<SplitPane>(editor_, previewScroll_);
+            content_ = std::make_shared<SplitPane>(source_, previewScroll_);
             content_->setDividerPositions(contentDivider_);
             center = content_;
         }
@@ -756,7 +761,11 @@ namespace treemd::ui
         }
         if (code == KeyCode::TAB && !shortcut && !alt)
         {
-            modify([shift](const std::string& t, int s, int e) { return edit::indent(t, s, e, shift); });
+            const auto change = edit::editTable(editor_->getText(), editor_->getCaretPosition(), shift ? edit::TableAction::PreviousCell : edit::TableAction::NextCell);
+            if (change)
+                apply(*change);
+            else
+                modify([shift](const std::string& t, int s, int e) { return edit::indent(t, s, e, shift); });
             return true;
         }
         // The other keys are those of the menu Format.
@@ -864,6 +873,30 @@ namespace treemd::ui
     {
         focusEditor();
         editor_->positionCaret(static_cast<int>(std::min(place.value_or(editor_->getText().size()), editor_->getText().size())));
+    }
+
+    void NotePage::nextMistake()
+    {
+        if (mode_ == Mode::Preview)
+            setMode(Mode::Split);
+        if (!host_.spelling().isActive())
+            host_.showStatus("The spell check has no language. Choose one in File, Settings, Spelling.");
+        else if (!spellMarks_->next())
+            host_.showStatus(note_.isProtected ? "The note is protected." : "No word is spelled wrong.");
+    }
+
+    void NotePage::editTable(edit::TableAction action)
+    {
+        if (refuseChange())
+            return;
+        const auto change = edit::editTable(editor_->getText(), editor_->getCaretPosition(), action);
+        if (!change)
+        {
+            host_.showStatus(edit::isInTable(editor_->getText(), editor_->getCaretPosition()) ? "A table keeps its head and one column." : "Put the caret into a table of the source first.");
+            return;
+        }
+        apply(*change);
+        editor_->requestFocus();
     }
 
     void NotePage::format(Format which)
