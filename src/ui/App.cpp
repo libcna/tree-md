@@ -25,6 +25,11 @@ namespace treemd::ui
 #if defined(TREEMD_HAS_SDL3)
         std::string clipboardData(const char* type)
         {
+#if defined(_WIN32)
+            // SDL gives the plain text there for every type that begins so; platform::clipboardPage() has the page.
+            if (startsWith(type, "text/"))
+                return {};
+#endif
             if (!SDL_HasClipboardData(type))
                 return {};
             std::size_t size = 0;

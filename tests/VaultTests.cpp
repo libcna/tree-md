@@ -243,7 +243,9 @@ TEST(VaultState, IsReadFromTheHeadOfTheFile)
         vault.createFirstContent();
         EXPECT_EQ(kind("now"), Kind::Ready);
         // As after a program that was killed while it upgraded the vault.
-        std::filesystem::copy(root / "now", root / "killed", std::filesystem::copy_options::recursive);
+        // Only these two: Windows does not let the files with the locks be read while the vault is open.
+        for (const std::string end : {"", "-wal"})
+            std::filesystem::copy_file(root / "now" / (Vault::DATABASE_FILE + end), file("killed").concat(end));
         EXPECT_EQ(kind("killed"), Kind::Ready);
         std::filesystem::remove(root / "killed" / "tree-md.sqlite3-wal");
         EXPECT_NE(kind("killed"), Kind::Ready) << "so it was the journal that told it";
