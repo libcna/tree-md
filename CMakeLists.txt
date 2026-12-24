@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(tree-md VERSION 0.5.0 DESCRIPTION "Markdown notes in trees" LANGUAGES C CXX)
+project(tree-md VERSION 0.5.1 DESCRIPTION "Markdown notes in trees" LANGUAGES C CXX)
 if(WIN32)
     enable_language(RC)
 endif()

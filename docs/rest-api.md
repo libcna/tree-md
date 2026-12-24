@@ -80,12 +80,13 @@ curl -H "Authorization: Bearer $TOKEN" $API/trees
 | `POST /notes/{id}/versions/{number}/restore` | brings it back; the present text goes into the history |
 | `GET /trees/{id}/wanted` | the names of notes that are wanted in a tree |
 | `POST /trees/{id}/wanted` | adds a name: `title` |
-| `GET /wanted/{number}` | one of them, and the notes that link to it |
-| `POST /wanted/{number}/create` | makes the note, below `parent` if you like, and takes the name off the list |
-| `DELETE /wanted/{number}` | takes the name off the list |
+| `GET /wanted/{id}` | one of them, and the notes that link to it |
+| `POST /wanted/{id}/keep` | the name stays in the list until it is taken off, also when no link leads to it any more |
+| `POST /wanted/{id}/create` | makes the note, below `parent` if you like, and takes the name off the list |
+| `DELETE /wanted/{id}` | takes the name off the list |
 | `GET /searches` | the searches that were kept |
 | `POST /searches` | keeps one: `name`, `query` |
-| `DELETE /searches/{number}` | forgets one |
+| `DELETE /searches/{id}` | forgets one |
 | `GET /graph?scope=tree&tree=` | the notes of a tree and the links between them; `scope=all`, or `scope=around&note=`. `&parents=true` adds the lines from parents to children |
 
 **For programs that show notes**
@@ -96,7 +97,9 @@ curl -H "Authorization: Bearer $TOKEN" $API/trees
 | `GET /changes` | a mark that is another one after every change in the vault, and `today`: ask now and then, and read again what you show when it is different |
 | `POST /help` | writes the help as a tree "Tree MD"; `409` if there is such a tree |
 
-The `id` of notes, trees, files, tasks and reminders is a UUID that never changes; earlier states, wanted names and kept searches have a number. Lists (`tags`, `aliases`) and `properties` are replaced as a whole. A new title is
+The `id` of notes, trees, files, tasks and reminders is a UUID that never changes; earlier states have a number. The `id` of a
+wanted name or a kept search is a short text such as `7-3f9c0a12be45`; when the name is taken off the list, its `id` never comes to mean another one. (In 0.5.0 it was
+a number, which could.) Lists (`tags`, `aliases`) and `properties` are replaced as a whole. A new title is
 followed by the links in other notes, as in the window. Times are in UTC.
 
 ```sh
@@ -110,7 +113,7 @@ curl -H "Authorization: Bearer $TOKEN" -d "{\"title\": \"Buy salt\", \"note\": \
 ## Changes at the same time
 
 You may be writing in a note while a program changes it. So that neither writes over the other, a note comes with its revision in the header `ETag`, and
-`PATCH` has to send it back:
+`PATCH` has to send it back. The revision stands for all that `PATCH` can change: title, text, tags, aliases, properties, favourite.
 
 ```sh
 curl -i -H "Authorization: Bearer $TOKEN" $API/notes/$NOTE                       # ETag: "5e0c…"
@@ -119,6 +122,9 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" -H 'If-Match: "5e0c…"' -d '{"c
 
 If the note has changed since, also by what is being typed in the window, the answer is `412`: read the note again and make your change anew. `If-Match: *`
 writes over whatever is there. The other requests that change a note take `If-Match` too, but do not need it.
+
+A title or a property that is being typed in the window is not stored before it is finished, because links in other notes follow a title. Until then, `PATCH`, `DELETE` and
+bringing back an earlier state are answered with `503` for this note: try again a little later.
 
 The window shows a change at once. A text that `PATCH` replaces is always kept in the history of the note, so you can bring it back there.
 
@@ -181,6 +187,6 @@ A page in a browser may use the interface if you give it a token; `tree-md-web` 
 | 413 | `too_large`: more than 16 MB of JSON or 64 MB of a file |
 | 415 | `bad_request`: a form was sent |
 | 428 | `revision_required` |
-| 503 | `busy`: a dialog is open in the window, or Tree MD is about to end. Try again a little later |
+| 503 | `busy`: a dialog is open in the window, the title or a property of the note is being written there, or Tree MD is about to end. Try again a little later |
 
 A token is as good as your notes: whoever has it can read them all. Remove it in the settings when it is not needed any more.

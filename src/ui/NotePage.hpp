@@ -67,6 +67,9 @@ namespace treemd::ui
         /// Takes over the title and the properties that are being typed and saves the text: before the page goes away.
         /// False if something could not be saved.
         bool finish();
+        /// Whether a title or a property is being typed that is not in the vault yet. They are not stored before they are done, as
+        /// links in other notes follow a title.
+        [[nodiscard]] bool isTypingDetails() const;
         /// Ends timers and listeners: the page is closed or its window goes away.
         void close();
         /// Reads again what other parts of the window may have changed: the title, the star, tags and the rest.
@@ -222,7 +225,12 @@ namespace treemd::ui
         std::shared_ptr<Label> findStatus_;
         NodePtr markdownBar_;
         animation::PauseTransition saveTimer_{util::Duration::millis(900)};
-        std::vector<std::function<void()>> fields_; ///< each takes over what stands in one field of the details
+        struct Field
+        {
+            std::function<bool()> isTyped; ///< something else stands in it than in the vault
+            std::function<void()> take;
+        };
+        std::vector<Field> fields_; ///< those of the details that take() can take over
         animation::PauseTransition longestTimer_{util::Duration::seconds(10)}; ///< who types without a pause is saved too
         animation::PauseTransition retryTimer_{util::Duration::seconds(5)};
         animation::PauseTransition previewTimer_{util::Duration::millis(250)};

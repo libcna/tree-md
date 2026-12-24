@@ -48,8 +48,8 @@ namespace treemd::ai
     {
         std::string title, before, after;
     };
-    /// Writes a new text as the user says in @p instruction. Of the note, only what kind of code the place is in is told, if it
-    /// is in a block of code; with @p readsNote the title and the text are sent too, so that the new text fits in.
+    /// Writes a new text as the user says in @p instruction. Of the note, only the language of the code is told, if the
+    /// place is in a block of code; with @p readsNote the title and the text are sent too, so that the new text fits in.
     [[nodiscard]] Request newText(const std::string& instruction, const Place& place, bool readsNote);
 
     [[nodiscard]] std::string requestBody(const Request& request);

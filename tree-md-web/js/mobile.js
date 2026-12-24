@@ -31,12 +31,15 @@
         async back(to) {
             this.closeSheet();
             const page = app.current();
-            if (page) await page.save();
-            state = to && to.screen ? to : {screen: 'notes', at: null};
-            if (state.screen === 'note' && (!page || page.noteId !== state.note)) {
-                await app.attempt(() => page ? page.go(state.note) : null);
-                if (app.current()) app.selected = app.current().noteId;
+            const isSaved = !page || await page.save(), next = to && to.screen ? to : {screen: 'notes', at: null};
+            if (next.screen === 'note' && page && page.noteId !== next.note) {
+                if (!isSaved || !await app.attempt(() => page.go(next.note))) {
+                    history.pushState(state, ''); // what is written there stays, and so does the note
+                    return this.draw();
+                }
+                app.selected = page.noteId;
             }
+            state = next;
             if (app.current()) app.current().setMode('preview');
             this.draw();
         },

@@ -102,7 +102,7 @@ namespace treemd::ui::dialogs
         reads->setSelected(canRead && readsNote);
         reads->setDisable(!canRead);
         const auto wanted = askFor(host, "What should Claude write where the caret is?", "For example: Explain copy on write in one paragraph. A table of the planets. A list of what to pack for a week in the mountains.",
-                                   host.settings().aiNewTexts, {reads, styledLabel("Without it, only the instruction is sent.", "dim small")});
+                                   host.settings().aiNewTexts, {reads, styledLabel("Without it, only the instruction is sent, and the language of the code if the caret is in a block of code.", "dim small")});
         if (canRead)
             readsNote = reads->isSelected();
         return wanted;

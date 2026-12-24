@@ -185,7 +185,7 @@ Below the result stand the tokens that were used and what they cost, worked out 
 [Claude Console](https://platform.claude.com) has the exact amounts.
 
 Only the selected text and the instruction are sent, to Anthropic, and only when you ask for it. For a new text it is the instruction alone, and the language
-of the block if the caret is in a block of code; *Let Claude read this note* sends the title and the text of the note too. The use is billed by Anthropic.
+of the code if the caret is in a block of code (its name only, if it is one that Tree MD knows, and nothing else of that line); *Let Claude read this note* sends the title and the text of the note too. The use is billed by Anthropic.
 Model, effort and the instructions for corrections are in the settings. Another model or effort can be chosen where you write an instruction; it holds for
 all that Claude does until Tree MD ends, or until you choose again. The key is kept in the file of the configuration, not
 encrypted, but readable for your account only.

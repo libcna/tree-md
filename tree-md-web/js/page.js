@@ -36,6 +36,8 @@
             this.mode = TM.app.settings.mode;
             this.outline = [];
             this.isClosed = false;
+            this.lost = '';  // why what is written here has no place any more; see cutOff()
+            this.takes = 0;  // how often the note was taken over from the server
             this.build();
             this.arrange(document.documentElement.classList.contains('mobile'));
             this.take(note, true);
@@ -71,10 +73,12 @@
             this.bar = h('div.markdown-bar');
             this.find = this.findBar();
             this.locked = h('div.locked');
+            this.lostBar = h('div.locked.lost', {role: 'alert', hidden: true});
             this.details = h('div.details');
             this.element = h('div.page');
             this.renderSoon = TM.delayed(150, () => this.render());
             this.saveSoon = TM.delayed(900, () => this.save());
+            this.saveLater = TM.delayed(5000, () => this.save());
             new ResizeObserver(() => { this.places = null; }).observe(this.body);
         }
 
@@ -93,11 +97,11 @@
             if (isMobile) {
                 if (this.mode === 'split') this.mode = 'preview';
                 TM.set(this.header, this.title, this.badge);
-                TM.set(this.element, this.header, this.locked, this.find, this.body, this.bar);
+                TM.set(this.element, this.header, this.lostBar, this.locked, this.find, this.body, this.bar);
             } else {
                 this.mode = TM.app.settings.mode;
                 TM.set(this.header, this.title, this.star, this.badge, line(), this.modes, line(), this.detailsButton);
-                TM.set(this.element, this.header, this.bar, this.locked, this.find, this.body);
+                TM.set(this.element, this.header, this.lostBar, this.bar, this.locked, this.find, this.body);
             }
             this.setMode(this.mode, true);
         }
@@ -110,11 +114,20 @@
         isTitleDirty() { return this.mayWriteDetails() && this.title.value.trim() !== '' && this.title.value.trim() !== this.note.title; }
         isTextDirty() { return this.mayWrite() && this.editor.value !== this.note.content; }
 
-        /** What the server has now. What the user is writing stays unless @p all is to be shown. */
-        take(note, all) {
-            const titleTyped = !all && this.note && this.isTitleDirty(), textTyped = !all && this.note && this.isTextDirty();
+        /** What the server has now. What the user is writing stays, except for the parts in @p given; true: all of them. */
+        take(note, given = []) {
+            const before = this.note, isTyped = (part, isDirty) => given !== true && !given.includes(part) && Boolean(before) && isDirty;
+            const titleTyped = isTyped('title', before && this.isTitleDirty()), textTyped = isTyped('content', before && this.isTextDirty());
+            // Something else was written there at the same place. What is typed was made for the note of before, so that one stays
+            // its base, and storing it finds out about the other and asks.
+            const base = {};
+            if (titleTyped && note.title !== before.title && note.title !== this.title.value.trim()) base.title = before.title;
+            if (textTyped && note.content !== before.content && note.content !== this.editor.value) base.content = before.content;
+            if (Object.keys(base).length) note = {...note, ...base, revision: before.revision};
             this.note = note;
-            if (!titleTyped && this.title.value !== note.title) this.title.value = note.title;
+            ++this.takes;
+            // A blank at the end is the beginning of the next word.
+            if (!titleTyped && (document.activeElement === this.title ? this.title.value.trim() : this.title.value) !== note.title) this.title.value = note.title;
             const text = note.content || '';
             if (!textTyped && this.editor.value !== text) {
                 // The caret stays at its letters if only something behind or before it is different.
@@ -144,39 +157,101 @@
         }
         told() { if (TM.app.shell) TM.app.shell.pageChanged(this); }
 
+        /** Shows another note. False if what is written in this one could not be stored; then it stays. */
         async go(id) {
             const note = await TM.api.get('/notes/' + id);
-            if (id === this.noteId) return this.take(note);
+            if (id === this.noteId) { this.take(note); return true; }
+            if (!await this.save()) return false;
             this.past.splice(this.at + 1, Infinity, id);
             this.at = this.past.length - 1;
             this.enter(note);
+            return true;
         }
+        /** The same for one that was shown before, or after it. */
         async travel(by) {
             const note = await TM.api.get('/notes/' + this.past[this.at + by]);
+            if (!await this.save()) return false;
             this.at += by;
             this.enter(note);
+            return true;
         }
         enter(note) {
             this.closeFind();
             this.closeSuggestions();
+            this.regain();
             this.take(note, true);
             this.editor.setSelectionRange(0, 0);
             this.editor.scrollTop = 0;
             this.previewBox.scrollTop = 0;
         }
         async refresh() {
-            try {
-                const id = this.noteId, note = await TM.api.get('/notes/' + id);
-                if (this.isClosed || id !== this.noteId || this.saving) return;
-                if (note.trashed && !this.note.trashed) return TM.app.takeOut(this);
-                // What is typed was made for the text of before: saving finds out whether both can stand.
-                if (this.isTextDirty() && note.content !== this.note.content || this.isTitleDirty() && note.title !== this.note.title) return;
-                if (note.revision !== this.note.revision || note.favorite !== this.note.favorite || note.protected !== this.note.protected || note.path !== this.note.path || JSON.stringify([note.attachments, note.linked_from]) !== JSON.stringify([this.note.attachments, this.note.linked_from])) this.take(note);
-                else this.buildDetails();
-            } catch (error) {
-                if (error instanceof TM.ApiError && error.status === 404) TM.app.takeOut(this);
-                else throw error;
-            }
+            const id = this.noteId, takes = this.takes;
+            const note = await TM.api.get('/notes/' + id).catch(error => {
+                if (error instanceof TM.ApiError && error.status === 404) return null;
+                throw error;
+            });
+            if (this.isClosed || id !== this.noteId || this.saving || takes !== this.takes) return; // it is older than what is here
+            const lost = this.lossIn(note);
+            if (lost) return this.cutOff(lost);
+            const isBack = Boolean(this.lost);
+            this.regain();
+            if (!note || note.trashed && !this.note.trashed) return TM.app.takeOut(this);
+            if (isBack) this.saveSoon();
+            // What is typed was made for the text of before: saving finds out whether both can stand.
+            if (this.isTextDirty() && note.content !== this.note.content || this.isTitleDirty() && note.title !== this.note.title) return;
+            if (note.revision !== this.note.revision || note.favorite !== this.note.favorite || note.protected !== this.note.protected || note.path !== this.note.path || JSON.stringify([note.attachments, note.linked_from]) !== JSON.stringify([this.note.attachments, this.note.linked_from])) this.take(note);
+            else this.buildDetails();
+        }
+
+        // --- what has no place any more ---------------------------------------------------------------------------
+
+        /** Why what is written here cannot be stored in the note as it is now (null: there is none); '' if it can, or if nothing is written. */
+        lossIn(note) {
+            if (!this.isDirty()) return '';
+            return !note ? 'removed' : note.trashed ? 'trashed' : note.protected ? 'protected' : note.encrypted && this.isTextDirty() ? 'encrypted' : '';
+        }
+        /** The note was thrown away or closed elsewhere while something is written here. It stays, and the user says what becomes of it. */
+        cutOff(why) {
+            this.saveSoon.cancel();
+            this.saveLater.cancel();
+            if (this.lost === why) return;
+            this.lost = why;
+            const isGone = why === 'trashed' || why === 'removed';
+            TM.set(this.lostBar, h('b', {trashed: 'This note was moved to the trash elsewhere.', removed: 'This note was removed elsewhere.', protected: 'This note was protected elsewhere.', encrypted: 'This note was encrypted elsewhere.'}[why]),
+                h('span', ' What you have written since then is not stored.'),
+                h('div.line.wrap', isGone && TM.button(why === 'trashed' ? 'Restore the note' : 'Make a new note of it', () => this.bringBack()),
+                    TM.button('Copy the text', async () => { await TM.copy(this.editor.value); TM.app.status('The text is in the clipboard.'); }),
+                    TM.button(isGone ? 'Close without saving' : 'Drop what I wrote', () => this.giveUp())));
+            this.lostBar.hidden = false;
+            this.told();
+        }
+        regain() {
+            this.lost = '';
+            this.lostBar.hidden = true;
+        }
+        bringBack() {
+            return TM.app.act(async () => {
+                if (this.lost === 'trashed') {
+                    await TM.api.post(`/notes/${this.noteId}/restore`);
+                    this.regain();
+                    await this.save(); // asks if the text has changed, too
+                } else {
+                    const {tree, tags, aliases, properties, favorite} = this.note;
+                    const made = await TM.api.post(`/trees/${tree}/notes`, {title: this.title.value.trim() || this.note.title, content: this.editor.value, tags, aliases, properties, favorite});
+                    this.regain();
+                    this.past[this.at] = made.id;
+                    this.take(made, true);
+                    if (TM.app.current() === this) TM.app.shown(this);
+                }
+            });
+        }
+        async giveUp() {
+            if (this.lost === 'trashed' || this.lost === 'removed') return TM.app.closePage(this, true);
+            await TM.app.attempt(async () => {
+                const note = await TM.api.get('/notes/' + this.noteId);
+                this.regain();
+                this.take(note, true);
+            });
         }
 
         // --- storing ----------------------------------------------------------------------------------------------
@@ -190,22 +265,33 @@
         /** True if nothing is left to be stored. */
         async save() {
             this.saveSoon.cancel();
-            while (this.saving) await this.saving;
+            this.saveLater.cancel();
+            while (this.saving) if (!await this.saving && this.failed) return false; // the user was told or asked just now
             if (!this.isDirty()) return true;
+            if (this.lost) {
+                TM.app.status(`Not saved: '${this.note.title}' ${{trashed: 'is in the trash', removed: 'is not there any more', protected: 'is protected', encrypted: 'is encrypted'}[this.lost]}.`);
+                return false;
+            }
+            const wasAway = this.failed === 'away';
+            this.failed = '';
             this.saving = this.store();
             try {
-                return await this.saving;
+                const isStored = await this.saving;
+                if (isStored && wasAway) TM.app.status('Saved now.');
+                return isStored;
             } finally {
                 this.saving = null;
                 this.told();
-                if (this.isDirty() && !this.failed) this.saveSoon(); // something was written meanwhile
+                if (this.isDirty() && !this.isClosed) {
+                    if (!this.failed) this.saveSoon(); // something was written meanwhile
+                    else if (this.failed === 'away') this.saveLater();
+                }
             }
         }
         async store() {
             const wanted = {};
             if (this.isTitleDirty()) wanted.title = this.title.value.trim();
             if (this.isTextDirty()) wanted.content = this.editor.value;
-            this.failed = false;
             try {
                 let note;
                 try {
@@ -213,36 +299,55 @@
                 } catch (error) {
                     if (!(error instanceof TM.ApiError) || error.status !== 412) throw error;
                     note = await this.settle(wanted);
-                    if (!note) return !this.isDirty();
+                    if (!note) return !this.failed && (!this.isDirty() || this.store());
                 }
-                const renamed = wanted.title !== undefined && note.title !== this.note.title;
-                const written = this.note;
-                this.note = {...note};
+                const isRenamed = wanted.title !== undefined && note.title !== this.note.title;
+                // What was sent is the base for what is typed since then. Of the other parts nothing is known here: they may have
+                // changed elsewhere, and take() has to see that.
+                if (wanted.title !== undefined) {
+                    if (this.title.value.trim() === wanted.title && wanted.title !== note.title) this.title.value = note.title;
+                    this.note = {...this.note, title: note.title};
+                }
+                if (wanted.content !== undefined) this.note = {...this.note, content: wanted.content};
                 this.take(note);
-                if (renamed) {
-                    await TM.app.nameGiven(note.tree, note.title);
+                if (isRenamed) {
+                    await TM.app.attempt(() => TM.app.nameGiven(note.tree, note.title));
                     TM.app.refresh();
-                } else if (written.links !== note.links) TM.app.remember();
+                }
                 return true;
             } catch (error) {
-                this.failed = true;
+                const lost = error instanceof TM.ApiError && {in_trash: 'trashed', protected: 'protected', encrypted: 'encrypted', not_found: 'removed'}[error.code];
+                const isAway = error instanceof TM.ApiError && (error.status === 0 || error.status === 503);
+                this.failed = lost ? 'lost' : isAway ? 'away' : 'refused';
                 if (error instanceof TM.ApiError && error.status === 401) TM.app.signOut('The token is not known any more.');
-                else TM.app.status('Not saved: ' + error.message);
+                else if (lost) this.cutOff(lost);
+                else TM.app.status(`Not saved${isAway ? ' yet, it will be tried again' : ''}: ${error.message}`);
                 return false;
             }
         }
-        /** The note has changed elsewhere since it was read. */
+        /** The note has changed elsewhere since it was read. Gives the note as it is stored then, or null if the user wants it otherwise. */
         async settle(wanted) {
             const there = await TM.api.get('/notes/' + this.noteId);
-            const isOther = wanted.content !== undefined && there.content !== this.note.content && there.content !== wanted.content || wanted.title !== undefined && there.title !== this.note.title && there.title !== wanted.title;
+            const lost = this.lossIn(there);
+            if (lost) {
+                this.failed = 'lost';
+                this.cutOff(lost);
+                return null;
+            }
             // Another part of the note, such as a tag, does not matter to what is written here.
-            if (!isOther) return TM.api.patch('/notes/' + this.noteId, wanted, there.revision);
-            const mine = await TM.dialog({title: 'Tree MD', header: `'${this.note.title}' was changed elsewhere while you were writing.`}, () =>
-                h('p.message', 'Which text shall stay? If it is yours, the other one is kept in the history of the note.'), [['Mine', true, 'first'], ['The other one', false]]);
-            if (mine === null) { this.failed = true; return null; }
-            if (mine) return TM.api.patch('/notes/' + this.noteId, wanted, there.revision);
-            this.take(there, true);
-            return null;
+            const both = ['title', 'content'].filter(part => wanted[part] !== undefined && there[part] !== this.note[part] && there[part] !== wanted[part]);
+            if (both.length) {
+                const mine = await TM.dialog({title: 'Tree MD', header: `'${this.note.title}' was changed elsewhere while you were writing.`}, () =>
+                    h('p.message', `Which ${both.includes('content') ? 'text' : 'title'} shall stay? If it is yours, the other one is kept in the history of the note.`), [['Mine', true, 'first'], ['The other one', false]]);
+                if (mine === null) { this.failed = 'open'; return null; }
+                if (!mine) { this.take(there, both); return null; }
+            }
+            try {
+                return await TM.api.patch('/notes/' + this.noteId, wanted, there.revision);
+            } catch (error) {
+                if (!(error instanceof TM.ApiError) || error.status !== 412) throw error;
+                return this.settle(wanted); // and once more
+            }
         }
         /** Changes tags, aliases and the like. @p change gets the present note and gives what is to be stored. */
         async change(change) {
@@ -570,6 +675,7 @@
             this.isClosed = true;
             this.renderSoon.cancel();
             this.saveSoon.cancel();
+            this.saveLater.cancel();
             this.closeSuggestions();
             this.element.remove();
             this.details.remove();

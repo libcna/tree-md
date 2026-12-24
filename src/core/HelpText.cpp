@@ -797,7 +797,7 @@ Put the key into *Settings, Claude*. The use is billed by Anthropic.
 
 You see the result first and can edit it. Nothing changes before you press *Apply*. Below it stand the tokens that were used and what they cost.
 
-**What is sent:** only the selected text and your instruction. For a new text it is the instruction alone, unless you tick *Let Claude read this note*.
+**What is sent:** only the selected text and your instruction. For a new text it is the instruction alone, and the language of the code if the caret is in a block of code, unless you tick *Let Claude read this note*.
 
 The model and the effort can be chosen where you write the instruction. They hold until Tree MD ends; after the next start those of the settings are used again.
 )md"},

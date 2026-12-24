@@ -2270,6 +2270,31 @@ TEST_F(OtherProgramTest, ItsChangesAreShownAndTypedTextIsNotLost)
     EXPECT_TRUE(window->currentPage() == nullptr || window->currentPage()->noteId() != a) << "its tab is closed";
 }
 
+TEST_F(OtherProgramTest, ATitleThatIsBeingWrittenIsNotLost)
+{
+    const Id parent = add("Parent"), a = add("Shared", "first", parent), other = add("Other");
+    show(a);
+    const auto field = title();
+    page()->focusTitle();
+    field->setText("My draft");
+    for (const std::string body : {R"({"title": "Other editor"})", R"({"properties": {"a": "b"}})"})
+        EXPECT_TRUE(startsWith(ask("PATCH", at(a), body, "*"), "503"));
+    EXPECT_TRUE(startsWith(ask("DELETE", at(parent)), "503")) << "the note would go with it";
+    EXPECT_TRUE(startsWith(ask("POST", at(a) + "/append", R"({"text": "more"})"), "200")) << "nothing of the title";
+    EXPECT_TRUE(startsWith(ask("PATCH", at(other), R"({"title": "Another"})", "*"), "200"));
+    EXPECT_EQ(field->getText(), "My draft");
+    EXPECT_EQ(store().info(a)->title, "Shared") << "half a title is not stored";
+    ASSERT_TRUE(startsWith(ask("GET", at(a)), "200"));
+    const std::string seen = tag;
+    editor()->requestFocus();
+    frames(3);
+    EXPECT_EQ(store().info(a)->title, "My draft");
+    EXPECT_TRUE(startsWith(ask("PATCH", at(a), R"({"title": "Other editor"})", seen), "412"));
+    EXPECT_TRUE(startsWith(ask("PATCH", at(a), R"({"title": "Other editor"})", "*"), "200"));
+    frames(3);
+    EXPECT_EQ(field->getText(), "Other editor");
+}
+
 TEST_F(OtherProgramTest, NothingChangesBelowAnOpenDialog)
 {
     const Id a = add("Shared", "first");

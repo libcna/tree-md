@@ -6,6 +6,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/CodeColors.hpp"
 #include "core/Util.hpp"
 
 namespace treemd::ai
@@ -47,7 +48,8 @@ Write the resulting passage, whole and once, between <tree-md-result> and </tree
             return length >= 3 ? length : 0;
         }
 
-        /// What stands behind the fence of the block of code in which the text ends; nothing if it does not end in one.
+        /// The language of the block of code in which the text ends, empty if it is not a known one; nothing if it does not end
+        /// in one. What else stands behind the fence is a part of the note, which is not for everybody to read.
         std::optional<std::string> codeAround(std::string_view before)
         {
             std::string open, info;
@@ -58,11 +60,11 @@ Write the resulting passage, whole and once, between <tree-md-result> and </tree
                 const std::size_t length = fenceLength(line);
                 const std::string rest = trim(std::string_view(line).substr(length));
                 if (end == std::string_view::npos)
-                    return open.empty() || length > 0 ? std::nullopt : std::optional(info);
+                    return open.empty() || length > 0 ? std::nullopt : std::optional(code::isKnown(info) ? info : std::string());
                 if (open.empty() && length > 0 && (line[0] == '~' || rest.find('`') == std::string::npos))
                 {
                     open = line.substr(0, length);
-                    info = rest;
+                    info = code::languageOf(rest);
                 }
                 else if (!open.empty() && length >= open.size() && line[0] == open[0] && rest.empty())
                     open.clear();

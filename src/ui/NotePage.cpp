@@ -1464,8 +1464,14 @@ namespace treemd::ui
 
     void NotePage::commitFields()
     {
-        for (const auto& commit : std::vector(fields_))
-            commit();
+        for (const auto& field : std::vector(fields_))
+            field.take();
+    }
+
+    bool NotePage::isTypingDetails() const
+    {
+        const std::string title = trim(title_->getText());
+        return !note_.isProtected && ((!title.empty() && title != note_.title) || std::ranges::any_of(fields_, [](const Field& field) { return field.isTyped(); }));
     }
 
     void NotePage::rebuildDetails()
@@ -1608,7 +1614,8 @@ namespace treemd::ui
                 return false;
             };
             // Only what was changed in this field: the value may have been given a new one elsewhere.
-            const auto takeValue = [this, id = note_.id, name, known = std::make_shared<std::string>(property.value), field = value.get()] {
+            const auto known = std::make_shared<std::string>(property.value);
+            const auto takeValue = [this, id = note_.id, name, known, field = value.get()] {
                 if (field->getText() == *known)
                     return;
                 for (const auto& stored : store().properties(id))
@@ -1625,8 +1632,8 @@ namespace treemd::ui
                         later([this] { rebuildDetails(); });
                 });
                 onCommit(value, lifetime(), takeValue);
-                fields_.emplace_back([key, takeKey] { (void)takeKey(); });
-                fields_.emplace_back([value, takeValue] { takeValue(); });
+                fields_.push_back({[key, name] { return trim(key->getText()) != *name; }, [key, takeKey] { (void)takeKey(); }});
+                fields_.push_back({[value, known] { return value->getText() != *known; }, [value, takeValue] { takeValue(); }});
             }
             auto remove = std::make_shared<Button>("✕");
             remove->getStyleClass().add("chip-remove");
@@ -1668,10 +1675,11 @@ namespace treemd::ui
                 key->requestFocus();
         };
         // Without Enter it counts when both are there.
-        fields_.emplace_back([newKey, newValue, take] {
-            if (!newValue->getText().empty())
-                (void)take();
-        });
+        const auto isWhole = [newKey, newValue] { return !trim(newKey->getText()).empty() && !newValue->getText().empty(); };
+        fields_.push_back({isWhole, [isWhole, take] {
+                               if (isWhole())
+                                   (void)take();
+                           }});
         newKey->setOnAction([value = newValue.get()] { value->requestFocus(); });
         newValue->setOnAction(add);
         grid->add(newKey, 0, row);

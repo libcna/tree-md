@@ -91,9 +91,17 @@
             this.polling = setInterval(() => this.poll(), 2000);
         },
         async signOut(why) {
-            if (!why && !await this.saveAll()) return;
+            if (this.isLeaving || !why && !await this.saveAll()) return;
             clearInterval(this.polling);
+            const drafts = this.pages().filter(page => page.isDirty());
+            if (drafts.length) {
+                this.isLeaving = true;
+                await TM.dialog({title: 'Tree MD', header: `${why || ''} What you have written last could not be stored.`, wide: true}, () => [TM.h('p.message', 'Copy what you need; it is gone when you go on.'),
+                    drafts.map(page => [TM.h('div.side-heading', page.title.value), TM.h('textarea.editor.whole', {readOnly: true, value: page.editor.value})])], [['Go on', true, 'first']]);
+                this.isLeaving = false;
+            }
             TM.closeMenus();
+            for (const page of this.pages()) page.close();
             TM.memory.set('token', undefined);
             try { sessionStorage.removeItem('tree-md-web.token'); } catch { /* it was not there */ }
             TM.api.forget();
@@ -194,7 +202,7 @@
         async openNote(id, {newTab, side, focus} = {}) {
             return this.attempt(async () => {
                 const present = this.current();
-                if (present) await present.save();
+                const isSaved = !present || await present.save();
                 // A note is open once only.
                 for (const [index, each] of this.sides.entries()) {
                     const at = each.pages.findIndex(page => page.noteId === id);
@@ -203,7 +211,10 @@
                         each.active = at;
                         return this.shown(each.pages[at], focus);
                     }
-                    if (at >= 0) this.takeOut(each.pages[at], true);
+                    if (at >= 0) {
+                        if (!await each.pages[at].save()) return undefined;
+                        this.takeOut(each.pages[at], true);
+                    }
                 }
                 if (side !== undefined) this.side = Math.min(side, this.sides.length - 1);
                 const here = this.sides[this.side];
@@ -212,7 +223,7 @@
                     page = await TM.Page.open(id);
                     here.pages.splice(here.active + 1, 0, page);
                     here.active++;
-                } else await page.go(id);
+                } else if (page === present && !isSaved || !await page.go(id)) return undefined; // what is written stays
                 return this.shown(page, focus);
             });
         },
@@ -240,8 +251,8 @@
                 this.side = Math.min(this.side, this.sides.length - 1);
             }
         },
-        async closePage(page) {
-            if (!page || !await page.save()) return;
+        async closePage(page, isGivenUp) {
+            if (!page || !isGivenUp && !await page.save()) return;
             this.takeOut(page);
             if (this.current()) this.selected = this.current().noteId;
             this.remember();
@@ -257,8 +268,7 @@
             const page = this.current();
             if (!page || !page.past[page.at + by]) return;
             await this.attempt(async () => {
-                await page.save();
-                await page.travel(by);
+                if (!await page.save() || !await page.travel(by)) return;
                 this.selected = page.noteId;
                 this.shell.showNote(page);
             });
@@ -286,8 +296,10 @@
         async nameGiven(tree, name) {
             const {wanted} = await TM.api.get(`/trees/${tree}/wanted`);
             const listed = wanted.find(each => each.exists && each.title.toLowerCase() === name.toLowerCase());
-            if (listed && await TM.dialog({title: 'Tree MD', header: `'${listed.title}' was a wanted note.`}, () => TM.h('p.message', 'Now there is a note of this name. Shall it go off the list of wanted notes?'), [['Take it off', true, 'first'], ['Keep it there', false]]))
-                await TM.api.remove('/wanted/' + listed.id);
+            if (!listed) return;
+            const isDone = await TM.dialog({title: 'Tree MD', header: `'${listed.title}' was a wanted note.`}, () => TM.h('p.message', 'Now there is a note of this name. Shall it go off the list of wanted notes?'), [['Take it off', true, 'first'], ['Keep it there', false]]);
+            if (isDone) await TM.api.remove('/wanted/' + listed.id);
+            else await TM.api.post(`/wanted/${listed.id}/keep`); // also when its last link goes
         }
     };
 

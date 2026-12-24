@@ -288,18 +288,39 @@ namespace treemd::ui
 
     void MainWindow::askApi()
     {
+        if (!finishPages())
+            return;
         const auto open = current();
         dialogs::askApi(*this, open ? open->page->noteId() : 0, tree_->treeId(), requestDraft_, [this](const api::Request& request) {
             return api::isChange(request.method, request.path) ? changeByRequest(request, "Changed by a request.") : api::answer(*vault_, request, api::Access::Write);
         });
     }
 
+    bool MainWindow::replacesDetails(const api::Request& request, Id noteId)
+    {
+        std::vector<std::string> path = split(request.path, '/');
+        std::erase(path, "");
+        if (path.size() < 2 || path[0] != "notes")
+            return false;
+        const auto changed = vault_->store().infoByUuid(foldCase(path[1]));
+        if (!changed)
+            return false;
+        if (request.method == "DELETE") // all below it goes, too
+            return std::ranges::any_of(vault_->store().path(noteId), [&](const auto& each) { return each.id == changed->id; });
+        return changed->id == noteId && (request.method == "PATCH" || path.back() == "restore");
+    }
+
     api::Response MainWindow::changeByRequest(const api::Request& request, const std::string& told)
     {
-        // What is being typed counts as written before the request, so that a program that has not seen it is refused.
+        // What is being typed counts as written before the request, so that a program that has not seen it is refused. Half a title
+        // is not stored, as links would follow it: the request has to wait until it is whole.
         for (const auto& open : pages_)
+        {
             if (!open->page->save())
                 return api::failure(503, "busy", "The text of '" + open->page->title() + "' could not be saved in Tree MD.");
+            if (open->page->isTypingDetails() && replacesDetails(request, open->page->noteId()))
+                return api::failure(503, "busy", "The title or a property of '" + open->page->title() + "' is being written in Tree MD. Try again later.");
+        }
         auto response = api::answer(*vault_, request, api::Access::Write);
         if (response.changed)
         {

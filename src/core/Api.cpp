@@ -267,6 +267,8 @@ namespace treemd::api
                     ways = {{"GET", [&] { return wantedNotes(treeOf(id)); }}, {"POST", [&] { return addWanted(treeOf(id)); }}};
                 else if (first == "wanted" && path.size() == 2)
                     ways = {{"GET", [&] { return shown(wantedOf(id)); }}, {"DELETE", [&] { return removeWanted(wantedOf(id)); }}};
+                else if (first == "wanted" && path.size() == 3 && last == "keep")
+                    ways = {{"POST", [&] { return keepWanted(wantedOf(id)); }}};
                 else if (first == "wanted" && path.size() == 3 && last == "create")
                     ways = {{"POST", [&] { return createWanted(wantedOf(id)); }}};
                 else if (first == "searches" && path.size() == 1)
@@ -493,6 +495,7 @@ namespace treemd::api
             [[nodiscard]] std::string revision(const NoteInfo& info)
             {
                 json all = contents(info);
+                all["favorite"] = info.favorite;
                 if (info.isEncrypted)
                     all["updated"] = info.updatedAt; // nothing about the text itself
                 return secrets::fingerprint(info.uuid + dumped(all)).substr(0, 32);
@@ -664,7 +667,8 @@ namespace treemd::api
                 return done(shown(*store_.tree(tree.id)));
             }
 
-            /// Gives a note what stands in the request. The title comes last, as other notes may follow it.
+            /// Gives a note what stands in the request. The title comes behind the text, whose links may follow it, and between the
+            /// aliases that go and those that come: a note cannot have its title as an alias, but the title of before it can.
             void take(const NoteInfo& note, const json& body, bool isNew)
             {
                 if (body.contains("content"))
@@ -690,9 +694,12 @@ namespace treemd::api
                     for (const auto& alias : store_.aliases(note.id))
                         if (std::ranges::find(wanted, alias) == wanted.end())
                             store_.removeAlias(note.id, alias);
-                    for (const auto& alias : wanted)
-                        store_.addAlias(note.id, alias);
                 }
+                if (body.contains("title") && !isNew)
+                    store_.setTitle(note.id, nameOf(body["title"], "title"));
+                if (body.contains("aliases"))
+                    for (const auto& alias : namesOf(body["aliases"], "aliases"))
+                        store_.addAlias(note.id, alias);
                 if (body.contains("properties"))
                 {
                     const auto wanted = propertiesOf(body["properties"]);
@@ -704,8 +711,6 @@ namespace treemd::api
                 }
                 if (body.contains("favorite"))
                     store_.setFavorite(note.id, flagOf(body["favorite"], "favorite"));
-                if (body.contains("title") && !isNew)
-                    store_.setTitle(note.id, nameOf(body["title"], "title"));
             }
             /// The parent that the request names. Nothing: the note is to stand among the roots.
             [[nodiscard]] std::optional<NoteInfo> parentIn(const json& body)
@@ -722,21 +727,31 @@ namespace treemd::api
                 const json body = sent({"title", "content", "parent", "position", "tags", "aliases", "properties", "favorite", "template"});
                 if (!body.contains("title"))
                     throw Refusal{400, "bad_request", "A note needs a 'title'."};
-                Transaction transaction(store_.database());
-                const auto parent = parentIn(body);
-                const auto below = parent ? std::optional(parent->id) : std::nullopt;
-                const std::string title = nameOf(body["title"], "title");
                 NoteInfo note;
-                if (body.contains("template"))
+                try
                 {
-                    const NoteInfo model = noteOf(textOf(body["template"], "template", true));
-                    requireReadable(model);
-                    note = *store_.info(createFromTemplate(vault_, model.id, tree.id, below, title, positionOf(body), Moment::now()).id);
+                    Transaction transaction(store_.database());
+                    const auto parent = parentIn(body);
+                    const auto below = parent ? std::optional(parent->id) : std::nullopt;
+                    const std::string title = nameOf(body["title"], "title");
+                    if (body.contains("template"))
+                    {
+                        const NoteInfo model = noteOf(textOf(body["template"], "template", true));
+                        requireReadable(model);
+                        note = *store_.info(createFromTemplate(vault_, model.id, tree.id, below, title, positionOf(body), Moment::now()).id);
+                    }
+                    else
+                        note = store_.createNote(tree.id, below, title, positionOf(body));
+                    take(note, body, true);
+                    transaction.commit();
                 }
-                else
-                    note = store_.createNote(tree.id, below, title, positionOf(body));
-                take(note, body, true);
-                transaction.commit();
+                catch (...)
+                {
+                    // The files of the template are copied already, and nothing in the database leads to them any more.
+                    if (!note.uuid.empty())
+                        vault_.discardFiles(note.uuid);
+                    throw;
+                }
                 Response response = shown(note, 201);
                 response.location = "/notes/" + note.uuid;
                 return done(response);
@@ -1058,13 +1073,19 @@ namespace treemd::api
 
             // --- wanted notes, kept searches -----------------------------------------------------
 
+            /// The numbers of these are given again when the last one is removed. So that a program with a list of before does not
+            /// get hold of another one, the id tells also what it stands for.
+            [[nodiscard]] static std::string idOf(Id number, const std::string& what) { return std::to_string(number) + "-" + secrets::fingerprint(what).substr(0, 12); }
+            [[nodiscard]] static std::string idOf(const WantedNote& wanted) { return idOf(wanted.id, std::to_string(wanted.createdAt) + " " + foldCase(wanted.title)); }
+            [[nodiscard]] static std::string idOf(const SavedSearch& search) { return idOf(search.id, search.name); }
+
             [[nodiscard]] json described(const WantedNote& wanted)
             {
-                return {{"id", wanted.id}, {"tree", treeUuid(wanted.treeId)}, {"title", wanted.title}, {"by_link", wanted.byLink}, {"links", wanted.links}, {"exists", wanted.exists}, {"created", isoTime(wanted.createdAt)}};
+                return {{"id", idOf(wanted)}, {"tree", treeUuid(wanted.treeId)}, {"title", wanted.title}, {"by_link", wanted.byLink}, {"links", wanted.links}, {"exists", wanted.exists}, {"created", isoTime(wanted.createdAt)}};
             }
-            [[nodiscard]] WantedNote wantedOf(const std::string& number)
+            [[nodiscard]] WantedNote wantedOf(const std::string& id)
             {
-                if (const auto wanted = store_.wantedNote(numberOf(number)))
+                if (const auto wanted = store_.wantedNote(numberOf(id.substr(0, id.find('-')))); wanted && idOf(*wanted) == id)
                     return *wanted;
                 throw Refusal{404, "not_found", "There is no such wanted note."};
             }
@@ -1097,6 +1118,11 @@ namespace treemd::api
                 store_.removeWanted(wanted.id);
                 return removed();
             }
+            [[nodiscard]] Response keepWanted(const WantedNote& wanted)
+            {
+                store_.keepWanted(wanted.id);
+                return done(shown(*store_.wantedNote(wanted.id)));
+            }
             [[nodiscard]] Response createWanted(const WantedNote& wanted)
             {
                 const json body = request_.body.empty() ? json::object() : sent({"parent"});
@@ -1110,7 +1136,7 @@ namespace treemd::api
             {
                 json list = json::array();
                 for (const auto& search : store_.savedSearches())
-                    list.push_back({{"id", search.id}, {"name", search.name}, {"query", search.query}});
+                    list.push_back({{"id", idOf(search)}, {"name", search.name}, {"query", search.query}});
                 return said({{"searches", list}});
             }
             [[nodiscard]] Response keepSearch()
@@ -1121,12 +1147,13 @@ namespace treemd::api
                 store_.saveSearch(nameOf(body["name"], "name"), nameOf(body["query"], "query"));
                 return done(searches());
             }
-            [[nodiscard]] Response removeSearch(const std::string& number)
+            [[nodiscard]] Response removeSearch(const std::string& id)
             {
                 const auto kept = store_.savedSearches();
-                if (std::ranges::find(kept, numberOf(number), &SavedSearch::id) == kept.end())
+                const auto found = std::ranges::find_if(kept, [&id](const SavedSearch& search) { return idOf(search) == id; });
+                if (found == kept.end())
                     throw Refusal{404, "not_found", "There is no such search."};
-                store_.removeSavedSearch(numberOf(number));
+                store_.removeSavedSearch(found->id);
                 return removed();
             }
 

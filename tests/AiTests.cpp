@@ -164,6 +164,13 @@ TEST(Ai, ANewTextIsAskedForByTheInstruction)
     EXPECT_TRUE(toldOfCode("````cpp\nint x;\n```\n  in"));
     EXPECT_TRUE(toldOfCode("- a\n  ~~~ cpp\n  x")) << "in a list";
     EXPECT_FALSE(toldOfCode("```cpp")) << "still in the line of the fence";
+    // The rest of that line belongs to the note, and so does a word that is no language.
+    for (const std::string fence : {"```cpp project=Secret\n", "```Secret\n", "```{.cpp title=Secret}\n"})
+    {
+        const auto asked = ai::newText("x", {"", fence, ""}, false);
+        EXPECT_EQ((asked.system + asked.message).find("ecret"), std::string::npos) << fence;
+        EXPECT_NE(asked.system.find("inside a block of code"), std::string::npos) << fence;
+    }
     EXPECT_FALSE(toldOfCode("```cpp\nint x;\n```\n"));
     EXPECT_FALSE(toldOfCode("```cpp\nint x;\n```"));
 }

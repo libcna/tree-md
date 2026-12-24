@@ -1,5 +1,25 @@
 # Changes
 
+## 0.5.1 (not released yet)
+
+The format of the database is the same as in 0.4.0.
+
+- **Tree MD in a browser does not write over what others change, and does not lose what you write:**
+  - When you change the title and somebody else the text, both stay. Before, the text that the page had read earlier was written back.
+  - If you close the question which of two texts shall stay, the note stays open with your text, also when you were about to go to another note or back.
+  - If the note is moved to the trash, removed, protected or encrypted elsewhere while you write, its tab stays. You can restore the note, copy your text or drop it.
+  - If Tree MD does not answer, storing is tried again by itself. If the token is not valid any more, you can copy what was not stored.
+  - *Keep it there* keeps a wanted note in the list also when its last link goes.
+- **A title or a property that you are typing in the window** is not lost when a program changes the same note by REST: the program has to wait until you are done.
+- **A new text by Claude in a block of code**: only the language is told, if it is a known one. Before, everything behind the fence was sent, also when Claude was
+  not to read the note. The dialog says what is sent.
+- REST:
+  - A title and the title of before as an alias can be set in one request.
+  - The revision of a note (`ETag`) changes with *favourite*, too.
+  - The `id` of a wanted note and of a kept search is a text now, which never comes to mean another one. A program that treated it as a number has to be changed.
+  - `POST /wanted/{id}/keep` is new.
+  - A note of a template that is refused leaves no copied files behind.
+
 ## 0.5.0 (2026-12-24)
 
 The format of the database is the same as in 0.4.0.

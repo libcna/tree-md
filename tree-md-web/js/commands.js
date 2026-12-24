@@ -51,7 +51,8 @@
             const other = app.sides.length === 2 && app.side === 0 ? 1 : 0;
             const here = app.sides[app.side];
             const isOnly = here.pages.length === 1 && here.pages[0].noteId === note;
-            await app.openNote(note, {side: isOnly ? app.side : other, newTab: true});
+            const isShown = await app.openNote(note, {side: isOnly ? app.side : other, newTab: true});
+            if (!isShown) { app.sides = app.sides.filter(side => side.pages.length); app.side = Math.min(app.side, app.sides.length - 1); }
             if (isOnly) { app.sides = app.sides.filter(side => side.pages.length); app.side = 0; app.status('A note is open once only. Open another one first.'); }
             app.shell.refresh();
         },

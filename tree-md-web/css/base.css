@@ -98,6 +98,7 @@ input[type=checkbox] { width: 1.15rem; height: 1.15rem; margin: 0; flex: none; a
 .markdown-bar { display: flex; flex-wrap: wrap; background: var(--bar); border: solid var(--line); border-width: 1px 0; padding: .15rem .45rem; gap: 1px; }
 .markdown-bar.disabled { opacity: .45; pointer-events: none; }
 .locked { padding: .6rem 1rem; background: var(--find); border-bottom: 1px solid var(--find-line); }
+.lost .line { margin-top: .5rem; }
 .is-encrypted .note-body, .is-encrypted .markdown-bar { display: none; }
 .find-bar { display: flex; align-items: center; gap: .45rem; padding: .3rem .6rem; background: var(--find); border-bottom: 1px solid var(--find-line); }
 .note-body { flex: 1; display: flex; min-height: 0; }

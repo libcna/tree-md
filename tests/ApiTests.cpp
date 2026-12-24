@@ -295,18 +295,18 @@ TEST_F(ApiTest, WantedNotesSearchesAndTheRest)
     ASSERT_EQ(list.size(), 1u);
     EXPECT_EQ(list[0]["title"], "Later");
     EXPECT_EQ(list[0]["by_link"], true);
-    EXPECT_EQ(ask("GET", "/wanted/" + std::to_string(list[0]["id"].get<int>()))["linked_from"][0]["title"], "A");
+    EXPECT_EQ(ask("GET", "/wanted/" + list[0]["id"].get<std::string>())["linked_from"][0]["title"], "A");
     EXPECT_EQ(ask("POST", wanted, R"({"title": "Mine"})")["by_link"], false);
-    const std::string mine = "/wanted/" + std::to_string(json::parse(last.body)["id"].get<int>());
+    const std::string mine = "/wanted/" + json::parse(last.body)["id"].get<std::string>();
     EXPECT_EQ(ask("POST", mine + "/create", json{{"parent", a.uuid}}.dump())["parent"], a.uuid);
     EXPECT_EQ(code("GET", mine), "404 not_found");
-    EXPECT_EQ(code("DELETE", "/wanted/" + std::to_string(list[0]["id"].get<int>())), "204");
+    EXPECT_EQ(code("DELETE", "/wanted/" + list[0]["id"].get<std::string>()), "204");
     EXPECT_EQ(code("POST", wanted, R"({"title": "A"})"), "409 not_possible");
 
     EXPECT_EQ(ask("POST", "/searches", R"({"name": "Week", "query": "changed:7d"})")["searches"].size(), 1u);
     const json kept = ask("GET", "/searches")["searches"][0];
     EXPECT_EQ(kept["query"], "changed:7d");
-    EXPECT_EQ(code("DELETE", "/searches/" + std::to_string(kept["id"].get<int>())), "204");
+    EXPECT_EQ(code("DELETE", "/searches/" + kept["id"].get<std::string>()), "204");
     EXPECT_EQ(code("DELETE", "/searches/77"), "404 not_found");
 
     EXPECT_EQ(ask("POST", "/inbox", R"({"text": "Idea\nmore"})")["title"], "Idea");
@@ -344,6 +344,80 @@ TEST_F(ApiTest, WantedNotesSearchesAndTheRest)
     EXPECT_EQ(ask("GET", "/changes")["change"], mark);
     store.setContent(a.id, "different");
     EXPECT_NE(ask("GET", "/changes")["change"], mark);
+}
+
+TEST_F(ApiTest, AnIdOfBeforeNeverMeansAnotherOne)
+{
+    const std::string wanted = "/trees/" + tree.uuid + "/wanted";
+    const std::string missing = "/wanted/" + ask("POST", wanted, R"({"title": "Missing"})")["id"].get<std::string>();
+    EXPECT_EQ(code("DELETE", missing), "204");
+    const std::string another = "/wanted/" + ask("POST", wanted, R"({"title": "Another"})")["id"].get<std::string>();
+    ASSERT_EQ(split(missing, '-')[0], split(another, '-')[0]) << "the database gives the number again";
+    EXPECT_EQ(code("POST", missing + "/create"), "404 not_found");
+    EXPECT_EQ(code("DELETE", missing), "404 not_found");
+    EXPECT_EQ(code("DELETE", split(another, '-')[0]), "404 not_found") << "the number alone is not enough";
+    EXPECT_EQ(ask("GET", wanted)["wanted"].size(), 1u);
+    EXPECT_EQ(ask("GET", another)["title"], "Another");
+
+    const auto keep = [&](const std::string& name) { return "/searches/" + ask("POST", "/searches", json{{"name", name}, {"query", "x"}}.dump())["searches"][0]["id"].get<std::string>(); };
+    const std::string first = keep("First");
+    EXPECT_EQ(code("DELETE", first), "204");
+    const std::string second = keep("Second");
+    EXPECT_EQ(code("DELETE", first), "404 not_found");
+    EXPECT_EQ(code("DELETE", second), "204");
+}
+
+TEST_F(ApiTest, AWantedNameCanBeKept)
+{
+    const Note a = add("A", "[[Later]] [[Never]]");
+    const json list = ask("GET", "/trees/" + tree.uuid + "/wanted")["wanted"];
+    ASSERT_EQ(list.size(), 2u);
+    EXPECT_EQ(ask("POST", "/wanted/" + list[0]["id"].get<std::string>() + "/keep")["by_link"], false);
+    EXPECT_TRUE(last.changed);
+    store.setContent(a.id, "");
+    const json after = ask("GET", "/trees/" + tree.uuid + "/wanted")["wanted"];
+    ASSERT_EQ(after.size(), 1u) << "the other one goes with its last link";
+    EXPECT_EQ(after[0]["title"], "Later");
+    EXPECT_EQ(after[0]["id"], list[0]["id"]);
+}
+
+TEST_F(ApiTest, TheTitleOfBeforeCanBecomeAnAlias)
+{
+    const Note a = add("Old", "text"), b = add("B", "[[Old]]");
+    store.addAlias(a.id, "Gone");
+    const json changed = ask("PATCH", at(a), R"({"title": "New", "aliases": ["Old", "new"]})", "*");
+    EXPECT_EQ(changed["title"], "New");
+    EXPECT_EQ(changed["aliases"], json({"Old"}));
+    const json back = ask("PATCH", at(a), R"({"title": "Old", "aliases": ["New"]})", "*");
+    EXPECT_EQ(back["title"], "Old");
+    EXPECT_EQ(back["aliases"], json({"New"}));
+    EXPECT_EQ(store.resolveLink("new", b.id).size(), 1u);
+}
+
+TEST_F(ApiTest, AFavouriteIsAPartOfTheRevision)
+{
+    const Note a = add("A");
+    ask("GET", at(a));
+    const std::string seen = last.revision;
+    EXPECT_EQ(code("PATCH", at(a), R"({"favorite": true})", seen), "200");
+    EXPECT_NE(last.revision, seen);
+    EXPECT_EQ(code("PATCH", at(a), R"({"favorite": false})", seen), "412 changed_meanwhile");
+    EXPECT_TRUE(store.info(a.id)->favorite);
+}
+
+TEST_F(ApiTest, ARefusedNoteOfATemplateLeavesNoFiles)
+{
+    const Note model = add("Model", "text");
+    (void)vault->attachData(model.id, "plan.txt", "a plan");
+    const auto directories = [&] { return std::distance(std::filesystem::directory_iterator(vault->attachmentsDirectory()), std::filesystem::directory_iterator()); };
+    ASSERT_EQ(directories(), 1);
+    const std::string notes = "/trees/" + tree.uuid + "/notes";
+    EXPECT_EQ(code("POST", notes, json{{"title", "N"}, {"template", model.uuid}, {"tags", "none"}}.dump()), "400 bad_request");
+    EXPECT_EQ(code("POST", notes, json{{"title", "N"}, {"template", model.uuid}, {"aliases", {newUuid()}}}.dump()), "409 not_possible");
+    EXPECT_EQ(directories(), 1);
+    EXPECT_EQ(store.noteCount(), 1);
+    EXPECT_EQ(ask("POST", notes, json{{"title", "N"}, {"template", model.uuid}}.dump())["attachments"].size(), 1u);
+    EXPECT_EQ(directories(), 2);
 }
 
 TEST_F(ApiTest, MarkdownIsTakenApart)

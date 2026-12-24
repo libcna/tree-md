@@ -27,6 +27,18 @@ namespace treemd
         {
             return "EXISTS (SELECT 1 FROM note n WHERE n.id IN (SELECT id FROM note WHERE title_key = " + key + " UNION ALL SELECT note_id FROM note_alias WHERE key = " + key + ") AND n.tree_id = " + tree + " AND n.deleted_at IS NULL)";
         }
+
+        std::string wantedWhere(const std::string& condition)
+        {
+            return "SELECT w.id, w.tree_id, w.title, w.by_link, w.created_at, "
+                   "(SELECT count(DISTINCT n.id) FROM link l JOIN note n ON n.id = l.source_id WHERE l.target_key = w.title_key AND l.by_uuid = 0 AND n.tree_id = w.tree_id AND n.deleted_at IS NULL), "
+                 + calledIn("w.tree_id", "w.title_key") + " FROM wanted_note w WHERE " + condition;
+        }
+        template <typename Row>
+        WantedNote wantedIn(Row& row)
+        {
+            return {row.integer(0), row.integer(1), row.text(2), row.flag(3), row.integer(4), row.number(5), row.flag(6)};
+        }
     }
 
     // --- aliases ----------------------------------------------------------------------------------------------------
@@ -111,23 +123,16 @@ namespace treemd
     std::vector<WantedNote> Store::wantedNotes(Id treeId)
     {
         std::vector<WantedNote> result;
-        auto rows = database_.query(std::string("SELECT w.id, w.tree_id, w.title, w.by_link, w.created_at, "
-                                    "(SELECT count(DISTINCT n.id) FROM link l JOIN note n ON n.id = l.source_id WHERE l.target_key = w.title_key AND l.by_uuid = 0 AND n.tree_id = w.tree_id AND n.deleted_at IS NULL), ")
-                                   + calledIn("w.tree_id", "w.title_key") + " "
-                                    "FROM wanted_note w WHERE w.tree_id = ? ORDER BY skey(w.title), w.id", treeId);
+        auto rows = database_.query(wantedWhere("w.tree_id = ? ORDER BY skey(w.title), w.id"), treeId);
         while (rows.step())
-            result.push_back({rows.integer(0), rows.integer(1), rows.text(2), rows.flag(3), rows.integer(4), rows.number(5), rows.flag(6)});
+            result.push_back(wantedIn(rows));
         return result;
     }
 
     std::optional<WantedNote> Store::wantedNote(Id id)
     {
-        auto row = database_.query("SELECT tree_id FROM wanted_note WHERE id = ?", id);
-        if (row.step())
-            for (auto& each : wantedNotes(row.integer(0)))
-                if (each.id == id)
-                    return std::move(each);
-        return std::nullopt;
+        auto row = database_.query(wantedWhere("w.id = ?"), id);
+        return row.step() ? std::optional(wantedIn(row)) : std::nullopt;
     }
 
     bool Store::addWanted(Id treeId, const std::string& name)

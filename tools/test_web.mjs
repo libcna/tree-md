@@ -236,6 +236,104 @@ try {
     await api('PATCH', '/notes/' + tomatoes, {content: TOMATOES}, {'If-Match': '*'});
     await until('and the other again', `${PAGE}.editor.value.startsWith('# Tomatoes')`);
 
+    // Two write in one note, each in another part of it: nothing of either is lost.
+    const shared = await add('Shared', 'before'), neighbour = await add('Neighbour', 'quiet');
+    const now = async () => { const {title, content} = await api('GET', '/notes/' + shared); return [title, content]; };
+    const open = async id => { await run(`await TM.app.refresh(); await TM.app.openNote('${id}'); return true`); await until('it is shown', `${PAGE}.noteId === '${id}'`); };
+    const quiet = () => run(`clearInterval(TM.app.polling); ${PAGE}.saveSoon.cancel(); return true`), loud = () => run(`TM.app.polling = setInterval(() => TM.app.poll(), 500); return true`);
+    const writes = (part, text) => run(`const field = ${PAGE}.${part}; field.focus(); field.value = ${JSON.stringify(text)}; ${PAGE}.edited(); ${PAGE}.saveSoon.cancel(); return true`);
+    const theirs = change => api('PATCH', '/notes/' + shared, change, {'If-Match': '*'});
+    await open(shared);
+    await quiet();
+    await theirs({content: 'their new text'});
+    await writes('title', 'Renamed here');
+    check('a title is stored', await run(`${PAGE}.save()`));
+    check('the text that was written elsewhere comes with it', await run(`[${PAGE}.editor.value, ${PAGE}.isDirty()]`), ['their new text', false]);
+    await wait(1100);
+    check('and stays', await now(), ['Renamed here', 'their new text']);
+
+    // The same, and the text is typed while the title is on its way: that is for the user to say.
+    await theirs({content: 'their second text'});
+    await writes('title', 'Renamed twice');
+    await run(`const saving = ${PAGE}.save(); ${PAGE}.editor.value = 'typed meanwhile'; await saving; ${PAGE}.saveSoon.cancel(); return true`);
+    check('what is typed while something is stored stays', await run(`${PAGE}.editor.value`), 'typed meanwhile');
+    check('and nothing is written over', await now(), ['Renamed twice', 'their second text']);
+    await run(`window.kept = ${PAGE}.save(); return true`);
+    await until('the user is asked', `document.querySelector('.dialog-header')?.textContent.includes('changed elsewhere')`);
+    await click('.dialog .button', 'The other one');
+    check('the other text is taken', await run(`[await window.kept, ${PAGE}.editor.value]`), [true, 'their second text']);
+
+    // Closing the question answers nothing, so the note stays with what is written in it.
+    await theirs({content: 'their third text'});
+    await writes('editor', 'my draft');
+    for (const [name, way] of [['another note', `TM.app.openNote('${neighbour}')`], ['the note before', `TM.app.history(-1)`]]) {
+        await run(`window.left = ${way}; return true`);
+        await until('asked before ' + name, `document.querySelector('.dialog-header')?.textContent.includes('changed elsewhere')`);
+        await key('Escape');
+        await run(`await window.left; return true`);
+        check('the draft is not left for ' + name, await run(`[${PAGE}.noteId === '${shared}', ${PAGE}.editor.value, !document.querySelector('.dialog')]`), [true, 'my draft', true]);
+    }
+    check('nor is the other text written over', (await now())[1], 'their third text');
+    await run(`window.kept = ${PAGE}.save(); return true`);
+    await click('.dialog .button', 'Mine');
+    await eventually('until it is said that it counts', now, ['Renamed twice', 'my draft']);
+    check('the other text is in the history', (await api('GET', `/notes/${shared}/versions`)).versions.length > 0);
+
+    // The server does not answer for a while.
+    await writes('editor', 'written without a server');
+    await run(`const {patch} = TM.api; TM.api.patch = async () => { TM.api.patch = patch; throw new TM.ApiError(0, 'away', 'Tree MD does not answer.'); }; return true`);
+    check('it is not stored', await run(`${PAGE}.save()`), false);
+    check('and that is said', await run(`document.querySelector('.message-text').textContent.startsWith('Not saved yet')`));
+    await wait(5000);
+    await eventually('but a little later', async () => (await now())[1], 'written without a server');
+    await until('that is said, too', `document.querySelector('.message-text').textContent === 'Saved now.'`);
+
+    // The note goes away while something is written in it.
+    await loud();
+    await writes('editor', 'still being written');
+    await api('DELETE', '/notes/' + shared);
+    await until('that is said, and the tab stays', `${PAGE}.noteId === '${shared}' && !${PAGE}.lostBar.hidden && ${PAGE}.lostBar.textContent.includes('moved to the trash')`);
+    await picture('lost');
+    await run(`await TM.app.openNote('${neighbour}'); return true`);
+    check('it is not left', await run(`${PAGE}.editor.value`), 'still being written');
+    await click('.lost .button', 'Restore the note');
+    await eventually('it is back with the text', now, ['Renamed twice', 'still being written']);
+    await until('nothing is said any more', `${PAGE}.lostBar.hidden && !${PAGE}.isDirty()`);
+    await quiet();
+    const pretend = change => run(`const {get} = TM.api; window.restoreGet = () => { TM.api.get = get; }; TM.api.get = async function (path, query) { const answer = await get.call(this, path, query); if (path === '/notes/${shared}') { ${change} } return answer; }; return true`);
+    await pretend(`answer.protected = true;`);
+    await writes('editor', 'too late');
+    await run(`await ${PAGE}.refresh(); return true`);
+    check('a protected note says so, too', await run(`[${PAGE}.lostBar.textContent.includes('protected elsewhere'), ${PAGE}.editor.value]`), [true, 'too late']);
+    await run(`window.restoreGet(); return true`);
+    await click('.lost .button', 'Drop what I wrote');
+    await until('and the text of the note is shown', `${PAGE}.editor.value === 'still being written' && ${PAGE}.lostBar.hidden`);
+    await pretend(`throw new TM.ApiError(404, 'not_found', 'There is no such note.');`);
+    await writes('editor', 'saved from nothing');
+    await run(`await ${PAGE}.refresh(); return true`);
+    await run(`window.restoreGet(); return true`);
+    await click('.lost .button', 'Make a new note of it');
+    await until('another note has the text', `${PAGE}.noteId !== '${shared}' && ${PAGE}.title.value === 'Renamed twice' && !${PAGE}.isDirty()`);
+    check('in the vault, too', await text(await run(`${PAGE}.noteId`)), 'saved from nothing');
+
+    // A note gets a wanted name, which shall stay in the list.
+    const wishes = async () => (await api('GET', `/trees/${tree.id}/wanted`)).wanted.filter(each => each.title === 'Wished').map(each => each.by_link);
+    await api('PATCH', '/notes/' + neighbour, {content: '[[Wished]]'}, {'If-Match': '*'});
+    check('a link wants it', await wishes(), [true]);
+    await writes('title', 'Wished');
+    await run(`window.kept = ${PAGE}.save(); return true`);
+    await until('that is asked', `document.querySelector('.dialog-header')?.textContent.includes('was a wanted note')`);
+    await click('.dialog .button', 'Keep it there');
+    await run(`await window.kept; return true`);
+    await api('PATCH', '/notes/' + neighbour, {content: ''}, {'If-Match': '*'});
+    check('it stays without a link', await wishes(), [false]);
+    const [{id: wish}] = (await api('GET', `/trees/${tree.id}/wanted`)).wanted.filter(each => each.title === 'Wished');
+    await api('DELETE', '/wanted/' + wish);
+    for (const id of [await run(`${PAGE}.noteId`), shared, neighbour]) await api('DELETE', '/notes/' + id);
+    await loud();
+    await until('their tabs are closed', `!TM.app.pages().some(page => ['Wished', 'Neighbour'].includes(page.note.title))`);
+    await run(`await TM.app.openNote('${tomatoes}'); return true`);
+
     // Details.
     await run(`const field = document.querySelector('.details [placeholder="Add a tag"]'); field.focus(); return true`);
     await type('red');
@@ -329,8 +427,9 @@ try {
 
     // What was open is open again. The help is a tree.
     await wait(500);
+    await run(`window.isOfBefore = true; return true`);
     await call('Page.reload');
-    await until('the same note after a new start', `${PAGE}?.title.value === 'Tomatoes'`);
+    await until('the same note after a new start', `!window.isOfBefore && ${PAGE}?.title.value === 'Tomatoes' && document.querySelectorAll('.tree-row').length > 0`);
     await run(`TM.command('helpTree'); return true`);
     await until('the help', `${PAGE}?.title.value === 'Start here'`, 10000);
     await until('its tree is there', `document.querySelectorAll('.tree-row').length > 10`);
@@ -389,6 +488,13 @@ try {
     await key('F8');
     await size(1280, 800, false);
     await until('and the look of the window again', `!!document.querySelector('.menubar') && !document.querySelector('.bottom-nav')`);
+
+    // The token is taken away while something is written.
+    await run(`clearInterval(TM.app.polling); await TM.app.openNote('${tomatoes}'); ${PAGE}.editor.value = 'last words'; window.leaving = TM.app.signOut('The token is not known any more.'); return true`);
+    await until('what is not stored can be copied', `document.querySelector('.dialog textarea')?.value === 'last words'`);
+    await click('.dialog .button', 'Go on');
+    await signIn(token);
+    await until('it comes in again', `!!document.querySelector('.tree-row')`);
 
     // A token that only reads.
     await run(`TM.command('signOut'); return true`);

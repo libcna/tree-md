@@ -171,6 +171,8 @@ namespace treemd::ui
         void makeHelpTree();
         /// Answers a request of another program and shows what it has changed.
         [[nodiscard]] api::Response answerApi(const api::Request& request, const api::Token& token);
+        /// Whether a request changes the title or the properties of a note, or throws the note away.
+        [[nodiscard]] bool replacesDetails(const api::Request& request, Id noteId);
         /// Does a request that may change something, and shows what it has changed. @p told is for the status bar.
         api::Response changeByRequest(const api::Request& request, const std::string& told);
         /// The window in which the user writes such requests; no server is needed for it.
