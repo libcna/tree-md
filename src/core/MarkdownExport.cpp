@@ -349,7 +349,7 @@ namespace treemd
                 for (auto each = links.rbegin(); each != links.rend(); ++each)
                 {
                     std::vector<Id> here;
-                    for (const auto& target : store_.resolveLink(each->target))
+                    for (const auto& target : store_.resolveLink(each->target, note.id))
                         if (places_.contains(target.id))
                             here.push_back(target.id);
                     if (here.size() != 1)

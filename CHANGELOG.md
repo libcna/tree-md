@@ -5,6 +5,9 @@
 The format of the database is the same as in 0.4.0.
 
 - The list of wanted notes can be ordered by name or by the time when a name came into it, the newest or the oldest first. The vault remembers the order.
+- A link in a note leads to the other note of the same name. Before, it asked which one is meant, though nobody links from a note to itself. The preview, the
+  list of the notes that link here, the graph, new titles and both exports see it the same way.
+- *Parents and children* in the graph: the notes without a parent hang on a point "Root", one for each tree. It is no note, and a click on it does nothing.
 - A wanted note that was removed from the list does not come back when a note is thrown away, restored or moved below which the note of that name was already
   in the trash.
 

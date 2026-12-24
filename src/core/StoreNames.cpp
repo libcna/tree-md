@@ -76,12 +76,15 @@ namespace treemd
         return names;
     }
 
-    std::set<Id> Store::meantBy(const std::string& target, const std::vector<Called>& called)
+    std::set<Id> Store::meantBy(const std::string& target, const std::vector<Called>& called, Id source)
     {
-        const bool isExact = std::ranges::any_of(called, [&target](const Called& each) { return !each.isAlias && each.name == target; });
+        // Nobody links from a note to the same one if there is another of this name.
+        const bool hasOthers = std::ranges::any_of(called, [source](const Called& each) { return each.id != source; });
+        const auto counts = [&](const Called& each) { return !hasOthers || each.id != source; };
+        const bool isExact = std::ranges::any_of(called, [&](const Called& each) { return counts(each) && !each.isAlias && each.name == target; });
         std::set<Id> notes;
         for (const auto& each : called)
-            if (!isExact || each.name == target)
+            if (counts(each) && (!isExact || each.name == target))
                 notes.insert(each.id);
         return notes;
     }

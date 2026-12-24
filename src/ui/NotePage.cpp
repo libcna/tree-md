@@ -247,7 +247,7 @@ namespace treemd::ui
         callbacks.showPicture = [this](const MarkdownView::Picture& picture) { host_.showPicture(picture.image, picture.width); };
         callbacks.pictureMenu = [this](const MarkdownView::Picture& picture, double screenX, double screenY) { showPictureMenu(picture, screenX, screenY); };
         callbacks.lookUp = [this](const std::string& target) {
-            const auto found = store().resolveLink(target);
+            const auto found = store().resolveLink(target, note_.id);
             MarkdownView::Target result;
             result.state = found.empty() ? MarkdownView::Target::State::Missing : found.size() == 1 ? MarkdownView::Target::State::Found : MarkdownView::Target::State::Ambiguous;
             if (found.size() == 1)

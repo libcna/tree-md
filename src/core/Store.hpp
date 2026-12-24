@@ -300,7 +300,8 @@ namespace treemd
         /// The notes that a link target means: the note with that UUID, or the notes with that title or alias. If there is a
         /// title that is exactly the same, only names that are exactly the same count, else all without regard to case. So an
         /// alias never takes a link away from the note that it has led to: the link means both then.
-        [[nodiscard]] std::vector<NoteInfo> resolveLink(std::string_view target);
+        /// A link in the text of the note @p source means that note itself only if no other one is called so.
+        [[nodiscard]] std::vector<NoteInfo> resolveLink(std::string_view target, Id source = 0);
         /// The notes whose text has a link to this note, by UUID or by title.
         [[nodiscard]] std::vector<NoteInfo> backlinks(Id noteId);
         /// All links from note to note. One that could mean several notes leads to each of them.
@@ -397,7 +398,7 @@ namespace treemd
         /// Throws if something of the format is missing, before the user works with a damaged vault.
         void checkFormat();
         /// Tells which targets of links lead to the note and to no other; @p id must not be in the trash.
-        [[nodiscard]] std::function<bool(const std::string& target)> meansOnly(Id id, const std::string& titleKey);
+        [[nodiscard]] std::function<bool(Id source, const std::string& target)> meansOnly(Id id, const std::string& titleKey);
         [[nodiscard]] NoteInfo requireInfo(Id id);
         [[nodiscard]] std::vector<NoteInfo> infos(Statement& statement);
         /// The siblings that are not in the trash, in their order.
@@ -414,7 +415,7 @@ namespace treemd
         /// All names with this key, by their notes. A note may have the same name twice, as its title and as an alias.
         [[nodiscard]] std::vector<Called> called(const std::string& key);
         /// Which of them a link means; see resolveLink().
-        [[nodiscard]] static std::set<Id> meantBy(const std::string& target, const std::vector<Called>& called);
+        [[nodiscard]] static std::set<Id> meantBy(const std::string& target, const std::vector<Called>& called, Id source);
         [[nodiscard]] std::set<Id> notesCalled(const std::string& key);
 
         /// @name The wanted notes that are there because of links

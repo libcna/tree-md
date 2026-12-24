@@ -128,6 +128,15 @@ TEST_F(MarkdownExportTest, AliasesStandAtTheBeginningAndLinksByThemWork)
     EXPECT_NE(read("Top/Top.md").find("[vec]("), std::string::npos) << read("Top/Top.md");
 }
 
+TEST_F(MarkdownExportTest, ALinkLeadsToTheOtherNoteOfTheSameName)
+{
+    const Id top = add("Top");
+    add("Same", "[[Same|here]]", top);
+    add("Same", "second", top);
+    (void)run(top);
+    EXPECT_EQ(body("Top/Same.md"), "[here](Same%20%282%29.md)\n");
+}
+
 TEST_F(MarkdownExportTest, EqualNamesAndTablesWork)
 {
     const Id top = add("Top");

@@ -163,6 +163,14 @@ TEST_F(WindowTest, AnAmbiguousLinkAsks)
     EXPECT_EQ(page()->noteId(), second);
 }
 
+TEST_F(WindowTest, ALinkToTheOtherNoteOfTheSameNameDoesNotAsk)
+{
+    const Id parent = add("Parent"), other = add("copy on write", "the other one", parent);
+    show(add("copy on write", "See [[copy on write|it]]."));
+    clickText(page(), "it"); // a dialog would fail the test
+    EXPECT_EQ(page()->noteId(), other);
+}
+
 TEST_F(WindowTest, ALinkToNothingOffersToCreateTheNote)
 {
     show(add("A", "See [[New one]]."));
@@ -1980,6 +1988,32 @@ TEST_F(WindowTest, AClickInTheGraphOpensTheNote)
     if (window->currentPage()->noteId() == id)
         choose(true);
     EXPECT_EQ(window->currentPage()->noteId(), other);
+}
+
+TEST_F(WindowTest, TheRootInTheGraphIsNoNote)
+{
+    show(add("Only one"));
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        lookup<ComboBox<std::string>>(pane, ".combo-box")->getSelectionModel()->select(2); // around this note
+        clickText(pane, "Parents and children");
+        EXPECT_NE(find(pane, "1 note, 0 links"), nullptr) << "Root is not counted";
+        for (int i = 0; i < 300; ++i)
+            frame();
+        const auto view = lookup<Pane>(pane, ".graph");
+        const auto bounds = view->localToScene(view->getBoundsInLocal());
+        double first = 1e9, last = 0;
+        for (double x = bounds.getMinX() + 3; x < bounds.getMaxX(); x += 6)
+            for (double y = bounds.getMinY() + 3; y < bounds.getMaxY(); y += 6)
+                if (host.mouseMoved({x, y}); view->getCursor() == scene::Cursor::HAND)
+                {
+                    first = std::min(first, x);
+                    last = std::max(last, x);
+                }
+        EXPECT_LT(last - first, 40) << "only one point can be clicked";
+        clickText(pane, "Close");
+    });
+    menu("Graph of notes…");
+    frames(5);
 }
 
 TEST_F(WindowTest, ANewVersionIsTold)

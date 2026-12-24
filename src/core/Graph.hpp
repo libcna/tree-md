@@ -17,6 +17,7 @@ namespace treemd
             std::string title;
             int links = 0; ///< from it and to it
             double x = 0, y = 0;
+            bool isRoot = false; ///< no note, but what the notes without a parent hang on: each tree has one, and its id is 0
         };
         struct Edge
         {
@@ -46,7 +47,7 @@ namespace treemd
         Scope scope = Scope::Tree;
         Id note = 0; ///< the one in the middle for Around; it is never left out
         Id tree = 0;
-        bool parents = false; ///< also lines from parents to children
+        bool parents = false; ///< also lines from parents to children, and from "Root" to the notes without a parent
         int most = 600;       ///< notes
     };
     [[nodiscard]] NoteGraph noteGraph(Store& store, const GraphWish& wish);

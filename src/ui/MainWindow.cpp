@@ -1386,7 +1386,7 @@ namespace treemd::ui
         // The preview that was clicked may be made anew by what follows.
         later([this, from, target, newTab] {
             Store& store = vault_->store();
-            const auto found = store.resolveLink(target);
+            const auto found = store.resolveLink(target, from);
             if (found.size() == 1)
                 return openNote(found.front().id, newTab);
             if (found.size() > 1)

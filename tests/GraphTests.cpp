@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 
 #include "RemovedDirectory.hpp"
@@ -56,7 +57,9 @@ TEST_F(GraphTest, LinksBecomeLines)
     EXPECT_EQ(graph.nodes.size(), 4u);
     EXPECT_EQ(lines(graph), (Lines{"a-b", "c-d"}));
     graph = noteGraph(store, {GraphWish::Scope::Tree, 0, tree, true});
-    EXPECT_EQ(lines(graph), (Lines{"a-b", "c-d", "a>c"}));
+    EXPECT_EQ(lines(graph), (Lines{"a-b", "c-d", "a>c", "Root>a", "Root>b", "Root>d"}));
+    EXPECT_EQ(std::ranges::count(graph.nodes, true, &NoteGraph::Node::isRoot), 1);
+    EXPECT_EQ(graph.nodes.size(), 5u);
     graph = noteGraph(store, {GraphWish::Scope::All, 0, tree});
     EXPECT_EQ(graph.nodes.size(), 5u);
     EXPECT_EQ(lines(graph), (Lines{"a-b", "c-d", "d-e"}));
@@ -80,6 +83,34 @@ TEST_F(GraphTest, AroundANoteTheNearestStay)
     const auto graph = noteGraph(store, {GraphWish::Scope::Around, middle, tree, false, 3});
     EXPECT_EQ(graph.leftOut, 3);
     EXPECT_EQ(lines(graph), (Lines{"hub-middle", "middle-near"}));
+}
+
+TEST_F(GraphTest, NotesWithoutAParentHangOnTheRootOfTheirTree)
+{
+    const Id top = add("top"), child = add("child", "", top), below = add("below", "", child), other = store.createTree("Other").id;
+    (void)store.createTree("Empty");
+    (void)add("second");
+    const Id abroad = add("abroad", "", {}, other);
+    auto graph = noteGraph(store, {GraphWish::Scope::All, 0, tree, true});
+    EXPECT_EQ(lines(graph), (Lines{"Root of T>top", "Root of T>second", "Root of Other>abroad", "top>child", "child>below"}));
+    // It is no step from one note to another.
+    graph = noteGraph(store, {GraphWish::Scope::Around, top, tree, true});
+    EXPECT_EQ(lines(graph), (Lines{"Root>top", "top>child", "child>below"}));
+    graph = noteGraph(store, {GraphWish::Scope::Around, abroad, tree, true});
+    EXPECT_EQ(lines(graph), (Lines{"Root>abroad"}));
+    // A note whose parent is left out does not hang on it, and it is not counted.
+    graph = noteGraph(store, {GraphWish::Scope::Around, below, tree, true, 2});
+    EXPECT_EQ(lines(graph), (Lines{"child>below"}));
+    EXPECT_EQ(graph.leftOut, 1);
+    graph = noteGraph(store, {GraphWish::Scope::Tree, 0, tree, true, 4});
+    EXPECT_EQ(graph.leftOut, 0);
+    EXPECT_EQ(graph.nodes.size(), 5u);
+    while (graph.step())
+    {
+    }
+    for (std::size_t i = 0; i < graph.nodes.size(); ++i)
+        for (std::size_t j = i + 1; j < graph.nodes.size(); ++j)
+            EXPECT_GT(distance(graph.nodes[i], graph.nodes[j]), 15);
 }
 
 TEST_F(GraphTest, LinkedNotesComeNearAndTheOthersApart)

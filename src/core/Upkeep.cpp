@@ -56,7 +56,13 @@ namespace treemd
             notes.emplace(note.id, std::move(note));
 
         std::set<Id> linked;
-        std::map<std::string, std::vector<Id>> targets; // each is looked up once
+        for (const auto& [source, target] : store.noteLinks())
+            if (source != target)
+            {
+                linked.insert(source);
+                linked.insert(target);
+            }
+        std::map<std::string, bool> isBroken; // each is looked up once
         auto links = store.database().query("SELECT DISTINCT source_id, target FROM link ORDER BY source_id, target");
         while (links.step())
         {
@@ -65,22 +71,11 @@ namespace treemd
             const auto note = notes.find(source);
             if (note == notes.end())
                 continue; // in the trash
-            auto known = targets.find(target);
-            if (known == targets.end())
-            {
-                std::vector<Id> ids;
-                for (const auto& each : store.resolveLink(target))
-                    ids.push_back(each.id);
-                known = targets.emplace(target, std::move(ids)).first;
-            }
-            if (known->second.empty())
+            auto known = isBroken.find(target);
+            if (known == isBroken.end())
+                known = isBroken.emplace(target, store.resolveLink(target).empty()).first;
+            if (known->second)
                 report.broken.push_back({note->second, target});
-            for (const Id id : known->second)
-                if (id != source)
-                {
-                    linked.insert(id);
-                    linked.insert(source);
-                }
         }
         for (const auto& [id, note] : notes)
             if (!linked.contains(id) && !note.isEncrypted)

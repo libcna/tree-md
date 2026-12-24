@@ -85,13 +85,27 @@ namespace treemd
         }
         // Those with many links begin in the middle. The places are the same each time, so the picture is, too.
         std::ranges::stable_sort(chosen, [&](std::size_t a, std::size_t b) { return count[a] > count[b]; });
+        const auto put = [&graph](NoteGraph::Node node) {
+            const auto i = static_cast<double>(graph.nodes.size());
+            const double angle = i * std::numbers::pi * (3 - std::sqrt(5.0)), radius = DISTANCE * 0.7 * std::sqrt(i);
+            node.x = radius * std::cos(angle);
+            node.y = radius * std::sin(angle);
+            graph.nodes.push_back(std::move(node));
+            return static_cast<int>(graph.nodes.size()) - 1;
+        };
+        // They join the notes that are chosen already: that two notes have no parent does not make them neighbours.
+        std::map<Id, int> roots;
+        if (wish.parents)
+            for (const auto& tree : store.trees())
+                if (std::ranges::any_of(chosen, [&](std::size_t each) { return notes[each].treeId == tree.id && !notes[each].parentId; }))
+                    roots.emplace(tree.id, put({.treeId = tree.id, .title = wish.scope == GraphWish::Scope::All ? "Root of " + tree.name : "Root", .isRoot = true}));
         std::map<std::size_t, int> index;
-        for (std::size_t i = 0; i < chosen.size(); ++i)
+        for (const std::size_t each : chosen)
         {
-            const auto& note = notes[chosen[i]];
-            const double angle = static_cast<double>(i) * std::numbers::pi * (3 - std::sqrt(5.0)), radius = DISTANCE * 0.7 * std::sqrt(static_cast<double>(i));
-            graph.nodes.push_back({note.id, note.treeId, note.title, count[chosen[i]], radius * std::cos(angle), radius * std::sin(angle)});
-            index.emplace(chosen[i], static_cast<int>(i));
+            const auto& note = notes[each];
+            index.emplace(each, put({.id = note.id, .treeId = note.treeId, .title = note.title, .links = count[each]}));
+            if (wish.parents && !note.parentId)
+                graph.edges.push_back({roots.at(note.treeId), index.at(each), false});
         }
         const auto add = [&](const auto& pairs, bool isLink) {
             for (const auto& [a, b] : pairs)

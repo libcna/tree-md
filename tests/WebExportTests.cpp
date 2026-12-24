@@ -91,6 +91,16 @@ TEST_F(WebExportTest, AttachmentsGoWithTheirNotes)
     EXPECT_EQ(read(result.directory / "files" / uuid / "plan #1.pdf"), "PDF");
 }
 
+TEST_F(WebExportTest, ALinkLeadsToTheOtherNoteOfTheSameName)
+{
+    const Id top = add("Top", "[[Same]]");
+    add("Same", "[[Same|here]]", top);
+    add("Same", "", top);
+    const auto result = run(top);
+    EXPECT_TRUE(has(read(result.index), "<span class=\"outside\">Same</span>")) << "one of two";
+    EXPECT_TRUE(has(read(result.directory / "pages/same.html"), "same-2.html\">here</a>"));
+}
+
 TEST_F(WebExportTest, NothingDangerousGetsIntoThePages)
 {
     const Id a = add("<script>alert(1)</script>", "[x](javascript:alert(1)) [y](file:///etc/passwd) ![z](/etc/passwd)\n\n<script>alert(2)</script>\n\n<img src=x onerror=alert(3)>\n\n```\"><b\n<i>\n```\n\n"

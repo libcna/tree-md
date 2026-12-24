@@ -119,6 +119,47 @@ TEST_F(NameTest, AnAliasTakesNoLinkAway)
     EXPECT_THROW((void)store.addAlias(other, newUuid()), ModelError);
 }
 
+TEST_F(NameTest, ALinkMeansAnotherNoteThanItsOwn)
+{
+    const Id here = add("copy on write", "see [[copy on write]]"), there = add("Copy On Write", {}, work), outside = add("Outside", "[[copy on write]] [[COPY ON WRITE]]");
+    const auto ids = [](const std::vector<NoteInfo>& notes) {
+        std::vector<Id> result;
+        for (const auto& note : notes)
+            result.push_back(note.id);
+        return result;
+    };
+    using Ids = std::vector<Id>;
+    // Also if the own title is written exactly so and that of the other one is not.
+    EXPECT_EQ(ids(store.resolveLink("copy on write", here)), Ids{there});
+    EXPECT_EQ(ids(store.resolveLink("copy on write", outside)), Ids{here});
+    EXPECT_EQ(store.resolveLink("COPY ON WRITE", outside).size(), 2u) << "from elsewhere nobody knows";
+    EXPECT_EQ(ids(store.backlinks(there)), (Ids{here, outside}));
+    EXPECT_EQ(ids(store.backlinks(here)), Ids{outside});
+    const auto lines = store.noteLinks();
+    EXPECT_TRUE(std::ranges::contains(lines, std::pair(here, there)));
+    EXPECT_FALSE(std::ranges::contains(lines, std::pair(here, here)));
+
+    // A third one: now it has to ask, but not for itself.
+    const Id third = add("Third");
+    store.addAlias(third, "copy on write");
+    EXPECT_EQ(store.resolveLink("copy on write", here).size(), 2u);
+    store.removeAlias(third, "copy on write");
+
+    // The link follows the note that it means, and stays when its own gets another title.
+    store.setTitle(here, "This one");
+    EXPECT_EQ(store.note(here)->content, "see [[copy on write]]");
+    store.setTitle(here, "copy on write");
+    store.setTitle(there, "COW");
+    EXPECT_EQ(store.note(here)->content, "see [[COW]]");
+    EXPECT_EQ(store.note(outside)->content, "[[" + store.info(here)->uuid + "]] [[COPY ON WRITE]]") << "the first one has followed the title there and back";
+
+    // Without another one it is the note itself.
+    const Id alone = add("Alone", "[[alone]]");
+    EXPECT_EQ(ids(store.resolveLink("alone", alone)), Ids{alone});
+    store.setTitle(alone, "Lonely");
+    EXPECT_EQ(store.note(alone)->content, "[[Lonely]]");
+}
+
 TEST_F(NameTest, NamesMayHaveSigns)
 {
     for (const std::string title : {"operator[]", "f(x)", "{a; b}", "a.b-c;", "C#", "std::vector<int>", "a_b_c", "a*b*c", "~x & y", "\"quoted\"", "50 % (approx.)", "a/b", "[draft] plan", "a|b", "`code`", "<b>"})

@@ -31,7 +31,7 @@ namespace treemd::ui::dialogs
                     if (const int found = at(event.getX(), event.getY()); found != pointed_)
                     {
                         pointed_ = found;
-                        setCursor(found >= 0 ? scene::Cursor::HAND : scene::Cursor::DEFAULT);
+                        setCursor(found >= 0 && !graph_.nodes[static_cast<std::size_t>(found)].isRoot ? scene::Cursor::HAND : scene::Cursor::DEFAULT);
                         draw();
                     }
                 });
@@ -51,7 +51,7 @@ namespace treemd::ui::dialogs
                     draw();
                 });
                 addEventHandler(MouseEvent::MOUSE_RELEASED, [this](MouseEvent& event) {
-                    if (const int found = at(event.getX(), event.getY()); !moved_ && found >= 0 && event.getButton() == MouseButton::PRIMARY)
+                    if (const int found = at(event.getX(), event.getY()); !moved_ && found >= 0 && !graph_.nodes[static_cast<std::size_t>(found)].isRoot && event.getButton() == MouseButton::PRIMARY)
                         choose_(graph_.nodes[static_cast<std::size_t>(found)].id);
                 });
                 addEventHandler(scene::input::ScrollEvent::SCROLL, [this](scene::input::ScrollEvent& event) {
@@ -119,7 +119,7 @@ namespace treemd::ui::dialogs
                 draw();
             }
 
-            [[nodiscard]] double radius(const NoteGraph::Node& node) const { return px(3.5 + std::min(6.0, std::sqrt(static_cast<double>(node.links)) * 1.6)); }
+            [[nodiscard]] double radius(const NoteGraph::Node& node) const { return node.isRoot ? px(7) : px(3.5 + std::min(6.0, std::sqrt(static_cast<double>(node.links)) * 1.6)); }
             [[nodiscard]] double shownX(const NoteGraph::Node& node) const { return left_ + node.x * scale_; }
             [[nodiscard]] double shownY(const NoteGraph::Node& node) const { return top_ + node.y * scale_; }
 
@@ -172,7 +172,7 @@ namespace treemd::ui::dialogs
                     const auto& node = graph_.nodes[i];
                     const double r = radius(node);
                     context.setGlobalAlpha(bright[i] ? 1 : 0.25);
-                    context.setFill(node.id == middle_ ? look_.missing : look_.link);
+                    context.setFill(node.isRoot ? look_.text : node.id == middle_ ? look_.missing : look_.link);
                     context.fillOval(shownX(node) - r, shownY(node) - r, 2 * r, 2 * r);
                 }
                 // Names, those with many links first, as long as they do not lie on each other.
@@ -203,7 +203,7 @@ namespace treemd::ui::dialogs
                     name(static_cast<std::size_t>(pointed_), true);
                 for (std::size_t i = 0; i < graph_.nodes.size(); ++i)
                     if (static_cast<int>(i) != pointed_ && bright[i])
-                        name(i, graph_.nodes[i].id == middle_);
+                        name(i, graph_.nodes[i].isRoot || graph_.nodes[i].id == middle_);
             }
 
             static std::string shortened(const std::string& text, int most)
@@ -253,7 +253,8 @@ namespace treemd::ui::dialogs
             const int index = scope->getSelectionModel()->getSelectedIndex();
             auto graph = noteGraph(host.vault().store(), {index == 1 ? Wanted::All : index == 2 ? Wanted::Around : Wanted::Tree, note, tree, parents->isSelected()});
             const auto links = std::ranges::count_if(graph.edges, &NoteGraph::Edge::isLink);
-            counts->setText(std::to_string(graph.nodes.size()) + (graph.nodes.size() == 1 ? " note, " : " notes, ") + std::to_string(links) + (links == 1 ? " link" : " links") + (graph.leftOut > 0 ? ", " + std::to_string(graph.leftOut) + (index == 2 ? " more are farther away" : " with fewer links are left out") : ""));
+            const auto notes = std::ranges::count(graph.nodes, false, &NoteGraph::Node::isRoot);
+            counts->setText(std::to_string(notes) + (notes == 1 ? " note, " : " notes, ") + std::to_string(links) + (links == 1 ? " link" : " links") + (graph.leftOut > 0 ? ", " + std::to_string(graph.leftOut) + (index == 2 ? " more are farther away" : " with fewer links are left out") : ""));
             view->set(std::move(graph), note);
         };
         scope->getSelectionModel()->select(0);

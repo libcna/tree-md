@@ -712,9 +712,9 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
         return row.number(0);
     }
 
-    std::function<bool(const std::string&)> Store::meansOnly(Id id, const std::string& titleKey)
+    std::function<bool(Id, const std::string&)> Store::meansOnly(Id id, const std::string& titleKey)
     {
-        return [id, titleKey, names = called(titleKey)](const std::string& target) { return foldCase(target) == titleKey && meantBy(target, names) == std::set<Id>{id}; };
+        return [id, titleKey, names = called(titleKey)](Id source, const std::string& target) { return foldCase(target) == titleKey && meantBy(target, names, source) == std::set<Id>{id}; };
     }
 
     RenameResult Store::setTitle(Id id, const std::string& title, bool updateLinks)
@@ -763,7 +763,7 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
                 if (!row.step())
                     continue;
                 std::string content = row.text(0);
-                if (retargetWikiLinks(content, meant, target) == 0)
+                if (retargetWikiLinks(content, [&](const std::string& each) { return meant(source, each); }, target) == 0)
                     continue;
                 if (row.flag(1))
                 {
@@ -1197,7 +1197,7 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
 
     // --- links ----------------------------------------------------------------------------------------------------
 
-    std::vector<NoteInfo> Store::resolveLink(std::string_view target)
+    std::vector<NoteInfo> Store::resolveLink(std::string_view target, Id source)
     {
         const std::string text = trim(target);
         if (text.empty())
@@ -1208,7 +1208,7 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
             return found && !found->deleted ? std::vector{*found} : std::vector<NoteInfo>{};
         }
         std::vector<NoteInfo> result;
-        for (const Id id : meantBy(text, called(foldCase(text))))
+        for (const Id id : meantBy(text, called(foldCase(text)), source))
             result.push_back(requireInfo(id));
         std::ranges::stable_sort(result, {}, &NoteInfo::treeId);
         return result;
@@ -1223,15 +1223,19 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
         const std::string key = foldCase(target->title);
         std::vector<Id> sources;
         auto links = database_.query("SELECT DISTINCT source_id, target, by_uuid FROM link WHERE (by_uuid = 1 AND target_key = ?1) OR (by_uuid = 0 AND (target_key = ?2 OR target_key IN (SELECT key FROM note_alias WHERE note_id = ?3)))", target->uuid, key, noteId);
-        std::map<std::string, bool> leadsHere;
+        std::map<std::string, std::vector<Called>> known; // each name is looked up once
         while (links.step())
         {
-            const std::string text = links.text(1);
-            auto known = leadsHere.find(text);
-            if (known == leadsHere.end())
-                known = leadsHere.emplace(text, links.flag(2) || std::ranges::any_of(resolveLink(text), [noteId](const NoteInfo& each) { return each.id == noteId; })).first;
-            if (known->second)
-                sources.push_back(links.integer(0));
+            const Id source = links.integer(0);
+            const std::string text = links.text(1), name = foldCase(text);
+            if (!links.flag(2))
+            {
+                if (!known.contains(name))
+                    known.emplace(name, called(name));
+                if (!meantBy(text, known.at(name), source).contains(noteId))
+                    continue;
+            }
+            sources.push_back(source);
         }
         std::ranges::sort(sources);
         sources.erase(std::ranges::unique(sources).begin(), sources.end());
@@ -1249,20 +1253,23 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
     std::vector<std::pair<Id, Id>> Store::noteLinks()
     {
         std::vector<std::pair<Id, Id>> result;
-        std::map<std::string, std::vector<Id>> known;
-        auto rows = database_.query("SELECT DISTINCT l.source_id, l.target FROM link l JOIN note n ON n.id = l.source_id WHERE n.deleted_at IS NULL");
+        std::map<std::string, std::vector<Called>> known; // each name is looked up once
+        auto rows = database_.query("SELECT DISTINCT l.source_id, l.target, l.by_uuid FROM link l JOIN note n ON n.id = l.source_id WHERE n.deleted_at IS NULL");
         while (rows.step())
         {
-            const std::string target = rows.text(1);
-            auto found = known.find(target);
-            if (found == known.end())
+            const Id source = rows.integer(0);
+            const std::string target = rows.text(1), name = foldCase(target);
+            if (!known.contains(name))
             {
-                found = known.emplace(target, std::vector<Id>()).first;
-                for (const auto& note : resolveLink(target))
-                    found->second.push_back(note.id);
+                std::vector<Called> notes;
+                if (!rows.flag(2))
+                    notes = called(name);
+                else if (const auto note = infoByUuid(target); note && !note->deleted)
+                    notes.push_back({note->id, target, false});
+                known.emplace(name, std::move(notes));
             }
-            for (const Id id : found->second)
-                result.emplace_back(rows.integer(0), id);
+            for (const Id id : meantBy(target, known.at(name), source))
+                result.emplace_back(source, id);
         }
         return result;
     }
