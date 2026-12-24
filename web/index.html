@@ -194,7 +194,6 @@
 
 <section id="browser">
     <h2>The same notes in a browser</h2>
-    <p class="soon">Comes with version 0.5.0</p>
     <p>tree-md-web is one page without any other software. It connects to the Tree MD on your computer with a token that you give it, and shows and changes the same notes: tree, tabs, source and preview, tasks, calendar, graph. What you write on one side is on the other a moment later.</p>
     <a class="shot" href="images/browser.webp"><img loading="lazy" src="images/browser.webp" width="1920" height="1200" alt="Tree MD in a browser: the same menus, the tree, the source, the preview and the details of the note Tomatoes"></a>
     <div class="pair phones">
@@ -212,7 +211,6 @@
 
 <section id="scripts">
     <h2>Notes for your scripts</h2>
-    <p class="soon">Comes with version 0.5.0</p>
     <p>Programs on your computer can read the notes, and change them if you allow it: notes, tasks, reminders, tags, the search, attachments, the history. It is plain HTTP and JSON. It is off until you switch it on, and a script can never write over what you are typing.</p>
     <pre><code>curl -H "Authorization: Bearer $TOKEN" -d '{"text": "- one more line"}' \
      http://127.0.0.1:8737/api/v1/notes/$NOTE/append</code></pre>
@@ -227,12 +225,12 @@
 
 <section id="claude">
     <h2>Ask Claude, if you like</h2>
-    <p>With your own key of the Claude API, Claude corrects the text that you have selected, or does with it what you write. From version 0.5.0 on, it also writes a new text where your caret is. You see the result and its price first, and nothing changes before you press <em>Apply</em>. Only the selected text and your instruction are sent, and the whole note only if you allow it for a new text. The model and its effort can be chosen right there. Without a key, this part stays asleep.</p>
+    <p>With your own key of the Claude API, Claude writes a new text where your caret is, corrects the text that you have selected, or does with it what you write. You see the result and its price first, and nothing changes before you press <em>Apply</em>. Only the selected text and your instruction are sent, and the whole note only if you allow it for a new text. The model and its effort can be chosen right there. Without a key, this part stays asleep.</p>
 </section>
 
 <section id="keys">
     <h2>Hands on the keyboard</h2>
-    <p><kbd>F1</kbd> shows all keys. These are the ones to begin with. From version 0.5.0 on, <em>Help, Make the help tree</em> writes a manual into your vault: more than sixty notes about what Tree MD can do.</p>
+    <p><kbd>F1</kbd> shows all keys. These are the ones to begin with. For everything else, <em>Help, Make the help tree</em> writes a manual into your vault: more than sixty notes about what Tree MD can do.</p>
     <div class="scroll">
     <table>
         <tr><td><kbd>Ctrl+P</kbd></td><td>Open a note by its title</td></tr>
@@ -261,26 +259,26 @@
 
 <div class="get" id="download">
     <div class="wide">
-        <h2>Download Tree MD 0.4.1</h2>
+        <h2>Download Tree MD 0.5.0</h2>
         <p>For 64-bit computers. A newer package updates the older one.</p>
         <div class="packages">
             <div>
                 <h3>Debian 13, Ubuntu 24.04 and later</h3>
-                <p><a href="https://github.com/libcna/tree-md/releases/download/v0.4.1/tree-md_0.4.1_amd64.deb">tree-md_0.4.1_amd64.deb</a></p>
-                <pre><code>sudo apt install ./tree-md_0.4.1_amd64.deb</code></pre>
+                <p><a href="https://github.com/libcna/tree-md/releases/download/v0.5.0/tree-md_0.5.0_amd64.deb">tree-md_0.5.0_amd64.deb</a></p>
+                <pre><code>sudo apt install ./tree-md_0.5.0_amd64.deb</code></pre>
             </div>
             <div>
                 <h3>Windows 10 (1903) and later</h3>
-                <p><a href="https://github.com/libcna/tree-md/releases/download/v0.4.1/tree-md-0.4.1-windows-setup.exe">tree-md-0.4.1-windows-setup.exe</a> installs it for you alone, without administrator rights. It is not signed, so Windows may warn first: choose <em>More info</em>, then <em>Run anyway</em>.</p>
+                <p><a href="https://github.com/libcna/tree-md/releases/download/v0.5.0/tree-md-0.5.0-windows-setup.exe">tree-md-0.5.0-windows-setup.exe</a> installs it for you alone, without administrator rights. It is not signed, so Windows may warn first: choose <em>More info</em>, then <em>Run anyway</em>.</p>
             </div>
             <div>
                 <h3>Other Linux systems</h3>
-                <p><a href="https://github.com/libcna/tree-md/releases/download/v0.4.1/tree-md-0.4.1-linux-x86_64.tar.gz">tree-md-0.4.1-linux-x86_64.tar.gz</a>, for one user:</p>
-                <pre><code>tar -xzf tree-md-0.4.1-linux-x86_64.tar.gz -C ~/.local --strip-components=1</code></pre>
+                <p><a href="https://github.com/libcna/tree-md/releases/download/v0.5.0/tree-md-0.5.0-linux-x86_64.tar.gz">tree-md-0.5.0-linux-x86_64.tar.gz</a>, for one user:</p>
+                <pre><code>tar -xzf tree-md-0.5.0-linux-x86_64.tar.gz -C ~/.local --strip-components=1</code></pre>
             </div>
             <div>
                 <h3>Windows without installing</h3>
-                <p><a href="https://github.com/libcna/tree-md/releases/download/v0.4.1/tree-md-0.4.1-windows-x86_64.zip">tree-md-0.4.1-windows-x86_64.zip</a>: unpack it anywhere and start <code>tree-md.exe</code>.</p>
+                <p><a href="https://github.com/libcna/tree-md/releases/download/v0.5.0/tree-md-0.5.0-windows-x86_64.zip">tree-md-0.5.0-windows-x86_64.zip</a>: unpack it anywhere and start <code>tree-md.exe</code>.</p>
             </div>
         </div>
         <a class="button" href="https://github.com/libcna/tree-md/releases">All releases</a>

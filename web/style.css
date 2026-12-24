@@ -69,7 +69,6 @@ section > .shot, section > .pair { margin-top: 28px; }
 .pair.narrow { grid-template-columns: minmax(0, 7fr) minmax(0, 3fr); }
 .pair.phones { grid-template-columns: repeat(2, minmax(0, 320px)); gap: 44px; }
 section > pre { margin-top: 28px; padding: 16px 20px; background: #14171c; color: #e6e9ee; border-radius: 10px; line-height: 1.6; overflow-x: auto; }
-.soon { display: inline-block; font-size: 15px !important; color: var(--deep); background: #e4eefc; border-radius: 20px; padding: 3px 14px; }
 figure { margin: 0; }
 figcaption { margin-top: 12px; color: var(--soft); font-size: 15px; line-height: 1.5; }
 
