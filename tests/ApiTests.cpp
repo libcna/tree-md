@@ -324,7 +324,9 @@ TEST_F(ApiTest, WantedNotesSearchesAndTheRest)
     store.setProperty(model.id, "icon", "🌱");
     const json made = ask("POST", "/trees/" + tree.uuid + "/notes", json{{"title", "Monday"}, {"template", model.uuid}}.dump());
     EXPECT_EQ(made["content"], "# Monday");
-    for (const auto& note : ask("GET", "/trees/" + tree.uuid + "/notes")["notes"])
+    const json listed = ask("GET", "/trees/" + tree.uuid + "/notes");
+    ASSERT_FALSE(listed["notes"].empty());
+    for (const auto& note : listed["notes"])
         EXPECT_EQ(note.value("icon", ""), note["title"] == "Monday" || note["title"] == "Meeting" ? "🌱" : "");
 
     store.setFavorite(a.id, true);
