@@ -1418,7 +1418,7 @@ namespace treemd::ui
     {
         commitFields();
         fields_.clear();
-        details_->getChildren().setAll(std::vector<NodePtr>{contentsPart_, tasksPart(), aliasesPart(), tagsPart(), propertiesPart(), attachmentsPart(), backlinksPart(), infoPart()});
+        details_->getChildren().setAll(std::vector<NodePtr>{contentsPart_, tasksPart(), tagsPart(), aliasesPart(), propertiesPart(), attachmentsPart(), backlinksPart(), infoPart()});
     }
 
     NodePtr NotePage::tagsPart()
