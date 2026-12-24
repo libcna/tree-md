@@ -5,6 +5,7 @@
 #include <CNAUI/scene/control/PasswordField.hpp>
 #include <CNAUI/scene/control/Spinner.hpp>
 
+#include "core/Backup.hpp"
 #include "ui/Dialogs.hpp"
 
 namespace treemd::ui::dialogs
@@ -98,6 +99,36 @@ namespace treemd::ui::dialogs
         history->add(std::make_shared<Label>("Earlier states of a note that are kept"), 0, 1);
         history->add(count, 1, 1);
 
+        // --- copies of the database
+        auto backups = form();
+        auto backupDays = std::make_shared<Spinner<int>>(0, 365, before.backupDays), backupKeep = std::make_shared<Spinner<int>>(1, 1000, before.backupKeep);
+        for (const auto& spinner : {backupDays, backupKeep})
+        {
+            spinner->setPrefWidth(px(90));
+            spinner->setEditable(true);
+        }
+        auto backupFolder = std::make_shared<TextField>(before.backupFolder);
+        backupFolder->setPromptText((host.vault().directory() / "backups").string());
+        backupFolder->setPrefColumnCount(28);
+        auto chooseBackupFolder = std::make_shared<Button>("Choose…");
+        chooseBackupFolder->setOnAction([&host, field = backupFolder.get()] {
+            if (const auto folder = chooseFolder(host, "Where should the copies go?", field->getText()))
+                field->setText(folder->string());
+        });
+        backups->add(std::make_shared<Label>("Copy the database after … days (0: never)"), 0, 0);
+        backups->add(backupDays, 1, 0);
+        backups->add(std::make_shared<Label>("Copies that are kept"), 0, 1);
+        backups->add(backupKeep, 1, 1);
+        backups->add(std::make_shared<Label>("Folder"), 0, 2);
+        backups->add(backupFolder, 0, 3);
+        backups->add(chooseBackupFolder, 1, 3);
+        const auto copies = automaticBackups(host.vault(), {before.backupDays, before.backupKeep, before.backupFolder});
+        auto backupNote = styledLabel((copies.empty() ? std::string("There is no copy yet.") : "The last copy: " + copies.front().filename().string()) +
+                                          "\n\nThe files of attachments are not copied. A folder on another disk also helps when this one fails.", "dim small");
+        backupNote->setWrapText(true);
+        backupNote->setPrefWidth(px(520));
+        backups->add(backupNote, 0, 4, 2, 1);
+
         // --- Claude
         auto claude = form();
         auto key = std::make_shared<PasswordField>();
@@ -136,7 +167,7 @@ namespace treemd::ui::dialogs
         claude->add(note, 0, 5, 2, 1);
 
         auto claudeTab = std::make_shared<Tab>("Claude", claude);
-        auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Appearance", look), std::make_shared<Tab>("History", history), claudeTab);
+        auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Appearance", look), std::make_shared<Tab>("History", history), std::make_shared<Tab>("Backups", backups), claudeTab);
         if (page == "Claude")
             pages->getSelectionModel()->select(claudeTab);
         pages->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
@@ -158,6 +189,9 @@ namespace treemd::ui::dialogs
         after.previewFontSize = previewSize->getValue();
         after.historyMinutes = minutes->getValue();
         after.historyCount = count->getValue();
+        after.backupDays = backupDays->getValue();
+        after.backupKeep = backupKeep->getValue();
+        after.backupFolder = trim(backupFolder->getText());
         after.aiKey = trim(key->getText());
         if (const std::string chosen = trim(model->getEditor()->getText()); !chosen.empty())
             after.aiModel = chosen;

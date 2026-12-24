@@ -25,6 +25,9 @@ namespace treemd
         int editorFontSize = 13, previewFontSize = 14;
         /// See Store::setHistoryRules().
         int historyMinutes = 10, historyCount = 100;
+        /// See BackupRules; an empty folder is "backups" in the vault.
+        int backupDays = 1, backupKeep = 10;
+        std::string backupFolder;
 
         /// @name Claude; see ai::Request
         /// @{

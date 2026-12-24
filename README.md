@@ -53,12 +53,16 @@ the links to its old title are changed in all notes but the protected ones, unle
 ```
 <vault>/tree-md.sqlite3                       the notes
 <vault>/attachments/<identifier of a note>/   its attachments, as ordinary files
+<vault>/backups/                              copies of the database that Tree MD makes by itself
 <vault>/tree-md.lock                          keeps a second tree-md from opening the same vault
 ```
 
 The first start makes a vault in `~/.local/share/tree-md/vault`, on Windows in `%LOCALAPPDATA%\tree-md\vault`. *File, Open another vault* or `tree-md <directory>` opens
 another one. When a newer version of Tree MD changes the format of the database, it first puts a copy of it next to it
 (`tree-md.sqlite3.v2.bak` for format 2); to go back, rename the copy to `tree-md.sqlite3`.
+
+Once a day a checked copy of the database goes to `<vault>/backups`, and the last ten stay. How often, how many and where is in
+*Settings, Backups*; a folder on another disk also helps when a disk fails.
 
 *File, Back up the database* writes a checked copy of it, `tree-md-<date>-<time>.sqlite3`, to a folder of your choice, also while you
 work. It has everything but the files of attachments. To go back to it, close Tree MD, move `tree-md.sqlite3` and, if they are there,

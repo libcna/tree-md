@@ -110,6 +110,8 @@ namespace treemd::ui
         void saveSession();
         void create(Id reference, bool child);
         void showTasks();
+        /// Makes the copy of the database that the settings ask for, if it is time.
+        void backUpIfDue();
         /// Shows a note that has just been made and puts the caret into its text.
         void showCreated(Id noteId, std::optional<std::size_t> caret);
         /// Makes the letters of the source and the preview larger or smaller; 0 gives them their usual size.
@@ -146,6 +148,8 @@ namespace treemd::ui
         std::shared_ptr<Button> overdueBadge_, todayBadge_;
         std::shared_ptr<ReminderBar> reminders_;
         std::set<std::string> announced_; ///< the overdue tasks and the reminders that have been heard
+        std::int64_t nextBackup_ = 0;     ///< when to look again whether a copy is due
+        bool backupFailureTold_ = false;
         std::string day_;                 ///< when the tasks were shown
         animation::PauseTransition dueTimer_{util::Duration::seconds(20)};
         animation::PauseTransition messageTimer_{util::Duration::seconds(6)};

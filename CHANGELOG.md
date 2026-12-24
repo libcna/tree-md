@@ -5,6 +5,7 @@
 The database gets format 5; a copy of it as it was is made first.
 
 - The search takes conditions: properties (`status:done`), times (`changed:7d`), trees and more, and `-` turns one round. A search can be kept under a name.
+- The database is copied by itself once a day, and the last ten copies are kept; see *Settings, Backups*.
 - *Search, Replace in many notes* shows what would change before it changes the notes that you choose.
 - *Search, Check links and attachments* lists links to nowhere, notes without links and attachments that no text shows.
 

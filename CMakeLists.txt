@@ -33,6 +33,7 @@ add_library(treemd_core STATIC
     src/core/Ai.cpp
     src/core/AiHttp.cpp
     src/core/Attachments.cpp
+    src/core/Backup.cpp
     src/core/Database.cpp
     src/core/Diff.cpp
     src/core/EmojiText.cpp
@@ -191,6 +192,7 @@ if(TREEMD_BUILD_TESTS)
     endif()
     add_executable(treemd_tests
         tests/AiTests.cpp
+        tests/BackupTests.cpp
         tests/DiffTests.cpp
         tests/MarkdownEditTests.cpp
         tests/MarkdownExportTests.cpp

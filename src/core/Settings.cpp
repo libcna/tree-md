@@ -77,6 +77,9 @@ namespace treemd
         settings.previewFontSize = number(config.get("preview.font.size"), settings.previewFontSize, 8, 40);
         settings.historyMinutes = number(config.get("history.minutes"), settings.historyMinutes, 0, 24 * 60);
         settings.historyCount = number(config.get("history.count"), settings.historyCount, 0, 1000);
+        settings.backupDays = number(config.get("backup.days"), settings.backupDays, 0, 365);
+        settings.backupKeep = number(config.get("backup.keep"), settings.backupKeep, 1, 1000);
+        settings.backupFolder = config.get("backup.folder");
         settings.aiKey = config.get("ai.key");
         if (const std::string model = config.get("ai.model"); !model.empty())
             settings.aiModel = model;
@@ -102,6 +105,9 @@ namespace treemd
         config.set("preview.font.size", std::to_string(previewFontSize));
         config.set("history.minutes", std::to_string(historyMinutes));
         config.set("history.count", std::to_string(historyCount));
+        config.set("backup.days", std::to_string(backupDays));
+        config.set("backup.keep", std::to_string(backupKeep));
+        config.set("backup.folder", backupFolder);
         config.set("ai.key", aiKey);
         config.set("ai.model", aiModel);
         config.set("ai.effort", aiEffort);

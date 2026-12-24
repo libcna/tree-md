@@ -3,6 +3,7 @@
 
 #include <algorithm>
 
+#include "core/Backup.hpp"
 #include "core/MarkdownExport.hpp"
 #include "core/Templates.hpp"
 #include "core/WebExport.hpp"
@@ -143,9 +144,35 @@ namespace treemd::ui
         checkDue();
         dueTimer_.setOnFinished([this] {
             checkDue();
+            backUpIfDue();
             dueTimer_.playFromStart();
         });
         dueTimer_.playFromStart();
+    }
+
+    void MainWindow::backUpIfDue()
+    {
+        const std::int64_t now = nowMillis();
+        if (now < nextBackup_)
+            return;
+        nextBackup_ = now + 60'000;
+        const Settings& settings = environment_.settings;
+        try
+        {
+            (void)automaticBackup(*vault_, {settings.backupDays, settings.backupKeep, settings.backupFolder}, now);
+        }
+        catch (const std::exception& failure)
+        {
+            nextBackup_ = now + 60 * 60'000; // a disk that is not there, perhaps
+            const std::string text = std::string("The automatic copy of the database could not be made: ") + failure.what();
+            showStatus(text);
+            // Once it is said so that it cannot be missed, but not into a dialog that is open.
+            if (!std::exchange(backupFailureTold_, true))
+                later([this, text] {
+                    if (!dialogs::isOpen())
+                        dialogs::showError(*this, "There is no new backup.", text + "\n\nIt is tried again every hour. The folder is in File, Settings, Backups.");
+                });
+        }
     }
 
     void MainWindow::showTasks()
