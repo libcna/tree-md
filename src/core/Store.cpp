@@ -696,6 +696,15 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
         return ids;
     }
 
+    std::vector<Id> Store::subtree(Id id, std::optional<std::int64_t> deletedAt)
+    {
+        std::vector<Id> ids;
+        auto rows = database_.query(SUBTREE + "SELECT id FROM note WHERE id IN (SELECT id FROM sub) AND deleted_at IS ?2", id, deletedAt);
+        while (rows.step())
+            ids.push_back(rows.integer(0));
+        return ids;
+    }
+
     int Store::descendantCount(Id id)
     {
         auto row = database_.query(SUBTREE + "SELECT count(*) FROM note WHERE id IN (SELECT id FROM sub) AND id != ?1 AND deleted_at IS NULL", id);
@@ -926,7 +935,7 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
                           id, treeId);
         if (moved.treeId != treeId)
         {
-            const auto all = withDescendants(id);
+            const auto all = subtree(id, std::nullopt); // what is in the trash neither has a name nor a link
             const auto names = namesOf(all), linked = linkedFrom(all);
             forgetUnlinked(moved.treeId, linked);
             wantLinked(moved.treeId, names);
@@ -998,8 +1007,8 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
         auto last = database_.query("SELECT coalesce(max(deleted_at), 0) FROM note");
         last.step();
         const std::int64_t stamp = std::max(nowMillis(), last.integer(0) + 1);
+        const auto all = subtree(id, std::nullopt); // not those that are in the trash already
         database_.run(SUBTREE + "UPDATE note SET deleted_at = ?2 WHERE id IN (SELECT id FROM sub) AND deleted_at IS NULL", id, stamp);
-        const auto all = withDescendants(id);
         const Id tree = requireInfo(id).treeId;
         forgetUnlinked(tree, linkedFrom(all));
         wantLinked(tree, namesOf(all));
@@ -1020,8 +1029,8 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
                               "WHERE id = ?2",
                               restored.treeId, id);
         }
+        const auto all = subtree(id, restored.deletedAt); // not those that stay in the trash
         database_.run(SUBTREE + "UPDATE note SET deleted_at = NULL WHERE id IN (SELECT id FROM sub) AND deleted_at = ?2", id, restored.deletedAt);
-        const auto all = withDescendants(id);
         wantLinked(restored.treeId, linkedFrom(all));
         forgetFulfilled(restored.treeId, namesOf(all));
         transaction.commit();

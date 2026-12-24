@@ -429,6 +429,8 @@ namespace treemd
         /// Takes those off that a note of the tree has, after it has come back.
         void forgetFulfilled(Id treeId, const std::set<std::string>& keys);
         /// @}
+        /// The note and those below it that are not in the trash, or those that went there at this time.
+        [[nodiscard]] std::vector<Id> subtree(Id id, std::optional<std::int64_t> deletedAt);
         [[nodiscard]] std::vector<std::string> subtreeUuids(Id id);
 
         /// Keeps the present state of a note as a version if the last one is old enough or @p always.

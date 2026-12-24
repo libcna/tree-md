@@ -5,6 +5,8 @@
 The format of the database is the same as in 0.4.0.
 
 - The list of wanted notes can be ordered by name or by the time when a name came into it, the newest or the oldest first. The vault remembers the order.
+- A wanted note that was removed from the list does not come back when a note is thrown away, restored or moved below which the note of that name was already
+  in the trash.
 
 ## 0.4.0 (2026-12-24)
 

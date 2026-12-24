@@ -269,6 +269,38 @@ TEST_F(NameTest, ANameThatIsGoneIsWantedIfALinkNeedsIt)
     EXPECT_TRUE(wanted().empty());
 }
 
+TEST_F(NameTest, WhatIsInTheTrashAlreadyWantsNothingAgain)
+{
+    const Id parent = add("Parent");
+    const auto child = [&](const std::string& name, const std::string& content = {}) {
+        const Id id = store.createNote(cpp, parent, name).id;
+        store.setContent(id, content);
+        return id;
+    };
+    add("Text", "[[Child]] [[missing]]");
+    const auto remove = [&](const std::string& name) { store.removeWanted(store.wantedNamed(cpp, name).value().id); };
+    // One child goes before its parent. It has the name and a link that the user does not want in the list.
+    store.trashNote(child("Child", "[[missing]]"));
+    ASSERT_EQ(wanted(), (Names{"Child", "missing"}));
+    remove("Child");
+    remove("missing");
+    store.trashNote(parent);
+    EXPECT_TRUE(wanted().empty()) << "the parent goes";
+    store.restoreNote(parent);
+    EXPECT_TRUE(wanted().empty()) << "the parent comes back, the child does not";
+    store.moveNote(parent, work, std::nullopt);
+    EXPECT_TRUE(wanted().empty()) << "the parent goes to another tree";
+    EXPECT_TRUE(wanted(work).empty()) << "a link in the trash wants nothing there";
+    store.moveNote(parent, cpp, std::nullopt);
+    // A child that goes with its parent still does.
+    child("Second");
+    add("More", "[[Second]]");
+    store.trashNote(parent);
+    EXPECT_EQ(wanted(), (Names{"Second"}));
+    store.restoreNote(parent);
+    EXPECT_TRUE(wanted().empty());
+}
+
 TEST_F(NameTest, TheNotesWithALinkAreThoseOfTheTree)
 {
     const Id first = add("First", "[[+++]]"), second = add("second", "x [[+++|label]] [[+++]]");
