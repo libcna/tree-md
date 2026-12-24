@@ -93,3 +93,13 @@ TEST(TableEdit, ATableMayBeginWithAnItemOfAList)
     EXPECT_EQ(after("- |a^|b|\n  |-|-|\n  |c|d|\n- x | y", TableAction::NextCell), "- | a   | [b]   |\n  | --- | --- |\n  | c   | d   |\n- x | y");
     EXPECT_EQ(after("12. |a|b|\n    |-|-|\n    |c^|d|", TableAction::RowBelow), "12. | a   | b   |\n    | --- | --- |\n    | c   | d   |\n    | ^    |     |");
 }
+
+TEST(TableEdit, AnEmptyTableInABlockOfCodeIsCode)
+{
+    for (const char* text : {"```\n|^||\n|-|-|\n|||\n```", "~~~\n|||\n|-|-|\n|^||\n~~~", "a\n\n    |^||\n    |-|-|\n", "- a\n\n  ```\n  |^||\n  |-|-|\n  ```", "<pre>\n|^||\n|-|-|\n</pre>"})
+        for (const auto action : {TableAction::NextCell, TableAction::Align, TableAction::RowBelow})
+            EXPECT_EQ(after(text, action), "no table") << text;
+    // Outside of it an empty one is a table as before, also one of two.
+    EXPECT_EQ(after("|^||\n|-|-|\n|||", TableAction::NextCell), "|     | ^    |\n| --- | --- |\n|     |     |");
+    EXPECT_EQ(after("```\n|||\n|-|-|\n```\n\n|^||\n|-|-|", TableAction::Align), "```\n|||\n|-|-|\n```\n\n| ^    |     |\n| --- | --- |");
+}

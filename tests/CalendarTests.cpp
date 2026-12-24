@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <fstream>
 
 #include "RemovedDirectory.hpp"
@@ -131,6 +132,54 @@ TEST_F(DailyTest, AnIdeaBecomesOneNoteAlsoIfItsFileStays)
     EXPECT_TRUE(std::filesystem::is_empty(inbox));
     EXPECT_EQ(store.setting("inbox.taken"), "");
     EXPECT_EQ(store.quickFind("only once").size(), 1u);
+}
+
+TEST_F(DailyTest, AnotherTextInAFileThatStaysIsNotLost)
+{
+    using std::filesystem::perms;
+    const auto inbox = std::filesystem::path(root) / "inbox", away = std::filesystem::path(root) / "away";
+    std::filesystem::create_directories(inbox);
+    const auto write = [&](const std::string& text) { std::ofstream(inbox / "a:b.txt") << text; };
+#if defined(_WIN32)
+    GTEST_SKIP() << "a folder cannot be made read-only here";
+#endif
+    write("the first text");
+    std::filesystem::permissions(inbox, perms::owner_read | perms::owner_exec);
+    if (std::ofstream(inbox / "probe"))
+    {
+        std::filesystem::permissions(inbox, perms::owner_all);
+        GTEST_SKIP() << "this user is not stopped by permissions";
+    }
+    EXPECT_EQ(takeInbox(vault, tree).notes.size(), 1u);
+    write("the second text");
+    const auto second = takeInbox(vault, tree).notes;
+    ASSERT_EQ(second.size(), 1u);
+    EXPECT_EQ(store.note(second[0])->title, "the second text");
+    EXPECT_TRUE(takeInbox(vault, tree).notes.empty());
+
+    // While the folder cannot be read or is away, nothing is forgotten.
+    std::filesystem::permissions(inbox, perms::none);
+    EXPECT_NE(takeInbox(vault, tree).problem.find("cannot be read"), std::string::npos);
+    std::filesystem::permissions(inbox, perms::owner_all); // a folder that is read-only cannot be moved
+    std::filesystem::rename(inbox, away);
+    EXPECT_EQ(takeInbox(vault, tree).problem, "");
+    std::filesystem::rename(away, inbox);
+    EXPECT_TRUE(takeInbox(vault, tree).notes.empty());
+    EXPECT_TRUE(std::filesystem::is_empty(inbox));
+    EXPECT_EQ(store.setting("inbox.taken"), "");
+    EXPECT_EQ(store.quickFind("the").size(), 2u);
+}
+
+TEST_F(DailyTest, AnEmptyFileWaitsForItsText)
+{
+    const auto inbox = std::filesystem::path(root) / "inbox";
+    std::filesystem::create_directories(inbox);
+    std::ofstream(inbox / "1.txt").flush();
+    EXPECT_TRUE(takeInbox(vault, tree).notes.empty());
+    EXPECT_TRUE(std::filesystem::exists(inbox / "1.txt")) << "somebody may be about to write it";
+    std::filesystem::last_write_time(inbox / "1.txt", std::filesystem::file_time_type::clock::now() - std::chrono::hours(1));
+    EXPECT_TRUE(takeInbox(vault, tree).notes.empty());
+    EXPECT_FALSE(std::filesystem::exists(inbox / "1.txt"));
 }
 
 TEST_F(DailyTest, TooLongATextIsRefusedAtOnce)

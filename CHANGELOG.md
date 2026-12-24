@@ -12,7 +12,8 @@ Corrections. The format of the database is the same as in 0.2.0 and 0.3.0.
   computer changes, and once with this version: copies with the old mark in such a folder stay there until you remove them. In the vault's own folder all goes on as before.
 - `Tab` in a table and *Format, Table* leave alone what stands directly below the table, such as a heading, a quotation or a list with a `|` in it.
   They work in a table that begins in the line of a list item, too.
-- An idea for the *Inbox* becomes one note also when its file cannot be removed, and Tree MD says so. One bad file does not hold up the others.
+- An idea for the *Inbox* becomes one note also when its file cannot be removed, and Tree MD says so. If another text comes into that file, it is a note of
+  its own. One bad file does not hold up the others.
 - `tree-md --capture` refuses a text of more than 16 MiB, which would never have come into the vault.
 - Several windows of Tree MD keep the settings that the others have changed, and quick notes go to the vault that was opened last.
 - When an earlier state of a note comes back, other notes whose links change with its title keep their earlier states.

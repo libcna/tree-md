@@ -23,6 +23,6 @@ namespace treemd
         std::string problem; ///< what the user has to know of files that stay there; the same each time as long as they do
     };
     /// Makes notes of the texts that were left. Their files are removed. One that cannot be removed becomes only one note:
-    /// the vault remembers it together with the note.
+    /// the vault remembers it together with the note. If another text comes into such a file, that is a note of its own.
     TakenIdeas takeInbox(Vault& vault, Id treeId);
 }

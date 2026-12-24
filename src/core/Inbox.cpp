@@ -1,7 +1,11 @@
 #include "core/Inbox.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
+#include <map>
+#include <optional>
+#include <set>
 
 #include "core/Platform.hpp"
 #include "core/Util.hpp"
@@ -10,9 +14,35 @@ namespace treemd
 {
     namespace
     {
-        /// The names of files that are notes already but are still there, with "/" between them.
+        /// The files that are notes already but are still there: "<name>:<mark of the text>", with "/" between them.
         constexpr const char* TAKEN = "inbox.taken";
         constexpr int LONGEST_TITLE = 80;
+
+        /// Tells one text from another one that has come into the same file since.
+        std::string markOf(std::string_view text)
+        {
+            std::uint64_t hash = 14695981039346656037ULL; // FNV-1a
+            for (const char c : text)
+                hash = (hash ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
+            return std::to_string(text.size()) + "-" + std::to_string(hash);
+        }
+
+        std::optional<std::string> readFile(const std::filesystem::path& file)
+        {
+            std::ifstream in(file, std::ios::binary);
+            if (!in.is_open())
+                return std::nullopt;
+            std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            return in.bad() ? std::nullopt : std::optional(std::move(text));
+        }
+
+        /// An empty file may be one that another program is about to write into.
+        bool isFresh(const std::filesystem::path& file)
+        {
+            std::error_code error;
+            const auto changed = std::filesystem::last_write_time(file, error);
+            return error || std::filesystem::file_time_type::clock::now() - changed < std::chrono::minutes(1);
+        }
 
         std::filesystem::path folderOf(const std::filesystem::path& vault) { return vault / "inbox"; }
 
@@ -112,55 +142,78 @@ namespace treemd
                 result.problem = problem;
         };
         std::vector<std::filesystem::path> files;
+        std::set<std::string> present;
         std::error_code error;
-        for (std::filesystem::directory_iterator at(folderOf(vault.directory()), error), end; !error && at != end; at.increment(error))
+        const auto folder = folderOf(vault.directory());
+        std::filesystem::directory_iterator at(folder, error);
+        for (const std::filesystem::directory_iterator end; !error && at != end; at.increment(error))
         {
+            present.insert(at->path().filename().string());
             std::error_code unknown;
             if (at->path().extension() != ".txt" || at->symlink_status(unknown).type() != std::filesystem::file_type::regular)
                 continue;
-            if (const auto size = at->file_size(unknown); unknown || size > MOST_INBOX_BYTES)
+            if (const auto size = at->file_size(unknown); unknown)
+                tell("The file " + at->path().string() + " cannot be read.");
+            else if (size > MOST_INBOX_BYTES)
                 tell("The file " + at->path().string() + " is too long for a note and stays there.");
             else
                 files.push_back(at->path());
         }
+        const bool isWhole = !error;
+        if (error && error != std::errc::no_such_file_or_directory)
+            tell("The folder " + folder.string() + " cannot be read: " + error.message());
         std::ranges::sort(files); // by the time in their names
 
         Store& store = vault.store();
         const std::string before = store.setting(TAKEN);
-        std::vector<std::string> taken;
-        for (const auto& name : split(before, '/'))
-            if (std::ranges::any_of(files, [&](const auto& file) { return file.filename().string() == name; }))
-                taken.push_back(name);
+        std::map<std::string, std::string> taken; // from the name to the mark
+        for (const auto& each : split(before, '/'))
+            if (const auto colon = each.rfind(':'); colon != std::string::npos)
+                // Only who has seen the whole folder knows that a file is gone: it may be a disk that is away for a while.
+                if (const std::string name = each.substr(0, colon); !isWhole || present.contains(name))
+                    taken[name] = each.substr(colon + 1);
+        const auto written = [&taken] {
+            std::vector<std::string> all;
+            for (const auto& [name, mark] : taken)
+                all.push_back(name + ":" + mark);
+            return join(all, "/");
+        };
         for (const auto& file : files)
         {
             const std::string name = file.filename().string();
-            if (std::ranges::find(taken, name) == taken.end())
+            const auto text = readFile(file);
+            if (!text)
             {
-                std::ifstream in(file, std::ios::binary);
-                const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-                if (in.bad() || !in.is_open())
+                tell("The file " + file.string() + " cannot be read.");
+                continue;
+            }
+            const std::string mark = markOf(*text);
+            if (const auto known = taken.find(name); known == taken.end() || known->second != mark)
+            {
+                if (trim(*text).empty())
                 {
-                    tell("The file " + file.string() + " cannot be read.");
-                    continue;
+                    if (isFresh(file))
+                        continue;
                 }
-                in.close();
-                if (!trim(text).empty())
+                else
                 {
                     // Both or none: whatever happens to the file or the program now, there is one note.
                     Transaction transaction(store.database());
-                    const Id id = addToInbox(vault, treeId, text);
-                    taken.push_back(name);
-                    store.setSetting(TAKEN, join(taken, "/"));
+                    const Id id = addToInbox(vault, treeId, *text);
+                    taken[name] = mark;
+                    store.setSetting(TAKEN, written());
                     transaction.commit();
                     result.notes.push_back(id);
                 }
             }
+            if (readFile(file) != text)
+                continue; // it was written to meanwhile, and comes in the next time with its new text
             if (std::filesystem::remove(file, error); error)
                 tell("The file " + file.string() + " is in the vault as a note but cannot be removed: " + error.message());
             else
-                std::erase(taken, name);
+                taken.erase(name);
         }
-        if (const std::string after = join(taken, "/"); after != before || !result.notes.empty())
+        if (const std::string after = written(); after != before || !result.notes.empty())
             store.setSetting(TAKEN, after);
         return result;
     }

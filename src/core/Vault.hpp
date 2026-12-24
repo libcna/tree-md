@@ -111,8 +111,9 @@ namespace treemd
         /// Says that the values are what this program goes by, and not changes of it: save() does not write them over those of
         /// another program. For values that are not in the file because they are the usual ones.
         void takeAsKnown() { changes_.clear(); }
-        /// Writes the changes into the file; false if it could not be written.
-        bool save();
+        /// Writes the changes into the file. False if it could not be written, or if another program has kept it locked for two
+        /// seconds; the changes are kept then, and the next save() writes them.
+        [[nodiscard]] bool save();
 
         /// The vaults that were open, the last one first.
         [[nodiscard]] std::vector<std::filesystem::path> vaults() const;
@@ -128,13 +129,24 @@ namespace treemd
         [[nodiscard]] static std::filesystem::path defaultVaultDirectory();
 
     private:
-        void setVaults(const std::vector<std::filesystem::path>& directories);
-        void erase(const std::string& key);
         using Values = std::map<std::string, std::string>;
+        using Changes = std::map<std::string, std::optional<std::string>>;
+        /// What was done to the list of vaults. The list itself is made when the file is locked: another program may have
+        /// changed it since this one has read it.
+        struct VaultChange
+        {
+            std::filesystem::path directory;
+            bool isKnown = true; ///< false: to be forgotten
+        };
+        [[nodiscard]] static std::vector<std::filesystem::path> vaultsIn(const Values& values);
+        static void apply(const Changes& changes, Values& values);
+        static void apply(const VaultChange& change, Values& values);
+        void takeVaults(const Values& from);
         /// Nothing if the file is not there or cannot be read.
         [[nodiscard]] static std::optional<Values> read(const std::filesystem::path& file);
         std::filesystem::path file_;
         Values values_; ///< as this program sees them
-        std::map<std::string, std::optional<std::string>> changes_; ///< since the last save(); nothing: the key was removed
+        Changes changes_; ///< since the last save(); nothing: the key was removed
+        std::vector<VaultChange> vaultChanges_; ///< since the last save(), in their order
     };
 }

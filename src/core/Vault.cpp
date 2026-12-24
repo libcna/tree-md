@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <chrono>
 #include <fstream>
+#include <iterator>
 #include <thread>
 
 #include "core/Util.hpp"
@@ -228,6 +230,14 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
     std::optional<AppConfig::Values> AppConfig::read(const std::filesystem::path& file)
     {
         std::ifstream in(file);
+        // On Windows it cannot be opened in the moment in which another program puts a new one in its place.
+        std::error_code error;
+        for (int i = 0; i < 10 && !in && std::filesystem::exists(file, error); ++i)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            in.clear();
+            in.open(file);
+        }
         if (!in)
             return std::nullopt;
         Values values;
@@ -247,54 +257,72 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
         return found != values_.end() ? found->second : fallback;
     }
 
-    std::vector<std::filesystem::path> AppConfig::vaults() const
+    std::vector<std::filesystem::path> AppConfig::vaults() const { return vaultsIn(values_); }
+
+    std::vector<std::filesystem::path> AppConfig::vaultsIn(const Values& values)
     {
         // "vault" is the last one; the others are "vault.2" and so on. Before 0.3.0 there was only the last one.
         std::vector<std::filesystem::path> result;
         for (int i = 1; i <= MOST_VAULTS; ++i)
-            if (const std::string directory = get(vaultKey(i)); !directory.empty() && std::ranges::find(result, std::filesystem::path(directory)) == result.end())
-                result.emplace_back(directory);
+            if (const auto found = values.find(vaultKey(i)); found != values.end() && !found->second.empty() && std::ranges::find(result, std::filesystem::path(found->second)) == result.end())
+                result.emplace_back(found->second);
         if (result.empty() && Vault::exists(defaultVaultDirectory()))
             result.push_back(defaultVaultDirectory());
         return result;
     }
 
-    void AppConfig::setVaults(const std::vector<std::filesystem::path>& directories)
+    void AppConfig::apply(const Changes& changes, Values& values)
     {
-        for (int i = 1; i <= MOST_VAULTS; ++i)
-            if (const auto at = static_cast<std::size_t>(i - 1); at < directories.size())
-                set(vaultKey(i), directories[at].string());
+        for (const auto& [key, value] : changes)
+            if (value)
+                values[key] = *value;
             else
-                erase(vaultKey(i));
+                values.erase(key);
+    }
+
+    void AppConfig::apply(const VaultChange& change, Values& values)
+    {
+        auto known = vaultsIn(values);
+        std::erase(known, change.directory);
+        if (change.isKnown)
+            known.insert(known.begin(), change.directory);
+        for (int i = 1; i <= MOST_VAULTS; ++i)
+            if (const auto at = static_cast<std::size_t>(i - 1); at < known.size())
+                values[vaultKey(i)] = known[at].string();
+            else
+                values.erase(vaultKey(i));
     }
 
     void AppConfig::rememberVault(const std::filesystem::path& directory)
     {
         refreshVaults();
-        auto known = vaults();
-        std::erase(known, directory);
-        known.insert(known.begin(), directory);
-        setVaults(known);
+        vaultChanges_.push_back({directory, true});
+        apply(vaultChanges_.back(), values_);
     }
 
     void AppConfig::forgetVault(const std::filesystem::path& directory)
     {
         refreshVaults();
-        auto known = vaults();
-        std::erase(known, directory);
-        setVaults(known);
+        vaultChanges_.push_back({directory, false});
+        apply(vaultChanges_.back(), values_);
     }
 
     void AppConfig::refreshVaults()
     {
-        const auto isVault = [](const std::string& key) { return key == "vault" || startsWith(key, "vault."); };
-        const auto now = read(file_);
-        if (!now || std::ranges::any_of(changes_, [&](const auto& change) { return isVault(change.first); }))
+        auto now = read(file_);
+        if (!now)
             return;
-        std::erase_if(values_, [&](const auto& each) { return isVault(each.first); });
-        for (const auto& [key, value] : *now)
-            if (isVault(key))
-                values_[key] = value;
+        apply(changes_, *now);
+        for (const auto& change : vaultChanges_)
+            apply(change, *now);
+        takeVaults(*now);
+    }
+
+    void AppConfig::takeVaults(const Values& from)
+    {
+        const auto isVault = [](const auto& each) { return each.first == "vault" || startsWith(each.first, "vault."); };
+        std::erase_if(values_, isVault);
+        std::ranges::copy_if(from, std::inserter(values_, values_.end()), isVault);
     }
 
     void AppConfig::set(const std::string& key, const std::string& value)
@@ -305,45 +333,36 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
         changes_[key] = value;
     }
 
-    void AppConfig::erase(const std::string& key)
-    {
-        if (values_.erase(key) > 0)
-            changes_[key] = std::nullopt;
-    }
-
     bool AppConfig::save()
     {
         std::error_code error;
         std::filesystem::create_directories(file_.parent_path(), error);
-        // One program after the other: each reads what the one before it has written. If the lock cannot be had, it is better
-        // to write than to lose what the user has set.
+        // One program after the other: each reads what the one before it has written.
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         std::unique_ptr<platform::FileLock> lock;
         std::filesystem::path lockFile = file_;
         lockFile += ".lock";
         try
         {
-            for (int i = 0; i < 50; ++i)
+            for (lock = std::make_unique<platform::FileLock>(lockFile); !lock->held(); lock = std::make_unique<platform::FileLock>(lockFile))
             {
-                lock = std::make_unique<platform::FileLock>(lockFile);
-                if (lock->held())
-                    break;
+                if (std::chrono::steady_clock::now() >= end)
+                    return false;
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
         }
         catch (const std::exception&)
         {
-            // A file system without locks.
+            // A file system without locks: without them nothing would ever be kept there.
         }
-        Values merged = values_;
-        if (auto now = read(file_))
-        {
-            merged = std::move(*now);
-            for (const auto& [key, value] : changes_)
-                if (value)
-                    merged[key] = *value;
-                else
-                    merged.erase(key);
-        }
+        auto now = read(file_);
+        // What cannot be read is not written over: nobody knows what is in it.
+        if (!now && (std::filesystem::exists(file_, error) || error))
+            return false;
+        Values merged = now ? std::move(*now) : values_;
+        apply(changes_, merged);
+        for (const auto& change : vaultChanges_)
+            apply(change, merged);
         // Written next to the old one and put in its place, so that there is always a whole file.
         std::filesystem::path next = file_;
         next += ".new";
@@ -357,10 +376,16 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
             if (!out)
                 return false;
         }
-        std::filesystem::rename(next, file_, error);
-        if (error)
-            return false;
+        // Windows refuses it while another program reads the old one, which takes no time.
+        for (std::filesystem::rename(next, file_, error); error; std::filesystem::rename(next, file_, error))
+        {
+            if (error != std::errc::permission_denied || std::chrono::steady_clock::now() >= end)
+                return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
         changes_.clear();
+        vaultChanges_.clear();
+        takeVaults(merged);
         return true;
     }
 

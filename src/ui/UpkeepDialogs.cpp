@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <iterator>
+#include <ranges>
 #include <set>
 #include <utility>
 
@@ -242,7 +245,7 @@ namespace treemd::ui::dialogs
         const auto chosen = [&] {
             std::vector<Id> notes;
             for (std::size_t i = 0; i < plan.hits.size(); ++i)
-                if (i < MOST_ROWS ? !leftOut.contains(plan.hits[i].note.id) : others->isSelected())
+                if (!leftOut.contains(plan.hits[i].note.id) && (i < MOST_ROWS || others->isSelected()))
                     notes.push_back(plan.hits[i].note.id);
             return notes;
         };
@@ -299,8 +302,17 @@ namespace treemd::ui::dialogs
             }
             if (plan.hits.size() > MOST_ROWS)
             {
-                others->setText("Change the " + std::to_string(plan.hits.size() - MOST_ROWS) + " other notes, too, which are not listed here");
-                made.push_back(others);
+                // One that was left out while it was listed stays so when a wider search moves it down here.
+                const auto hidden = std::ranges::subrange(plan.hits.begin() + static_cast<std::ptrdiff_t>(MOST_ROWS), plan.hits.end());
+                const auto out = std::ranges::count_if(hidden, [&](const ReplaceHit& hit) { return leftOut.contains(hit.note.id); });
+                const auto more = std::ssize(hidden) - out;
+                if (more > 0)
+                {
+                    others->setText(more == 1 ? "Change the other note, too, which is not listed here" : "Change the " + std::to_string(more) + " other notes, too, which are not listed here");
+                    made.push_back(others);
+                }
+                if (out > 0)
+                    made.push_back(styledLabel(out == 1 ? "One more note, which you have left out, is not listed here." : std::to_string(out) + " more notes, which you have left out, are not listed here.", "dim"));
             }
             rows->getChildren().setAll(made);
         };

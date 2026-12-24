@@ -147,8 +147,15 @@ namespace treemd::edit
             const auto content = [&](std::size_t i) { return text.substr(lines[i].first, lines[i].second - lines[i].first); };
             // The parser knows what is no table, as in a block of code, and where the table ends: a heading, a quotation or
             // a list below it may have a "|", too.
+            // It tells the place of a table by its first letter, so the head gets one: also an empty table is found then.
+            std::string probe(text);
+            const auto headBars = bars(content(head));
+            if (headBars.empty())
+                return std::nullopt;
+            probe.insert(lines[head].first + headBars.front() + 1, "x");
+            const std::size_t headEnd = lines[head].second + 1;
             const auto rowsOf = [&](const auto& self, const md::Block& block) -> std::size_t {
-                if (block.kind == md::BlockKind::Table && block.place.offset != md::SourcePlace::UNKNOWN && block.place.offset >= lines[head].first && block.place.offset <= lines.back().second)
+                if (block.kind == md::BlockKind::Table && block.place.offset != md::SourcePlace::UNKNOWN && block.place.offset >= lines[head].first && block.place.offset <= headEnd)
                     return block.children.size();
                 for (const auto& child : block.children)
                     if (const std::size_t rows = self(self, child); rows > 0)
@@ -159,9 +166,10 @@ namespace treemd::edit
             while (last < lines.size() && quotesOf(content(last)) == quotesOf(content(head)) && !beginsBlock(content(last)))
                 ++last;
             lines.resize(last);
-            const std::size_t known = rowsOf(rowsOf, md::parse(text));
-            if (known > 0)
-                lines.resize(std::min(lines.size(), head + known + 1)); // and the rule
+            const std::size_t known = rowsOf(rowsOf, md::parse(probe));
+            if (known == 0)
+                return std::nullopt;
+            lines.resize(std::min(lines.size(), head + known + 1)); // and the rule
             if (lines[head].first > at || lines.back().second < at)
                 return std::nullopt;
             Table table;
@@ -169,7 +177,6 @@ namespace treemd::edit
             table.end = lines.back().second;
             table.head = content(head).substr(0, prefixOf(content(head)));
             table.indent = prefixOf(content(head)) == indentOf(content(head)) ? table.head : std::string(content(head + 1).substr(0, indentOf(content(head + 1))));
-            bool empty = true; // a table without letters has no known place
             for (std::size_t i = head; i < lines.size(); ++i)
             {
                 std::string_view line = content(i);
@@ -189,11 +196,7 @@ namespace treemd::edit
                 if (isRule)
                     continue;
                 table.rows.push_back(cells(line));
-                for (const auto& cell : table.rows.back())
-                    empty = empty && cell.empty();
             }
-            if (!empty && known == 0)
-                return std::nullopt;
             table.aligns = *aligns;
             // As many cells in every row as the head has; the parser drops those beyond, but no text may be lost here.
             std::size_t columns = table.aligns.size();

@@ -163,7 +163,7 @@ TEST(Ai, SettingsOfSeveralLinesAreKept)
     {
         AppConfig config(file);
         settings.write(config);
-        config.save();
+        EXPECT_TRUE(config.save());
     }
     const Settings read = Settings::read(AppConfig(file));
     EXPECT_EQ(read, settings);

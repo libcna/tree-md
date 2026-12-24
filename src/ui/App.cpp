@@ -153,10 +153,17 @@ namespace treemd::ui
         stage_->getScene()->setRoot(page);
     }
 
+    void App::saveConfig()
+    {
+        // It is tried again with the next change, at the latest when the program ends.
+        if (!config_.save())
+            std::fprintf(stderr, "tree-md: the settings cannot be written to '%s'.\n", AppConfig::defaultFile().string().c_str());
+    }
+
     void App::forgetVault(const std::filesystem::path& directory)
     {
         config_.forgetVault(directory);
-        config_.save();
+        saveConfig();
     }
 
     void App::openVault(const std::filesystem::path& directory)
@@ -181,7 +188,7 @@ namespace treemd::ui
             environment.forgetVault = [this](const std::filesystem::path& other) { forgetVault(other); };
             environment.saveSettings = [this](const Settings& settings) {
                 settings.write(config_);
-                config_.save();
+                saveConfig();
             };
             environment.clipboard = readClipboard;
             environment.playSound = playChime;
@@ -196,7 +203,7 @@ namespace treemd::ui
             next.reset();
             config_.rememberVault(opened);
             chooser_.reset();
-            config_.save();
+            saveConfig();
         }
         catch (const std::exception& failure)
         {
@@ -240,6 +247,6 @@ namespace treemd::ui
             config_.set("window.width", std::to_string(static_cast<int>(scene->getWidth())));
             config_.set("window.height", std::to_string(static_cast<int>(scene->getHeight())));
         }
-        config_.save();
+        saveConfig();
     }
 }

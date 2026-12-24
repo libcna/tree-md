@@ -96,7 +96,7 @@ TEST_F(AppTest, KeepsItsVaultWhenAnotherOneIsBroken)
     {
         AppConfig config;
         config.rememberVault(directory / "broken");
-        config.save();
+        EXPECT_TRUE(config.save());
     }
     answerWith("OK");
     launch();
@@ -119,7 +119,7 @@ TEST_F(AppTest, AMissingVaultIsNotReplacedByAnEmptyOne)
     {
         AppConfig config;
         config.set("vault", (directory / "unplugged" / "vault").string());
-        config.save();
+        EXPECT_TRUE(config.save());
     }
     launch();
     EXPECT_TRUE(has("Not there now"));
@@ -161,7 +161,7 @@ TEST_F(AppTest, NothingIsOpenedBeforeTheUserSaysWhat)
     {
         AppConfig config;
         config.rememberVault(old);
-        config.save();
+        EXPECT_TRUE(config.save());
     }
     const std::string before = bytes(file);
     launch();

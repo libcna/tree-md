@@ -2094,10 +2094,38 @@ TEST_F(WindowTest, ReplacingDoesNotTouchWhatIsNotListed)
             wait(400);
             EXPECT_NE(find(pane, "301 places in 301 notes. 300 places in 300 notes will change. The settings keep no earlier states, so this cannot be taken back."), nullptr);
             if (others)
-                std::dynamic_pointer_cast<CheckBox>(find(pane, "Change the 1 other notes, too, which are not listed here"))->fire();
+                std::dynamic_pointer_cast<CheckBox>(find(pane, "Change the other note, too, which is not listed here"))->fire();
             press(pane, "Replace");
         });
         menu("Replace in many notes…");
         EXPECT_EQ(left(), others ? 0 : 1);
     }
+}
+
+TEST_F(WindowTest, ReplacingLeavesOutWhatIsNotListedAnyMore)
+{
+    for (int i = 0; i < 302; ++i)
+        store().setContent(store().createNote(treeId(), std::nullopt, "N" + std::to_string(i)).id, "colour");
+    const Id last = add("Last", "colour of leaves");
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        field(pane, "Text to put in its place; empty removes it")->setText("color");
+        field(pane, "Text to find")->setText("colour of");
+        wait(400);
+        clickText(pane, "Last  (1)");
+        field(pane, "Text to find")->setText("colour");
+        wait(400);
+        EXPECT_EQ(find(pane, "Last  (1)"), nullptr);
+        EXPECT_NE(find(pane, "One more note, which you have left out, is not listed here."), nullptr);
+        const auto others = std::dynamic_pointer_cast<CheckBox>(find(pane, "Change the 2 other notes, too, which are not listed here"));
+        ASSERT_NE(others, nullptr);
+        others->fire();
+        EXPECT_NE(find(pane, "303 places in 303 notes. 302 places in 302 notes will change."), nullptr);
+        press(pane, "Replace");
+    });
+    menu("Replace in many notes…");
+    EXPECT_EQ(store().note(last)->content, "colour of leaves");
+    int left = 0;
+    for (const auto& note : store().treeNotes(treeId()))
+        left += store().note(note.id)->content == "colour";
+    EXPECT_EQ(left, 0);
 }

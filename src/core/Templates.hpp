@@ -36,6 +36,7 @@ namespace treemd
         Id id = 0;
         std::optional<std::size_t> caret;
         bool existed = false; ///< nothing was made: the note was there already
+        std::string uuid{};   ///< of a note that was made
     };
     /// Makes a note with the text, the properties, the attachments and the tags of a template, but for TEMPLATE_TAG.
     [[nodiscard]] CreatedNote createFromTemplate(Vault& vault, Id templateId, Id treeId, std::optional<Id> parentId, const std::string& title, int position, const Moment& moment);

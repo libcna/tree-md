@@ -86,6 +86,14 @@ TEST_F(TemplateTest, HalfANoteIsNeverMade)
     EXPECT_EQ(store.noteCount(), 1) << "also no 'Daily notes'";
     EXPECT_EQ(folders(), 1);
     store.database().execute("DROP TRIGGER full");
+    // All goes well until the very end.
+    store.database().execute("CREATE TABLE late (note INTEGER REFERENCES note(id) DEFERRABLE INITIALLY DEFERRED);"
+                             "CREATE TEMP TRIGGER late BEFORE INSERT ON attachment BEGIN INSERT INTO late VALUES (-1); END");
+    EXPECT_ANY_THROW((void)dailyNote(vault, tree, DAY));
+    EXPECT_ANY_THROW((void)createFromTemplate(vault, model, tree, std::nullopt, "Team", Store::AT_END, DAY));
+    EXPECT_EQ(store.noteCount(), 1);
+    EXPECT_EQ(folders(), 1);
+    store.database().execute("DROP TRIGGER late");
     EXPECT_EQ(store.attachments(dailyNote(vault, tree, DAY).id).size(), 2u);
 }
 

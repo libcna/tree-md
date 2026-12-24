@@ -71,7 +71,7 @@ namespace treemd
             Transaction transaction(store.database());
             const NoteInfo note = store.createNote(treeId, parentId, title, position);
             created.id = note.id;
-            uuid = note.uuid;
+            created.uuid = uuid = note.uuid;
             auto filled = fill(model->content, store.info(created.id)->title, moment);
             store.setContent(created.id, filled.text);
             created.caret = filled.caret;
@@ -108,30 +108,43 @@ namespace treemd
     CreatedNote dailyNote(Vault& vault, Id treeId, const Moment& moment)
     {
         Store& store = vault.store();
-        Transaction transaction(store.database());
-        auto parent = dailyNotesParent(store);
-        if (!parent)
-        {
-            parent = store.createNote(treeId, std::nullopt, "Daily notes");
-            store.setSetting("daily.parent", parent->uuid);
-        }
-        int position = 0, at = 0; // behind the last of the later days
-        for (const auto& child : store.children(parent->treeId, parent->id))
-        {
-            if (child.title == moment.date)
-                return {child.id, std::nullopt, true};
-            ++at;
-            if (isDate(child.title) && child.title > moment.date)
-                position = at;
-        }
-        store.setExpanded(parent->id, true);
         std::optional<CreatedNote> created;
-        for (const auto& model : store.notesWithTag(TEMPLATE_TAG))
-            if (!created && foldCase(model.title) == foldCase(DAILY_TEMPLATE))
-                created = createFromTemplate(vault, model.id, parent->treeId, parent->id, moment.date, position, moment);
-        if (!created)
-            created = CreatedNote{store.createNote(parent->treeId, parent->id, moment.date, position).id, std::nullopt, false};
-        transaction.commit();
-        return *created;
+        try
+        {
+            Transaction transaction(store.database());
+            auto parent = dailyNotesParent(store);
+            if (!parent)
+            {
+                parent = store.createNote(treeId, std::nullopt, "Daily notes");
+                store.setSetting("daily.parent", parent->uuid);
+            }
+            int position = 0, at = 0; // behind the last of the later days
+            for (const auto& child : store.children(parent->treeId, parent->id))
+            {
+                if (child.title == moment.date)
+                    return {child.id, std::nullopt, true};
+                ++at;
+                if (isDate(child.title) && child.title > moment.date)
+                    position = at;
+            }
+            store.setExpanded(parent->id, true);
+            for (const auto& model : store.notesWithTag(TEMPLATE_TAG))
+                if (!created && foldCase(model.title) == foldCase(DAILY_TEMPLATE))
+                    created = createFromTemplate(vault, model.id, parent->treeId, parent->id, moment.date, position, moment);
+            if (!created)
+            {
+                const NoteInfo note = store.createNote(parent->treeId, parent->id, moment.date, position);
+                created = CreatedNote{note.id, std::nullopt, false, note.uuid};
+            }
+            transaction.commit();
+            return *created;
+        }
+        catch (...)
+        {
+            // The template was done, but not all around it: as in createFromTemplate().
+            if (created)
+                vault.discardFiles(created->uuid);
+            throw;
+        }
     }
 }

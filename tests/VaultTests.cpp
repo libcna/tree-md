@@ -1,8 +1,11 @@
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <fstream>
+#include <thread>
 
 #include "RemovedDirectory.hpp"
+#include "core/Platform.hpp"
 #include "core/Util.hpp"
 #include "core/Vault.hpp"
 #include "core/VaultCheck.hpp"
@@ -356,4 +359,60 @@ TEST(AppConfigVaults, SeveralProgramsKeepWhatTheOthersSet)
     second.forgetVault("/second");
     ASSERT_TRUE(second.save());
     EXPECT_EQ(AppConfig(file).vaults(), (std::vector<std::filesystem::path>{"/first"}));
+}
+
+TEST(AppConfigVaults, VaultsThatAreOpenedAtOnceAreAllKnown)
+{
+    const RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-config-" + newUuid())};
+    const auto file = root / "config";
+    AppConfig first(file);
+    first.set("vault", "/old");
+    ASSERT_TRUE(first.save());
+    AppConfig second(file), third(file);
+    // Each has made its list before the others have written theirs.
+    first.rememberVault("/first");
+    second.rememberVault("/second");
+    third.forgetVault("/old");
+    ASSERT_TRUE(first.save());
+    ASSERT_TRUE(second.save());
+    ASSERT_TRUE(third.save());
+    EXPECT_EQ(AppConfig(file).vaults(), (std::vector<std::filesystem::path>{"/second", "/first"}));
+    EXPECT_EQ(third.vaults(), AppConfig(file).vaults()) << "it knows what it has written";
+
+    // Many at the same time.
+    std::vector<std::jthread> threads;
+    std::atomic<int> written = 0;
+    for (int i = 0; i < 6; ++i)
+        threads.emplace_back([&, i] {
+            AppConfig config(file);
+            config.rememberVault("/t" + std::to_string(i));
+            config.set("key" + std::to_string(i), "x");
+            written += config.save();
+        });
+    threads.clear();
+    EXPECT_EQ(written, 6);
+    const AppConfig now(file);
+    EXPECT_EQ(now.vaults().size(), 8u);
+    for (int i = 0; i < 6; ++i)
+        EXPECT_EQ(now.get("key" + std::to_string(i)), "x");
+}
+
+TEST(AppConfigVaults, NothingIsWrittenWithoutTheLock)
+{
+    const RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-config-" + newUuid())};
+    const auto file = root / "config";
+    AppConfig config(file);
+    config.set("vault", "/old");
+    ASSERT_TRUE(config.save());
+    config.set("look", "dark");
+    config.rememberVault("/new");
+    {
+        const platform::FileLock other(root / "config.lock");
+        ASSERT_TRUE(other.held());
+        EXPECT_FALSE(config.save());
+        EXPECT_EQ(AppConfig(file).get("look"), "");
+    }
+    ASSERT_TRUE(config.save()) << "the changes were kept";
+    EXPECT_EQ(AppConfig(file).get("look"), "dark");
+    EXPECT_EQ(AppConfig(file).vaults(), (std::vector<std::filesystem::path>{"/new", "/old"}));
 }
