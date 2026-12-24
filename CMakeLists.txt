@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(tree-md VERSION 0.4.2 DESCRIPTION "Markdown notes in trees" LANGUAGES C CXX)
+project(tree-md VERSION 0.5.0 DESCRIPTION "Markdown notes in trees" LANGUAGES C CXX)
 if(WIN32)
     enable_language(RC)
 endif()
@@ -48,11 +48,19 @@ target_include_directories(treemd_hunspell SYSTEM PUBLIC third_party/hunspell)
 target_compile_definitions(treemd_hunspell PUBLIC HUNSPELL_STATIC)
 target_compile_options(treemd_hunspell PRIVATE -w)
 
+# HTTP for the interface for other programs: a library of one header.
+add_library(treemd_httplib INTERFACE)
+target_include_directories(treemd_httplib SYSTEM INTERFACE third_party/cpp-httplib)
+find_package(Threads REQUIRED)
+target_link_libraries(treemd_httplib INTERFACE Threads::Threads)
+
 # --- core: storage, links, markdown model; no user interface ---------------------------------
 add_library(treemd_core STATIC
     src/core/CodeRun.cpp
     src/core/Ai.cpp
     src/core/AiHttp.cpp
+    src/core/Api.cpp
+    src/core/ApiServer.cpp
     src/core/Attachments.cpp
     src/core/Backup.cpp
     src/core/Calendar.cpp
@@ -92,9 +100,9 @@ add_library(treemd_core STATIC
 target_include_directories(treemd_core PUBLIC src)
 set_source_files_properties(src/core/Util.cpp PROPERTIES COMPILE_DEFINITIONS "TREEMD_VERSION=\"${PROJECT_VERSION}\"")
 if(WIN32)
-    target_link_libraries(treemd_core PUBLIC bcrypt)
+    target_link_libraries(treemd_core PUBLIC bcrypt ws2_32)
 endif()
-target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c treemd_hunspell treemd_monocypher treemd_webp treemd_svg nlohmann_json::nlohmann_json CURL::libcurl treemd_flags)
+target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_httplib treemd_md4c treemd_hunspell treemd_monocypher treemd_webp treemd_svg nlohmann_json::nlohmann_json CURL::libcurl treemd_flags)
 
 # --- the application --------------------------------------------------------------------------
 if(TREEMD_BUILD_APP)
@@ -193,8 +201,9 @@ if(TREEMD_BUILD_APP)
         install(FILES packaging/tree-md.desktop DESTINATION share/applications COMPONENT tree-md)
         install(FILES packaging/tree-md.svg DESTINATION share/icons/hicolor/scalable/apps COMPONENT tree-md)
         install(FILES README.md CHANGELOG.md LICENSE DESTINATION share/doc/tree-md COMPONENT tree-md)
-        install(FILES docs/screenshot.png DESTINATION share/doc/tree-md/docs COMPONENT tree-md)
+        install(FILES docs/screenshot.png docs/rest-api.md DESTINATION share/doc/tree-md/docs COMPONENT tree-md)
         install(FILES third_party/md4c/LICENSE.md DESTINATION share/doc/tree-md/licenses RENAME md4c.md COMPONENT tree-md)
+        install(FILES third_party/cpp-httplib/LICENSE DESTINATION share/doc/tree-md/licenses RENAME cpp-httplib.txt COMPONENT tree-md)
         install(FILES third_party/libwebp/COPYING DESTINATION share/doc/tree-md/licenses RENAME libwebp.txt COMPONENT tree-md)
         install(FILES third_party/libwebp/PATENTS DESTINATION share/doc/tree-md/licenses RENAME libwebp-PATENTS.txt COMPONENT tree-md)
         install(FILES third_party/lunasvg/LICENSE DESTINATION share/doc/tree-md/licenses RENAME lunasvg.txt COMPONENT tree-md)
@@ -239,8 +248,9 @@ database.")
         install(FILES "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/bin/SDL3.dll" "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/bin/SDL3_mixer.dll" DESTINATION . COMPONENT tree-md)
         install(FILES third_party/noto-emoji/NotoEmoji-Regular.ttf DESTINATION fonts COMPONENT tree-md)
         install(FILES README.md CHANGELOG.md LICENSE DESTINATION . COMPONENT tree-md)
-        install(FILES docs/screenshot.png DESTINATION docs COMPONENT tree-md)
+        install(FILES docs/screenshot.png docs/rest-api.md DESTINATION docs COMPONENT tree-md)
         install(FILES third_party/md4c/LICENSE.md DESTINATION licenses RENAME md4c.md COMPONENT tree-md)
+        install(FILES third_party/cpp-httplib/LICENSE DESTINATION licenses RENAME cpp-httplib.txt COMPONENT tree-md)
         install(FILES third_party/libwebp/COPYING DESTINATION licenses RENAME libwebp.txt COMPONENT tree-md)
         install(FILES third_party/libwebp/PATENTS DESTINATION licenses RENAME libwebp-PATENTS.txt COMPONENT tree-md)
         install(FILES third_party/lunasvg/LICENSE DESTINATION licenses RENAME lunasvg.txt COMPONENT tree-md)
@@ -280,6 +290,7 @@ if(TREEMD_BUILD_TESTS)
     endif()
     add_executable(treemd_tests
         tests/AiTests.cpp
+        tests/ApiTests.cpp
         tests/BackupTests.cpp
         tests/CalendarTests.cpp
         tests/CodeColorsTests.cpp
@@ -307,7 +318,7 @@ if(TREEMD_BUILD_TESTS)
         tests/WebExportTests.cpp
         tests/WebPictureTests.cpp
         tests/WikiLinkTests.cpp)
-    target_link_libraries(treemd_tests PRIVATE treemd_core GTest::gtest_main treemd_flags)
+    target_link_libraries(treemd_tests PRIVATE treemd_core treemd_httplib nlohmann_json::nlohmann_json GTest::gtest_main treemd_flags)
     target_compile_definitions(treemd_tests PRIVATE TREEMD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data" TREEMD_DICTIONARIES="${CMAKE_CURRENT_SOURCE_DIR}/third_party/dictionaries")
     if(MINGW)
         target_link_options(treemd_tests PRIVATE -static)
@@ -319,7 +330,7 @@ if(TREEMD_BUILD_TESTS)
         # The whole window in a host of CNAUI that has no display; the test plays the user.
         add_executable(treemd_ui_tests src/ui/App.cpp tests/ui/AppTests.cpp tests/ui/MainWindowTests.cpp tests/ui/MarkdownViewTests.cpp)
         target_compile_definitions(treemd_ui_tests PRIVATE TREEMD_DICTIONARIES="${CMAKE_CURRENT_SOURCE_DIR}/third_party/dictionaries" TREEMD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
-        target_link_libraries(treemd_ui_tests PRIVATE treemd_ui GTest::gtest_main treemd_flags)
+        target_link_libraries(treemd_ui_tests PRIVATE treemd_ui treemd_httplib nlohmann_json::nlohmann_json GTest::gtest_main treemd_flags)
         add_test(NAME treemd_ui_tests COMMAND treemd_ui_tests)
     endif()
 endif()

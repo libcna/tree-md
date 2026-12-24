@@ -547,8 +547,9 @@ namespace treemd::ui
         if (!found)
             return;
         const std::string shown = editor_->getText();
+        const bool titleTyped = title_->getText() != note_.title && (title_->isFocused() || titlePending_);
         note_ = *found;
-        if ((!title_->isFocused() && !titlePending_) || trim(title_->getText()).empty() || note_.isProtected)
+        if (!titleTyped || trim(title_->getText()).empty() || note_.isProtected)
             title_->setText(note_.title);
         showState();
         // The text changes below the editor when links are rewritten after another note was renamed.

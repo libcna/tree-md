@@ -86,10 +86,13 @@ namespace treemd::ui
                         if (sheet != present && startsWith(sheet, STYLESHEET_PREFIX))
                             scene->getStylesheets().remove(sheet);
         });
+        // In the next frame: the window of the vault before, which is going, may still have the port.
+        later([this] { startApi(); });
     }
 
     MainWindow::~MainWindow()
     {
+        api_.reset();
         retire();
         for (const auto& open : pages_)
             open->page->close();
@@ -210,6 +213,59 @@ namespace treemd::ui
         {
             showStatus(error.what());
         }
+    }
+
+    void MainWindow::startApi()
+    {
+        api_.reset();
+        apiProblem_.clear();
+        const Settings& settings = environment_.settings;
+        if (!settings.apiOn || settings.apiTokens.empty())
+            return;
+        try
+        {
+            api_ = std::make_unique<api::Server>(settings.apiPort, settings.apiTokens, [](std::function<void()> call) { application::Platform::runLater(std::move(call)); },
+                                                 [this](const api::Request& request, const api::Token& token) { return answerApi(request, token); });
+        }
+        catch (const std::exception& error)
+        {
+            apiProblem_ = error.what();
+            showStatus("Other programs cannot use the notes. " + apiProblem_);
+        }
+    }
+
+    std::string MainWindow::apiState() const
+    {
+        return api_                                      ? "It runs: " + api_->address()
+               : !apiProblem_.empty()                    ? "It does not run. " + apiProblem_
+               : !environment_.settings.apiOn            ? "It is off."
+               : environment_.settings.apiTokens.empty() ? "It waits for a token: without one nobody could use it."
+                                                         : "It does not run.";
+    }
+
+    api::Response MainWindow::answerApi(const api::Request& request, const api::Token& token)
+    {
+        if (!api::isChange(request.method) || token.access != api::Access::Write)
+            return api::answer(*vault_, request, token.access);
+        // What a dialog shows stays as it is; it may even belong to a page that would have to go.
+        if (dialogs::isOpen())
+            return api::failure(503, "busy", "A dialog of Tree MD is open. Try again later.");
+        // What is being typed counts as written before the request, so that a program that has not seen it is refused.
+        for (const auto& open : pages_)
+            if (!open->page->save())
+                return api::failure(503, "busy", "The text of '" + open->page->title() + "' could not be saved in Tree MD.");
+        auto response = api::answer(*vault_, request, token.access);
+        if (response.changed)
+        {
+            // At once: the next key that is pressed must not bring the text of before back.
+            closeMissingPages();
+            for (const auto& open : visiblePages()) // the others when they are shown
+                open->page->refresh();
+            wanted_->refresh();
+            notesChanged();
+            showStatus("Changed by another program with the token '" + token.name + "'.");
+        }
+        return response;
     }
 
     void MainWindow::quickNote()
@@ -1310,7 +1366,10 @@ namespace treemd::ui
             scene->getStylesheets().setAll(stylesheet(settings));
         if (environment_.settings.aiModel != settings.aiModel || environment_.settings.aiEffort != settings.aiEffort)
             environment_.aiChoice->reset(); // the last word counts
+        const bool sameApi = environment_.settings.apiOn == settings.apiOn && environment_.settings.apiPort == settings.apiPort && environment_.settings.apiTokens == settings.apiTokens;
         environment_.settings = settings;
+        if (!sameApi)
+            startApi();
         vault_->store().setHistoryRules(settings.historyMinutes, settings.historyCount);
         environment_.spelling->use(settings.spelling);
         for (const auto& open : pages_)

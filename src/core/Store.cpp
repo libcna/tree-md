@@ -1597,6 +1597,12 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
         return row.step() ? std::optional(readAttachment(row)) : std::nullopt;
     }
 
+    std::optional<Attachment> Store::attachmentByUuid(const std::string& uuid)
+    {
+        auto row = database_.query(std::string(SELECT_ATTACHMENT) + "WHERE uuid = ?", uuid);
+        return row.step() ? std::optional(readAttachment(row)) : std::nullopt;
+    }
+
     std::optional<Attachment> Store::attachmentByName(Id noteId, const std::string& fileName)
     {
         auto row = database_.query(std::string(SELECT_ATTACHMENT) + "WHERE note_id = ? AND file_name = ?", noteId, fileName);

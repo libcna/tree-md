@@ -1,3 +1,7 @@
+#include <future>
+
+#include <httplib.h>
+
 #include <unistd.h>
 
 #include <chrono>
@@ -2182,6 +2186,133 @@ TEST_F(WindowTest, TheRootInTheGraphIsNoNote)
     });
     menu("Graph of notes…");
     frames(5);
+}
+
+namespace
+{
+    /// Another program that uses the notes while the window is open.
+    class OtherProgramTest : public WindowTest
+    {
+    protected:
+        std::string secret;
+        void SetUp() override
+        {
+            WindowTest::SetUp();
+            auto [token, text] = api::newToken("script", api::Access::Write);
+            secret = text;
+            settings.apiOn = true;
+            settings.apiPort = 0; // any that is free
+            settings.apiTokens = {token};
+            restart();
+            frames(3);
+            ASSERT_NE(window->apiServer(), nullptr) << window->apiState();
+        }
+        /// "200 {…}"; the window goes on meanwhile. The ETag is in @c tag.
+        std::string ask(const std::string& method, const std::string& path, const std::string& body = {}, const std::string& ifMatch = {})
+        {
+            httplib::Request request;
+            request.method = method;
+            request.path = api::ROOT + path;
+            request.body = body;
+            request.set_header("Authorization", "Bearer " + secret);
+            if (!ifMatch.empty())
+                request.set_header("If-Match", ifMatch);
+            auto answer = std::async(std::launch::async, [request, port = window->apiServer()->port()] { return httplib::Client("127.0.0.1", port).send(request); });
+            for (int i = 0; i < 2000 && answer.wait_for(std::chrono::milliseconds(2)) != std::future_status::ready; ++i)
+                frame();
+            const auto result = answer.get();
+            if (!result)
+                return "none";
+            tag = result->get_header_value("ETag");
+            return std::to_string(result->status) + " " + result->body;
+        }
+        std::string tag;
+        std::string at(Id id) { return "/notes/" + store().info(id)->uuid; }
+    };
+}
+
+TEST_F(OtherProgramTest, ItsChangesAreShownAndTypedTextIsNotLost)
+{
+    const Id a = add("Shared", "first");
+    show(a);
+    ASSERT_TRUE(startsWith(ask("GET", at(a)), "200"));
+    const std::string seen = tag;
+    editor()->appendText(" typed"); // not saved yet
+    EXPECT_TRUE(startsWith(ask("PATCH", at(a), R"({"content": "over it"})", seen), "412")) << "what is being typed counts";
+    EXPECT_EQ(editor()->getText(), "first typed");
+    EXPECT_EQ(store().note(a)->content, "first typed");
+
+    editor()->appendText(" more");
+    EXPECT_TRUE(startsWith(ask("POST", at(a) + "/append", R"({"text": "from the script"})"), "200"));
+    EXPECT_EQ(editor()->getText(), "first typed more\nfrom the script");
+    editor()->appendText("!");
+    EXPECT_TRUE(page()->finish());
+    EXPECT_EQ(store().note(a)->content, "first typed more\nfrom the script!") << "the window goes on from there";
+    EXPECT_TRUE(shows("Changed by another program with the token 'script'."));
+
+    // The title too, also while its field has the focus.
+    page()->focusTitle();
+    EXPECT_TRUE(startsWith(ask("PATCH", at(a), R"({"title": "Renamed"})", "*"), "200"));
+    frames(3);
+    editor()->requestFocus();
+    frames(3);
+    EXPECT_EQ(store().info(a)->title, "Renamed");
+    EXPECT_TRUE(shows("Renamed"));
+
+    const std::string made = ask("POST", "/trees/" + store().trees().front().uuid + "/notes", R"({"title": "Made outside"})");
+    EXPECT_TRUE(startsWith(made, "201"));
+    frames(3);
+    EXPECT_TRUE(shows("Made outside")) << "in the tree";
+
+    EXPECT_TRUE(startsWith(ask("DELETE", at(a)), "204"));
+    frames(3);
+    EXPECT_TRUE(window->currentPage() == nullptr || window->currentPage()->noteId() != a) << "its tab is closed";
+}
+
+TEST_F(OtherProgramTest, NothingChangesBelowAnOpenDialog)
+{
+    const Id a = add("Shared", "first");
+    show(a);
+    answer([this, a](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_TRUE(startsWith(ask("DELETE", at(a)), "503"));
+        EXPECT_TRUE(startsWith(ask("GET", at(a)), "200")) << "reading does no harm";
+        clickText(pane, "Close");
+    });
+    menu("Graph of notes…");
+    frames(5);
+    EXPECT_FALSE(store().info(a)->deleted);
+    EXPECT_TRUE(startsWith(ask("DELETE", at(a)), "204"));
+}
+
+TEST_F(OtherProgramTest, TheSettingsSwitchItOnAndOff)
+{
+    Settings off = settings;
+    off.apiOn = false;
+    off.apiPort = window->apiServer()->port(); // one that is free then
+    window->setSettings(off);
+    EXPECT_EQ(window->apiServer(), nullptr);
+    EXPECT_EQ(window->apiState(), "It is off.");
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        clickText(pane, "REST");
+        frames(3);
+        EXPECT_NE(find(pane, "It is off."), nullptr);
+        clickText(pane, "Let other programs on this computer use the notes (REST)");
+        field(pane, "What is the token for?")->setText("reader");
+        clickText(pane, "New token");
+        frames(3);
+        for (const auto& node : pane->lookupAll(".text-field"))
+            if (const auto each = std::dynamic_pointer_cast<TextField>(node); each && startsWith(each->getText(), "treemd_"))
+                secret = each->getText();
+        clickText(pane, "OK");
+    });
+    menu("Settings…");
+    frames(5);
+    ASSERT_EQ(settings.apiTokens.size(), 2u);
+    EXPECT_EQ(settings.apiTokens[1].name, "reader");
+    EXPECT_EQ(settings.apiTokens[1].access, api::Access::Read);
+    ASSERT_NE(window->apiServer(), nullptr) << window->apiState();
+    EXPECT_TRUE(startsWith(ask("GET", "/trees"), "200"));
+    EXPECT_TRUE(startsWith(ask("POST", "/trees", R"({"name": "x"})"), "403"));
 }
 
 TEST_F(WindowTest, ANewVersionIsTold)

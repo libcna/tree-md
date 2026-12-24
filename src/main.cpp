@@ -1,11 +1,57 @@
+#include <atomic>
 #include <clocale>
+#include <csignal>
 #include <iostream>
 #include <string_view>
 
-#include "core/Util.hpp"
+#include "core/ApiServer.hpp"
 #include "core/Inbox.hpp"
+#include "core/Settings.hpp"
+#include "core/Util.hpp"
 #include "ui/App.hpp"
 #include "ui/CaptureApp.hpp"
+
+namespace
+{
+    std::atomic<bool> stopped = false;
+
+    /// tree-md --serve <directory> [port]
+    int serve(int argc, char** argv)
+    {
+        const treemd::Settings settings = treemd::Settings::read(treemd::AppConfig());
+        int port = settings.apiPort;
+        if (argc == 4)
+        {
+            const std::string text = argv[3];
+            port = text.size() <= 5 && text.find_first_not_of("0123456789") == std::string::npos && !text.empty() ? std::stoi(text) : 0;
+            if (port < 1024 || port > 65535)
+                throw std::runtime_error("The port has to be a number from 1024 to 65535.");
+        }
+        for (const int signal : {SIGINT, SIGTERM})
+            std::signal(signal, [](int) { stopped = true; });
+        treemd::api::serve(argv[2], port, settings.apiTokens, stopped, std::cout);
+        return 0;
+    }
+
+    /// tree-md --new-token <name> [write]
+    int newToken(int argc, char** argv)
+    {
+        treemd::AppConfig config;
+        treemd::Settings settings = treemd::Settings::read(config);
+        settings.write(config);
+        config.takeAsKnown(); // only the token is a change
+        if (settings.apiTokens.size() >= static_cast<std::size_t>(treemd::Settings::MOST_TOKENS))
+            throw std::runtime_error("There are too many tokens. Remove one in the settings of Tree MD.");
+        const auto [token, secret] = treemd::api::newToken(argv[2], argc == 4 ? treemd::api::Access::Write : treemd::api::Access::Read);
+        settings.apiTokens.push_back(token);
+        settings.write(config);
+        if (!config.save())
+            throw std::runtime_error("The settings could not be written.");
+        std::cerr << "The token is shown only this once. A Tree MD that is running knows it after its next start.\n";
+        std::cout << secret << '\n';
+        return 0;
+    }
+}
 
 int main(int argc, char** argv)
 {
@@ -47,8 +93,21 @@ int main(int argc, char** argv)
                 return 1;
             }
         }
+        const bool serves = option == "--serve" && (argc == 3 || argc == 4);
+        if (serves || (option == "--new-token" && (argc == 3 || (argc == 4 && std::string_view(argv[3]) == "write"))))
+            try
+            {
+                return serves ? serve(argc, argv) : newToken(argc, argv);
+            }
+            catch (const std::exception& error)
+            {
+                std::cerr << "tree-md: " << error.what() << '\n';
+                return 1;
+            }
         const bool help = option == "--help" || option == "-h";
-        (help ? std::cout : std::cerr) << "usage: tree-md [directory of a vault]\n       tree-md --capture [text | -]   a quick note for the Inbox\n       tree-md --version\n";
+        (help ? std::cout : std::cerr) << "usage: tree-md [directory of a vault]\n       tree-md --capture [text | -]   a quick note for the Inbox\n"
+                                           "       tree-md --serve <directory of a vault> [port]   the notes for other programs (REST), without a window\n"
+                                           "       tree-md --new-token <name> [write]   a token for such a program\n       tree-md --version\n";
         return help ? 0 : 2; // not a vault with the name of a mistyped option
     }
     return cnaui::application::Application::launch<treemd::ui::App>(argc, argv);

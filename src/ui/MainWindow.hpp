@@ -3,6 +3,7 @@
 #include <array>
 #include <set>
 
+#include "core/ApiServer.hpp"
 #include "core/Update.hpp"
 #include "ui/TaskViews.hpp"
 #include "ui/WantedPanel.hpp"
@@ -83,6 +84,9 @@ namespace treemd::ui
         [[nodiscard]] stage::Stage& stage() override { return stage_; }
         [[nodiscard]] const Settings& settings() const override { return environment_.settings; }
         void setSettings(const Settings& settings) override;
+        [[nodiscard]] std::string apiState() const override;
+        /// The server for other programs, if it runs.
+        [[nodiscard]] const api::Server* apiServer() const { return api_.get(); }
         [[nodiscard]] ai::Choice aiChoice() const override { return environment_.aiChoice->value_or(ai::Choice{environment_.settings.aiModel, environment_.settings.aiEffort}); }
         void setAiChoice(const ai::Choice& choice) override { *environment_.aiChoice = choice; }
         void openNote(Id noteId, bool newTab) override;
@@ -160,6 +164,10 @@ namespace treemd::ui
         void backUpIfDue();
         /// Makes notes of what tree-md --capture has left for the Inbox.
         void takeIdeas();
+        /// Lets other programs use the notes, or ends that, as the settings say.
+        void startApi();
+        /// Answers a request of another program and shows what it has changed.
+        [[nodiscard]] api::Response answerApi(const api::Request& request, const api::Token& token);
         /// Looks for a new version; tells the answer if the user has @p asked, else only a new version.
         void lookForUpdate(bool asked);
 
@@ -231,5 +239,7 @@ namespace treemd::ui
         std::string day_;                 ///< when the tasks were shown
         animation::PauseTransition dueTimer_{util::Duration::seconds(20)};
         animation::PauseTransition messageTimer_{util::Duration::seconds(6)};
+        std::string apiProblem_;
+        std::unique_ptr<api::Server> api_; ///< the last one, so that it goes first: its requests need the others
     };
 }

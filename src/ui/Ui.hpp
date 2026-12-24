@@ -184,6 +184,8 @@ namespace treemd::ui
         [[nodiscard]] virtual std::shared_ptr<WebPicture> webPicture(const std::string& address) = 0;
         /// Shows a picture over the whole window until the user clicks. @p width is how wide it is by itself.
         virtual void showPicture(const std::shared_ptr<scene::image::Image>& image, double width) = 0;
+        /// Whether other programs can use the notes, for the user: the address, or why not.
+        [[nodiscard]] virtual std::string apiState() const = 0;
         /// The model and the effort for Claude: those that the user has chosen since the start of the application, else those of
         /// the settings.
         [[nodiscard]] virtual ai::Choice aiChoice() const = 0;

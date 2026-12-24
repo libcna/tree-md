@@ -363,6 +363,7 @@ namespace treemd
         /// Makes that index anew from the notes.
         void rebuildSearch();
         [[nodiscard]] std::optional<Attachment> attachment(Id id);
+        [[nodiscard]] std::optional<Attachment> attachmentByUuid(const std::string& uuid);
         [[nodiscard]] std::optional<Attachment> attachmentByName(Id noteId, const std::string& fileName);
         Attachment addAttachment(Id noteId, const std::string& fileName, std::int64_t size);
         void removeAttachment(Id id);

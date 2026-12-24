@@ -96,6 +96,11 @@ namespace treemd
                 if (!trim(language).empty())
                     settings.spelling.push_back(trim(language));
         }
+        settings.apiOn = config.get("api") == "on";
+        settings.apiPort = number(config.get("api.port"), settings.apiPort, 1024, 65535);
+        for (int i = 1; i <= MOST_TOKENS; ++i)
+            if (const auto token = api::readToken(config.get("api.token." + std::to_string(i))))
+                settings.apiTokens.push_back(*token);
         settings.aiKey = config.get("ai.key");
         if (const std::string model = config.get("ai.model"); !model.empty())
             settings.aiModel = model;
@@ -136,6 +141,10 @@ namespace treemd
         config.set("lock.minutes", std::to_string(lockMinutes));
         config.set("runners", runners == code::defaultRunners() ? std::string() : runners.empty() ? "-" : escaped(code::writeRunners(runners)));
         config.set("spelling", join(spelling, ","));
+        config.set("api", apiOn ? "on" : "off");
+        config.set("api.port", std::to_string(apiPort));
+        for (std::size_t i = 0; i < MOST_TOKENS; ++i)
+            config.set("api.token." + std::to_string(i + 1), i < apiTokens.size() ? api::written(apiTokens[i]) : std::string());
         config.set("ai.key", aiKey);
         config.set("ai.model", aiModel);
         config.set("ai.effort", aiEffort);

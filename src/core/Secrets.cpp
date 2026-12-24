@@ -104,6 +104,17 @@ namespace treemd::secrets
     }
     Key::~Key() { crypto_wipe(bytes.data(), bytes.size()); }
 
+    std::string fingerprint(std::string_view text)
+    {
+        std::array<std::uint8_t, 32> hash;
+        crypto_blake2b(hash.data(), hash.size(), bytesOf(text), text.size());
+        std::string digits;
+        for (const std::uint8_t byte : hash)
+            for (const int half : {byte >> 4, byte & 15})
+                digits += "0123456789abcdef"[half];
+        return digits;
+    }
+
     void wipe(std::string& text)
     {
         crypto_wipe(text.data(), text.size());

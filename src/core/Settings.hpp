@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "core/Api.hpp"
 #include "core/CodeRun.hpp"
 
 namespace treemd
@@ -43,6 +44,14 @@ namespace treemd
 
         /// Languages whose words are right, such as "cs_CZ"; without one nothing is underlined. See Spelling.
         std::vector<std::string> spelling{"cs_CZ", "en_US"};
+
+        /// @name The notes for other programs; see api::Server
+        /// @{
+        bool apiOn = false;
+        int apiPort = 8737;
+        static constexpr int MOST_TOKENS = 20;
+        std::vector<api::Token> apiTokens;
+        /// @}
 
         /// @name Claude; see ai::Request
         /// @{
