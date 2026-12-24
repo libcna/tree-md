@@ -8,6 +8,7 @@
 #include <CNAUI/scene/control/Spinner.hpp>
 #include <CNAUI/scene/control/skin/TextAreaSkin.hpp>
 
+#include "core/Inbox.hpp"
 #include "ui/Dialogs.hpp"
 
 using namespace treemd;
@@ -1258,6 +1259,7 @@ TEST_F(WindowTest, TasksAreWrittenAndTickedOff)
     EXPECT_TRUE(shows("1 task overdue"));
     EXPECT_EQ(sounds, 1);
     window->checkDue();
+    EXPECT_EQ(notified.size(), stage->isFocused() ? 0u : 1u);
     EXPECT_EQ(sounds, 1) << "it is heard once";
     EXPECT_NE(find(page(), "Water the plants"), nullptr) << "at its note";
 
@@ -1505,4 +1507,43 @@ TEST_F(WindowTest, NoTwoMenuItemsHaveTheSameKeys)
     for (const auto& each : lookup<MenuBar>(window->root(), ".menu-bar")->getMenus())
         look(each->getItems());
     EXPECT_GT(seen.size(), 40u);
+}
+
+TEST_F(WindowTest, TheCalendarLeadsToTheNoteOfADay)
+{
+    Task task;
+    task.treeId = store().trees().front().id;
+    task.title = "Pay";
+    task.deadline = today();
+    Tasks(store()).save(task);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "• Pay"), nullptr);
+        const auto sheet = lookup<GridPane>(pane, ".calendar")->getParent();
+        sheet->requestFocus();
+        key(KeyCode::PAGE_DOWN);
+        frames(3);
+        key(KeyCode::PAGE_UP);
+        frames(3);
+        key(KeyCode::ENTER);
+    });
+    menu("Calendar…");
+    frames(5);
+    ASSERT_NE(page(), nullptr);
+    EXPECT_EQ(page()->title(), today());
+}
+
+TEST_F(WindowTest, IdeasGoToTheInboxFromInsideAndOutside)
+{
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        lookup<TextArea>(pane, ".text-area")->setText("An idea\nand more");
+        clickText(pane, "Keep");
+    });
+    menu("Quick note for the Inbox…");
+    frames(5);
+    ASSERT_EQ(store().quickFind("An idea").size(), 1u);
+    leaveForInbox(directory / "vault", "Left by another program");
+    wait(2500);
+    ASSERT_EQ(store().quickFind("Left by").size(), 1u);
+    EXPECT_EQ(store().quickFind("Left by")[0].parentId, store().quickFind("An idea")[0].parentId);
+    EXPECT_TRUE(shows("Left by another program"));
 }

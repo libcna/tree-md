@@ -6,3 +6,8 @@ Exec=tree-md
 Icon=tree-md
 Terminal=false
 Categories=Office;TextEditor;
+Actions=capture;
+
+[Desktop Action capture]
+Name=Quick note
+Exec=tree-md --capture

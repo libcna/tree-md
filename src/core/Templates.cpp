@@ -3,6 +3,7 @@
 #include <ctime>
 
 #include "core/Platform.hpp"
+#include "core/Tasks.hpp"
 #include "core/Util.hpp"
 
 namespace treemd
@@ -14,6 +15,13 @@ namespace treemd
         const std::tm local = platform::localTime(seconds);
         const std::string both = formatTime(nowMillis());
         return {both.substr(0, 10), both.substr(11), days[local.tm_wday]};
+    }
+
+    Moment Moment::ofDay(const std::string& date)
+    {
+        static constexpr const char* days[] = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
+        const int since = daysBetween("2024-01-01", date); // that was a Monday
+        return {date, now().time, days[(since % 7 + 7) % 7]};
     }
 
     FilledText fill(const std::string& text, const std::string& title, const Moment& moment)
@@ -73,24 +81,35 @@ namespace treemd
         return created;
     }
 
+    std::optional<NoteInfo> dailyNotesParent(Store& store)
+    {
+        const std::string known = store.setting("daily.parent");
+        auto parent = known.empty() ? std::nullopt : store.infoByUuid(known);
+        return parent && !parent->deleted ? parent : std::nullopt;
+    }
+
     CreatedNote dailyNote(Vault& vault, Id treeId, const Moment& moment)
     {
         Store& store = vault.store();
-        std::optional<NoteInfo> parent;
-        if (const std::string known = store.setting("daily.parent"); !known.empty())
-            parent = store.infoByUuid(known);
-        if (!parent || parent->deleted)
+        auto parent = dailyNotesParent(store);
+        if (!parent)
         {
             parent = store.createNote(treeId, std::nullopt, "Daily notes");
             store.setSetting("daily.parent", parent->uuid);
         }
+        int position = 0, at = 0; // behind the last of the later days
         for (const auto& child : store.children(parent->treeId, parent->id))
+        {
             if (child.title == moment.date)
                 return {child.id, std::nullopt, true};
+            ++at;
+            if (isDate(child.title) && child.title > moment.date)
+                position = at;
+        }
         store.setExpanded(parent->id, true);
         for (const auto& model : store.notesWithTag(TEMPLATE_TAG))
             if (foldCase(model.title) == foldCase(DAILY_TEMPLATE))
-                return createFromTemplate(vault, model.id, parent->treeId, parent->id, moment.date, 0, moment);
-        return {store.createNote(parent->treeId, parent->id, moment.date, 0).id, std::nullopt, false};
+                return createFromTemplate(vault, model.id, parent->treeId, parent->id, moment.date, position, moment);
+        return {store.createNote(parent->treeId, parent->id, moment.date, position).id, std::nullopt, false};
     }
 }

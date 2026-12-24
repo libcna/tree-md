@@ -151,6 +151,7 @@ namespace treemd::ui
             };
             environment.clipboard = readClipboard;
             environment.playSound = playChime;
+            environment.notify = platform::notify;
             environment.settings = Settings::read(config_);
             environment.spelling = std::make_shared<Spelling>(Spelling::defaultFolders(), platform::configDirectory() / "words.txt");
             auto next = std::make_unique<MainWindow>(*stage_, std::move(vault), std::move(environment));

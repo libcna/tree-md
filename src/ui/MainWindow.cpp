@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "core/Backup.hpp"
+#include "core/Inbox.hpp"
 #include "core/MarkdownExport.hpp"
 #include "core/Templates.hpp"
 #include "core/WebExport.hpp"
@@ -80,6 +81,7 @@ namespace treemd::ui
             open->page->close();
         messageTimer_.stop();
         dueTimer_.stop();
+        inboxTimer_.stop();
         tabSelection_.unsubscribe();
         windows_.unsubscribe();
         keys_.clear();
@@ -149,6 +151,53 @@ namespace treemd::ui
             dueTimer_.playFromStart();
         });
         dueTimer_.playFromStart();
+        inboxTimer_.setOnFinished([this] {
+            takeIdeas();
+            inboxTimer_.playFromStart();
+        });
+        inboxTimer_.playFromStart();
+    }
+
+    void MainWindow::takeIdeas()
+    {
+        if (dialogs::isOpen())
+            return; // what a dialog shows stays as it is
+        try
+        {
+            const auto made = takeInbox(*vault_, tree_->treeId());
+            if (made.empty())
+                return;
+            notesChanged();
+            showStatus(made.size() == 1 ? "'" + vault_->store().info(made.front())->title + "' is in the Inbox." : std::to_string(made.size()) + " notes came into the Inbox.");
+        }
+        catch (const std::exception& error)
+        {
+            showStatus(error.what());
+        }
+    }
+
+    void MainWindow::quickNote()
+    {
+        const auto text = dialogs::capture(*this);
+        if (!text)
+            return;
+        const Id id = addToInbox(*vault_, tree_->treeId(), *text);
+        notesChanged();
+        showStatus("'" + vault_->store().info(id)->title + "' is in the Inbox.");
+    }
+
+    void MainWindow::showCalendar()
+    {
+        const auto choice = dialogs::showCalendar(*this);
+        if (!choice || !finishPages())
+            return;
+        if (choice->note)
+            openNote(*choice->note, false);
+        else
+        {
+            const auto day = dailyNote(*vault_, tree_->treeId(), Moment::ofDay(choice->day));
+            showCreated(day.id, day.caret);
+        }
     }
 
     void MainWindow::backUpIfDue()
@@ -219,14 +268,24 @@ namespace treemd::ui
 
         // Each is heard once: a task again after its next deadline, a reminder again when it was put off.
         std::set<std::string> present;
-        for (const auto& task : overdue)
-            present.insert("task " + std::to_string(task.id) + " " + task.deadline);
+        std::vector<std::string> news;
+        const auto see = [&](const std::string& key, const std::string& text) {
+            present.insert(key);
+            if (!announced_.contains(key))
+                news.push_back(text);
+        };
         for (const auto& reminder : due)
-            present.insert("reminder " + std::to_string(reminder.id) + " " + std::to_string(reminder.dueAt));
-        const bool news = !std::ranges::includes(announced_, present);
+            see("reminder " + std::to_string(reminder.id) + " " + std::to_string(reminder.dueAt), "Reminder: " + (reminder.text.empty() ? reminder.noteTitle : reminder.text));
+        for (const auto& task : overdue)
+            see("task " + std::to_string(task.id) + " " + task.deadline, "Overdue: " + task.title);
         announced_ = std::move(present);
-        if (news && environment_.settings.sound && environment_.playSound)
+        const bool starting = std::exchange(starting_, false); // the user is about to look at the window
+        if (news.empty())
+            return;
+        if (environment_.settings.sound && environment_.playSound)
             environment_.playSound();
+        if (environment_.settings.notifications && environment_.notify && !starting && !stage_.isFocused())
+            environment_.notify(news.size() == 1 ? std::string(APP_NAME) : std::string(APP_NAME) + ": " + std::to_string(news.size()) + " things to look at", join(news, "\n"));
     }
 
     std::shared_ptr<MenuBar> MainWindow::buildMenu()
@@ -239,7 +298,7 @@ namespace treemd::ui
             return result;
         };
         auto file = menu("_File", {item("New note", "Shortcut+N", run(Command::NewSibling)), item("New note below", "Shortcut+Shift+N", run(Command::NewChild)), item("Note of today", "Shortcut+Shift+D", run(Command::DailyNote)),
-                                   item("New note from a template…", "Shortcut+Shift+U", run(Command::FromTemplate)), item("New tree…", "", run(Command::NewTree)),
+                                   item("Quick note for the Inbox…", "Shortcut+Shift+A", [this] { later([this] { quickNote(); }); }), item("New note from a template…", "Shortcut+Shift+U", run(Command::FromTemplate)), item("New tree…", "", run(Command::NewTree)),
                                    separator(), item("Save", "Shortcut+S",
                                                      [this] {
                                                          if (saveAll())
@@ -272,7 +331,8 @@ namespace treemd::ui
                                        separator(), item("Move up", "", run(Command::MoveUp)), item("Move down", "", run(Command::MoveDown)), item("Move one level up", "", run(Command::Outdent)),
                                        item("Move below the note before", "", run(Command::Indent)), item("Move to…", "F7", run(Command::MoveTo)), separator(), item("Delete", "", run(Command::Trash))});
         auto tasks = menu("_Tasks", {item("New task…", "Shortcut+F9", run(Command::NewTask)), item("New task for this note…", "", run(Command::NewNoteTask)),
-                                     item("Remind me of this note…", "Shortcut+Shift+Y", run(Command::NewReminder)), separator(), item("Show the tasks and reminders", "F9", [this] { showTasks(); })});
+                                     item("Remind me of this note…", "Shortcut+Shift+Y", run(Command::NewReminder)), separator(), item("Show the tasks and reminders", "F9", [this] { showTasks(); }),
+                                     item("Calendar…", "Shortcut+Shift+C", [this] { later([this] { showCalendar(); }); })});
         auto search = menu("_Search", {item("Go to a heading…", "Shortcut+Shift+O",
                                             [this] {
                                                 if (const auto open = current())

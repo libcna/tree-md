@@ -32,6 +32,8 @@ namespace treemd::ui
             std::function<Pasted()> clipboard;
             /// The sound for overdue tasks and reminders.
             std::function<void()> playSound;
+            /// A message of the system: its title and its text.
+            std::function<void(const std::string&, const std::string&)> notify;
             Settings settings;
             std::shared_ptr<Spelling> spelling;
             /// ai::start() if it is empty; the tests put something in its place.
@@ -114,6 +116,10 @@ namespace treemd::ui
         void showTasks();
         /// Makes the copy of the database that the settings ask for, if it is time.
         void backUpIfDue();
+        /// Makes notes of what tree-md --capture has left for the Inbox.
+        void takeIdeas();
+        void showCalendar();
+        void quickNote();
         /// Shows a note that has just been made and puts the caret into its text.
         void showCreated(Id noteId, std::optional<std::size_t> caret);
         /// Makes the letters of the source and the preview larger or smaller; 0 gives them their usual size.
@@ -150,8 +156,10 @@ namespace treemd::ui
         std::shared_ptr<Button> overdueBadge_, todayBadge_;
         std::shared_ptr<ReminderBar> reminders_;
         std::set<std::string> announced_; ///< the overdue tasks and the reminders that have been heard
+        animation::PauseTransition inboxTimer_{util::Duration::seconds(2)};
         std::int64_t nextBackup_ = 0;     ///< when to look again whether a copy is due
         bool backupFailureTold_ = false;
+        bool starting_ = true;
         std::string day_;                 ///< when the tasks were shown
         animation::PauseTransition dueTimer_{util::Duration::seconds(20)};
         animation::PauseTransition messageTimer_{util::Duration::seconds(6)};

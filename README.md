@@ -23,6 +23,9 @@ and Windows; both packages are at [Releases](https://github.com/libcna/tree-md/r
   top of the window, with a sound.
 - **Reminders** bring a note back to mind after some days. They stay above the notes until they are put off or confirmed.
   All of them are listed below the tasks (`F9`).
+- **Calendar** (`Ctrl+Shift+C`): a month with the daily notes, the deadlines and the reminders.
+- **Inbox**: `Ctrl+Shift+A` writes an idea down as a note below "Inbox". `tree-md --capture` opens a small window for it from anywhere, so give it a key in the settings of your desktop;
+  `tree-md --capture some words` and `… | tree-md --capture -` need no window at all. Tree MD may be open meanwhile.
 - **Links** between notes, suggested while you type `[[`, with a list of the notes that link to the one you read.
 - **Search** in all titles and texts while you type (SQLite FTS5), without regard to case and accents.
 - **Protected** notes cannot be changed or deleted, and no note can be added directly below them. When a note with notes below it is protected, or its protection is taken

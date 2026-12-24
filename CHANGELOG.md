@@ -9,6 +9,9 @@ The database gets format 5; a copy of it as it was is made first.
 - `Tab` goes from cell to cell in a table and writes its columns below each other; *Format, Table* adds, moves and removes rows and columns. Columns are aligned in the preview as the table says.
 - Words that are spelled wrong are underlined, in Czech and English at once; the right mouse button shows what could be meant. More dictionaries can be added.
 - The text has a menu for cutting, copying and pasting under the right mouse button.
+- *Tasks, Calendar* (`Ctrl+Shift+C`) shows a month with the daily notes, deadlines and reminders. The note of any day can be made there.
+- *Quick note* (`Ctrl+Shift+A`) puts an idea into the note "Inbox". `tree-md --capture` does it from outside, in a small window or with a text, also while Tree MD is open.
+- When a reminder comes or a task gets overdue while the window is not in front, the system shows a message.
 - The database is copied by itself once a day, and the last ten copies are kept; see *Settings, Backups*.
 - *Search, Replace in many notes* shows what would change before it changes the notes that you choose.
 - *Search, Check links and attachments* lists links to nowhere, notes without links and attachments that no text shows.

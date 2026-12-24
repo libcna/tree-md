@@ -73,6 +73,7 @@ namespace treemd
                 settings.darkHeadingColors[i] = color;
         settings.dark = config.get("look") == "dark";
         settings.sound = config.get("sound") != "off";
+        settings.notifications = config.get("notifications") != "off";
         settings.scale = number(config.get("scale"), settings.scale, 70, 300);
         settings.editorFontSize = number(config.get("editor.font.size"), settings.editorFontSize, 8, 40);
         settings.previewFontSize = number(config.get("preview.font.size"), settings.previewFontSize, 8, 40);
@@ -108,6 +109,7 @@ namespace treemd
             config.set("heading." + std::to_string(i + 1) + ".color.dark", darkHeadingColors[i]);
         config.set("look", dark ? "dark" : "light");
         config.set("sound", sound ? "on" : "off");
+        config.set("notifications", notifications ? "on" : "off");
         config.set("scale", std::to_string(scale));
         config.set("editor.font.size", std::to_string(editorFontSize));
         config.set("preview.font.size", std::to_string(previewFontSize));

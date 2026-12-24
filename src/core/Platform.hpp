@@ -33,6 +33,12 @@ namespace treemd::platform
     /// Waits until the content of a file is on the disk. False if that is not possible.
     [[nodiscard]] bool flushToDisk(const std::filesystem::path& file);
 
+    /// Starts a program and does not wait for it. False if it cannot be started.
+    bool startDetached(const std::vector<std::string>& arguments);
+    /// A message of the system beside the windows of all programs: notify-send on Linux, the message centre on Windows.
+    /// Nothing happens where there is no such thing.
+    void notify(const std::string& title, const std::string& text);
+
     /// Keeps other programs from locking the same file as long as it exists. The system gives the lock back when the
     /// program ends, also after a crash, so the file itself may stay.
     class FileLock

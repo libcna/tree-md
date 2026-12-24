@@ -151,6 +151,14 @@ namespace treemd::ui
 .due-today { -fx-text-fill: -tm-lock; -fx-font-weight: bold; }
 .asap { -fx-text-fill: white; -fx-background-color: #c2410c; -fx-background-radius: 3; -fx-padding: 0 4 0 4; -fx-font-size: 10px; -fx-font-weight: bold; }
 .path-line { -fx-background-color: -tm-bar; -fx-padding: 0 8 0 0; }
+.calendar { -fx-hgap: 3; -fx-vgap: 3; }
+.calendar-month { -fx-font-size: 1.25em; -fx-font-weight: bold; -fx-padding: 0 0 0 10; }
+.calendar-day { -fx-background-color: -tm-side; -fx-background-radius: 4; -fx-border-color: -tm-line; -fx-border-radius: 4; -fx-padding: 2 5 2 5; -fx-cursor: hand; }
+.calendar-day:hover { -fx-background-color: -tm-hover; }
+.calendar-chosen { -fx-background-color: -tm-selected; }
+.calendar-number { -fx-font-weight: bold; }
+.calendar-today { -fx-text-fill: white; -fx-background-color: #1c5fb0; -fx-background-radius: 8; -fx-padding: 0 6 0 6; -fx-font-weight: bold; }
+.calendar-reminder { -fx-text-fill: -tm-lock; }
 .overdue-badge { -fx-text-fill: white; -fx-background-color: #c62828; -fx-background-radius: 9; -fx-background-insets: 0; -fx-padding: 2 10 2 10; -fx-font-weight: bold; -fx-cursor: hand; }
 .today-badge { -fx-text-fill: white; -fx-background-color: #a16207; -fx-background-radius: 9; -fx-background-insets: 0; -fx-padding: 2 10 2 10; -fx-cursor: hand; }
 .reminder-bar { -fx-background-color: -tm-find-line, -tm-find; -fx-background-insets: 0, 0 0 1 0; -fx-padding: 5 10 6 10; }

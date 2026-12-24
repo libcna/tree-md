@@ -21,6 +21,7 @@ namespace treemd
                                                      DEFAULT_DARK_HEADING_COLORS[3], DEFAULT_DARK_HEADING_COLORS[4], DEFAULT_DARK_HEADING_COLORS[5]};
         bool dark = false;
         bool sound = true; ///< when a task is overdue or a reminder comes
+        bool notifications = true; ///< the same told by the system, while the window is not in front
         int scale = 100; ///< per cent: how large the whole user interface is
         int editorFontSize = 13, previewFontSize = 14;
         /// See Store::setHistoryRules().

@@ -5,16 +5,23 @@
 #include <set>
 #include <stdexcept>
 #include <system_error>
+#include <utility>
 
 #include "core/Util.hpp"
 
 #if defined(_WIN32)
 #include <windows.h>
+#include <shellapi.h>
 #else
 #include <cerrno>
 #include <fcntl.h>
+#include <spawn.h>
 #include <sys/file.h>
+#include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
+
+extern char** environ;
 #endif
 
 namespace treemd::platform
@@ -124,6 +131,50 @@ namespace treemd::platform
         if (handle_ != nullptr)
             CloseHandle(handle_);
     }
+    bool startDetached(const std::vector<std::string>& arguments)
+    {
+        if (arguments.empty())
+            return false;
+        std::wstring rest;
+        for (std::size_t i = 1; i < arguments.size(); ++i)
+            rest += L"\"" + std::filesystem::path(arguments[i]).wstring() + L"\" ";
+        const std::filesystem::path program(arguments[0]);
+        return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", program.c_str(), rest.c_str(), nullptr, SW_SHOWNORMAL)) > 32;
+    }
+
+    void notify(const std::string& title, const std::string& text)
+    {
+        // A message needs a sign beside the clock, and a sign needs a window. Both stay until the program ends: the message
+        // would go with the sign.
+        static const HWND window = CreateWindowExW(0, L"STATIC", L"Tree MD", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
+        static bool shown = false;
+        NOTIFYICONDATAW data{};
+        data.cbSize = sizeof data;
+        data.hWnd = window;
+        data.uID = 1;
+        data.uFlags = NIF_ICON | NIF_TIP | NIF_INFO;
+        data.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
+        if (data.hIcon == nullptr)
+            data.hIcon = LoadIconW(nullptr, MAKEINTRESOURCEW(32512)); // that of any program
+        data.dwInfoFlags = NIIF_USER | NIIF_NOSOUND;
+        const auto put = [](wchar_t* to, std::size_t room, const std::string& from) {
+            std::wstring wide = std::filesystem::path(from).wstring();
+            if (wide.size() >= room)
+                wide = wide.substr(0, room - 2) + L"\u2026";
+            std::copy(wide.begin(), wide.end(), to);
+        };
+        put(data.szTip, std::size(data.szTip), "Tree MD");
+        put(data.szInfoTitle, std::size(data.szInfoTitle), title);
+        put(data.szInfo, std::size(data.szInfo), text);
+        if (Shell_NotifyIconW(shown ? NIM_MODIFY : NIM_ADD, &data) && !std::exchange(shown, true))
+            std::atexit([] {
+                NOTIFYICONDATAW old{};
+                old.cbSize = sizeof old;
+                old.hWnd = window;
+                old.uID = 1;
+                Shell_NotifyIconW(NIM_DELETE, &old);
+            });
+    }
 #else
     std::filesystem::path environmentPath(const char* name)
     {
@@ -195,6 +246,39 @@ namespace treemd::platform
     {
         if (descriptor_ >= 0)
             ::close(descriptor_);
+    }
+    bool startDetached(const std::vector<std::string>& arguments)
+    {
+        if (arguments.empty())
+            return false;
+        std::vector<char*> list;
+        for (const auto& each : arguments)
+            list.push_back(const_cast<char*>(each.c_str()));
+        list.push_back(nullptr);
+        posix_spawn_file_actions_t files;
+        posix_spawn_file_actions_init(&files);
+        for (int stream = 0; stream < 3; ++stream)
+            posix_spawn_file_actions_addopen(&files, stream, "/dev/null", O_RDWR, 0);
+        pid_t child = 0;
+        const int failed = posix_spawnp(&child, list[0], &files, nullptr, list.data(), environ);
+        posix_spawn_file_actions_destroy(&files);
+        if (failed != 0)
+            return false;
+        std::thread([child] {
+            while (waitpid(child, nullptr, 0) < 0 && errno == EINTR)
+            {
+            }
+        }).detach();
+        return true;
+    }
+
+    void notify(const std::string& title, const std::string& text)
+    {
+        // The text may have marks of HTML for the system; ours is plain.
+        std::string plain;
+        for (const char c : text)
+            plain += c == '&' ? "&amp;" : c == '<' ? "&lt;" : c == '>' ? "&gt;" : std::string(1, c);
+        (void)startDetached({"notify-send", "--app-name=Tree MD", "--icon=tree-md", "--", title, plain});
     }
 #endif
 }

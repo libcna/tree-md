@@ -55,6 +55,7 @@ namespace treemd::test
             environment.saveSettings = [this](const Settings& changed) { settings = changed; };
             environment.clipboard = [this] { return pasted; };
             environment.playSound = [this] { ++sounds; };
+            environment.notify = [this](const std::string& title, const std::string& text) { notified.push_back(title + "|" + text); };
             environment.settings = settings;
             environment.spelling = std::make_shared<Spelling>(std::vector<std::filesystem::path>{TREEMD_DICTIONARIES}, directory / "words.txt");
             // No test speaks with a server: the answer is prepared, and the request is kept.
@@ -353,7 +354,8 @@ namespace treemd::test
         std::unique_ptr<stage::Stage> stage;
         std::unique_ptr<MainWindow> window;
         Settings settings;               ///< as the application keeps them from one start to the next
-        int sounds = 0; ///< how often something was heard
+        int sounds = 0;
+        std::vector<std::string> notified; ///< how often something was heard
         Host::Pasted pasted;             ///< what the clipboard has besides text
         std::vector<ai::Request> aiRequests;
         ai::Result aiResult;             ///< what "Claude" answers

@@ -40,10 +40,12 @@ add_library(treemd_core STATIC
     src/core/AiHttp.cpp
     src/core/Attachments.cpp
     src/core/Backup.cpp
+    src/core/Calendar.cpp
     src/core/CodeColors.cpp
     src/core/Database.cpp
     src/core/Diff.cpp
     src/core/EmojiText.cpp
+    src/core/Inbox.cpp
     src/core/Markdown.cpp
     src/core/MarkdownEdit.cpp
     src/core/MarkdownExport.cpp
@@ -85,6 +87,8 @@ if(TREEMD_BUILD_APP)
     add_library(treemd_ui STATIC
         src/ui/AiDialogs.cpp
         src/ui/Breadcrumbs.cpp
+        src/ui/CalendarDialog.cpp
+        src/ui/CaptureApp.cpp
         src/ui/Completion.cpp
         src/ui/Dialogs.cpp
         src/ui/Emoji.cpp
@@ -210,6 +214,7 @@ if(TREEMD_BUILD_TESTS)
     add_executable(treemd_tests
         tests/AiTests.cpp
         tests/BackupTests.cpp
+        tests/CalendarTests.cpp
         tests/CodeColorsTests.cpp
         tests/DiffTests.cpp
         tests/MarkdownEditTests.cpp

@@ -72,6 +72,16 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<int> askDays(Host& host, const std::string& question, int initial);
     /// @p page is the name of the page that is shown first.
     void showSettings(Host& host, const std::string& page = {});
+    struct CalendarChoice
+    {
+        std::optional<Id> note; ///< to be opened, or
+        std::string day;        ///< the note of this day
+    };
+    /// A month with the daily notes, the deadlines of tasks and the reminders.
+    [[nodiscard]] std::optional<CalendarChoice> showCalendar(Host& host);
+    /// Asks for an idea for the Inbox.
+    [[nodiscard]] std::optional<std::string> capture(Host& host);
+    [[nodiscard]] std::shared_ptr<TextArea> captureField();
     /// Shows links that lead nowhere, notes without links and attachments that no text shows. The user can go to one of
     /// the notes: its id.
     [[nodiscard]] std::optional<Id> showLinkCheck(Host& host);

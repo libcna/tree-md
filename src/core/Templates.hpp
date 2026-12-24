@@ -19,6 +19,8 @@ namespace treemd
         std::string time;    ///< "18:05"
         std::string weekday; ///< "Wednesday"
         [[nodiscard]] static Moment now();
+        /// The present time of another day.
+        [[nodiscard]] static Moment ofDay(const std::string& date);
     };
 
     struct FilledText
@@ -38,6 +40,8 @@ namespace treemd
     /// Makes a note with the text, the properties, the attachments and the tags of a template, but for TEMPLATE_TAG.
     [[nodiscard]] CreatedNote createFromTemplate(Vault& vault, Id templateId, Id treeId, std::optional<Id> parentId, const std::string& title, int position, const Moment& moment);
 
+    /// The note that has the daily notes below it, if it was made already.
+    [[nodiscard]] std::optional<NoteInfo> dailyNotesParent(Store& store);
     /// The note of the day, whose title is the date. It is made the first time, below the note "Daily notes", which is made
     /// in the tree @p treeId if the vault does not have it yet. The newest day stands first.
     [[nodiscard]] CreatedNote dailyNote(Vault& vault, Id treeId, const Moment& moment);
