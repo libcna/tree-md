@@ -109,6 +109,25 @@ TEST_F(MarkdownExportTest, TagsAndPropertiesStandAtTheBeginning)
     EXPECT_EQ(result.path, result.note);
 }
 
+TEST_F(MarkdownExportTest, AliasesStandAtTheBeginningAndLinksByThemWork)
+{
+    const Id top = add("Top"), note = add("std::vector", "text", top);
+    store.setProperty(top, "aliases", "a property");
+    store.addAlias(note, "vec; [dynamic]");
+    store.addAlias(note, "vec");
+    store.setProperty(note, "Aliases", "other");
+    store.setContent(top, "[[vec]]");
+    (void)run(top);
+    const auto files = made();
+    const auto file = std::ranges::find_if(files, [](const std::string& each) { return each.find("vector") != std::string::npos; });
+    ASSERT_NE(file, files.end());
+    const std::string text = read(*file);
+    EXPECT_NE(text.find("\naliases:\n  - \"vec; [dynamic]\"\n  - \"vec\"\n"), std::string::npos) << text;
+    EXPECT_NE(text.find("\nproperty-Aliases: \"other\"\n"), std::string::npos) << text;
+    EXPECT_NE(read("Top/Top.md").find("\naliases: \"a property\"\n"), std::string::npos);
+    EXPECT_NE(read("Top/Top.md").find("[vec]("), std::string::npos) << read("Top/Top.md");
+}
+
 TEST_F(MarkdownExportTest, EqualNamesAndTablesWork)
 {
     const Id top = add("Top");

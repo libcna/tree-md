@@ -167,6 +167,8 @@ namespace treemd::ui
         [[nodiscard]] virtual std::optional<Id> chooseNote(const std::string& prompt) = 0;
         /// Gives a note another title; links to it in other notes follow.
         virtual void renameNote(Id noteId, const std::string& title) = 0;
+        /// A note was made with this title, or has got it or an alias: asks whether a wanted note of this name goes off the list.
+        virtual void nameGiven(Id noteId, const std::string& name) = 0;
         /// The text of the page that is shown was edited or saved: the status line tells it.
         virtual void pageChanged() = 0;
 
@@ -216,6 +218,9 @@ namespace treemd::ui
             EditTask,    ///< @p id is a task here and in the next one
             DeleteTask,
             NewReminder, ///< of a note
+            CreateWanted, ///< @p id is a wanted note here and in the next two
+            CreateWantedBelow, ///< below the note that is shown
+            RemoveWanted,
             NewTree,
             RenameTree,
             MoveTreeUp, ///< in the list of trees

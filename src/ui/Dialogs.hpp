@@ -56,6 +56,9 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<std::string> askText(stage::Window& window, const std::string& header, const std::string& label, const std::string& initial = {});
     /// @p action is the text of the button that agrees.
     [[nodiscard]] bool confirm(Host& host, const std::string& header, const std::string& text, const std::string& action);
+    /// A question with two answers: true for @p yes, false for @p no. Nothing if the user gave up, which can be done only
+    /// with @p mayCancel; closing the dialog means @p no without it.
+    [[nodiscard]] std::optional<bool> ask(Host& host, const std::string& header, const std::string& text, const std::string& yes, const std::string& no, bool mayCancel);
     /// Whether something is meant for a note alone (false) or also for the notes below it (true); nothing if the user
     /// gave up.
     [[nodiscard]] std::optional<bool> askWithDescendants(Host& host, const std::string& header, const std::string& text, int descendants);

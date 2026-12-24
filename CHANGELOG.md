@@ -1,5 +1,18 @@
 # Changes
 
+## 0.4.0 (not released yet)
+
+The format of the database is new (6). A vault is upgraded when it is opened, and a copy of it, `tree-md.sqlite3.v5.bak`, is made first. Older versions
+do not open it any more.
+
+- **Wanted notes**: names of notes that are still to be made, a list for each tree (*Wanted* at the left). While you type a name, Tree MD shows
+  the notes and the wanted ones that are called so. A new link to a name that no note of the tree has puts it there by itself, and it goes
+  with the last such link unless you have added or kept it. Names that nothing leads to in the vaults of before are there after the upgrade.
+  When a note gets the name of a wanted one, by its title or an alias, Tree MD asks whether it goes off the list.
+  Links in encrypted notes want nothing, as the names would be readable.
+- **Aliases**: a note may have other names, in its details at the right. Links by them lead to it, they are suggested after `[[`, and searches find them.
+  Export as markdown writes them as `aliases`.
+
 ## 0.3.1 (not released yet)
 
 Corrections. The format of the database is the same as in 0.2.0 and 0.3.0.

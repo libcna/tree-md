@@ -1052,13 +1052,19 @@ namespace treemd::ui
                     choices.push_back({attachment.fileName, formatSize(attachment.size), attachment.fileName});
         }
         else
+        {
             for (const auto& note : store().quickFind(typed->query, 8))
             {
-                const std::string link = store().linkTo(note.id);
+                const std::string link = store().linkTo(note.id, note.alias);
                 std::string path = store().pathText(note.id);
                 path.erase(path.size() - std::min(path.size(), note.title.size() + 3)); // without the note itself
-                choices.push_back({note.title, path, link.substr(2, link.size() - 4)});
+                choices.push_back({note.alias.empty() ? note.title : note.alias + "  =  " + note.title, path, link.substr(2, link.size() - 4)});
             }
+            if (!trim(typed->query).empty())
+                for (const auto& wanted : store().wantedNotes(note_.treeId))
+                    if (choices.size() < 8 && isLinkableTitle(wanted.title) && searchKey(wanted.title).find(searchKey(trim(typed->query))) != std::string::npos)
+                        choices.push_back({wanted.title, "wanted note", wanted.title});
+        }
         // Below the beginning of the link, so that the list stands still while the user types.
         const auto letter = skin->getCharacterBounds(static_cast<int>(typed->begin) - 1);
         const auto place = editor_->localToScene(geometry::Bounds(letter.getMinX(), letter.getMinY(), letter.getWidth(), letter.getHeight()));
@@ -1412,7 +1418,7 @@ namespace treemd::ui
     {
         commitFields();
         fields_.clear();
-        details_->getChildren().setAll(std::vector<NodePtr>{contentsPart_, tasksPart(), tagsPart(), propertiesPart(), attachmentsPart(), backlinksPart(), infoPart()});
+        details_->getChildren().setAll(std::vector<NodePtr>{contentsPart_, tasksPart(), aliasesPart(), tagsPart(), propertiesPart(), attachmentsPart(), backlinksPart(), infoPart()});
     }
 
     NodePtr NotePage::tagsPart()
@@ -1456,6 +1462,58 @@ namespace treemd::ui
                 });
         });
         return std::make_shared<VBox>(4.0, heading("Tags"), chips, add);
+    }
+
+    NodePtr NotePage::aliasesPart()
+    {
+        auto chips = std::make_shared<FlowPane>(4.0, 4.0);
+        for (const auto& alias : store().aliases(note_.id))
+        {
+            auto name = std::make_shared<Label>(alias);
+            name->setTooltip(std::make_shared<Tooltip>("[[" + alias + "]] leads to this note, too"));
+            auto chip = std::make_shared<HBox>(name);
+            if (!note_.isProtected)
+            {
+                auto remove = std::make_shared<Button>("✕");
+                remove->getStyleClass().add("chip-remove");
+                remove->setFocusTraversable(false);
+                remove->setOnAction([this, alias] {
+                    store().removeAlias(note_.id, alias);
+                    later([this] {
+                        rebuildDetails();
+                        host_.notesChanged();
+                    });
+                });
+                chip->getChildren().add(remove);
+            }
+            chip->getStyleClass().add("tag-chip");
+            chip->setAlignment(Pos::CENTER_LEFT);
+            chips->getChildren().add(chip);
+        }
+        if (note_.isProtected)
+            return std::make_shared<VBox>(4.0, heading("Aliases"), chips);
+        auto add = std::make_shared<TextField>();
+        add->setPromptText("Add another name");
+        add->setTooltip(std::make_shared<Tooltip>("Links and searches find the note by it as by its title."));
+        add->setOnAction([this, field = add.get()] {
+            const std::string name = trim(field->getText()); // may have a comma in it, so there is one at a time
+            field->clear();
+            if (name.empty())
+                return;
+            if (!store().addAlias(note_.id, name))
+                return host_.showStatus("The note is called '" + name + "' already.");
+            if (const auto same = store().resolveLink(name); same.size() > 1)
+            {
+                const auto other = std::ranges::find_if(same, [this](const NoteInfo& each) { return each.id != note_.id; });
+                host_.showStatus("'" + store().pathText(other->id) + "' has this name, too. A link to it asks which note is meant.");
+            }
+            host_.nameGiven(note_.id, name);
+            later([this] {
+                rebuildDetails();
+                host_.notesChanged();
+            });
+        });
+        return std::make_shared<VBox>(4.0, heading("Aliases"), chips, add);
     }
 
     NodePtr NotePage::propertiesPart()

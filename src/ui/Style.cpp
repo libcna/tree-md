@@ -127,6 +127,7 @@ namespace treemd::ui
 .snippet { -fx-fill: -tm-soft; }
 .list-view:focused .list-cell:selected .dim { -fx-text-fill: -tm-on-accent; }
 .list-view:focused .list-cell:selected .snippet { -fx-fill: white; }
+.side-tabs .tab { -fx-padding: 5 3 5 3; } /* all of them are seen at the usual width */
 .hit-title { -fx-font-weight: bold; }
 
 .preview-scroll { -fx-background: -fx-control-inner-background; }

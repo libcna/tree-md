@@ -247,6 +247,8 @@ namespace treemd::ui
             treeId_ = trees.empty() ? 0 : trees.front().id;
         rebuildTreeMenu();
         rebuildNotes();
+        if (onTreeShown_)
+            onTreeShown_();
     }
 
     void NoteTree::showTree(Id treeId)

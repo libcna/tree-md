@@ -306,6 +306,13 @@ namespace treemd
                     for (const auto& tag : tags)
                         text += "  - " + quoted(tag) + "\n";
                 }
+                const auto aliases = store_.aliases(note.id);
+                if (!aliases.empty())
+                {
+                    text += "aliases:\n";
+                    for (const auto& alias : aliases)
+                        text += "  - " + quoted(alias) + "\n";
+                }
                 // No key may come twice: "title" gives way to ours, and to a property that is called "property-title" already.
                 const auto properties = store_.properties(note.id);
                 std::set<std::string> used;
@@ -314,7 +321,7 @@ namespace treemd
                 for (const auto& property : properties)
                 {
                     std::string name = property.key;
-                    if (isOwnKey(name))
+                    if (isOwnKey(name) || (!aliases.empty() && foldCase(name) == "aliases"))
                         do
                             name = "property-" + name;
                         while (!used.insert(name).second);

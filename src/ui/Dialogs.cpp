@@ -149,7 +149,7 @@ namespace treemd::ui::dialogs
         const auto chosen = pick(host, "Notes", header, "Choose", [&host](const std::string& text) {
             std::vector<PickPtr> picks;
             for (const auto& note : host.vault().store().quickFind(text, 60))
-                picks.push_back(std::make_shared<Pick>(Pick{note.title, place(host, note), note.id, {}}));
+                picks.push_back(std::make_shared<Pick>(Pick{note.alias.empty() ? note.title : note.title + "  (" + note.alias + ")", place(host, note), note.id, {}}));
             return picks;
         }, true);
         return chosen ? std::optional(chosen->noteId) : std::nullopt;
@@ -335,6 +335,21 @@ namespace treemd::ui::dialogs
         alert.setTitle(APP_NAME);
         alert.setHeaderText(header);
         return wait(alert) == accept;
+    }
+
+    std::optional<bool> ask(Host& host, const std::string& header, const std::string& text, const std::string& yes, const std::string& no, bool mayCancel)
+    {
+        const ButtonType accept(yes, ButtonBar::ButtonData::YES), refuse(no, mayCancel ? ButtonBar::ButtonData::NO : ButtonBar::ButtonData::CANCEL_CLOSE);
+        Alert alert(Alert::AlertType::CONFIRMATION, text, accept, refuse);
+        if (mayCancel)
+            alert.getButtonTypes().add(ButtonType::CANCEL);
+        alert.initOwner(owner(host));
+        alert.setTitle(APP_NAME);
+        alert.setHeaderText(header);
+        const auto answer = wait(alert);
+        if (answer == accept)
+            return true;
+        return answer == refuse || !mayCancel ? std::optional(false) : std::nullopt;
     }
 
     std::optional<bool> askWithDescendants(Host& host, const std::string& header, const std::string& text, int descendants)

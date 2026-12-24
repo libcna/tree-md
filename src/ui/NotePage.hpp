@@ -167,6 +167,7 @@ namespace treemd::ui
         void commitFields();
         void find(bool forward);
         [[nodiscard]] NodePtr tagsPart();
+        [[nodiscard]] NodePtr aliasesPart();
         [[nodiscard]] NodePtr propertiesPart();
         [[nodiscard]] NodePtr attachmentsPart();
         [[nodiscard]] NodePtr backlinksPart();

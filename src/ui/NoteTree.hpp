@@ -21,6 +21,8 @@ namespace treemd::ui
         /// The tree whose notes are shown; 0 if the vault has no tree.
         [[nodiscard]] Id treeId() const { return treeId_; }
         void showTree(Id treeId);
+        /// Called when the trees were read again or another one is shown.
+        void setOnTreeShown(std::function<void()> action) { onTreeShown_ = std::move(action); }
         /// Selects a note, in whichever tree it is, without opening it again. Nothing is selected for an empty id.
         void select(std::optional<Id> noteId);
         [[nodiscard]] std::optional<Id> selected() const;
@@ -44,6 +46,7 @@ namespace treemd::ui
 
         Host& host_;
         Id treeId_ = 0;
+        std::function<void()> onTreeShown_;
         std::optional<Id> pointed_, menuNote_; ///< for the next menu, and of the menu that is open
         std::weak_ptr<Node> pointedCell_;
         bool syncing_ = false; ///< the selection is being changed by the program

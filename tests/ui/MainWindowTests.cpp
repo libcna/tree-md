@@ -169,9 +169,96 @@ TEST_F(WindowTest, ALinkToNothingOffersToCreateTheNote)
     answerWith("Cancel");
     clickText(page(), "New one");
     EXPECT_EQ(store().noteCount(), before);
+    // The link has put the name into the list of wanted notes already.
+    answerWith("Create only");
+    clickText(page(), "New one");
+    EXPECT_EQ(title()->getText(), "New one");
+    EXPECT_EQ(store().wantedNotes(treeId()).size(), 1u);
+    // Without it there is only the one question.
+    store().removeWanted(store().wantedNotes(treeId())[0].id);
+    store().trashNote(page()->noteId());
+    show(store().resolveLink("A").front().id);
     answerWith("Create");
     clickText(page(), "New one");
     EXPECT_EQ(title()->getText(), "New one");
+}
+
+TEST_F(WindowTest, WantedNotesAreAddedAndMade)
+{
+    add("std::vector");
+    store().addAlias(add("Containers"), "std overview");
+    menu("Wanted notes");
+    frames(3);
+    const auto name = field(window->root(), "Name of a note to be made");
+    ASSERT_NE(name, nullptr);
+    type("std");
+    EXPECT_TRUE(shows("Notes of this tree with similar names:"));
+    EXPECT_TRUE(shows("std overview")) << "the alias by which it was found";
+    type("::vector");
+    EXPECT_TRUE(shows("There is a note of this name already."));
+    key(KeyCode::ENTER);
+    EXPECT_TRUE(store().wantedNotes(treeId()).empty());
+    name->selectAll();
+    type("f(x) [draft]; a.b");
+    EXPECT_TRUE(shows("No note of this tree is called so."));
+    key(KeyCode::ENTER);
+    ASSERT_EQ(store().wantedNotes(treeId()).size(), 1u);
+    EXPECT_EQ(name->getText(), "");
+    type("F(x) [draft]; a.b");
+    EXPECT_TRUE(shows("This name is in the list already."));
+    name->clear();
+    frames(3);
+    EXPECT_TRUE(shows("added by you"));
+    clickText(window->root(), "f(x) [draft]; a.b");
+    clickText(window->root(), "Create the note");
+    frames(3);
+    EXPECT_EQ(title()->getText(), "f(x) [draft]; a.b");
+    EXPECT_TRUE(store().wantedNotes(treeId()).empty()) << "made from the list, so nobody asks";
+}
+
+TEST_F(WindowTest, ALinkWantsANoteAndItsNameTakesItAway)
+{
+    show(add("A"));
+    editor()->appendText("See [[New one]] and [[Second]].");
+    ASSERT_TRUE(window->saveAll());
+    menu("Wanted notes");
+    frames(3);
+    EXPECT_TRUE(shows("linked in 1 note"));
+    ASSERT_EQ(store().wantedNotes(treeId()).size(), 2u);
+    wait(600); // for the preview
+
+    // The link is followed: one question for both.
+    answerWith("Create and remove from the list");
+    clickText(page(), "New one");
+    frames(3);
+    EXPECT_EQ(title()->getText(), "New one");
+    ASSERT_EQ(store().wantedNotes(treeId()).size(), 1u);
+
+    // A title of that name asks; the list may keep it.
+    const Id other = add("Other");
+    answerWith("Keep it");
+    window->renameNote(other, "second");
+    frames(4);
+    EXPECT_EQ(store().wantedNotes(treeId()).size(), 1u);
+    window->renameNote(other, "Third");
+    frames(4);
+
+    // So does an alias.
+    show(other);
+    const auto alias = field(page(), "Add another name");
+    ASSERT_NE(alias, nullptr);
+    alias->requestFocus();
+    type("Second");
+    answerWith("Remove from the list");
+    key(KeyCode::ENTER);
+    frames(4);
+    EXPECT_TRUE(store().wantedNotes(treeId()).empty());
+    EXPECT_EQ(store().aliases(other), std::vector<std::string>{"Second"});
+    EXPECT_NE(find(page(), "Second"), nullptr);
+    store().setProtected(other, true, false);
+    page()->reload();
+    frames(3);
+    EXPECT_EQ(field(page(), "Add another name"), nullptr);
 }
 
 TEST_F(WindowTest, RenamingChangesLinksAlsoInOpenTabsWithNewText)

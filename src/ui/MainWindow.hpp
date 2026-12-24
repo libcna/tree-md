@@ -5,6 +5,7 @@
 
 #include "core/Update.hpp"
 #include "ui/TaskViews.hpp"
+#include "ui/WantedPanel.hpp"
 #include "ui/Breadcrumbs.hpp"
 #include "ui/NotePage.hpp"
 #include "ui/NoteTree.hpp"
@@ -88,6 +89,7 @@ namespace treemd::ui
         void searchFor(const std::string& query) override;
         [[nodiscard]] std::optional<Id> chooseNote(const std::string& prompt) override;
         void renameNote(Id noteId, const std::string& title) override;
+        void nameGiven(Id noteId, const std::string& name) override;
         void pageChanged() override;
         void tasksChanged() override;
         /// Shows the reminders whose time has come and how many tasks are overdue, with a sound if there are new ones.
@@ -194,6 +196,8 @@ namespace treemd::ui
         std::shared_ptr<SearchPanel> search_;
         std::shared_ptr<FavoritesPanel> favorites_;
         std::shared_ptr<TagsPanel> tags_;
+        std::shared_ptr<WantedPanel> wanted_;
+        std::shared_ptr<Tab> wantedTab_;
         std::shared_ptr<Breadcrumbs> crumbs_;
         std::shared_ptr<Label> message_, state_, counts_;
         std::vector<OpenPagePtr> pages_;

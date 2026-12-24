@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(tree-md VERSION 0.3.1 DESCRIPTION "Markdown notes in trees" LANGUAGES C CXX)
+project(tree-md VERSION 0.4.0 DESCRIPTION "Markdown notes in trees" LANGUAGES C CXX)
 if(WIN32)
     enable_language(RC)
 endif()
@@ -77,6 +77,7 @@ add_library(treemd_core STATIC
     src/core/Settings.cpp
     src/core/Spelling.cpp
     src/core/Store.cpp
+    src/core/StoreNames.cpp
     src/core/TableEdit.cpp
     src/core/Tasks.cpp
     src/core/Templates.cpp
@@ -135,6 +136,7 @@ if(TREEMD_BUILD_APP)
         src/ui/SecretDialogs.cpp
         src/ui/SettingsDialog.cpp
         src/ui/SidePanels.cpp
+        src/ui/WantedPanel.cpp
         src/ui/TaskDialogs.cpp
         src/ui/TaskViews.cpp
         src/ui/UpkeepDialogs.cpp
@@ -288,6 +290,7 @@ if(TREEMD_BUILD_TESTS)
         tests/MarkdownEditTests.cpp
         tests/MarkdownExportTests.cpp
         tests/MarkdownTests.cpp
+        tests/NameTests.cpp
         tests/PictureTests.cpp
         tests/QueryTests.cpp
         tests/ReleasedVaultTests.cpp

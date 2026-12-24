@@ -110,9 +110,13 @@ namespace treemd::ui
         searchTab_ = std::make_shared<Tab>("Search", search_);
         tasks_ = std::make_shared<TasksPanel>(*this, [this] { return tree_->treeId(); });
         tasksTab_ = std::make_shared<Tab>("Tasks", tasks_);
-        side_ = std::make_shared<TabPane>(std::make_shared<Tab>("Notes", tree_), searchTab_, std::make_shared<Tab>("★", favorites_), std::make_shared<Tab>("Tags", tags_), tasksTab_);
+        wanted_ = std::make_shared<WantedPanel>(*this, [this] { return tree_->treeId(); });
+        wantedTab_ = std::make_shared<Tab>("Wanted", wanted_);
+        tree_->setOnTreeShown([this] { wanted_->refresh(); });
+        side_ = std::make_shared<TabPane>(std::make_shared<Tab>("Notes", tree_), searchTab_, std::make_shared<Tab>("★", favorites_), std::make_shared<Tab>("Tags", tags_), tasksTab_, wantedTab_);
         side_->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
         side_->setMinWidth(180);
+        side_->getStyleClass().add("side-tabs");
 
         panes_ = {makePane(), makePane()};
         tabs_ = panes_[0];
@@ -216,6 +220,7 @@ namespace treemd::ui
         const Id id = addToInbox(*vault_, tree_->treeId(), *text);
         notesChanged();
         showStatus("'" + vault_->store().info(id)->title + "' is in the Inbox.");
+        nameGiven(id, vault_->store().info(id)->title);
     }
 
     void MainWindow::lookForUpdateIfDue()
@@ -360,6 +365,8 @@ namespace treemd::ui
         {
             const auto day = dailyNote(*vault_, tree_->treeId(), Moment::ofDay(choice->day));
             showCreated(day.id, day.caret);
+            if (!day.existed)
+                nameGiven(day.id, vault_->store().info(day.id)->title);
         }
     }
 
@@ -492,6 +499,10 @@ namespace treemd::ui
                                                     openNote(*id, false);
                                             }),
                                        item("Recently opened…", "Shortcut+J", [this] { later([this] { chooseRecent(); }); }),
+                                       item("Wanted notes", "", [this] {
+                                           side_->getSelectionModel()->select(wantedTab_);
+                                           later([this] { wanted_->focusField(); });
+                                       }),
                                        separator(), item("Rename", "F2", run(Command::Rename)), item("Icon and colour…", "", run(Command::Appearance)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "Shortcut+Shift+L", run(Command::CopyLink)),
                                        item("Export as web pages…", "Shortcut+Shift+E", run(Command::ExportWeb)), item("Export as markdown files…", "Shortcut+Shift+K", run(Command::ExportMarkdown)), item("History…", "Shortcut+Shift+H", run(Command::History)), protect,
                                        menu("Encryption", {item("Encrypted", "Shortcut+Shift+X", run(Command::ToggleEncrypted)), item("Unlock the encrypted notes…", "", run(Command::Unlock)),
@@ -1267,6 +1278,7 @@ namespace treemd::ui
 
         if (side_->getSelectionModel()->getSelectedItem() == searchTab_)
             search_->refresh();
+        wanted_->refresh(); // a link may want a note
     }
 
     void MainWindow::pageChanged()
@@ -1334,6 +1346,25 @@ namespace treemd::ui
         for (const auto& open : pages_)
             open->page->refresh();
         notesChanged();
+        nameGiven(noteId, title);
+    }
+
+    void MainWindow::nameGiven(Id noteId, const std::string& name)
+    {
+        later([this, noteId, name] {
+            if (dialogs::isOpen())
+                return nameGiven(noteId, name); // when it is closed
+            Store& store = vault_->store();
+            const auto note = store.info(noteId);
+            const auto wanted = note ? store.wantedNamed(note->treeId, name) : std::nullopt;
+            if (!wanted)
+                return;
+            if (dialogs::ask(*this, "Take '" + wanted->title + "' off the list of wanted notes?", "The note '" + store.pathText(noteId) + "' has this name now.", "Remove from the list", "Keep it", false) == true)
+                store.removeWanted(wanted->id);
+            else
+                store.keepWanted(wanted->id);
+            wanted_->refresh();
+        });
     }
 
     void MainWindow::openExternally(const std::string& address)
@@ -1367,9 +1398,20 @@ namespace treemd::ui
             if (isUuid(target))
                 return showStatus("The note of this link was deleted.");
             const auto source = store.info(from);
-            if (!source || !dialogs::confirm(*this, "Create the note '" + target + "'?", "No note has this title yet. The new one is put next to '" + source->title + "'.", "Create"))
+            if (!source)
+                return;
+            const std::string question = "Create the note '" + target + "'?", text = "No note has this name yet. The new one is put next to '" + source->title + "'.";
+            const auto wanted = store.wantedNamed(source->treeId, target);
+            // Both questions at once.
+            const auto answer = wanted ? dialogs::ask(*this, question, text + " The name is in the list of wanted notes.", "Create and remove from the list", "Create only", true)
+                                         : dialogs::confirm(*this, question, text, "Create") ? std::optional(false) : std::nullopt;
+            if (!answer)
                 return;
             const Id id = store.createNote(source->treeId, source->parentId, target).id;
+            if (wanted && *answer)
+                store.removeWanted(wanted->id);
+            else if (wanted)
+                store.keepWanted(wanted->id);
             openNote(id, newTab);
             notesChanged();
         });
@@ -1567,6 +1609,30 @@ namespace treemd::ui
             }
             return;
         }
+        case Command::CreateWanted:
+        case Command::CreateWantedBelow:
+        {
+            const auto wanted = store.wantedNote(id);
+            if (!wanted || !finishPages())
+                return;
+            std::optional<Id> parent;
+            if (const auto open = current(); open && which == Command::CreateWantedBelow)
+                if (const auto shown = store.info(open->page->noteId()); shown && shown->treeId == wanted->treeId)
+                    parent = shown->id;
+            const Id made = store.createWanted(id, parent).id;
+            if (parent)
+                store.setExpanded(*parent, true);
+            showCreated(made, std::nullopt);
+            return;
+        }
+        case Command::RemoveWanted:
+            if (const auto wanted = store.wantedNote(id))
+            {
+                store.removeWanted(id);
+                wanted_->refresh();
+                showStatus("'" + wanted->title + "' is off the list of wanted notes.");
+            }
+            return;
         case Command::DailyNote:
         case Command::FromTemplate:
         {
@@ -1580,6 +1646,8 @@ namespace treemd::ui
             {
                 const auto day = dailyNote(*vault_, tree_->treeId(), Moment::now());
                 showCreated(day.id, day.caret);
+                if (!day.existed)
+                    nameGiven(day.id, vault_->store().info(day.id)->title);
                 return;
             }
             const auto chosen = dialogs::chooseTemplate(*this);
@@ -1596,6 +1664,7 @@ namespace treemd::ui
             }
             const auto made = createFromTemplate(*vault_, chosen->templateId, tree_->treeId(), parent, chosen->title, position, Moment::now());
             showCreated(made.id, made.caret);
+            nameGiven(made.id, vault_->store().info(made.id)->title);
             return;
         }
         case Command::RenameTree:

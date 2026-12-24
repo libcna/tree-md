@@ -43,6 +43,7 @@ namespace treemd
         bool isLeftBehind = false;
         int childCount = 0;
         std::string icon, color; ///< how the tree shows it, from the properties of these names; filled by treeNotes() only
+        std::string alias;       ///< the other name by which quickFind() has found the note; empty if its title fits
         std::int64_t createdAt = 0, updatedAt = 0, deletedAt = 0;
     };
 
@@ -87,6 +88,18 @@ namespace treemd
         int notes = 0;
     };
 
+    /// The name of a note that is still to be made. It belongs to one tree.
+    struct WantedNote
+    {
+        Id id = 0;
+        Id treeId = 0;
+        std::string title;
+        bool byLink = false; ///< it is there because of a link in a text, and goes with the last such link
+        std::int64_t createdAt = 0;
+        int links = 0;       ///< notes of the tree that have a link to this name
+        bool exists = false; ///< a note of the tree is called so by now
+    };
+
     /// A search that the user has given a name.
     struct SavedSearch
     {
@@ -126,7 +139,7 @@ namespace treemd
     public:
         /// The format of the database that this version writes, and the mark of our databases ("TrMd"). Both are in the head of
         /// the file, as user_version and application_id of SQLite.
-        static constexpr int FORMAT = 5;
+        static constexpr int FORMAT = 6;
         static constexpr std::int64_t APPLICATION = 1416777060;
 
         /// Where a note goes among its siblings: at this index, or behind the last one.
@@ -248,17 +261,47 @@ namespace treemd
         bool renameProperty(Id noteId, const std::string& key, const std::string& newKey);
         /// @}
 
+        /// @name Aliases: other names of a note, in the order in which they were added
+        /// A link by an alias leads to the note as one by its title does. Several notes may have the same name.
+        /// @{
+        [[nodiscard]] std::vector<std::string> aliases(Id noteId);
+        /// False if the name is empty or the note is called so already. Throws ModelError if the note is protected.
+        bool addAlias(Id noteId, const std::string& name);
+        void removeAlias(Id noteId, const std::string& name);
+        /// The notes of a tree with this title or alias, compared without regard to case.
+        [[nodiscard]] std::vector<NoteInfo> notesNamed(Id treeId, const std::string& name);
+        /// @}
+
+        /// @name Wanted notes: names of notes that are still to be made, for each tree
+        /// The user adds them, and a new link in a text to a name that no note of the tree has does so by itself.
+        /// @{
+        /// By their names.
+        [[nodiscard]] std::vector<WantedNote> wantedNotes(Id treeId);
+        [[nodiscard]] std::optional<WantedNote> wantedNote(Id id);
+        /// False if the name was wanted already; from then on it stays also without a link. Throws ModelError if the name is
+        /// empty or a note of the tree has it.
+        bool addWanted(Id treeId, const std::string& name);
+        void removeWanted(Id id);
+        /// The one of this name, compared without regard to case.
+        [[nodiscard]] std::optional<WantedNote> wantedNamed(Id treeId, const std::string& name);
+        /// It stays until the user removes it, also without a link.
+        void keepWanted(Id id);
+        /// Makes the note and takes it off the list.
+        Note createWanted(Id wantedId, std::optional<Id> parentId = std::nullopt, int position = AT_END);
+        /// @}
+
         /// @name Links
         /// @{
-        /// The notes that a link target means: the note with that UUID, or the notes with that title. Titles are
-        /// compared exactly first and without regard to case if no title is exactly the same.
+        /// The notes that a link target means: the note with that UUID, or the notes with that title or alias. Names are
+        /// compared exactly first and without regard to case if none is exactly the same.
         [[nodiscard]] std::vector<NoteInfo> resolveLink(std::string_view target);
         /// The notes whose text has a link to this note, by UUID or by title.
         [[nodiscard]] std::vector<NoteInfo> backlinks(Id noteId);
         /// All links from note to note. One that could mean several notes leads to each of them.
         [[nodiscard]] std::vector<std::pair<Id, Id>> noteLinks();
-        /// How to write a link to the note: by its title if no other note has it, by UUID otherwise.
-        [[nodiscard]] std::string linkTo(Id noteId);
+        /// How to write a link to the note: by its title if no other note is called so, by UUID otherwise. It shows @p label,
+        /// if there is one.
+        [[nodiscard]] std::string linkTo(Id noteId, const std::string& label = {});
         /// @}
 
         /// @name Search
@@ -268,9 +311,9 @@ namespace treemd
         /// tag:name, changed:7d or status:done keep only some of the notes; see Query. Notes whose title merely contains
         /// the query follow. The best matches come first, or the notes changed last if only a time is asked for.
         [[nodiscard]] std::vector<SearchHit> search(const std::string& query, int limit = 100);
-        /// Notes whose title contains every word of @p text, for choosing a note quickly. Without a text: the notes
-        /// that were changed last.
-        [[nodiscard]] std::vector<NoteInfo> quickFind(const std::string& text, int limit = 50);
+        /// Notes with a title or an alias that contains every word of @p text, for choosing a note quickly. Without a text: the
+        /// notes that were changed last. With a tree only those of it.
+        [[nodiscard]] std::vector<NoteInfo> quickFind(const std::string& text, int limit = 50, Id treeId = 0);
         /// @name Encrypted notes; see secrets
         /// One password is for all of a vault. The texts and their versions are encrypted, nothing else.
         /// @{
@@ -355,6 +398,13 @@ namespace treemd
         [[nodiscard]] std::vector<Id> siblingIds(Id treeId, std::optional<Id> parentId);
         void renumber(const std::vector<Id>& ordered);
         void indexLinks(Id noteId, const std::string& content);
+        /// The notes that are called so, by title or alias; without those in the trash.
+        [[nodiscard]] std::vector<Id> notesCalled(const std::string& key);
+        /// Puts the names that no note has into the list of the tree of the note, whose text has links to them.
+        void wantTargets(Id noteId, const std::vector<std::string>& targets);
+        void forgetUnlinkedWanted();
+        /// After notes have come into a tree, or gone.
+        void wantAgain(const std::vector<Id>& notes);
         [[nodiscard]] std::vector<std::string> subtreeUuids(Id id);
 
         /// Keeps the present state of a note as a version if the last one is old enough or @p always.
@@ -365,6 +415,7 @@ namespace treemd
         Database database_;
         std::int64_t versionInterval_ = 10 * 60 * 1000; ///< milliseconds
         int versionCount_ = 100;
+        std::string arrivingKey_; ///< the title that a note is about to get: links to it are written already
         Id historyPausedFor_ = 0; ///< this note keeps no versions while one of them comes back
     };
 }

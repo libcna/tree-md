@@ -34,6 +34,9 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
   `tree-md --capture some words` and `… | tree-md --capture -` need no window at all. Tree MD may be open meanwhile.
 - **Links** between notes, suggested while you type `[[`, with a list of the notes that link to the one you read. `Ctrl+Shift+W` shows
   them as a graph, up to 600 notes at once, those with the most links; a click on a note opens it.
+- **Aliases**: other names of a note. A link by one leads to the note, and searches find it.
+- **Wanted notes**: names of notes that you want to make one day, for each tree. You add them, or a link to a note that is not there does.
+  When a note gets such a name, tree-md asks whether it goes off the list.
 - **Search** in all titles and texts while you type (SQLite FTS5), without regard to case and accents.
 - **Protected** notes cannot be changed or deleted, and no note can be added directly below them. When a note with notes below it is protected, or its protection is taken
   away, tree-md asks whether the notes below are meant too.
@@ -42,7 +45,7 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
   history shows what has changed since and brings a state back. Tags, properties and attachments have no history.
 - **Claude** can correct the language of a selected text, or do with it what you write. See below.
 - **Export** of a note with all notes below it as web pages (the tree, tags, properties, attachments and links between the notes), or as markdown files whose folders are the
-  tree, with tags and properties as YAML front matter and with links that lead to the files.
+  tree, with aliases, tags and properties as YAML front matter and with links that lead to the files.
   The pages need no server and no scripts. Links to notes that are not exported become plain text.
 - **Tags, properties** (pairs of a key and a value), **favourites, attachments** (a picture can be pasted from the clipboard), and a trash.
 - **Looks**: light or dark (`F8`), the size of the letters (`Ctrl++`, `Ctrl+-`, `Ctrl` and the wheel) and of the whole interface.
@@ -53,7 +56,7 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 
 | Written | Leads to |
 |---|---|
-| `[[std::vector]]` | the note of this title; if there are several, tree-md asks which one; if there is none, it offers to create it |
+| `[[std::vector]]` | the note with this title or alias; if there are several, tree-md asks which one; if there is none, it offers to create it |
 | `[[std::vector\|the class]]` | the same, shown with another text |
 | `[[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11]]` | the note with this identifier, shown with its title |
 | `[[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11\|vector]]` | the same, shown with this text |
@@ -62,7 +65,9 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 | `![[picture.png\|300]]`, `![name\|300](https://…)` | the same, 300 points wide |
 
 *Copy link* and *Link to a note* write the title if only one note has it, else the identifier. When a note gets another title,
-the links to its old title are changed in all notes but the protected ones, unless several notes had that title.
+the links to its old title are changed in all notes but the protected ones, unless several notes had that title. Aliases stay as they are.
+
+A title may have any characters, such as `( { ; . -`. Links to a title with `[`, `]` or `|` are written with the identifier, because these signs end a link.
 
 ## The vault
 

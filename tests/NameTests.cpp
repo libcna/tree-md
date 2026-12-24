@@ -1,0 +1,215 @@
+#include <gtest/gtest.h>
+
+#include <algorithm>
+
+#include "RemovedDirectory.hpp"
+#include "core/Store.hpp"
+#include "core/Util.hpp"
+#include "core/WikiLink.hpp"
+
+using namespace treemd;
+
+namespace
+{
+    using Names = std::vector<std::string>;
+
+    class NameTest : public ::testing::Test
+    {
+    protected:
+        Store store{":memory:"};
+        Id cpp = store.createTree("C++").id, work = store.createTree("Work").id;
+
+        Id add(const std::string& title, const std::string& content = {}, Id tree = 0)
+        {
+            const Id id = store.createNote(tree == 0 ? cpp : tree, std::nullopt, title).id;
+            store.setContent(id, content);
+            return id;
+        }
+        Names wanted(Id tree = 0)
+        {
+            Names names;
+            for (const auto& each : store.wantedNotes(tree == 0 ? cpp : tree))
+                names.push_back(each.title);
+            return names;
+        }
+        Id only(const std::string& target)
+        {
+            const auto found = store.resolveLink(target);
+            EXPECT_EQ(found.size(), 1u) << target;
+            return found.empty() ? 0 : found.front().id;
+        }
+    };
+}
+
+TEST_F(NameTest, AnAliasIsANameOfTheNote)
+{
+    const Id vector = add("std::vector", "dynamic array"), text = add("Text", "[[vec]] and [[Pole]]");
+    EXPECT_TRUE(store.addAlias(vector, "  vec "));
+    EXPECT_TRUE(store.addAlias(vector, "Dynamické pole"));
+    EXPECT_FALSE(store.addAlias(vector, "VEC")) << "it has it already";
+    EXPECT_FALSE(store.addAlias(vector, "STD::vector")) << "that is its title";
+    EXPECT_FALSE(store.addAlias(vector, " "));
+    EXPECT_EQ(store.aliases(vector), (Names{"vec", "Dynamické pole"}));
+    EXPECT_EQ(only("vec"), vector);
+    EXPECT_EQ(only("DYNAMICKÉ POLE"), vector);
+    ASSERT_EQ(store.backlinks(vector).size(), 1u);
+    EXPECT_EQ(store.backlinks(vector)[0].id, text);
+    EXPECT_EQ(store.noteLinks(), (std::vector<std::pair<Id, Id>>{{text, vector}}));
+
+    // It is found by it.
+    const auto quick = store.quickFind("dynamicke");
+    ASSERT_EQ(quick.size(), 1u);
+    EXPECT_EQ(quick[0].alias, "Dynamické pole");
+    EXPECT_EQ(store.quickFind("vector")[0].alias, "");
+    EXPECT_TRUE(store.quickFind("vec", 50, work).empty());
+    ASSERT_FALSE(store.search("vec").empty());
+    EXPECT_EQ(store.search("vec")[0].note.id, vector);
+    EXPECT_EQ(store.search("namicke").size(), 1u);
+    EXPECT_EQ(store.linkTo(vector, "vec"), "[[std::vector|vec]]");
+
+    store.setProtected(vector, true, false);
+    EXPECT_THROW((void)store.addAlias(vector, "x"), ModelError);
+    EXPECT_THROW(store.removeAlias(vector, "vec"), ModelError);
+    store.setProtected(vector, false, false);
+    store.removeAlias(vector, "Vec");
+    EXPECT_EQ(store.aliases(vector), (Names{"Dynamické pole"}));
+    EXPECT_TRUE(store.resolveLink("vec").empty());
+}
+
+TEST_F(NameTest, ANameOfSeveralNotesMeansEachOfThem)
+{
+    const Id a = add("Array"), b = add("std::array"), text = add("Text", "[[Array]]");
+    store.addAlias(b, "Array");
+    EXPECT_EQ(store.resolveLink("array").size(), 2u);
+    EXPECT_EQ(store.linkTo(a), "[[" + store.info(a)->uuid + "|Array]]");
+    // Nobody knows which one was meant, so the link stays.
+    store.setTitle(a, "Field");
+    EXPECT_EQ(store.note(text)->content, "[[Array]]");
+    EXPECT_EQ(only("Array"), b);
+    // An alias does not change with the title, and links by it stay.
+    store.setTitle(b, "std::array<T, N>");
+    EXPECT_EQ(only("Array"), b);
+    EXPECT_EQ(store.note(text)->content, "[[Array]]");
+    // A title that another note has as an alias is not good for links any more.
+    add("Two", "[[Field]]");
+    store.setTitle(a, "array");
+    EXPECT_EQ(store.note(only("Two"))->content, "[[" + store.info(a)->uuid + "]]");
+}
+
+TEST_F(NameTest, NamesMayHaveSigns)
+{
+    for (const std::string title : {"operator[]", "f(x)", "{a; b}", "a.b-c;", "C#", "std::vector<int>", "a_b_c", "a*b*c", "~x & y", "\"quoted\"", "50 % (approx.)", "a/b", "[draft] plan", "a|b", "`code`", "<b>"})
+    {
+        const Id id = add(title, "text");
+        EXPECT_EQ(store.info(id)->title, title);
+        // A link to it leads to it, however it has to be written.
+        const std::string link = store.linkTo(id);
+        const auto found = scanWikiLinks("see " + link + " there");
+        ASSERT_EQ(found.size(), 1u) << link;
+        EXPECT_EQ(only(found[0].target), id) << link;
+        EXPECT_EQ(store.quickFind(title).front().id, id) << title;
+        EXPECT_TRUE(store.addAlias(id, "also " + title));
+        EXPECT_EQ(only("also " + title), id);
+        EXPECT_TRUE(store.addWanted(work, title));
+    }
+    EXPECT_EQ(wanted(work).size(), 16u);
+}
+
+TEST_F(NameTest, TheUserWantsNotes)
+{
+    add("There");
+    store.addAlias(only("There"), "Other name");
+    EXPECT_TRUE(store.addWanted(cpp, " std::map\n"));
+    EXPECT_FALSE(store.addWanted(cpp, "STD::MAP"));
+    EXPECT_TRUE(store.addWanted(work, "std::map")) << "each tree has its own";
+    EXPECT_THROW((void)store.addWanted(cpp, " "), ModelError);
+    EXPECT_THROW((void)store.addWanted(cpp, "there"), ModelError);
+    EXPECT_THROW((void)store.addWanted(cpp, "other NAME"), ModelError);
+    EXPECT_TRUE(store.addWanted(work, "There")) << "there is none in this tree";
+    EXPECT_EQ(wanted(), (Names{"std::map"}));
+
+    // A note that gets the name fulfils it, by its title or an alias, and only in its tree.
+    const Id elsewhere = add("std::map", {}, work), note = add("Map");
+    ASSERT_TRUE(store.wantedNamed(cpp, "STD::map").has_value());
+    EXPECT_FALSE(store.wantedNamed(cpp, "std::map")->exists);
+    EXPECT_TRUE(store.wantedNamed(work, "std::map")->exists);
+    EXPECT_EQ(store.info(elsewhere)->treeId, work);
+    store.addAlias(note, "Std::Map");
+    EXPECT_TRUE(store.wantedNamed(cpp, "std::map")->exists) << "only the user takes it away";
+    store.removeWanted(store.wantedNamed(cpp, "std::map")->id);
+    EXPECT_TRUE(wanted().empty());
+
+    store.addWanted(cpp, "std::set");
+    const Note made = store.createWanted(store.wantedNotes(cpp)[0].id, note);
+    EXPECT_EQ(store.pathText(made.id), "C++ / Map / std::set");
+    EXPECT_TRUE(wanted().empty());
+    EXPECT_THROW((void)store.createWanted(4711), ModelError);
+    store.deleteTree(work);
+}
+
+TEST_F(NameTest, LinksWantNotes)
+{
+    const Id there = add("There"), text = add("Text", "[[There]] [[std::map]] [[STD::map|again]] ![[picture.png]] `[[code]]`");
+    EXPECT_EQ(wanted(), (Names{"std::map"}));
+    EXPECT_TRUE(store.wantedNotes(cpp)[0].byLink);
+    EXPECT_EQ(store.wantedNotes(cpp)[0].links, 1);
+    const Id second = add("Second", "[[std::map]] [[" + newUuid() + "]]");
+    EXPECT_EQ(store.wantedNotes(cpp)[0].links, 2);
+
+    // What was half written goes again, and with the last link the name.
+    store.setContent(text, "[[std::m]]");
+    EXPECT_EQ(wanted(), (Names{"std::m", "std::map"}));
+    store.setContent(text, "[[std::multimap]]");
+    EXPECT_EQ(wanted(), (Names{"std::map", "std::multimap"}));
+    store.setContent(second, "");
+    EXPECT_EQ(wanted(), (Names{"std::multimap"}));
+    // Unless the user wants it.
+    EXPECT_FALSE(store.addWanted(cpp, "std::multimap"));
+    store.setContent(text, "nothing");
+    EXPECT_EQ(wanted(), (Names{"std::multimap"}));
+
+    // The same when the user has kept it.
+    store.setContent(text, "[[kept]]");
+    store.keepWanted(store.wantedNamed(cpp, "kept")->id);
+    store.setContent(text, "nothing");
+    ASSERT_TRUE(store.wantedNamed(cpp, "kept").has_value());
+    store.removeWanted(store.wantedNamed(cpp, "kept")->id);
+
+    // What the user has removed does not come back with the next letter.
+    store.setContent(text, "[[gone]]");
+    store.removeWanted(store.wantedNotes(cpp)[0].id);
+    store.setContent(text, "[[gone]] and more");
+    EXPECT_EQ(wanted(), (Names{"std::multimap"}));
+
+    // The tree counts, also when the link leads to a note of another one.
+    add("Abroad", {}, work);
+    store.setContent(text, "[[Abroad]]");
+    EXPECT_EQ(wanted(), (Names{"Abroad", "std::multimap"}));
+    store.moveNote(text, work, std::nullopt);
+    EXPECT_EQ(wanted(), (Names{"std::multimap"}));
+    store.setContent(text, "[[There]]");
+    EXPECT_EQ(wanted(work), (Names{"There"}));
+    store.trashNote(text);
+    EXPECT_TRUE(wanted(work).empty());
+    store.restoreNote(text);
+    EXPECT_EQ(wanted(work), (Names{"There"}));
+
+    // Links that follow a new title want nothing.
+    store.setContent(second, "[[There]]");
+    store.setTitle(there, "Here");
+    EXPECT_EQ(store.note(second)->content, "[[Here]]");
+    EXPECT_EQ(wanted(), (Names{"std::multimap"}));
+}
+
+TEST_F(NameTest, AnEncryptedTextGivesNoNamesAway)
+{
+    const Id diary = add("Diary", "[[the secret place]]");
+    ASSERT_EQ(wanted().size(), 1u);
+    store.choosePassword("x");
+    store.encrypt({diary});
+    EXPECT_TRUE(wanted().empty());
+    store.setContent(diary, "[[another one]]");
+    EXPECT_TRUE(wanted().empty());
+    store.decrypt({diary});
+    EXPECT_EQ(wanted(), (Names{"another one"}));
+}

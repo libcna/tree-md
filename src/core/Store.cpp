@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 
 #include "core/Platform.hpp"
 #include "core/Query.hpp"
@@ -174,6 +175,31 @@ CREATE TABLE saved_search (
     name TEXT NOT NULL UNIQUE,
     query TEXT NOT NULL
 );
+)sql";
+
+        // The names of notes that are still to be made start with the links that lead nowhere now.
+        constexpr const char* SCHEMA_6 = R"sql(
+CREATE TABLE note_alias (
+    note_id INTEGER NOT NULL REFERENCES note(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    key TEXT NOT NULL,         -- the name in lower case
+    position INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (note_id, key)
+) WITHOUT ROWID;
+CREATE INDEX note_alias_key ON note_alias(key);
+CREATE TABLE wanted_note (
+    id INTEGER PRIMARY KEY,
+    tree_id INTEGER NOT NULL REFERENCES tree(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    title_key TEXT NOT NULL,
+    by_link INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    UNIQUE (tree_id, title_key)
+);
+INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at)
+    SELECT n.tree_id, l.target, l.target_key, 1, CAST(strftime('%s', 'now') AS INTEGER) * 1000 FROM link l JOIN note n ON n.id = l.source_id
+    WHERE l.by_uuid = 0 AND n.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM note t WHERE t.title_key = l.target_key AND t.deleted_at IS NULL)
+    ORDER BY n.id;
 )sql";
 
         const std::string COLUMNS = "n.id, n.uuid, n.tree_id, n.parent_id, n.position, n.title, n.expanded, n.favorite_at, n.deleted_at, n.created_at, n.updated_at, "
@@ -412,6 +438,8 @@ CREATE TABLE saved_search (
             database_.execute(SCHEMA_4);
         if (found < 5)
             database_.execute(SCHEMA_5);
+        if (found < 6)
+            database_.execute(SCHEMA_6);
         database_.execute("PRAGMA user_version = " + std::to_string(SCHEMA_VERSION));
         checkFormat();
         transaction.commit();
@@ -426,7 +454,8 @@ CREATE TABLE saved_search (
                                            std::string("SELECT id, uuid, note_id, file_name, size, created_at FROM attachment"), std::string("SELECT source_id, target, target_key, by_uuid FROM link"),
                                            std::string("SELECT key, value FROM setting"), std::string("SELECT id, note_id, title, content, written_at, kept_at, secret FROM note_version"), std::string("SELECT rowid, title, content FROM note_fts"),
                                            std::string("SELECT id, uuid, tree_id, note_id, title, description, group_name, deadline, repeat_days, asap, done_at, last_done_at, created_at FROM task"),
-                                           std::string("SELECT id, uuid, note_id, text, days, due_at, created_at FROM reminder"), std::string("SELECT id, name, query FROM saved_search")})
+                                           std::string("SELECT id, uuid, note_id, text, days, due_at, created_at FROM reminder"), std::string("SELECT id, name, query FROM saved_search"),
+                                           std::string("SELECT note_id, name, key, position FROM note_alias"), std::string("SELECT id, tree_id, title, title_key, by_link, created_at FROM wanted_note")})
                 (void)database_.prepare(sql);
         }
         catch (const SqlError& error)
@@ -676,19 +705,23 @@ CREATE TABLE saved_search (
 
     std::function<bool(const std::string&)> Store::meansOnly(Id id, const std::string& titleKey)
     {
-        // The rule of resolveLink(): notes of exactly this title, else those that differ in case only.
+        // The rule of resolveLink(): notes of exactly this name, else those whose name differs in case only.
         std::vector<std::pair<Id, std::string>> called;
-        auto rows = database_.query("SELECT id, title FROM note WHERE title_key = ? AND deleted_at IS NULL", titleKey);
+        auto rows = database_.query("SELECT id, title FROM note WHERE title_key = ?1 AND deleted_at IS NULL "
+                                    "UNION SELECT n.id, a.name FROM note_alias a JOIN note n ON n.id = a.note_id WHERE a.key = ?1 AND n.deleted_at IS NULL", titleKey);
         while (rows.step())
             called.emplace_back(rows.integer(0), rows.text(1));
         return [id, titleKey, called](const std::string& target) {
             if (foldCase(target) != titleKey)
                 return false;
-            std::vector<Id> exact;
-            for (const auto& [each, title] : called)
-                if (title == target)
-                    exact.push_back(each);
-            return exact.empty() ? called.size() == 1 && called.front().first == id : exact == std::vector<Id>{id};
+            std::set<Id> exact, all; // a note may have the name twice, as its title and as an alias
+            for (const auto& [each, name] : called)
+            {
+                all.insert(each);
+                if (name == target)
+                    exact.insert(each);
+            }
+            return (exact.empty() ? all : exact) == std::set<Id>{id};
         };
     }
 
@@ -704,15 +737,17 @@ CREATE TABLE saved_search (
         requireWritable(id);
         RenameResult result;
         const std::string oldKey = foldCase(before.title), newKey = foldCase(name);
-        const auto notesCalled = [this](const std::string& key) {
-            auto row = database_.query("SELECT count(*) FROM note WHERE title_key = ? AND deleted_at IS NULL", key);
-            row.step();
-            return row.number(0);
-        };
-        // A title that only changes its case is still found, unless another note has it too.
-        if (updateLinks && (oldKey != newKey || notesCalled(oldKey) > 1))
+        const auto othersCalled = [&](const std::string& key) { return std::ranges::any_of(notesCalled(key), [id](Id each) { return each != id; }); };
+        struct Arrival
         {
-            const bool taken = notesCalled(newKey) > (oldKey == newKey && !before.deleted ? 1 : 0);
+            std::string& key;
+            Arrival(std::string& mark, const std::string& name) : key(mark) { key = name; }
+            ~Arrival() { key.clear(); }
+        } const arrival(arrivingKey_, newKey);
+        // A title that only changes its case is still found, unless another note has it too.
+        if (updateLinks && (oldKey != newKey || othersCalled(oldKey)))
+        {
+            const bool taken = othersCalled(newKey);
             const std::string target = isLinkableTitle(name) && !taken ? name : before.uuid;
             const auto meant = meansOnly(id, oldKey);
             std::vector<Id> sources;
@@ -844,13 +879,6 @@ CREATE TABLE saved_search (
         transaction.commit();
     }
 
-    void Store::indexLinks(Id noteId, const std::string& content)
-    {
-        database_.run("DELETE FROM link WHERE source_id = ?", noteId);
-        for (const auto& link : scanWikiLinks(content))
-            database_.run("INSERT INTO link(source_id, target, target_key, by_uuid) VALUES (?, ?, ?, ?)", noteId, link.target, foldCase(link.target), link.byUuid());
-    }
-
     void Store::setExpanded(Id id, bool expanded) { database_.run("UPDATE note SET expanded = ? WHERE id = ?", expanded, id); }
 
     void Store::setFavorite(Id id, bool favorite)
@@ -899,6 +927,8 @@ CREATE TABLE saved_search (
             database_.run("WITH RECURSIVE sub(id) AS (SELECT id FROM note WHERE parent_id = ?1 UNION ALL SELECT n.id FROM note n JOIN sub ON n.parent_id = sub.id) "
                           "UPDATE note SET tree_id = ?2 WHERE id IN (SELECT id FROM sub)",
                           id, treeId);
+        if (moved.treeId != treeId)
+            wantAgain(withDescendants(id));
         renumber(siblings);
         transaction.commit();
     }
@@ -965,6 +995,7 @@ CREATE TABLE saved_search (
         last.step();
         const std::int64_t stamp = std::max(nowMillis(), last.integer(0) + 1);
         database_.run(SUBTREE + "UPDATE note SET deleted_at = ?2 WHERE id IN (SELECT id FROM sub) AND deleted_at IS NULL", id, stamp);
+        forgetUnlinkedWanted();
         transaction.commit();
     }
 
@@ -983,6 +1014,7 @@ CREATE TABLE saved_search (
                               restored.treeId, id);
         }
         database_.run(SUBTREE + "UPDATE note SET deleted_at = NULL WHERE id IN (SELECT id FROM sub) AND deleted_at = ?2", id, restored.deletedAt);
+        wantAgain(withDescendants(id));
         transaction.commit();
     }
 
@@ -1157,11 +1189,13 @@ CREATE TABLE saved_search (
             auto found = infoByUuid(text);
             return found && !found->deleted ? std::vector{*found} : std::vector<NoteInfo>{};
         }
-        auto exact = database_.query(SELECT_INFO + "WHERE n.title_key = ? AND n.title = ? AND n.deleted_at IS NULL ORDER BY n.tree_id, n.id", foldCase(text), text);
+        auto exact = database_.query(SELECT_INFO + "WHERE n.id IN (SELECT id FROM note WHERE title_key = ?1 AND title = ?2 UNION SELECT note_id FROM note_alias WHERE key = ?1 AND name = ?2) "
+                                                   "AND n.deleted_at IS NULL ORDER BY n.tree_id, n.id", foldCase(text), text);
         auto result = infos(exact);
         if (result.empty())
         {
-            auto folded = database_.query(SELECT_INFO + "WHERE n.title_key = ? AND n.deleted_at IS NULL ORDER BY n.tree_id, n.id", foldCase(text));
+            auto folded = database_.query(SELECT_INFO + "WHERE n.id IN (SELECT id FROM note WHERE title_key = ?1 UNION SELECT note_id FROM note_alias WHERE key = ?1) "
+                                                        "AND n.deleted_at IS NULL ORDER BY n.tree_id, n.id", foldCase(text));
             result = infos(folded);
         }
         return result;
@@ -1172,10 +1206,10 @@ CREATE TABLE saved_search (
         const auto target = info(noteId);
         if (!target)
             return {};
-        // By UUID, or by a title that leads to this note, if only to choose it among others.
+        // By UUID, or by a name that leads to this note, if only to choose it among others.
         const std::string key = foldCase(target->title);
         std::vector<Id> sources;
-        auto links = database_.query("SELECT DISTINCT source_id, target, by_uuid FROM link WHERE (by_uuid = 1 AND target_key = ?1) OR (by_uuid = 0 AND target_key = ?2)", target->uuid, key);
+        auto links = database_.query("SELECT DISTINCT source_id, target, by_uuid FROM link WHERE (by_uuid = 1 AND target_key = ?1) OR (by_uuid = 0 AND (target_key = ?2 OR target_key IN (SELECT key FROM note_alias WHERE note_id = ?3)))", target->uuid, key, noteId);
         std::map<std::string, bool> leadsHere;
         while (links.step())
         {
@@ -1220,21 +1254,16 @@ CREATE TABLE saved_search (
         return result;
     }
 
-    std::string Store::linkTo(Id noteId)
+    std::string Store::linkTo(Id noteId, const std::string& label)
     {
         const NoteInfo target = requireInfo(noteId);
-        if (isLinkableTitle(target.title))
-        {
-            auto same = database_.query("SELECT count(*) FROM note WHERE title_key = ? AND deleted_at IS NULL", foldCase(target.title));
-            same.step();
-            if (same.number(0) <= 1)
-                return formatWikiLink(target.title);
-        }
-        std::string label = target.title;
-        for (char& c : label)
+        std::string shown = label.empty() ? target.title : label;
+        for (char& c : shown)
             if (c == '[' || c == ']' || c == '|' || c == '\n' || c == '\r')
                 c = ' ';
-        return formatWikiLink(target.uuid, trim(label));
+        if (isLinkableTitle(target.title) && std::ranges::none_of(notesCalled(foldCase(target.title)), [noteId](Id each) { return each != noteId; }))
+            return formatWikiLink(target.title, trim(shown));
+        return formatWikiLink(target.uuid, trim(shown));
     }
 
     // --- search ---------------------------------------------------------------------------------------------------
@@ -1246,7 +1275,21 @@ CREATE TABLE saved_search (
         if (query.empty())
             return hits;
         const std::string conditions = clause(query);
+        // The title or one of the other names of a note, for one term that is bound twice.
+        const std::string NAMED = "(skey(n.title) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM note_alias a WHERE a.note_id = n.id AND skey(a.name) LIKE ? ESCAPE '\\'))";
         const auto seen = [&hits](Id id) { return std::ranges::any_of(hits, [id](const SearchHit& hit) { return hit.note.id == id; }); };
+
+        // Who asks for an alias means its note, however often the words stand elsewhere.
+        if (!query.terms.empty())
+        {
+            auto rows = database_.prepare(SELECT_INFO + "WHERE n.deleted_at IS NULL AND EXISTS (SELECT 1 FROM note_alias a WHERE a.note_id = n.id AND skey(a.name) = ?)" + conditions + " ORDER BY n.id LIMIT ?");
+            int index = 0;
+            rows.bind(++index, searchKey(trim(text)));
+            bind(rows, index, query);
+            rows.bind(++index, limit);
+            while (rows.step())
+                hits.push_back({readInfo(rows), {}});
+        }
 
         if (const std::string expression = ftsExpression(query); !expression.empty())
         {
@@ -1259,8 +1302,9 @@ CREATE TABLE saved_search (
                 bind(rows, index, query);
                 rows.bind(++index, searchKey(trim(text))); // the note that is called exactly so comes first
                 rows.bind(++index, limit);
-                while (rows.step())
-                    hits.push_back({readInfo(rows), rows.text(COLUMN_COUNT)});
+                while (rows.step() && static_cast<int>(hits.size()) < limit)
+                    if (NoteInfo found = readInfo(rows); !seen(found.id))
+                        hits.push_back({std::move(found), rows.text(COLUMN_COUNT)});
             }
             catch (const SqlError&)
             {
@@ -1274,12 +1318,13 @@ CREATE TABLE saved_search (
         // Titles that contain the terms anywhere, also inside of a word, which the index of words does not find.
         std::string sql = SELECT_INFO + "WHERE n.deleted_at IS NULL";
         for (std::size_t i = 0; i < query.terms.size(); ++i)
-            sql += " AND skey(n.title) LIKE ? ESCAPE '\\'";
+            sql += " AND " + NAMED;
         sql += conditions + (query.terms.empty() && query.asksForTime() ? " ORDER BY n.updated_at DESC, n.id LIMIT ?" : " ORDER BY skey(n.title), n.id LIMIT ?");
         auto rows = database_.prepare(sql);
         int index = 0;
         for (const auto& term : query.terms)
-            rows.bind(++index, containsPattern(searchKey(term.text)));
+            for (int i = 0; i < 2; ++i)
+                rows.bind(++index, containsPattern(searchKey(term.text)));
         bind(rows, index, query);
         rows.bind(++index, limit);
         while (rows.step() && static_cast<int>(hits.size()) < limit)
@@ -1288,24 +1333,42 @@ CREATE TABLE saved_search (
         return hits;
     }
 
-    std::vector<NoteInfo> Store::quickFind(const std::string& text, int limit)
+    std::vector<NoteInfo> Store::quickFind(const std::string& text, int limit, Id treeId)
     {
         std::vector<std::string> words;
         for (const auto& word : split(searchKey(text), ' '))
             if (!trim(word).empty())
                 words.push_back(trim(word));
-        std::string sql = SELECT_INFO + "WHERE n.deleted_at IS NULL";
-        for (std::size_t i = 0; i < words.size(); ++i)
-            sql += " AND skey(n.title) LIKE ? ESCAPE '\\'";
-        sql += words.empty() ? " ORDER BY n.updated_at DESC, n.id LIMIT ?" : " ORDER BY (skey(n.title) LIKE ? ESCAPE '\\') DESC, length(n.title), n.updated_at DESC, n.id LIMIT ?";
+        const auto all = [&](const std::string& name) {
+            std::string condition;
+            for (std::size_t i = 0; i < words.size(); ++i)
+                condition += (i == 0 ? "" : " AND ") + ("skey(" + name + ") LIKE ?" + std::to_string(i + 1) + " ESCAPE '\\'");
+            return condition;
+        };
+        const auto number = [&words](std::size_t behind) { return "?" + std::to_string(words.size() + behind); };
+        std::string sql = SELECT_INFO + "WHERE n.deleted_at IS NULL AND (" + number(1) + " = 0 OR n.tree_id = " + number(1) + ")";
+        if (words.empty())
+            sql += " ORDER BY n.updated_at DESC, n.id LIMIT " + number(2);
+        else
+            // First the names that start with the text.
+            sql += " AND ((" + all("n.title") + ") OR EXISTS (SELECT 1 FROM note_alias a WHERE a.note_id = n.id AND " + all("a.name") + ")) ORDER BY (skey(n.title) LIKE " + number(3) +
+                   " ESCAPE '\\' OR EXISTS (SELECT 1 FROM note_alias a WHERE a.note_id = n.id AND skey(a.name) LIKE " + number(3) + " ESCAPE '\\')) DESC, length(n.title), n.updated_at DESC, n.id LIMIT " + number(2);
         auto rows = database_.prepare(sql);
         int index = 0;
         for (const auto& word : words)
             rows.bind(++index, containsPattern(word));
-        if (!words.empty())
-            rows.bind(++index, containsPattern(words.front()).substr(1)); // without the leading %: titles that start with it
+        rows.bind(++index, treeId);
         rows.bind(++index, limit);
-        return infos(rows);
+        if (!words.empty())
+            rows.bind(++index, containsPattern(words.front()).substr(1)); // without the leading %
+        auto found = infos(rows);
+        const auto fits = [&words](const std::string& name) { return std::ranges::all_of(words, [key = searchKey(name)](const std::string& word) { return key.find(word) != std::string::npos; }); };
+        for (auto& note : found)
+            if (!fits(note.title))
+                for (const auto& alias : aliases(note.id))
+                    if (note.alias.empty() && fits(alias))
+                        note.alias = alias;
+        return found;
     }
 
     // --- encrypted notes ------------------------------------------------------------------------------------------
