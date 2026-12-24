@@ -1,6 +1,6 @@
 # Changes
 
-## 0.4.1 (not released yet)
+## 0.4.1 (2026-12-24)
 
 The format of the database is the same as in 0.4.0.
 
