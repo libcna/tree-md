@@ -2,6 +2,7 @@
 
 #include <ctime>
 
+#include "core/Platform.hpp"
 #include "core/Util.hpp"
 
 namespace treemd
@@ -10,8 +11,7 @@ namespace treemd
     {
         static constexpr const char* days[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
         const std::time_t seconds = static_cast<std::time_t>(nowMillis() / 1000);
-        std::tm local{};
-        localtime_r(&seconds, &local);
+        const std::tm local = platform::localTime(seconds);
         const std::string both = formatTime(nowMillis());
         return {both.substr(0, 10), both.substr(11), days[local.tm_wday]};
     }

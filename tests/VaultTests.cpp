@@ -154,7 +154,12 @@ TEST_F(VaultTest, NamesOfFilesCanStandInALink)
 {
     Vault vault(root / "vault");
     const Note note = vault.store().createNote(vault.store().createTree("T").id, std::nullopt, "N");
+#if defined(_WIN32)
+    EXPECT_EQ(vault.attach(note.id, file("a [1]-b.txt", "a")).fileName, "a (1)-b.txt"); // no "|" in names there
+    EXPECT_EQ(sanitizeFileName("a:b?.txt."), "a_b_.txt");
+#else
     EXPECT_EQ(vault.attach(note.id, file("a [1]|b.txt", "a")).fileName, "a (1)-b.txt");
+#endif
     EXPECT_EQ(percentDecoded("a%20b%2"), "a b%2");
     // A database that somebody has tampered with does not lead out of the vault.
     vault.store().database().execute("UPDATE attachment SET file_name = '../../../secret'");
@@ -172,6 +177,11 @@ TEST_F(VaultTest, WithoutALockItIsNotOpened)
 
 TEST_F(VaultTest, NothingOutsideIsRemovedThroughLinks)
 {
+    fs::create_directories(root / "target");
+    std::error_code impossible;
+    fs::create_directory_symlink(root / "target", root / "link", impossible);
+    if (impossible)
+        GTEST_SKIP() << "no symbolic links here: " << impossible.message();
     fs::create_directories(root / "elsewhere");
     Vault vault(root / "vault");
     const Tree tree = vault.store().createTree("T");

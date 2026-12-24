@@ -1,3 +1,4 @@
+#include "core/Platform.hpp"
 #include "ui/App.hpp"
 
 #include <cmath>
@@ -64,7 +65,7 @@ namespace treemd::ui
             Host::Pasted pasted;
             for (const auto& line : split(clipboardData("text/uri-list"), '\n'))
                 if (const std::string address = trim(line); startsWith(address, "file://"))
-                    pasted.files.emplace_back(percentDecoded(address.substr(7)));
+                    pasted.files.push_back(platform::pathOfFileAddress(percentDecoded(address)));
             static constexpr std::pair<const char*, const char*> types[] = {{"image/png", ".png"}, {"image/jpeg", ".jpg"}, {"image/gif", ".gif"}, {"image/bmp", ".bmp"}};
             for (const auto& [type, extension] : types)
                 if (pasted.picture = clipboardData(type); !pasted.picture.empty())

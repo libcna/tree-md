@@ -135,6 +135,7 @@ namespace treemd::ui
 .diff-gap { -fx-background-color: -tm-bar; -fx-padding: 2 8 2 8; }
 .md-view { -fx-padding: 14 20 28 20; -fx-spacing: 10; -fx-background-color: -fx-control-inner-background; }
 .md-code-block { -fx-background-color: -tm-code-back; -fx-background-radius: 4; -fx-border-color: -tm-line; -fx-border-radius: 4; -fx-padding: 8 10 8 10; }
+.md-copy { -fx-font-size: 0.85em; -fx-padding: 2 7 2 7; }
 .md-quote { -fx-border-color: transparent transparent transparent -tm-quote; -fx-border-width: 0 0 0 3; -fx-padding: 1 0 1 12; -fx-spacing: 8; }
 .md-heading-rule { -fx-border-color: transparent transparent -tm-line transparent; -fx-border-width: 0 0 1 0; -fx-padding: 0 0 4 0; }
 .md-cell { -fx-padding: 4 9 4 9; -fx-border-color: -tm-line; -fx-border-width: 0 1 1 0; }

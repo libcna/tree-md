@@ -11,6 +11,40 @@ namespace
     {
     protected:
         std::shared_ptr<MarkdownView> view() { return lookup<MarkdownView>(page(), ".md-view"); }
+
+        /// The left or the right end of what shows this text.
+        geometry::Point2D beginOf(const std::string& text) { return endOf(text, false); }
+        geometry::Point2D endOf(const std::string& text, bool right = true)
+        {
+            const auto node = find(view(), text);
+            if (!node)
+            {
+                ADD_FAILURE() << "nothing shows '" << text << "'";
+                return {};
+            }
+            const auto box = node->localToScreen(node->getLayoutBounds());
+            return {right ? box.getMaxX() - 0.5 : box.getMinX() + 0.5, box.getCenterY()};
+        }
+        void dragMouse(geometry::Point2D from, geometry::Point2D to)
+        {
+            host.mouseMoved(from);
+            host.mousePressed(from);
+            frame();
+            for (int step = 1; step <= 4; ++step)
+            {
+                host.mouseMoved({from.getX() + (to.getX() - from.getX()) * step / 4, from.getY() + (to.getY() - from.getY()) * step / 4});
+                frame();
+            }
+            host.mouseReleased(to);
+            frames(2);
+        }
+        std::string copied()
+        {
+            auto& clipboard = scene::input::Clipboard::getSystemClipboard();
+            clipboard.clear();
+            key(KeyCode::C, ctrl());
+            return clipboard.getString();
+        }
     };
 }
 
@@ -106,4 +140,102 @@ TEST_F(ViewTest, EmojiDoNotDisturbTheText)
     {
         EXPECT_EQ(find(view(), "😀"), nullptr) << "a picture is in its place";
     }
+}
+
+TEST_F(ViewTest, TextIsSelectedWithTheMouseAndCopied)
+{
+    show(add("A", "# Title\n\nSome **bold** words.\n\n- one\n- two\n\n| a | b | c |\n| - | - | - |\n| d |  | f |\n\nlast"));
+    dragMouse(beginOf("Title"), endOf("last"));
+    EXPECT_EQ(copied(), "Title\n\nSome bold words.\n\none\ntwo\n\na\tb\tc\nd\t\tf\n\nlast");
+    dragMouse(endOf("last"), beginOf("bold")); // upwards
+    EXPECT_EQ(copied(), "bold words.\n\none\ntwo\n\na\tb\tc\nd\t\tf\n\nlast");
+    dragMouse(beginOf("bold"), endOf("bold"));
+    EXPECT_EQ(copied(), "bold");
+    EXPECT_EQ(editor()->getText().substr(0, 7), "# Title") << "nothing has been changed";
+
+    click(endOf("last"));
+    EXPECT_EQ(copied(), "") << "a click ends the selection";
+    key(KeyCode::A, ctrl());
+    EXPECT_EQ(copied().substr(0, 7), "Title\n\n");
+    editor()->insertText(0, "x");
+    wait(300);
+    EXPECT_EQ(view()->selection().text(), "") << "the text is another one now";
+}
+
+TEST_F(ViewTest, MoreClicksSelectAWordAndAParagraph)
+{
+    show(add("A", "one příliš-dlouhé two\n\nother"));
+    const auto text = find(view(), "one příliš-dlouhé two");
+    ASSERT_NE(text, nullptr);
+    const auto box = text->localToScreen(text->getLayoutBounds());
+    const geometry::Point2D place{box.getMinX() + box.getWidth() * 0.3, box.getCenterY()};
+    click(place);
+    click(place);
+    EXPECT_EQ(copied(), "příliš");
+    click(place);
+    EXPECT_EQ(copied(), "one příliš-dlouhé two");
+}
+
+TEST_F(ViewTest, SelectingInALinkDoesNotFollowIt)
+{
+    show(add("A", "see [the long text of a link](https://example.org/x) there"));
+    dragMouse(beginOf("the long text of a link"), endOf("the long text of a link"));
+    EXPECT_EQ(copied(), "the long text of a link");
+    EXPECT_TRUE(opened.empty());
+    wait(1000);
+    clickText(view(), "the long text of a link");
+    EXPECT_EQ(opened, std::vector<std::string>{"https://example.org/x"}) << "a click still does";
+}
+
+TEST_F(ViewTest, EmojiAreCopiedAsTheyAre)
+{
+    show(add("A", "fast 🚀 and 👩‍💻 good"));
+    click(endOf(" good"));
+    key(KeyCode::A, ctrl());
+    EXPECT_EQ(copied(), "fast 🚀 and 👩‍💻 good");
+}
+
+TEST_F(ViewTest, CodeHasAButtonThatCopiesIt)
+{
+    show(add("A", "```cpp\nint a;\n\n  int b;\n```"));
+    const auto button = lookup<Button>(page(), ".md-copy");
+    ASSERT_NE(button, nullptr);
+    EXPECT_FALSE(button->isVisible());
+    host.mouseMoved(center(*lookup<scene::Parent>(page(), ".md-code-block")));
+    frames(2);
+    EXPECT_TRUE(button->isVisible());
+    scene::input::Clipboard::getSystemClipboard().clear();
+    click(*button);
+    const std::string code = scene::input::Clipboard::getSystemClipboard().getString();
+    EXPECT_EQ(code.substr(0, 16), "int a;\n\n  int b;");
+}
+
+TEST_F(ViewTest, TheTextScrollsWhileTheMouseIsHeldBelowIt)
+{
+    std::string text = "first\n\n";
+    for (int i = 0; i < 80; ++i)
+        text += "paragraph " + std::to_string(i) + "\n\n";
+    show(add("A", text));
+    const auto pane = lookup<ScrollPane>(page(), ".preview-scroll");
+    const auto from = beginOf("first");
+    const auto seen = pane->localToScreen(pane->getLayoutBounds());
+    host.mouseMoved(from);
+    host.mousePressed(from);
+    frame();
+    host.mouseMoved({from.getX() + 60, seen.getMaxY() + 15});
+    wait(1000);
+    const double there = pane->getVvalue();
+    EXPECT_GT(there, 0.05);
+    host.mouseReleased({from.getX() + 60, seen.getMaxY() + 15});
+    wait(500);
+    EXPECT_EQ(pane->getVvalue(), there) << "it stops with the button";
+    // It reaches as far down as the user sees.
+    int lowest = 0;
+    for (int i = 0; i < 80; ++i)
+        if (endOf("paragraph " + std::to_string(i)).getY() < seen.getMaxY())
+            lowest = i;
+    EXPECT_GT(lowest, 5);
+    EXPECT_LT(lowest, 79);
+    EXPECT_NE(view()->selection().text().find("paragraph " + std::to_string(lowest - 1) + "\n\n"), std::string::npos);
+    EXPECT_EQ(view()->selection().text().find("paragraph " + std::to_string(lowest + 2)), std::string::npos);
 }

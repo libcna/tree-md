@@ -1,3 +1,4 @@
+#include "core/Platform.hpp"
 #include "ui/NotePage.hpp"
 
 #include <algorithm>
@@ -191,9 +192,9 @@ namespace treemd::ui
         callbacks.resolveFile = [this](const std::string& source) -> std::optional<std::filesystem::path> {
             if (startsWith(source, "attachment:"))
                 return attachmentNamed(source.substr(11));
-            std::filesystem::path path = startsWith(source, "file://") ? percentDecoded(source.substr(7)) : source;
+            const std::filesystem::path path = startsWith(source, "file://") ? platform::pathOfFileAddress(percentDecoded(source)) : std::filesystem::path(source);
             std::error_code error;
-            if (path.is_absolute() && std::filesystem::is_regular_file(path, error))
+            if (path.is_absolute() && platform::isOnThisComputer(path) && std::filesystem::is_regular_file(path, error))
                 return path;
             // A plain name is taken as an attachment of the note.
             if (source.find(':') == std::string::npos && source.find('/') == std::string::npos)
@@ -208,6 +209,7 @@ namespace treemd::ui
                 result.title = found.front().title;
             return result;
         };
+        callbacks.codeCopied = [this] { host_.showStatus("The code is on the clipboard."); };
         preview_->setCallbacks(std::move(callbacks));
         auto contentsScroll = std::make_shared<ScrollPane>(contents_);
         contentsScroll->getStyleClass().add("contents-scroll");
@@ -218,6 +220,15 @@ namespace treemd::ui
         previewScroll_ = std::make_shared<ScrollPane>(preview_);
         previewScroll_->getStyleClass().add("preview-scroll");
         zoomable(*previewScroll_, &Settings::previewFontSize);
+        previewScroll_->addEventHandler(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
+            if (!event.isShortcutDown() || event.isShiftDown() || event.isAltDown())
+                return;
+            if (event.getCode() == KeyCode::A)
+                preview_->selection().selectAll();
+            else if (event.getCode() != KeyCode::C || !preview_->selection().copy())
+                return;
+            event.consume();
+        });
         previewScroll_->setFitToWidth(true);
         // The two sides of the split view move together. Whichever the user touches leads the other one.
         const auto leads = [this](Node& node, bool preview) {

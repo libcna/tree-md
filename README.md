@@ -1,13 +1,17 @@
 # Tree MD
 
 Tree MD (`tree-md`) is a desktop editor for markdown notes that are kept in trees. Written in C++23 with
-[CNAUI](https://github.com/libcna/cna-ui), an implementation of the JavaFX API in C++; the notes are in a SQLite database.
+[CNAUI](https://github.com/libcna/cna-ui), an implementation of the JavaFX API in C++; the notes are in a SQLite database. It runs on Linux
+and Windows; both packages are at [Releases](https://github.com/libcna/tree-md/releases).
+
+![Tree MD with a tree of notes, the source of one and its preview, and its tasks, tags and properties](docs/screenshot.png)
 
 - **Trees.** A vault has any number of named trees. A note belongs to one tree and has a parent note in the same tree, or none.
   Notes are moved by dragging, with the buttons below the tree or with `Alt` and the arrow keys, also to another tree.
 - **Tabs** with a history each. The open notes are there again at the next start.
 - **The path** of the note stands at the top; every part of it can be clicked.
 - **Editing** with a tool bar, a menu and keys; source, source with preview, or preview. Both sides scroll together. Notes are saved by themselves.
+  Text can be selected with the mouse and copied in the preview, too; a block of code has a button for it.
 - **Contents**: the headings of the note in the panel at the right; a click, or `Ctrl+Shift+O`, goes to one.
 - **Templates**: any note with the tag `template`. `{{date}}`, `{{time}}`, `{{weekday}}` and `{{title}}` in it are filled in and the caret goes to `{{cursor}}`. `Ctrl+Shift+D` opens the note of today, made of
   the template with the title "Daily note" if there is one.
@@ -52,7 +56,7 @@ the links to its old title are changed in all notes but the protected ones, unle
 <vault>/tree-md.lock                          keeps a second tree-md from opening the same vault
 ```
 
-The first start makes a vault in `~/.local/share/tree-md/vault`. *File, Open another vault* or `tree-md <directory>` opens
+The first start makes a vault in `~/.local/share/tree-md/vault`, on Windows in `%LOCALAPPDATA%\tree-md\vault`. *File, Open another vault* or `tree-md <directory>` opens
 another one. When a newer version of Tree MD changes the format of the database, it first puts a copy of it next to it
 (`tree-md.sqlite3.v2.bak` for format 2); to go back, rename the copy to `tree-md.sqlite3`.
 
@@ -62,7 +66,7 @@ work. It has everything but the files of attachments. To go back to it, close Tr
 Tree MD and copy the whole directory.
 
 The window and the last vault are remembered in
-`~/.config/tree-md/config`.
+`~/.config/tree-md/config`, on Windows in `%APPDATA%\tree-md\config`.
 
 Every release keeps the notes of the ones before: it opens a vault of any older format and upgrades it. The tests do this with a
 vault of each release (`tests/data`). An older program refuses a vault that a newer one has upgraded. So **try a version that is
@@ -116,8 +120,12 @@ program in a private X server and takes pictures.
 directory. It installs or updates Tree MD for one user like this, and does not touch notes or settings:
 
 ```sh
-tar -xzf tree-md-0.1.0-linux-x86_64.tar.gz -C ~/.local --strip-components=1
+tar -xzf tree-md-0.1.1-linux-x86_64.tar.gz -C ~/.local --strip-components=1
 ```
+
+`tools/package_windows.sh` makes `dist/tree-md-<version>-windows-x86_64.zip` on Linux with MinGW-w64; its head lists what it needs. On
+Windows 10 (1903) or later, unpack it anywhere and start `tree-md.exe`. To update, put the new files over the old ones; the notes are
+elsewhere. Emoji are in one colour there, because the emoji font of Windows has no pictures that the preview can take.
 
 For a new release: set the version in `CMakeLists.txt`, write `CHANGELOG.md`, and add a vault of it to the tests with
 `TREEMD_NEW_VAULT=tests/data/vault-<version>.sqlite3 ./build/treemd_tests --gtest_also_run_disabled_tests --gtest_filter='*WriteOne'`.

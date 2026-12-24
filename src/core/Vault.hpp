@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/Platform.hpp"
 #include "core/Store.hpp"
 
 namespace treemd
@@ -72,21 +73,8 @@ namespace treemd
         [[nodiscard]] std::string freeName(Id noteId, const std::filesystem::path& directory, const std::string& wanted);
         void removeFiles(const std::vector<std::string>& noteUuids);
 
-        /// Holds the lock file as long as it exists.
-        class Lock
-        {
-        public:
-            explicit Lock(const std::filesystem::path& file);
-            ~Lock();
-            Lock(const Lock&) = delete;
-            Lock& operator=(const Lock&) = delete;
-
-        private:
-            int descriptor_ = -1;
-        };
-
         std::filesystem::path directory_;
-        std::unique_ptr<Lock> lock_;
+        std::unique_ptr<platform::FileLock> lock_;
         std::unique_ptr<Store> store_;
     };
 
@@ -102,9 +90,9 @@ namespace treemd
         /// Writes the file; false if it could not be written.
         bool save() const;
 
-        /// $XDG_CONFIG_HOME/tree-md/config, or ~/.config/tree-md/config.
+        /// "config" in platform::configDirectory().
         [[nodiscard]] static std::filesystem::path defaultFile();
-        /// $XDG_DATA_HOME/tree-md/vault, or ~/.local/share/tree-md/vault: the vault that is opened the first time.
+        /// "vault" in platform::dataDirectory(): the vault that is opened the first time.
         [[nodiscard]] static std::filesystem::path defaultVaultDirectory();
 
     private:

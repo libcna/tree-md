@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(tree-md VERSION 0.1.0 DESCRIPTION "Markdown notes in trees" LANGUAGES C CXX)
+project(tree-md VERSION 0.1.1 DESCRIPTION "Markdown notes in trees" LANGUAGES C CXX)
+if(WIN32)
+    enable_language(RC)
+endif()
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,6 +39,7 @@ add_library(treemd_core STATIC
     src/core/Markdown.cpp
     src/core/MarkdownEdit.cpp
     src/core/MarkdownExport.cpp
+    src/core/Platform.cpp
     src/core/Settings.cpp
     src/core/Store.cpp
     src/core/Tasks.cpp
@@ -55,8 +59,14 @@ if(TREEMD_BUILD_APP)
                             "repository or pass -DTREEMD_CNAUI_ROOT=<path>.")
     endif()
     # The renderers CNAUI is tested with: OpenGL ES 3 on the screen, SOFTWARE where there is none.
-    set(CNA_GRAPHICS_RENDERER OPENGLES3 CACHE STRING "Default CNA renderer")
-    set(CNA_GRAPHICS_RENDERERS "OPENGLES3;SOFTWARE" CACHE STRING "Linked CNA renderers")
+    # Drivers for Windows all have OpenGL 3.3, but not all have OpenGL ES.
+    if(WIN32)
+        set(CNA_GRAPHICS_RENDERER OPENGL33 CACHE STRING "Default CNA renderer")
+        set(CNA_GRAPHICS_RENDERERS "OPENGL33;OPENGLES3;SOFTWARE" CACHE STRING "Linked CNA renderers")
+    else()
+        set(CNA_GRAPHICS_RENDERER OPENGLES3 CACHE STRING "Default CNA renderer")
+        set(CNA_GRAPHICS_RENDERERS "OPENGLES3;SOFTWARE" CACHE STRING "Linked CNA renderers")
+    endif()
     add_subdirectory("${TREEMD_CNAUI_ROOT}" cna-ui EXCLUDE_FROM_ALL)
 
     # Everything but the start of the program, so that the tests can use the window without a display.
@@ -70,6 +80,7 @@ if(TREEMD_BUILD_APP)
         src/ui/HistoryDialog.cpp
         src/ui/MainWindow.cpp
         src/ui/MarkdownView.cpp
+        src/ui/PreviewSelection.cpp
         src/ui/NotePage.cpp
         src/ui/NoteTree.cpp
         src/ui/SettingsDialog.cpp
@@ -90,6 +101,14 @@ if(TREEMD_BUILD_APP)
         target_compile_definitions(tree-md PRIVATE TREEMD_HAS_SDL3=1)
     else()
         message(STATUS "tree-md: SDL3 was not found, so pictures cannot be pasted")
+    endif()
+    if(WIN32)
+        configure_file(packaging/windows/tree-md.rc.in tree-md.rc @ONLY)
+        target_sources(tree-md PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/tree-md.rc")
+        cna_windows_gui_executable(tree-md)
+        if(MINGW)
+            target_link_options(tree-md PRIVATE -static) # the libraries of the compiler; those of others are named as DLLs
+        endif()
     endif()
     add_custom_command(TARGET tree-md POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji/NotoEmoji-Regular.ttf" "$<TARGET_FILE_DIR:tree-md>/fonts/NotoEmoji-Regular.ttf")
@@ -116,6 +135,7 @@ if(TREEMD_BUILD_APP)
         install(FILES packaging/tree-md.desktop DESTINATION share/applications COMPONENT tree-md)
         install(FILES packaging/tree-md.svg DESTINATION share/icons/hicolor/scalable/apps COMPONENT tree-md)
         install(FILES README.md CHANGELOG.md DESTINATION share/doc/tree-md COMPONENT tree-md)
+        install(FILES docs/screenshot.png DESTINATION share/doc/tree-md/docs COMPONENT tree-md)
         install(FILES third_party/md4c/LICENSE.md DESTINATION share/doc/tree-md/licenses RENAME md4c.md COMPONENT tree-md)
         install(FILES third_party/noto-emoji/OFL.txt DESTINATION share/doc/tree-md/licenses RENAME noto-emoji.txt COMPONENT tree-md)
         install(DIRECTORY "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/share/licenses/" DESTINATION share/doc/tree-md/licenses COMPONENT tree-md)
@@ -124,6 +144,27 @@ if(TREEMD_BUILD_APP)
         set(CPACK_PACKAGE_FILE_NAME "tree-md-${PROJECT_VERSION}-linux-${CMAKE_SYSTEM_PROCESSOR}")
         set(CPACK_PACKAGE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/dist")
         set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};tree-md;tree-md;/") # nothing of the headers of CNAUI
+        set(CPACK_STRIP_FILES ON)
+        include(CPack)
+    elseif(MINGW)
+        # Everything in one folder that can lie anywhere.
+        install(TARGETS tree-md RUNTIME DESTINATION . COMPONENT tree-md)
+        get_filename_component(curl_directory "${CURL_LIBRARY}" DIRECTORY)
+        install(FILES "${curl_directory}/../bin/libcurl-x64.dll" DESTINATION . COMPONENT tree-md)
+        install(FILES "${curl_directory}/../COPYING.txt" DESTINATION licenses RENAME curl.txt COMPONENT tree-md)
+        install(DIRECTORY "${curl_directory}/../dep/" DESTINATION licenses/curl COMPONENT tree-md FILES_MATCHING PATTERN "LICENSE*" PATTERN "COPYING*")
+        install(FILES "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/bin/SDL3.dll" "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/bin/SDL3_mixer.dll" DESTINATION . COMPONENT tree-md)
+        install(FILES third_party/noto-emoji/NotoEmoji-Regular.ttf DESTINATION fonts COMPONENT tree-md)
+        install(FILES README.md CHANGELOG.md DESTINATION . COMPONENT tree-md)
+        install(FILES docs/screenshot.png DESTINATION docs COMPONENT tree-md)
+        install(FILES third_party/md4c/LICENSE.md DESTINATION licenses RENAME md4c.md COMPONENT tree-md)
+        install(FILES third_party/noto-emoji/OFL.txt DESTINATION licenses RENAME noto-emoji.txt COMPONENT tree-md)
+        install(DIRECTORY "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/share/licenses/" DESTINATION licenses COMPONENT tree-md)
+        set(CPACK_GENERATOR ZIP)
+        set(CPACK_PACKAGE_NAME tree-md)
+        set(CPACK_PACKAGE_FILE_NAME "tree-md-${PROJECT_VERSION}-windows-x86_64")
+        set(CPACK_PACKAGE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/dist")
+        set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};tree-md;tree-md;/")
         set(CPACK_STRIP_FILES ON)
         include(CPack)
     endif()
@@ -161,6 +202,10 @@ if(TREEMD_BUILD_TESTS)
         tests/WikiLinkTests.cpp)
     target_link_libraries(treemd_tests PRIVATE treemd_core GTest::gtest_main treemd_flags)
     target_compile_definitions(treemd_tests PRIVATE TREEMD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+    if(MINGW)
+        target_link_options(treemd_tests PRIVATE -static)
+        target_link_libraries(treemd_tests PRIVATE ws2_32)
+    endif()
     add_test(NAME treemd_tests COMMAND treemd_tests)
 
     if(TREEMD_BUILD_APP)

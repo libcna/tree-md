@@ -1,15 +1,6 @@
 #include "core/Vault.hpp"
 
-#include <cstdlib>
 #include <fstream>
-
-#if !defined(_WIN32)
-#include <cerrno>
-#include <cstring>
-#include <fcntl.h>
-#include <sys/file.h>
-#include <unistd.h>
-#endif
 
 #include "core/Util.hpp"
 
@@ -65,49 +56,24 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
 - `Alt+Up` and `Alt+Down` move a note among its siblings, `Alt+Right` and `Alt+Left` change its level.
 )md";
 
-        std::filesystem::path home()
-        {
-            const char* value = std::getenv("HOME");
-            return value != nullptr && *value != 0 ? std::filesystem::path(value) : std::filesystem::current_path();
-        }
-
-        std::filesystem::path xdg(const char* variable, const char* fallback)
-        {
-            const char* value = std::getenv(variable);
-            return value != nullptr && *value == '/' ? std::filesystem::path(value) : home() / fallback;
-        }
     }
-
-#if defined(_WIN32)
-    Vault::Lock::Lock(const std::filesystem::path&) {}
-    Vault::Lock::~Lock() = default;
-#else
-    Vault::Lock::Lock(const std::filesystem::path& file)
-    {
-        // The system gives the lock back when the program ends, also after a crash, so the file itself may stay.
-        descriptor_ = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-        if (descriptor_ < 0)
-            throw ModelError("The file " + file.string() + " cannot be opened: " + std::strerror(errno));
-        if (::flock(descriptor_, LOCK_EX | LOCK_NB) != 0)
-        {
-            const int error = errno;
-            ::close(descriptor_);
-            throw ModelError(error == EWOULDBLOCK ? std::string("The vault is open in another window of Tree MD.") : "The file " + file.string() + " cannot be locked: " + std::strerror(error));
-        }
-    }
-    Vault::Lock::~Lock()
-    {
-        if (descriptor_ >= 0)
-            ::close(descriptor_);
-    }
-#endif
 
     Vault::Vault(std::filesystem::path directory) : directory_(std::move(directory))
     {
         std::filesystem::create_directories(directory_);
         directory_ = std::filesystem::canonical(directory_);
         std::filesystem::create_directories(attachmentsDirectory());
-        lock_ = std::make_unique<Lock>(directory_ / "tree-md.lock");
+        const auto file = directory_ / "tree-md.lock";
+        try
+        {
+            lock_ = std::make_unique<platform::FileLock>(file);
+        }
+        catch (const std::runtime_error& failure)
+        {
+            throw ModelError(failure.what());
+        }
+        if (!lock_->held())
+            throw ModelError("The vault is open in another window of Tree MD.");
         store_ = std::make_unique<Store>(directory_ / DATABASE_FILE);
     }
 
@@ -213,6 +179,6 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
         return !error;
     }
 
-    std::filesystem::path AppConfig::defaultFile() { return xdg("XDG_CONFIG_HOME", ".config") / "tree-md" / "config"; }
-    std::filesystem::path AppConfig::defaultVaultDirectory() { return xdg("XDG_DATA_HOME", ".local/share") / "tree-md" / "vault"; }
+    std::filesystem::path AppConfig::defaultFile() { return platform::configDirectory() / "config"; }
+    std::filesystem::path AppConfig::defaultVaultDirectory() { return platform::dataDirectory() / "vault"; }
 }

@@ -9,6 +9,7 @@
 #include <set>
 
 #include "core/Markdown.hpp"
+#include "core/Platform.hpp"
 #include "core/Util.hpp"
 #include "core/WikiLink.hpp"
 
@@ -96,8 +97,7 @@ namespace treemd
         std::string timeStamp(std::int64_t millis)
         {
             const std::time_t seconds = static_cast<std::time_t>(millis / 1000);
-            std::tm local{};
-            localtime_r(&seconds, &local);
+            const std::tm local = platform::localTime(seconds);
             char text[32];
             std::strftime(text, sizeof text, "%Y-%m-%dT%H:%M:%S", &local);
             return text;

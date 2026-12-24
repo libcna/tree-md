@@ -1,8 +1,10 @@
 # Changes
 
-## Not released yet
+## 0.1.1 (2026-12-24)
 
+- Tree MD runs on Windows, too.
 - *File, Back up the database* writes a copy of the database to a folder of your choice.
+- Text can be selected and copied in the preview, and a block of code has a button that copies it.
 - All reminders are listed in the panel *Tasks*, below the tasks.
 
 ## 0.1.0 (2026-12-24)

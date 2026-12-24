@@ -81,6 +81,9 @@ namespace treemd::ai
             // The key and the text go over an encrypted connection only, except to this machine itself.
             curl_easy_setopt(handle, CURLOPT_PROTOCOLS_STR, startsWith(request.url, "http://127.0.0.1:") ? "http" : "https");
             curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 0L);
+#if defined(_WIN32)
+            curl_easy_setopt(handle, CURLOPT_SSL_OPTIONS, static_cast<long>(CURLSSLOPT_NATIVE_CA)); // the certificates that Windows trusts
+#endif
             curl_easy_setopt(handle, CURLOPT_HTTPHEADER, headers);
             curl_easy_setopt(handle, CURLOPT_POSTFIELDS, body.c_str());
             curl_easy_setopt(handle, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(body.size()));

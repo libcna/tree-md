@@ -30,13 +30,6 @@ namespace treemd::ui
             const auto size = std::filesystem::file_size(file, error);
             return !error && size <= 64ULL * 1024 * 1024;
         }
-
-        std::shared_ptr<EmojiFlow> newFlow()
-        {
-            auto flow = std::make_shared<EmojiFlow>();
-            flow->setLineSpacing(3);
-            return flow;
-        }
     }
 
     MarkdownView::MarkdownView()
@@ -46,10 +39,20 @@ namespace treemd::ui
         width_ = widthProperty().addListener([this](const auto&, const double&, const double&) { fitPictures(); });
     }
 
+    std::shared_ptr<EmojiFlow> MarkdownView::newFlow(double lineSpacing) const
+    {
+        auto flow = std::make_shared<EmojiFlow>();
+        flow->setLineSpacing(lineSpacing);
+        flow->setSelectionColor(look_.selection);
+        flow->setCursor(scene::Cursor::TEXT);
+        return flow;
+    }
+
     void MarkdownView::setMarkdown(std::string_view markdown)
     {
         if (markdown == markdown_ && !getChildren().isEmpty())
             return;
+        selection_.forget();
         markdown_ = std::string(markdown);
         std::vector<md::Block> blocks = std::move(md::parse(markdown_).children);
         if (blocks.empty() || blocks_.empty())
@@ -102,6 +105,7 @@ namespace treemd::ui
 
     void MarkdownView::reset()
     {
+        selection_.forget();
         markdown_.clear();
         blocks_.clear();
         counts_.clear();
@@ -149,6 +153,7 @@ namespace treemd::ui
         look.missing = Color::web(settings.dark ? "#f0a070" : "#b4541a");
         look.code = Color::web(settings.dark ? "#f0a0c0" : "#8a2c52");
         look.codeBlock = Color::web(settings.dark ? "#d5dae1" : "#24292f");
+        look.selection = Color::web(settings.dark ? "#2d5380" : "#b5d3f7");
         for (std::size_t i = 0; i < look.headings.size(); ++i)
             look.headings[i] = Color::web((settings.dark ? settings.darkHeadingColors : settings.headingColors)[i]);
         return look;
@@ -213,27 +218,44 @@ namespace treemd::ui
         }
         case md::BlockKind::BulletList:
         case md::BlockKind::OrderedList: into.getChildren().add(list(block, size)); break;
-        case md::BlockKind::CodeBlock:
-        {
-            auto text = std::make_shared<Text>(block.text);
-            text->setFont(Font::font(monospaceFamily(), std::round(size * 0.93)));
-            text->setFill(look_.codeBlock);
-            auto flow = std::make_shared<TextFlow>(text);
-            flow->setLineSpacing(2);
-            auto box = std::make_shared<VBox>(flow);
-            box->getStyleClass().add("md-code-block");
-            into.getChildren().add(box);
-            break;
-        }
+        case md::BlockKind::CodeBlock: into.getChildren().add(codeBlock(block.text, size)); break;
         case md::BlockKind::Rule: into.getChildren().add(std::make_shared<Separator>()); break;
         case md::BlockKind::Table: into.getChildren().add(table(block, size)); break;
         default: addBlocks(block.children, into, size); break;
         }
     }
 
+    NodePtr MarkdownView::codeBlock(const std::string& code, double size)
+    {
+        auto text = std::make_shared<Text>(code);
+        text->setFont(Font::font(monospaceFamily(), std::round(size * 0.93)));
+        text->setFill(look_.codeBlock);
+        auto flow = newFlow(2);
+        flow->addText(text);
+        auto box = std::make_shared<VBox>(flow);
+        box->getStyleClass().add("md-code-block");
+
+        auto button = std::make_shared<Button>("Copy");
+        button->getStyleClass().add("md-copy");
+        button->setFocusTraversable(false);
+        button->setVisible(false);
+        button->setOnAction([this, code] {
+            scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(code));
+            if (callbacks_.codeCopied)
+                callbacks_.codeCopied();
+        });
+        auto holder = std::make_shared<StackPane>(box, button);
+        StackPane::setAlignment(button, Pos::TOP_RIGHT);
+        StackPane::setMargin(button, Insets(4));
+        // It lies over the code, so it is there only while the mouse is.
+        holder->hoverProperty().addListener([button = button.get()](const auto&, const bool&, const bool& hover) { button->setVisible(hover); });
+        return holder;
+    }
+
     NodePtr MarkdownView::list(const md::Block& block, double size)
     {
         auto box = std::make_shared<VBox>(block.tight ? 3.0 : 8.0);
+        box->getStyleClass().add("md-list");
         unsigned number = block.start;
         for (const auto& item : block.children)
         {
@@ -260,6 +282,7 @@ namespace treemd::ui
             }
             ++number;
             auto content = std::make_shared<VBox>(4.0);
+            content->getStyleClass().add("md-list-item");
             addBlocks(item.children, *content, size);
             auto row = std::make_shared<HBox>(6.0, marker, content);
             row->setAlignment(Pos::TOP_LEFT);
@@ -434,7 +457,7 @@ namespace treemd::ui
                     Tooltip::install(*text, std::make_shared<Tooltip>(style.tip));
             }
             if (picture)
-                flow.addPicture(text, picture);
+                flow.addPicture(text, picture, piece.text);
             else
                 flow.addText(text);
         }

@@ -18,7 +18,9 @@ TEST(Settings, AreKeptInTheConfiguration)
         settings.previewFontSize = 18;
         settings.write(config);
         EXPECT_TRUE(config.save());
+#if !defined(_WIN32) // where the directory of the user is what keeps others out
         EXPECT_EQ(std::filesystem::status(file).permissions(), std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+#endif
     }
     AppConfig config(file);
     EXPECT_EQ(Settings::read(config).headingColors[1], "#0000ff");

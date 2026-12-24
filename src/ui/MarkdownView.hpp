@@ -6,6 +6,7 @@
 
 #include "core/Markdown.hpp"
 #include "ui/Emoji.hpp"
+#include "ui/PreviewSelection.hpp"
 #include "ui/Ui.hpp"
 
 namespace cnaui::scene::image
@@ -16,7 +17,8 @@ namespace cnaui::scene::image
 namespace treemd::ui
 {
     /// Shows a markdown text: headings, paragraphs with styled letters, lists with check boxes, quotations, code,
-    /// tables, pictures and links. It is built from nodes of CNAUI, a paragraph being a TextFlow.
+    /// tables, pictures and links. It is built from nodes of CNAUI, a paragraph being a TextFlow. The text can be selected
+    /// and copied, but not changed.
     class MarkdownView : public VBox
     {
     public:
@@ -46,6 +48,8 @@ namespace treemd::ui
             /// The file behind the address of a picture or an embedded attachment, if it is a local one.
             std::function<std::optional<std::filesystem::path>(const std::string& source)> resolveFile;
             std::function<Target(const std::string& target)> lookUp;
+            /// The text of a block of code was put on the clipboard with its button.
+            std::function<void()> codeCopied;
         };
 
         MarkdownView();
@@ -65,13 +69,14 @@ namespace treemd::ui
         struct Look
         {
             double fontSize = 14; ///< of a paragraph; headings and code follow
-            Color text, link, missing, code, codeBlock;
+            Color text, link, missing, code, codeBlock, selection;
             std::array<Color, 6> headings;
             friend bool operator==(const Look&, const Look&) = default;
         };
         /// The look for the settings.
         [[nodiscard]] static Look lookOf(const Settings& settings);
         void setLook(const Look& look);
+        [[nodiscard]] PreviewSelection& selection() { return selection_; }
         /// A place in the source and how far down it is shown.
         struct Anchor
         {
@@ -100,6 +105,8 @@ namespace treemd::ui
         void walk(const std::vector<md::Span>& spans, const Style& style, std::shared_ptr<EmojiFlow>& flow, Pane& into);
         void addText(const std::string& content, const Style& style, EmojiFlow& flow);
         void addPicture(const std::filesystem::path& file, std::shared_ptr<EmojiFlow>& flow, Pane& into);
+        [[nodiscard]] std::shared_ptr<EmojiFlow> newFlow(double lineSpacing = 3) const;
+        [[nodiscard]] NodePtr codeBlock(const std::string& code, double size);
         [[nodiscard]] NodePtr list(const md::Block& block, double size);
         [[nodiscard]] NodePtr table(const md::Block& block, double size);
         void fitPictures();
@@ -113,5 +120,6 @@ namespace treemd::ui
         Look look_ = lookOf({});
         std::vector<std::weak_ptr<scene::image::ImageView>> pictures_;
         util::ScopedSubscription width_;
+        PreviewSelection selection_{*this};
     };
 }

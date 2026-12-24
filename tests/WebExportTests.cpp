@@ -2,6 +2,7 @@
 
 #include <fstream>
 
+#include "RemovedDirectory.hpp"
 #include "core/Settings.hpp"
 #include "core/Util.hpp"
 #include "core/WebExport.hpp"
@@ -14,13 +15,12 @@ namespace
     class WebExportTest : public ::testing::Test
     {
     protected:
-        fs::path root = fs::temp_directory_path() / ("treemd-web-" + newUuid());
+        RemovedDirectory root{fs::temp_directory_path() / ("treemd-web-" + newUuid())};
         Vault vault{root / "vault"};
         Store& store = vault.store();
         Tree tree = store.createTree("T");
 
         void SetUp() override { fs::create_directories(root / "out"); }
-        void TearDown() override { fs::remove_all(root); }
         Id add(const std::string& title, const std::string& content = {}, std::optional<Id> parent = std::nullopt)
         {
             const Id id = store.createNote(tree.id, parent, title).id;

@@ -2,6 +2,7 @@
 
 #include <fstream>
 
+#include "RemovedDirectory.hpp"
 #include "core/Templates.hpp"
 #include "core/Util.hpp"
 #include "core/WikiLink.hpp"
@@ -15,11 +16,10 @@ namespace
     class TemplateTest : public ::testing::Test
     {
     protected:
-        std::filesystem::path root = std::filesystem::temp_directory_path() / ("treemd-templates-" + newUuid());
+        RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-templates-" + newUuid())};
         Vault vault{root};
         Store& store = vault.store();
         Id tree = store.createTree("T").id;
-        void TearDown() override { std::filesystem::remove_all(root); }
     };
 }
 

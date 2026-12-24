@@ -1,3 +1,4 @@
+#include "core/Platform.hpp"
 #include "ui/MainWindow.hpp"
 
 #include <algorithm>
@@ -774,8 +775,10 @@ namespace treemd::ui
         std::error_code error;
         const std::string lower = foldCase(address);
         const bool web = startsWith(lower, "http://") || startsWith(lower, "https://") || startsWith(lower, "mailto:");
-        const std::filesystem::path path = startsWith(address, "file://") ? percentDecoded(address.substr(7)) : address;
-        if (web || (path.is_absolute() && std::filesystem::exists(path, error)))
+        const std::filesystem::path path = startsWith(address, "file://") ? platform::pathOfFileAddress(percentDecoded(address)) : std::filesystem::path(address);
+        if (!web && platform::startsProgram(path))
+            showStatus("'" + address + "' is a program and is not started from here.");
+        else if (web || (path.is_absolute() && std::filesystem::exists(path, error)))
             environment_.openDocument(web ? address : path.string());
         else
             showStatus("'" + address + "' cannot be opened.");

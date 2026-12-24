@@ -1,3 +1,4 @@
+#include "core/Platform.hpp"
 #include "core/Util.hpp"
 
 #include <array>
@@ -167,8 +168,7 @@ namespace treemd
     std::string formatTime(std::int64_t millis)
     {
         const std::time_t seconds = static_cast<std::time_t>(millis / 1000);
-        std::tm local{};
-        localtime_r(&seconds, &local);
+        const std::tm local = platform::localTime(seconds);
         char buffer[32];
         std::strftime(buffer, sizeof buffer, "%Y-%m-%d %H:%M", &local);
         return buffer;
@@ -279,18 +279,25 @@ namespace treemd
 
     std::string sanitizeFileName(std::string_view name)
     {
+#if defined(_WIN32)
+        constexpr bool WINDOWS = true;
+#else
+        constexpr bool WINDOWS = false;
+#endif
         std::string out;
         for (const char c : name)
         {
             const auto byte = static_cast<unsigned char>(c);
-            if (byte < 0x20 || byte == 0x7F || c == '/' || c == '\\')
-                out += '_';
+            if (byte < 0x20 || byte == 0x7F || c == '/' || c == '\\' || (WINDOWS && std::string_view(":*?\"<>").find(c) != std::string_view::npos))
+                out += '_'; // ":" would even write into a hidden part of another file there
             else
                 out += c == '[' ? '(' : c == ']' ? ')' : c == '|' ? '-' : c;
         }
         out = trim(out);
         while (!out.empty() && out.front() == '.')
             out.erase(out.begin());
+        while (WINDOWS && !out.empty() && out.back() == '.')
+            out.pop_back();
         if (out.empty())
             out = "file";
         if (out.size() > 200) // keep the extension of a very long name

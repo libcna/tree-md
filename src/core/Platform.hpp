@@ -1,0 +1,57 @@
+#pragma once
+
+#include <ctime>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+// What Linux and Windows do in different ways. Texts are UTF-8 on both, also those of paths: path::string() of GCC gives
+// UTF-8 on Windows, too.
+namespace treemd::platform
+{
+    /// A variable of the environment; empty if it is not set.
+    [[nodiscard]] std::filesystem::path environmentPath(const char* name);
+    [[nodiscard]] std::filesystem::path home();
+    /// Where the configuration is: $XDG_CONFIG_HOME/tree-md or ~/.config/tree-md; %APPDATA%\tree-md.
+    [[nodiscard]] std::filesystem::path configDirectory();
+    /// Where the first vault is made: $XDG_DATA_HOME/tree-md or ~/.local/share/tree-md; %LOCALAPPDATA%\tree-md.
+    [[nodiscard]] std::filesystem::path dataDirectory();
+    /// The directory of the running program.
+    [[nodiscard]] std::filesystem::path programDirectory();
+
+    /// The path that a "file://" address means, after its %-codes were decoded.
+    [[nodiscard]] std::filesystem::path pathOfFileAddress(const std::string& decoded);
+    /// False for a file on another computer (\\server\share). Windows sends the name and a proof of the password of the
+    /// user there as soon as such a file is looked for, so a text must not be able to cause it.
+    [[nodiscard]] bool isOnThisComputer(const std::filesystem::path& path);
+    /// True if opening the file would start a program instead of showing something. On Linux nothing is started so.
+    [[nodiscard]] bool startsProgram(const std::filesystem::path& file);
+    /// The drives, "C:\" and so on; none on Linux, where all is below "/".
+    [[nodiscard]] std::vector<std::filesystem::path> drives();
+
+    [[nodiscard]] std::tm localTime(std::time_t seconds);
+    /// Waits until the content of a file is on the disk. False if that is not possible.
+    [[nodiscard]] bool flushToDisk(const std::filesystem::path& file);
+
+    /// Keeps other programs from locking the same file as long as it exists. The system gives the lock back when the
+    /// program ends, also after a crash, so the file itself may stay.
+    class FileLock
+    {
+    public:
+        /// Throws std::runtime_error if the file cannot be opened or locked.
+        explicit FileLock(const std::filesystem::path& file);
+        ~FileLock();
+        FileLock(const FileLock&) = delete;
+        FileLock& operator=(const FileLock&) = delete;
+        /// False if another program has the lock.
+        [[nodiscard]] bool held() const { return held_; }
+
+    private:
+#if defined(_WIN32)
+        void* handle_ = nullptr;
+#else
+        int descriptor_ = -1;
+#endif
+        bool held_ = false;
+    };
+}

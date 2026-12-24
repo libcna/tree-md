@@ -36,6 +36,9 @@ namespace treemd
         std::filesystem::create_directories(directory);
         const std::string name = freeName(noteId, directory, source.filename().string());
         std::filesystem::copy_file(source, directory / name);
+        // The copy of a file that is read-only is so, too, and Windows would not let it be removed.
+        std::error_code ignored;
+        std::filesystem::permissions(directory / name, std::filesystem::perms::owner_write, std::filesystem::perm_options::add, ignored);
         try
         {
             return store_->addAttachment(noteId, name, static_cast<std::int64_t>(std::filesystem::file_size(directory / name)));

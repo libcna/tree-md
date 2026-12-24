@@ -1,3 +1,4 @@
+#include "core/Platform.hpp"
 #include "ui/Emoji.hpp"
 
 #include <map>
@@ -7,6 +8,7 @@
 
 #include <CNAUI/scene/image/Image.hpp>
 #include <CNAUI/scene/image/ImageView.hpp>
+#include <CNAUI/scene/shape/Path.hpp>
 
 namespace treemd::ui
 {
@@ -18,11 +20,10 @@ namespace treemd::ui
         public:
             ColorFont()
             {
-                const char* home = std::getenv("HOME");
                 std::vector<std::filesystem::path> files;
-                if (home != nullptr)
-                    for (const char* place : {".local/share/fonts/NotoColorEmoji.ttf", ".fonts/NotoColorEmoji.ttf"})
-                        files.push_back(std::filesystem::path(home) / place);
+                for (const char* place : {".local/share/fonts/NotoColorEmoji.ttf", ".fonts/NotoColorEmoji.ttf"})
+                    files.push_back(platform::home() / place);
+                files.push_back(platform::programDirectory() / "fonts/NotoColorEmoji.ttf");
                 for (const char* place : {"/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf", "/usr/share/fonts/noto/NotoColorEmoji.ttf", "/usr/share/fonts/google-noto-color-emoji-fonts/NotoColorEmoji.ttf",
                                           "/usr/share/fonts/noto-emoji/NotoColorEmoji.ttf", "/usr/local/share/fonts/NotoColorEmoji.ttf"})
                     files.emplace_back(place);
@@ -31,7 +32,7 @@ namespace treemd::ui
                     std::error_code error;
                     if (!std::filesystem::is_regular_file(file, error))
                         continue;
-                    hb_blob_t* blob = hb_blob_create_from_file(file.c_str());
+                    hb_blob_t* blob = hb_blob_create_from_file(file.string().c_str());
                     hb_face_t* face = hb_face_create(blob, 0);
                     hb_blob_destroy(blob);
                     if (hb_ot_color_has_png(face))
@@ -82,7 +83,7 @@ namespace treemd::ui
             return;
         loaded = true;
         std::error_code error;
-        const auto program = std::filesystem::read_symlink("/proc/self/exe", error).parent_path();
+        const auto program = platform::programDirectory();
         for (const auto& directory : {program / "fonts", program / "../share/tree-md/fonts", std::filesystem::path(TREEMD_FONTS)})
         {
             const auto file = directory / "NotoEmoji-Regular.ttf";
@@ -108,14 +109,65 @@ namespace treemd::ui
         return found != known.end() ? found->second : known.emplace(emoji, font.picture(emoji)).first->second;
     }
 
-    void EmojiFlow::addPicture(const std::shared_ptr<Text>& place, const std::shared_ptr<scene::image::Image>& picture)
+    void EmojiFlow::addText(const std::shared_ptr<Text>& text)
+    {
+        getChildren().add(text);
+        pieces_.push_back({text->getText(), {}});
+        length_ += static_cast<int>(text->getText().size());
+    }
+
+    void EmojiFlow::addPicture(const std::shared_ptr<Text>& place, const std::shared_ptr<scene::image::Image>& picture, const std::string& emoji)
     {
         auto view = std::make_shared<scene::image::ImageView>(picture);
         view->setPreserveRatio(true);
         view->setFitWidth(place->getFont().getSize() * 1.12);
         view->setMouseTransparent(true); // a click means the letter below, which may be part of a link
+        view->setManaged(false);         // it lies over that letter and takes no room of its own in the line
         getChildren().addAll(place, view);
         pictures_.emplace_back(place, view);
+        pieces_.push_back({place->getText(), emoji});
+        length_ += static_cast<int>(place->getText().size());
+    }
+
+    std::string EmojiFlow::text(int start, int end, bool emoji) const
+    {
+        std::string result;
+        int at = 0;
+        for (const auto& piece : pieces_)
+        {
+            const int size = static_cast<int>(piece.shown.size());
+            const int from = std::clamp(start - at, 0, size), to = std::clamp(end - at, 0, size);
+            if (from < to)
+                result += emoji && !piece.emoji.empty() ? piece.emoji : piece.shown.substr(static_cast<std::size_t>(from), static_cast<std::size_t>(to - from));
+            at += size;
+        }
+        return result;
+    }
+
+    void EmojiFlow::select(int start, int end)
+    {
+        if (start >= end)
+            start = end = 0;
+        if (start == start_ && end == end_)
+            return;
+        start_ = start;
+        end_ = end;
+        if (!selection_)
+        {
+            selection_ = std::make_shared<scene::shape::Path>();
+            selection_->setManaged(false);
+            selection_->setMouseTransparent(true);
+            selection_->setStroke(nullptr);
+            selection_->setFill(selectionColor_);
+            getChildren().add(0, selection_);
+        }
+        placeSelection();
+    }
+
+    void EmojiFlow::placeSelection()
+    {
+        if (selection_)
+            selection_->getElements().setAll(start_ < end_ ? rangeShape(start_, end_) : scene::text::PathElements());
     }
 
     void EmojiFlow::layoutChildren()
@@ -131,5 +183,6 @@ namespace treemd::ui
             const auto size = view->getLayoutBounds();
             view->relocate(box.getCenterX() - size.getWidth() / 2, box.getCenterY() - size.getHeight() / 2);
         }
+        placeSelection(); // the lines may have been broken in other places
     }
 }

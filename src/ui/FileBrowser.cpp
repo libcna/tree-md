@@ -4,6 +4,7 @@
 
 #include <CNAUI/scene/control/SelectionMode.hpp>
 
+#include "core/Platform.hpp"
 #include "ui/Dialogs.hpp"
 
 namespace treemd::ui::dialogs
@@ -44,12 +45,6 @@ namespace treemd::ui::dialogs
             std::shared_ptr<Label> name_ = std::make_shared<Label>(), size_ = std::make_shared<Label>();
             std::shared_ptr<HBox> line_ = std::make_shared<HBox>(6.0);
         };
-
-        fs::path home()
-        {
-            const char* value = std::getenv("HOME");
-            return value != nullptr && *value != 0 ? fs::path(value) : fs::path("/");
-        }
 
         std::vector<fs::path> browse(Host& host, const std::string& title, const std::string& action, const fs::path& start, bool files)
         {
@@ -103,7 +98,7 @@ namespace treemd::ui::dialogs
                 return true;
             };
             if (!open(start))
-                open(home());
+                open(platform::home());
 
             const auto selected = [list = list.get()] {
                 std::vector<fs::path> chosen;
@@ -142,7 +137,7 @@ namespace treemd::ui::dialogs
                 event.consume();
                 fs::path wanted = trim(place->getText());
                 if (wanted.string().starts_with("~"))
-                    wanted = home() / fs::path(wanted.string().substr(1)).relative_path();
+                    wanted = platform::home() / fs::path(wanted.string().substr(1)).relative_path();
                 if (wanted.is_relative())
                     wanted = shown / wanted;
                 std::error_code error;
@@ -154,8 +149,11 @@ namespace treemd::ui::dialogs
             hidden->setOnAction([open, &shown] { open(shown); });
 
             auto top = std::make_shared<HBox>(4.0, toolButton("▲", "The folder above (Backspace in the list)", [open, &shown] { open(shown.parent_path()); }),
-                                              toolButton("Home", "Your home folder", [open] { open(home()); }), place);
+                                              toolButton("Home", "Your home folder", [open] { open(platform::home()); }), place);
             top->setAlignment(Pos::CENTER_LEFT);
+            int at = 1;
+            for (const auto& drive : platform::drives())
+                top->getChildren().add(at++, toolButton(drive.root_name().string(), "The drive " + drive.root_name().string(), [open, drive] { open(drive); }));
             if (!files)
                 top->getChildren().add(toolButton("New folder…", "Make a folder in this one", [&host, open, &shown, message = message.get()] {
                     const auto name = askText(host, "New folder", "Name:");
@@ -189,12 +187,12 @@ namespace treemd::ui::dialogs
 
     std::optional<std::filesystem::path> chooseFolder(Host& host, const std::string& title, const std::filesystem::path& start)
     {
-        const auto chosen = browse(host, title, "Select this folder", start.empty() ? home() : start, false);
+        const auto chosen = browse(host, title, "Select this folder", start.empty() ? platform::home() : start, false);
         return chosen.empty() ? std::nullopt : std::optional(chosen.front());
     }
 
     std::vector<std::filesystem::path> chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start)
     {
-        return browse(host, title, "Choose", start.empty() ? home() : start, true);
+        return browse(host, title, "Choose", start.empty() ? platform::home() : start, true);
     }
 }

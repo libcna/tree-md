@@ -1,11 +1,9 @@
 #include "core/Store.hpp"
 
-#include <fcntl.h>
-#include <unistd.h>
-
 #include <algorithm>
 #include <map>
 
+#include "core/Platform.hpp"
 #include "core/Util.hpp"
 #include "core/WikiLink.hpp"
 
@@ -345,11 +343,7 @@ CREATE INDEX reminder_due ON reminder(due_at);
                     throw ModelError("The copy is damaged.");
             }
             // It is on the disk, and not only on its way there, when the user is told so.
-            const int descriptor = ::open(next.c_str(), O_RDONLY | O_CLOEXEC);
-            const bool written = descriptor >= 0 && ::fsync(descriptor) == 0;
-            if (descriptor >= 0)
-                ::close(descriptor);
-            if (!written)
+            if (!platform::flushToDisk(next))
                 throw ModelError("The copy could not be written to the disk.");
             std::filesystem::rename(next, file);
         }
