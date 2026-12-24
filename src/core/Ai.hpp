@@ -24,6 +24,11 @@ namespace treemd::ai
     /// How thoroughly the model works, from quick and cheap to slow and expensive.
     inline constexpr const char* EFFORTS[] = {"low", "medium", "high", "xhigh", "max"};
     inline constexpr const char* DEFAULT_EFFORT = "medium";
+    struct Choice
+    {
+        std::string model, effort;
+        friend bool operator==(const Choice&, const Choice&) = default;
+    };
     /// The instructions for correcting a text; the user can replace them in the settings.
     extern const char* const CORRECTION_PROMPT;
 
@@ -38,6 +43,14 @@ namespace treemd::ai
     [[nodiscard]] Request correction(const std::string& text, const std::string& prompt = {});
     /// Does with @p text what the user has written in @p instruction.
     [[nodiscard]] Request ownInstruction(const std::string& text, const std::string& instruction);
+    /// The place in a note where a new text is to stand.
+    struct Place
+    {
+        std::string title, before, after;
+    };
+    /// Writes a new text as the user says in @p instruction. Of the note, only what kind of code the place is in is told, if it
+    /// is in a block of code; with @p readsNote the title and the text are sent too, so that the new text fits in.
+    [[nodiscard]] Request newText(const std::string& instruction, const Place& place, bool readsNote);
 
     [[nodiscard]] std::string requestBody(const Request& request);
     [[nodiscard]] std::vector<std::string> requestHeaders(const Request& request);
@@ -102,6 +115,10 @@ namespace treemd::ai
     /// The result with the blanks and line breaks around it that the text had, and without a fence of code that the model has
     /// put around it although the text had none.
     [[nodiscard]] std::string fitted(const std::string& result, const std::string& text);
+    /// A new text without a fence that does not belong to it: one that says "markdown", or any in a block of code.
+    [[nodiscard]] std::string unwrapped(const std::string& result, const Place& place);
+    /// A new text with the blanks or line breaks that it needs at its place: paragraphs, lists and the like get lines of their own.
+    [[nodiscard]] std::string placed(const std::string& text, const Place& place);
 
     /// Sends the request and waits. @p progress gets the text so far; @p cancelled ends the work when it becomes true.
     [[nodiscard]] Result run(const Request& request, const std::function<void(const std::string& text)>& progress, const std::atomic<bool>& cancelled);

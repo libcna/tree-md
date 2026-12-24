@@ -1017,6 +1017,174 @@ TEST_F(WindowTest, ClaudeFollowsAnOwnInstruction)
     EXPECT_EQ(settings.aiInstructions, (std::vector<std::string>{"Translate to English"})) << "for the next time";
 }
 
+TEST_F(WindowTest, ClaudeWritesANewTextWhereTheCaretIs)
+{
+    settings.aiKey = "sk-test";
+    settings.aiEffort = "high";
+    restart();
+    const Id a = add("Horses", "First.\nLast.");
+    show(a);
+    editor()->selectRange(6, 6);
+    aiResult.text = "- one\n- two";
+    const std::string label = "Let Claude read this note, so that the text fits in";
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        type("A list of two");
+        clickText(pane, "Run");
+    });
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_EQ(find(pane, "Text before"), nullptr) << "nothing is replaced";
+        clickText(pane, "Cancel");
+    });
+    key(KeyCode::G, ctrl());
+    EXPECT_EQ(editor()->getText(), "First.\nLast.");
+
+    answer([this, label](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "A list of two"), nullptr) << "for the next time";
+        type("Two horses");
+        clickText(pane, label);
+        clickText(pane, "Run");
+    });
+    answerWith("Apply");
+    menu("Write a new text here…");
+    ASSERT_EQ(aiRequests.size(), 2u);
+    EXPECT_EQ(aiRequests[0].message, "<instruction>\nA list of two\n</instruction>") << "the note is not sent";
+    EXPECT_EQ(aiRequests[0].apiKey, "sk-test");
+    EXPECT_EQ(aiRequests[0].effort, "high");
+    EXPECT_NE(aiRequests[1].message.find("<title>\nHorses\n</title>\n\n<before>\nFirst.\n</before>\n\n<after>\n\nLast.\n</after>"), std::string::npos);
+    EXPECT_EQ(editor()->getText(), "First.\n\n- one\n- two\n\nLast.");
+    EXPECT_EQ(trim(editor()->getSelectedText()), "- one\n- two");
+    EXPECT_EQ(settings.aiNewTexts, (std::vector<std::string>{"Two horses", "A list of two"}));
+    EXPECT_TRUE(settings.aiReadsNote);
+    EXPECT_TRUE(settings.aiInstructions.empty());
+    key(KeyCode::Z, ctrl());
+    EXPECT_EQ(editor()->getText(), "First.\nLast.") << "one step back";
+    EXPECT_EQ(store().versions(a).front().content, "First.\nLast.");
+
+    // A selected text stays.
+    editor()->selectRange(0, 6);
+    aiResult.text = "Second.";
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        type("x");
+        clickText(pane, "Run");
+    });
+    answerWith("Apply");
+    key(KeyCode::G, ctrl());
+    EXPECT_EQ(editor()->getText(), "First. Second.\nLast.");
+
+    store().setProtected(a, true, false);
+    window->notesChanged();
+    frames(3);
+    key(KeyCode::G, ctrl());
+    EXPECT_EQ(aiRequests.size(), 3u) << "nothing is written into a protected note";
+}
+
+TEST_F(WindowTest, AnotherModelForClaudeHoldsUntilTheEnd)
+{
+    settings.aiKey = "sk-test";
+    settings.aiModel = "claude-opus-5-6";
+    settings.aiEffort = "medium";
+    restart();
+    const Id id = add("A", "text");
+    show(id);
+    aiResult.text = "Hello";
+    const auto boxes = [](const std::shared_ptr<scene::Parent>& pane) {
+        std::vector<std::shared_ptr<ComboBox<std::string>>> found;
+        for (const auto& node : pane->lookupAll(".combo-box"))
+            if (const auto box = std::dynamic_pointer_cast<ComboBox<std::string>>(node))
+                found.push_back(box);
+        return found;
+    };
+    // Writes an instruction with the model and the effort that are seen first, and chooses others if they are given.
+    const auto write = [&](KeyCode code, const Modifiers& modifiers, const std::string& seenModel, const std::string& seenEffort, const std::string& model, const std::string& effort, const std::string& button) {
+        answer([=, this](const std::shared_ptr<scene::Parent>& pane) {
+            type("Do it");
+            const auto found = boxes(pane);
+            EXPECT_EQ(found.size(), 2u);
+            if (found.size() == 2)
+            {
+                EXPECT_EQ(found[0]->getEditor()->getText(), seenModel);
+                EXPECT_EQ(found[1]->getValue(), seenEffort);
+                if (!model.empty())
+                    found[0]->getEditor()->setText(model);
+                if (!effort.empty())
+                    found[1]->getSelectionModel()->select(effort);
+            }
+            clickText(pane, button);
+        });
+        if (button == "Run")
+            answerWith("Cancel"); // the result
+        editor()->selectAll();
+        key(code, modifiers);
+    };
+    const auto last = [this] { return aiRequests.empty() ? std::string() : aiRequests.back().model + " " + aiRequests.back().effort; };
+    write(KeyCode::G, ctrl(), "claude-opus-5-6", "medium", "claude-haiku-5-5", "high", "Cancel");
+    EXPECT_TRUE(aiRequests.empty());
+    write(KeyCode::G, ctrl(), "claude-opus-5-6", "medium", "claude-haiku-5-5", "low", "Run");
+    EXPECT_EQ(last(), "claude-haiku-5-5 low");
+    write(KeyCode::J, ctrl(true), "claude-haiku-5-5", "low", "", "max", "Run");
+    EXPECT_EQ(last(), "claude-haiku-5-5 max") << "the other form has it too";
+    answerWith("Cancel");
+    editor()->selectAll();
+    key(KeyCode::G, ctrl(true));
+    EXPECT_EQ(last(), "claude-haiku-5-5 max") << "and the correction, which asks nothing";
+    EXPECT_EQ(settings.aiModel, "claude-opus-5-6") << "the settings stay";
+    EXPECT_EQ(settings.aiEffort, "medium");
+
+    restart();
+    show(id);
+    write(KeyCode::G, ctrl(), "claude-opus-5-6", "medium", "claude-sonnet-5-6", "", "Run");
+    EXPECT_EQ(last(), "claude-sonnet-5-6 medium");
+    // What is chosen in the settings later takes its place.
+    Settings other = window->settings();
+    other.aiEffort = "xhigh";
+    window->setSettings(other);
+    write(KeyCode::G, ctrl(), "claude-opus-5-6", "xhigh", "", "", "Run");
+    EXPECT_EQ(last(), "claude-opus-5-6 xhigh");
+}
+
+TEST_F(WindowTest, ClaudeReadsAnEncryptedNoteOnlyWhenItIsSaidEachTime)
+{
+    settings.aiKey = "sk-test";
+    settings.aiReadsNote = true;
+    restart();
+    const Id id = add("Diary", "hidden words");
+    show(id);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        field(pane, "Password")->setText("correct horse");
+        field(pane, "The same again")->setText("correct horse");
+        clickText(pane, "Encrypt");
+    });
+    key(KeyCode::X, ctrl(true));
+    frames(5);
+    ASSERT_TRUE(store().info(id)->isEncrypted);
+    aiResult.text = "More.";
+    const auto ask = [this](bool reads) {
+        answer([this, reads](const std::shared_ptr<scene::Parent>& pane) {
+            type("Something private");
+            if (reads)
+                clickText(pane, "Let Claude read this note, so that the text fits in");
+            clickText(pane, "Run");
+        });
+    };
+    ask(false);
+    answerWith("Cancel"); // the result
+    key(KeyCode::G, ctrl());
+    ASSERT_EQ(aiRequests.size(), 1u);
+    EXPECT_EQ(aiRequests[0].message.find("hidden"), std::string::npos);
+    ask(true);
+    answerWith("Cancel"); // the question whether to send it
+    key(KeyCode::G, ctrl());
+    EXPECT_EQ(aiRequests.size(), 1u);
+    ask(true);
+    answerWith("Send");
+    answerWith("Cancel");
+    key(KeyCode::G, ctrl());
+    ASSERT_EQ(aiRequests.size(), 2u);
+    EXPECT_NE(aiRequests[1].message.find("hidden words"), std::string::npos);
+    EXPECT_TRUE(settings.aiNewTexts.empty()) << "the settings are not encrypted";
+    EXPECT_TRUE(settings.aiReadsNote) << "stays as it was for the other notes";
+}
+
 TEST_F(WindowTest, ClaudeChangesNothingWhenItFails)
 {
     settings.aiKey = "sk-test";

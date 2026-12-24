@@ -149,6 +149,58 @@ TEST(Ai, TheResultFitsIntoTheText)
     EXPECT_EQ(ai::fitted("```cpp\nint x;\n```", "```cpp\nint  x;\n```"), "```cpp\nint x;\n```") << "a block of code stays one";
 }
 
+TEST(Ai, ANewTextIsAskedForByTheInstruction)
+{
+    const ai::Place place{"Secret title", "before the place ", "after it"};
+    auto request = ai::newText(" Write about horses ", place, false);
+    EXPECT_EQ(request.message, "<instruction>\nWrite about horses\n</instruction>");
+    EXPECT_EQ((request.system + request.message).find("Secret"), std::string::npos) << "nothing of the note is sent";
+    EXPECT_EQ(request.system.find("block of code"), std::string::npos);
+    request = ai::newText("Go on", place, true);
+    EXPECT_EQ(request.message, "<instruction>\nGo on\n</instruction>\n\n<title>\nSecret title\n</title>\n\n<before>\nbefore the place \n</before>\n\n<after>\nafter it\n</after>");
+
+    const auto toldOfCode = [](const std::string& before) { return ai::newText("x", {"", before, ""}, false).system.find("inside a block of code (cpp)") != std::string::npos; };
+    EXPECT_TRUE(toldOfCode("text\n\n```cpp\n"));
+    EXPECT_TRUE(toldOfCode("````cpp\nint x;\n```\n  in"));
+    EXPECT_TRUE(toldOfCode("- a\n  ~~~ cpp\n  x")) << "in a list";
+    EXPECT_FALSE(toldOfCode("```cpp")) << "still in the line of the fence";
+    EXPECT_FALSE(toldOfCode("```cpp\nint x;\n```\n"));
+    EXPECT_FALSE(toldOfCode("```cpp\nint x;\n```"));
+}
+
+TEST(Ai, ANewTextLosesOnlyAFenceThatIsNotItsOwn)
+{
+    const ai::Place text{"", "a\n\n", ""}, code{"", "```cpp\n", "\n```\n"};
+    EXPECT_EQ(ai::unwrapped("Hello\n", text), "Hello");
+    EXPECT_EQ(ai::unwrapped("```cpp\nint x;\n```", text), "```cpp\nint x;\n```") << "a block of code was asked for";
+    EXPECT_EQ(ai::unwrapped("```cpp\nint x;\n```", code), "int x;");
+    EXPECT_EQ(ai::unwrapped("```markdown\n# A\n\n```cpp\nx\n```\n\nend\n```", text), "# A\n\n```cpp\nx\n```\n\nend");
+    EXPECT_EQ(ai::unwrapped("```a\n1\n```\nand\n```b\n2\n```", code), "```a\n1\n```\nand\n```b\n2\n```") << "two blocks";
+    EXPECT_EQ(ai::unwrapped("```cpp\nint x;", code), "```cpp\nint x;");
+    EXPECT_EQ(ai::unwrapped("```", code), "```");
+    EXPECT_EQ(ai::unwrapped("```cpp\n```", code), "");
+}
+
+TEST(Ai, ANewTextGetsTheRoomItNeeds)
+{
+    const auto whole = [](const std::string& before, const std::string& text, const std::string& after) { return before + ai::placed(text, {"", before, after}) + after; };
+    EXPECT_EQ(whole("", "Hello.", ""), "Hello.");
+    EXPECT_EQ(whole("One.", "Two.", "Three."), "One. Two. Three.");
+    EXPECT_EQ(whole("One ", "two", " three"), "One two three");
+    EXPECT_EQ(whole("(", "two", ")"), "(two)");
+    EXPECT_EQ(whole("One", ", two", ""), "One, two");
+    EXPECT_EQ(whole("k\u016f\u0148", "\u010dern\u00fd", "\u017elut\u00fd"), "k\u016f\u0148 \u010dern\u00fd \u017elut\u00fd");
+    EXPECT_EQ(whole("One", "a\n\nb", "two"), "One\n\na\n\nb\n\ntwo");
+    EXPECT_EQ(whole("One\n", "# A", "\ntwo"), "One\n\n# A\n\ntwo");
+    EXPECT_EQ(whole("One\n\n", "a\n\nb", "\n\ntwo"), "One\n\na\n\nb\n\ntwo") << "there is enough";
+    EXPECT_EQ(whole("\n", "- a\n- b", "\n"), "\n- a\n- b\n");
+    EXPECT_EQ(whole("- a\n", "- b\n- c", "\n- d"), "- a\n- b\n- c\n- d") << "one list";
+    EXPECT_EQ(whole("text\n", "| a |\n|---|", ""), "text\n\n| a |\n|---|");
+    EXPECT_EQ(whole("```\na\n", "b\nc", "```\n"), "```\na\nb\nc\n```\n") << "no empty lines in code";
+    EXPECT_EQ(whole("```\n", "b", "```\n"), "```\nb\n```\n") << "the fence stays in a line of its own";
+    EXPECT_EQ(whole("```\nf(", "x", ")\n```\n"), "```\nf(x)\n```\n");
+}
+
 TEST(Ai, SettingsOfSeveralLinesAreKept)
 {
     const auto file = std::filesystem::temp_directory_path() / ("treemd-config-" + newUuid());
@@ -160,6 +212,8 @@ TEST(Ai, SettingsOfSeveralLinesAreKept)
         settings.rememberInstruction("instruction " + std::to_string(i));
     settings.rememberInstruction("instruction 5\nmore");
     settings.rememberInstruction("instruction 11");
+    settings.rememberNewText("a text\nof two lines");
+    settings.aiReadsNote = true;
     {
         AppConfig config(file);
         settings.write(config);

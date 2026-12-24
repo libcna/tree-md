@@ -54,12 +54,12 @@ namespace treemd
         return key != nullptr ? key : std::string();
     }
 
-    void Settings::rememberInstruction(const std::string& instruction)
+    void Settings::remember(std::vector<std::string>& list, const std::string& instruction)
     {
-        std::erase(aiInstructions, instruction);
-        aiInstructions.insert(aiInstructions.begin(), instruction);
-        if (aiInstructions.size() > 10)
-            aiInstructions.resize(10);
+        std::erase(list, instruction);
+        list.insert(list.begin(), instruction);
+        if (list.size() > 10)
+            list.resize(10);
     }
 
     Settings Settings::read(const AppConfig& config)
@@ -103,8 +103,13 @@ namespace treemd
             settings.aiEffort = effort;
         settings.aiCorrectionPrompt = unescaped(config.get("ai.correction"));
         for (int i = 1; i <= 10; ++i)
+        {
             if (const std::string instruction = unescaped(config.get("ai.instruction." + std::to_string(i))); !instruction.empty())
                 settings.aiInstructions.push_back(instruction);
+            if (const std::string instruction = unescaped(config.get("ai.new." + std::to_string(i))); !instruction.empty())
+                settings.aiNewTexts.push_back(instruction);
+        }
+        settings.aiReadsNote = config.get("ai.reads.note") == "on";
         return settings;
     }
 
@@ -136,6 +141,10 @@ namespace treemd
         config.set("ai.effort", aiEffort);
         config.set("ai.correction", escaped(aiCorrectionPrompt));
         for (std::size_t i = 0; i < 10; ++i)
+        {
             config.set("ai.instruction." + std::to_string(i + 1), i < aiInstructions.size() ? escaped(aiInstructions[i]) : std::string());
+            config.set("ai.new." + std::to_string(i + 1), i < aiNewTexts.size() ? escaped(aiNewTexts[i]) : std::string());
+        }
+        config.set("ai.reads.note", aiReadsNote ? "on" : "off");
     }
 }

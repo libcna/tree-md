@@ -184,6 +184,10 @@ namespace treemd::ui
         [[nodiscard]] virtual std::shared_ptr<WebPicture> webPicture(const std::string& address) = 0;
         /// Shows a picture over the whole window until the user clicks. @p width is how wide it is by itself.
         virtual void showPicture(const std::shared_ptr<scene::image::Image>& image, double width) = 0;
+        /// The model and the effort for Claude: those that the user has chosen since the start of the application, else those of
+        /// the settings.
+        [[nodiscard]] virtual ai::Choice aiChoice() const = 0;
+        virtual void setAiChoice(const ai::Choice& choice) = 0;
         /// Has Claude work on a request; see ai::start().
         [[nodiscard]] virtual std::unique_ptr<ai::Job> startAi(const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) = 0;
 

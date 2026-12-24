@@ -601,13 +601,15 @@ namespace treemd::ui
                                                  if (const auto open = current())
                                                      open->page->runBlock();
                                              }), tables, format("Horizontal line", "Shortcut+Shift+R", Format::Rule)});
-        const auto claude = [this](const std::string& text, const char* keys, bool own) {
-            return item(text, keys, [this, own] {
+        const auto claude = [this](const std::string& text, const char* keys, std::function<void(NotePage&)> action) {
+            return item(text, keys, [this, action = std::move(action)] {
                 if (const auto open = current())
-                    open->page->askClaude(own);
+                    action(*open->page);
             });
         };
-        auto intelligence = menu("_AI", {claude("Correct the selected text", "Shortcut+Shift+G", false), claude("Own instruction for the selected text…", "Shortcut+Shift+J", true), separator(),
+        auto intelligence = menu("_AI", {claude("Write a new text here…", "Shortcut+G", [](NotePage& page) { page.writeWithClaude(); }), separator(),
+                                         claude("Correct the selected text", "Shortcut+Shift+G", [](NotePage& page) { page.askClaude(false); }),
+                                         claude("Own instruction for the selected text…", "Shortcut+Shift+J", [](NotePage& page) { page.askClaude(true); }), separator(),
                                          item("Settings of Claude…", "", [this] { dialogs::showSettings(*this, "Claude"); })});
         std::vector<std::shared_ptr<MenuItem>> sizes;
         for (const int percent : {80, 90, 100, 110, 125, 150, 175, 200, 250})
@@ -1306,6 +1308,8 @@ namespace treemd::ui
         applyScale(settings);
         if (const auto& scene = stage_.getScene(); scene && (environment_.settings.dark != settings.dark || environment_.settings.scale != settings.scale))
             scene->getStylesheets().setAll(stylesheet(settings));
+        if (environment_.settings.aiModel != settings.aiModel || environment_.settings.aiEffort != settings.aiEffort)
+            environment_.aiChoice->reset(); // the last word counts
         environment_.settings = settings;
         vault_->store().setHistoryRules(settings.historyMinutes, settings.historyCount);
         environment_.spelling->use(settings.spelling);

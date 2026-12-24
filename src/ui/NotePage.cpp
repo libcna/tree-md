@@ -366,16 +366,17 @@ namespace treemd::ui
         auto italic = button("I", "Italic (Ctrl+I)", Format::Italic);
         italic->setStyle("-fx-font-style: italic;");
 
-        const auto claude = [this](const std::string& text, bool own) {
+        const auto claude = [](const std::string& text, std::function<void()> action) {
             auto item = std::make_shared<MenuItem>(text);
-            item->setOnAction([this, own] { askClaude(own); });
+            item->setOnAction(std::move(action));
             return item;
         };
         auto intelligence = std::make_shared<MenuButton>("AI");
         intelligence->getStyleClass().add("tool-button");
         intelligence->setFocusTraversable(false);
-        intelligence->setTooltip(std::make_shared<Tooltip>("Have Claude work on the selected text"));
-        intelligence->getItems().addAll(std::vector<std::shared_ptr<MenuItem>>{claude("Correct the selected text", false), claude("Own instruction…", true)});
+        intelligence->setTooltip(std::make_shared<Tooltip>("Have Claude work on the selected text, or write a new one"));
+        intelligence->getItems().addAll(std::vector<std::shared_ptr<MenuItem>>{
+            claude("Write a new text here…", [this] { writeWithClaude(); }), claude("Correct the selected text", [this] { askClaude(false); }), claude("Own instruction for the selected text…", [this] { askClaude(true); })});
 
         auto bar = std::make_shared<FlowPane>(1.0, 1.0); // what has no room goes to the next line
         bar->getStyleClass().add("markdown-bar");
@@ -1204,14 +1205,8 @@ namespace treemd::ui
         }
         if (note_.isEncrypted && !dialogs::confirm(host_, "Send a part of an encrypted note to Claude?", "The selected text leaves this computer. Only the selection is sent.", "Send"))
             return;
-        if (host_.settings().effectiveAiKey().empty())
-        {
-            if (!dialogs::confirm(host_, "Claude needs an API key.", "The key of the Claude API is put into the settings. It is made at platform.claude.com, and its use is billed there.", "Settings…"))
-                return;
-            dialogs::showSettings(host_, "Claude");
-            if (host_.settings().effectiveAiKey().empty())
-                return;
-        }
+        if (!hasClaudeKey())
+            return;
 
         ai::Request request;
         std::string header = "Correction of the selected text";
@@ -1228,18 +1223,76 @@ namespace treemd::ui
         }
         else
             request = ai::correction(text, host_.settings().aiCorrectionPrompt);
-        request.apiKey = host_.settings().effectiveAiKey();
-        request.model = host_.settings().aiModel;
-        request.effort = host_.settings().aiEffort;
+        const auto answer = askedClaude(std::move(request), header, text, [&text](const std::string& result) { return ai::fitted(result, text); });
+        if (answer && editor_->getText().substr(static_cast<std::size_t>(selection.getStart()), text.size()) == text)
+            takeAnswer(selection.getStart(), selection.getEnd(), *answer);
+    }
 
-        const auto answer = dialogs::runAi(host_, header, request, text);
-        if (!answer || editor_->getText().substr(static_cast<std::size_t>(selection.getStart()), text.size()) != text)
+    void NotePage::writeWithClaude()
+    {
+        if (refuseChange())
             return;
-        // The state before is in the history, whatever is written later.
+        if (mode_ == Mode::Preview)
+        {
+            host_.showStatus("Show the source first (Ctrl+E) and put the caret where the text is to stand.");
+            return;
+        }
+        if (!hasClaudeKey())
+            return;
+        // Nothing is replaced: a selection stays, and the new text comes behind it.
+        const std::string text = editor_->getText();
+        const int at = editor_->getSelection().getEnd();
+        const ai::Place place{note_.title, text.substr(0, static_cast<std::size_t>(at)), text.substr(static_cast<std::size_t>(at))};
+
+        // The text of an encrypted note goes out only if the user says so each time, and what is written for it is not kept.
+        Settings settings = host_.settings();
+        bool readsNote = settings.aiReadsNote && !note_.isEncrypted;
+        const bool canRead = !trim(text).empty() && text.size() <= 200'000;
+        const auto instruction = dialogs::askNewText(host_, canRead, readsNote);
+        if (!instruction)
+            return;
+        readsNote = readsNote && canRead;
+        if (note_.isEncrypted)
+        {
+            if (readsNote && !dialogs::confirm(host_, "Send an encrypted note to Claude?", "The title and the whole text of this note leave this computer.", "Send"))
+                return;
+        }
+        else
+        {
+            settings.rememberNewText(*instruction);
+            if (canRead)
+                settings.aiReadsNote = readsNote;
+            host_.setSettings(settings);
+        }
+        const auto answer = askedClaude(ai::newText(*instruction, place, readsNote), *instruction, {}, [&place](const std::string& result) { return ai::unwrapped(result, place); });
+        if (answer && !answer->empty() && editor_->getText() == text)
+            takeAnswer(at, at, ai::placed(*answer, place));
+    }
+
+    bool NotePage::hasClaudeKey()
+    {
+        if (!host_.settings().effectiveAiKey().empty())
+            return true;
+        if (dialogs::confirm(host_, "Claude needs an API key.", "The key of the Claude API is put into the settings. It is made at platform.claude.com, and its use is billed there.", "Settings…"))
+            dialogs::showSettings(host_, "Claude");
+        return !host_.settings().effectiveAiKey().empty();
+    }
+
+    std::optional<std::string> NotePage::askedClaude(ai::Request request, const std::string& header, const std::string& text, const std::function<std::string(const std::string&)>& fit)
+    {
+        request.apiKey = host_.settings().effectiveAiKey();
+        const ai::Choice choice = host_.aiChoice();
+        request.model = choice.model;
+        request.effort = choice.effort;
+        return dialogs::runAi(host_, header, request, text, fit);
+    }
+
+    void NotePage::takeAnswer(int from, int to, const std::string& answer)
+    {
         if (save())
             store().keepVersion(note_.id);
-        editor_->replaceText(selection.getStart(), selection.getEnd(), *answer);
-        editor_->selectRange(selection.getStart(), selection.getStart() + static_cast<int>(answer->size()));
+        editor_->replaceText(from, to, answer);
+        editor_->selectRange(from, from + static_cast<int>(answer.size()));
         editor_->requestFocus();
     }
 

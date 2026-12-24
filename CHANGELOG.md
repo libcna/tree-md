@@ -1,5 +1,14 @@
 # Changes
 
+## 0.4.2 (not released yet)
+
+The format of the database is the same as in 0.4.0.
+
+- *AI, Write a new text here* (`Ctrl+G`): Claude writes a text by your instruction, and it is put where the caret is. Only the instruction is sent, unless
+  you let Claude read the note, so that the new text fits in.
+- The model and the effort can be chosen where an instruction for Claude is written. They hold for all that Claude does from then on, until Tree MD ends; after
+  the next start those of the settings are used again.
+
 ## 0.4.1 (2026-12-24)
 
 The format of the database is the same as in 0.4.0.

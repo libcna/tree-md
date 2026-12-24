@@ -43,7 +43,7 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 - **Encrypted** notes (`Ctrl+Shift+X`), whose text only your password opens. See below.
 - **History.** Earlier titles and texts of a note are kept, by default one every ten minutes of writing and the last hundred. The
   history shows what has changed since and brings a state back. Tags, properties and attachments have no history.
-- **Claude** can correct the language of a selected text, or do with it what you write. See below.
+- **Claude** can write a new text where the caret is, correct the language of a selected text, or do with it what you write. See below.
 - **Export** of a note with all notes below it as web pages (the tree, tags, properties, attachments and links between the notes), or as markdown files whose folders are the
   tree, with aliases, tags and properties as YAML front matter and with links that lead to the files.
   The pages need no server and no scripts. Links to notes that are not exported become plain text.
@@ -169,14 +169,21 @@ only some of the notes, and a minus before one (`-tag:old`) keeps the others:
 ## Claude
 
 With a key of the [Claude API](https://platform.claude.com) in the settings (or in `ANTHROPIC_API_KEY`), the menu *AI* has Claude
-work on the text that is selected in the source: *Correct the selected text* (`Ctrl+Shift+G`) corrects it in its own language, and
-*Own instruction* (`Ctrl+Shift+J`) does what you write. The result is shown first and can be edited; nothing changes before you press *Apply*.
+
+- write a new text where the caret is in the source, by your instruction: *Write a new text here* (`Ctrl+G`). It gets the empty lines or blanks that
+  it needs there, and in a block of code it is code;
+- correct the text that is selected in the source, in its own language: *Correct the selected text* (`Ctrl+Shift+G`);
+- do with the selected text what you write: *Own instruction* (`Ctrl+Shift+J`).
+
+The result is shown first and can be edited; nothing changes before you press *Apply*.
 
 Below the result stand the tokens that were used and what they cost, worked out from the list of prices of 2026-12-23; the
 [Claude Console](https://platform.claude.com) has the exact amounts.
 
-Only the selected text and the instruction are sent, to Anthropic, and only when you ask for it. The use is billed by Anthropic.
-Model, effort and the instructions for corrections are in the settings. The key is kept in the file of the configuration, not
+Only the selected text and the instruction are sent, to Anthropic, and only when you ask for it. For a new text it is the instruction alone, and the language
+of the block if the caret is in a block of code; *Let Claude read this note* sends the title and the text of the note too. The use is billed by Anthropic.
+Model, effort and the instructions for corrections are in the settings. Another model or effort can be chosen where you write an instruction; it holds for
+all that Claude does until Tree MD ends, or until you choose again. The key is kept in the file of the configuration, not
 encrypted, but readable for your account only.
 
 ## Settings

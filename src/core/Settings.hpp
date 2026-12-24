@@ -50,14 +50,20 @@ namespace treemd
         std::string aiModel = "claude-opus-5-6", aiEffort = "medium";
         std::string aiCorrectionPrompt; ///< empty: ai::CORRECTION_PROMPT
         std::vector<std::string> aiInstructions; ///< that the user has given, the last one first
+        std::vector<std::string> aiNewTexts;     ///< the same for new texts
+        bool aiReadsNote = false;                ///< for a new text, the note is sent too
         /// @}
         [[nodiscard]] std::string effectiveAiKey() const;
-        /// Puts an instruction at the front of the list, which keeps the last ten.
-        void rememberInstruction(const std::string& instruction);
+        /// Puts an instruction at the front of a list, which keeps the last ten.
+        void rememberInstruction(const std::string& instruction) { remember(aiInstructions, instruction); }
+        void rememberNewText(const std::string& instruction) { remember(aiNewTexts, instruction); }
 
         /// Values that are missing or make no sense in the file are those above.
         [[nodiscard]] static Settings read(const AppConfig& config);
         void write(AppConfig& config) const;
         friend bool operator==(const Settings&, const Settings&) = default;
+
+    private:
+        static void remember(std::vector<std::string>& list, const std::string& instruction);
     };
 }

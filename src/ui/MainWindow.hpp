@@ -43,6 +43,9 @@ namespace treemd::ui
             std::function<void(const std::string&, const std::string&)> notify;
             Settings settings;
             std::shared_ptr<Spelling> spelling;
+            /// The model and the effort that the user has chosen in place of those of the settings; it is not stored, but another
+            /// vault gets the same one.
+            std::shared_ptr<std::optional<ai::Choice>> aiChoice = std::make_shared<std::optional<ai::Choice>>();
             /// ai::start() if it is empty; the tests put something in its place.
             std::function<std::unique_ptr<ai::Job>(const ai::Request&, std::function<void(const std::string&)>, std::function<void(const ai::Result&)>)> startAi;
             /// Loads a picture of the web; web::load() if it is empty.
@@ -80,6 +83,8 @@ namespace treemd::ui
         [[nodiscard]] stage::Stage& stage() override { return stage_; }
         [[nodiscard]] const Settings& settings() const override { return environment_.settings; }
         void setSettings(const Settings& settings) override;
+        [[nodiscard]] ai::Choice aiChoice() const override { return environment_.aiChoice->value_or(ai::Choice{environment_.settings.aiModel, environment_.settings.aiEffort}); }
+        void setAiChoice(const ai::Choice& choice) override { *environment_.aiChoice = choice; }
         void openNote(Id noteId, bool newTab) override;
         void followLink(Id from, const std::string& target, bool newTab) override;
         void openExternally(const std::string& address) override;

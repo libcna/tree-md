@@ -1,5 +1,7 @@
 #pragma once
 
+#include <CNAUI/scene/control/ComboBox.hpp>
+
 #include "core/Markdown.hpp"
 #include "core/Tasks.hpp"
 #include "ui/Ui.hpp"
@@ -118,11 +120,17 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<Id> showVaultCheck(Host& host);
     /// Lets the user replace a text in many notes, after showing what would change. True if notes were changed.
     bool replaceInNotes(Host& host, Id treeId);
+    /// The fields for the model of Claude, whose name can be typed, and for the effort.
+    [[nodiscard]] std::shared_ptr<ComboBox<std::string>> aiModelBox(const std::string& model);
+    [[nodiscard]] std::shared_ptr<ComboBox<std::string>> aiEffortBox(const std::string& effort);
     /// Asks what is to be done with a text.
     [[nodiscard]] std::optional<std::string> askInstruction(Host& host, const std::string& text);
-    /// Has a request done and shows the answer as it comes. The text that is to take the place of @p text, if the user
-    /// agrees; it may have been edited.
-    [[nodiscard]] std::optional<std::string> runAi(Host& host, const std::string& header, const ai::Request& request, const std::string& text);
+    /// Asks what is to be written, and whether the note is sent too (@p readsNote; not if it cannot be: @p canRead).
+    [[nodiscard]] std::optional<std::string> askNewText(Host& host, bool canRead, bool& readsNote);
+    /// Has a request done and shows the answer as it comes, at the end after @p fit. The text that is to take the place of
+    /// @p text (empty for a new one), if the user agrees; it may have been edited.
+    [[nodiscard]] std::optional<std::string> runAi(Host& host, const std::string& header, const ai::Request& request, const std::string& text,
+                                                   const std::function<std::string(const std::string&)>& fit);
     /// Shows the earlier states of a note and what has changed since. The version that the user wants back, if any.
     [[nodiscard]] std::optional<Id> showHistory(Host& host, const NoteInfo& note);
 

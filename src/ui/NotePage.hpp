@@ -93,6 +93,8 @@ namespace treemd::ui
         /// Has Claude correct the selected text, or do with it what the user says. Nothing is changed before the user has
         /// seen the result and agreed.
         void askClaude(bool ownInstruction);
+        /// Has Claude write a new text where the caret is, by an instruction of the user.
+        void writeWithClaude();
         void focusEditor();
         void focusTitle();
         /// Asks for a heading and goes there.
@@ -114,6 +116,12 @@ namespace treemd::ui
         void rebuildDetails();
 
     private:
+        /// False if there is no key of the Claude API, also after the user was asked for one.
+        bool hasClaudeKey();
+        /// With the key of the settings and the model and the effort that hold now. Nothing if the user does not want the answer.
+        std::optional<std::string> askedClaude(ai::Request request, const std::string& header, const std::string& text, const std::function<std::string(const std::string&)>& fit);
+        /// Puts an answer into the text and selects it; the state before is in the history.
+        void takeAnswer(int from, int to, const std::string& answer);
         void build();
         [[nodiscard]] NodePtr buildMarkdownBar();
         [[nodiscard]] NodePtr buildFindBar();

@@ -25,6 +25,7 @@ namespace treemd::ui
         void openVaultLater(const std::filesystem::path& directory);
         stage::Stage* stage_ = nullptr;
         AppConfig config_;
+        std::shared_ptr<std::optional<ai::Choice>> aiChoice_ = std::make_shared<std::optional<ai::Choice>>(); ///< see MainWindow::Environment
         std::unique_ptr<MainWindow> window_;
         std::shared_ptr<VaultChooser> chooser_;
     };

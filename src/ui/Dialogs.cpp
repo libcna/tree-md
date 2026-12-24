@@ -427,6 +427,7 @@ namespace treemd::ui::dialogs
             {"Ctrl+H, Ctrl+1 to 6, Ctrl+0", "Next level of heading, heading of a level, none"},
             {"Ctrl+U, Ctrl+O, Ctrl+T, Ctrl+Shift+Q", "Bullets, numbers, tasks, quotation"},
             {"Ctrl+K, Ctrl+L, Ctrl+Shift+I", "Link to an address, to a note; attachment"},
+            {"Ctrl+G", "Claude: write a new text where the caret is"},
             {"Ctrl+Shift+G, Ctrl+Shift+J", "Claude: correct the selected text, do something else with it"},
             {"Ctrl+Shift+M, Ctrl+Shift+T, Ctrl+Shift+R", "Code block, table, horizontal line"},
             {"Tab, Shift+Tab", "Move the lines right or left"},

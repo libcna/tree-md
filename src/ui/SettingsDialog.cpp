@@ -278,15 +278,7 @@ namespace treemd::ui::dialogs
         key->setText(before.aiKey);
         key->setPromptText(before.aiKey.empty() && !before.effectiveAiKey().empty() ? "Taken from ANTHROPIC_API_KEY" : "sk-ant-…");
         key->setPrefColumnCount(34);
-        auto model = std::make_shared<ComboBox<std::string>>();
-        for (const auto& each : ai::MODELS)
-            model->getItems().add(each.id);
-        model->setEditable(true); // for models that are newer than this program
-        model->setValue(before.aiModel);
-        auto effort = std::make_shared<ComboBox<std::string>>();
-        for (const char* each : ai::EFFORTS)
-            effort->getItems().add(each);
-        effort->setValue(before.aiEffort);
+        auto model = aiModelBox(before.aiModel), effort = aiEffortBox(before.aiEffort);
         auto prompt = std::make_shared<TextArea>(before.aiCorrectionPrompt.empty() ? std::string(ai::CORRECTION_PROMPT) : before.aiCorrectionPrompt);
         prompt->setWrapText(true);
         prompt->setPrefSize(px(360), px(170));
