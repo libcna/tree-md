@@ -13,6 +13,7 @@
 #include <CNAUI/scene/control/Spinner.hpp>
 #include <CNAUI/scene/control/skin/TextAreaSkin.hpp>
 
+#include "core/Query.hpp"
 #include "core/Inbox.hpp"
 #include "ui/Dialogs.hpp"
 
@@ -214,6 +215,53 @@ TEST_F(WindowTest, WantedNotesAreAddedAndMade)
     frames(3);
     EXPECT_EQ(title()->getText(), "f(x) [draft]; a.b");
     EXPECT_TRUE(store().wantedNotes(treeId()).empty()) << "made from the list, so nobody asks";
+}
+
+TEST_F(WindowTest, WantedNotesAreOrderedByNameOrTime)
+{
+    const auto put = [this](const std::string& name, const std::string& day) {
+        store().addWanted(treeId(), name);
+        store().database().run("UPDATE wanted_note SET created_at = ? WHERE title = ?", timeRange(day, nowMillis())->first, name);
+    };
+    put("Cherry", "2026-12-02");
+    put("Apple", "2026-12-03");
+    put("Banana", "2026-12-01");
+    put("Damson", "2026-12-03");
+    menu("Wanted notes");
+    window->notesChanged();
+    frames(3);
+    const auto shown = [this] {
+        std::vector<std::pair<double, std::string>> places;
+        for (const std::string name : {"Apple", "Banana", "Cherry", "Damson"})
+            if (const auto node = find(window->root(), name))
+                places.emplace_back(center(*node).getY(), name);
+        std::ranges::sort(places);
+        std::string names;
+        for (const auto& [y, name] : places)
+            names += name[0];
+        return names;
+    };
+    const auto choose = [this](const std::string& present, const std::string& wish) {
+        const auto button = std::dynamic_pointer_cast<MenuButton>(find(window->root(), present));
+        ASSERT_NE(button, nullptr) << present;
+        for (const auto& item : std::vector<MenuItemPtr>(button->getItems().asVector()))
+            if (item->getText() == wish)
+                item->fire();
+        frames(3);
+    };
+    EXPECT_EQ(shown(), "ABCD");
+    EXPECT_TRUE(shows("added by you"));
+    choose("By name", "Newest first");
+    EXPECT_EQ(shown(), "ADCB") << "those of the same time by name";
+    EXPECT_TRUE(shows("2026-12-01; added by you"));
+    choose("Newest first", "Oldest first");
+    EXPECT_EQ(shown(), "BCAD");
+    restart();
+    menu("Wanted notes");
+    frames(3);
+    EXPECT_EQ(shown(), "BCAD") << "it is remembered";
+    choose("Oldest first", "By name");
+    EXPECT_EQ(shown(), "ABCD");
 }
 
 TEST_F(WindowTest, ALinkWantsANoteAndItsNameTakesItAway)

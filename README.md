@@ -36,7 +36,7 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
   them as a graph, up to 600 notes at once, those with the most links; a click on a note opens it.
 - **Aliases**: other names of a note. A link by one leads to the note, and searches find it.
 - **Wanted notes**: names of notes that you want to make one day, for each tree. You add them, or a link to a note that is not there does.
-  When a note gets such a name, tree-md asks whether it goes off the list.
+  When a note gets such a name, tree-md asks whether it goes off the list. The list is ordered by name or by the time.
 - **Search** in all titles and texts while you type (SQLite FTS5), without regard to case and accents.
 - **Protected** notes cannot be changed or deleted, and no note can be added directly below them. When a note with notes below it is protected, or its protection is taken
   away, tree-md asks whether the notes below are meant too.

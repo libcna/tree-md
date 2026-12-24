@@ -1,12 +1,15 @@
 #include "ui/WantedPanel.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace treemd::ui
 {
     namespace
     {
         constexpr int MOST_HINTS = 8;
+        constexpr const char* ORDER = "wanted.order"; ///< the setting; its value is one of KEYS
+        constexpr std::array<const char*, 3> KEYS{"name", "newest", "oldest"}, NAMES{"By name", "Newest first", "Oldest first"}; // as in Order
 
         std::string originOf(const WantedNote& wanted)
         {
@@ -25,7 +28,8 @@ namespace treemd::ui
         class WantedCell : public ListCell<WantedPtr>
         {
         public:
-            WantedCell()
+            /// @p withDate tells whether the day on which the name has come into the list is shown.
+            explicit WantedCell(std::function<bool()> withDate) : withDate_(std::move(withDate))
             {
                 title_->getStyleClass().add("hit-title");
                 detail_->getStyleClass().addAll("dim", "small");
@@ -42,11 +46,12 @@ namespace treemd::ui
                     return;
                 }
                 title_->setText(wanted->title);
-                detail_->setText(originOf(*wanted));
+                detail_->setText((withDate_() ? formatTime(wanted->createdAt).substr(0, 10) + "; " : "") + originOf(*wanted));
                 setGraphic(box_);
             }
 
         private:
+            std::function<bool()> withDate_;
             std::shared_ptr<Label> title_ = std::make_shared<Label>(), detail_ = std::make_shared<Label>();
             std::shared_ptr<VBox> box_ = std::make_shared<VBox>(1.0, title_, detail_);
         };
@@ -72,10 +77,22 @@ namespace treemd::ui
         hints_ = std::make_shared<VBox>(1.0);
         hints_->setPadding(Insets(0, 8, 2, 8));
         heading_ = styledLabel("", "side-heading");
-        auto heading = std::make_shared<HBox>(heading_);
-        heading->setPadding(Insets(0, 8, 2, 8));
+        order_ = std::make_shared<MenuButton>();
+        order_->getStyleClass().add("tool-button");
+        order_->setMnemonicParsing(false);
+        order_->setFocusTraversable(false);
+        order_->setMinWidth(Region::USE_PREF_SIZE);
+        order_->setTooltip(std::make_shared<Tooltip>("The order of the list: by name, or by the time when the names came into it"));
+        for (std::size_t i = 0; i < KEYS.size(); ++i)
+            order_->getItems().add(menuItem(NAMES[i], [this, i] {
+                host_.vault().store().setSetting(ORDER, KEYS[i]);
+                refresh();
+            }));
+        auto heading = std::make_shared<HBox>(4.0, heading_, spring(), order_);
+        heading->setAlignment(Pos::CENTER_LEFT);
+        heading->setPadding(Insets(0, 4, 2, 8));
         list_ = std::make_shared<ListView<WantedPtr>>();
-        list_->setCellFactory([](auto&) { return std::make_shared<WantedCell>(); });
+        list_->setCellFactory([this](auto&) { return std::make_shared<WantedCell>([this] { return order() != Order::ByName; }); });
         list_->setContextMenu(menu());
         list_->addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
             const auto id = selected();
@@ -106,6 +123,12 @@ namespace treemd::ui
         auto actions = std::make_shared<HBox>(2.0, create_, spring(), remove_);
         actions->getStyleClass().add("tree-bar");
         getChildren().addAll(std::vector<NodePtr>{line, hints_, heading, list_, actions});
+    }
+
+    WantedPanel::Order WantedPanel::order() const
+    {
+        const auto known = std::ranges::find(KEYS, host_.vault().store().setting(ORDER));
+        return known == KEYS.end() ? Order::ByName : static_cast<Order>(known - KEYS.begin());
     }
 
     std::optional<Id> WantedPanel::selected() const
@@ -204,6 +227,11 @@ namespace treemd::ui
             if (searchKey(wanted.title).find(searchKey(typed)) != std::string::npos)
                 rows.push_back(std::make_shared<WantedNote>(wanted));
         }
+        // They come by their names, and those of the same time stay so.
+        const Order wish = order();
+        order_->setText(NAMES[static_cast<std::size_t>(wish)]);
+        if (wish != Order::ByName)
+            std::ranges::stable_sort(rows, [wish](const WantedPtr& a, const WantedPtr& b) { return wish == Order::NewestFirst ? a->createdAt > b->createdAt : a->createdAt < b->createdAt; });
         list_->setPlaceholder(styledLabel(all == 0 ? "No note is wanted in this tree." : "No wanted note is called so.", "dim"));
         list_->getItems().setAll(rows);
         list_->getSelectionModel()->clearSelection();

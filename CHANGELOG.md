@@ -1,5 +1,11 @@
 # Changes
 
+## 0.4.1 (not released yet)
+
+The format of the database is the same as in 0.4.0.
+
+- The list of wanted notes can be ordered by name or by the time when a name came into it, the newest or the oldest first. The vault remembers the order.
+
 ## 0.4.0 (2026-12-24)
 
 The format of the database is new (6). A vault is upgraded only after *Upgrade and open* (or at once with

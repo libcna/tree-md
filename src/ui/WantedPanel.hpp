@@ -19,6 +19,14 @@ namespace treemd::ui
     private:
         void add();
         void showHints(const std::string& typed);
+        enum class Order
+        {
+            ByName,
+            NewestFirst,
+            OldestFirst
+        };
+        /// The order is kept in the vault.
+        [[nodiscard]] Order order() const;
         [[nodiscard]] std::optional<Id> selected() const;
         [[nodiscard]] std::shared_ptr<ContextMenu> menu();
         Host& host_;
@@ -26,6 +34,7 @@ namespace treemd::ui
         std::shared_ptr<TextField> field_;
         std::shared_ptr<Label> state_, heading_;
         std::shared_ptr<VBox> hints_;
+        std::shared_ptr<MenuButton> order_;
         std::shared_ptr<ListView<WantedPtr>> list_;
         std::shared_ptr<Button> create_, remove_;
     };
