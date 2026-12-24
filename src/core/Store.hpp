@@ -123,6 +123,11 @@ namespace treemd
     class Store
     {
     public:
+        /// The format of the database that this version writes, and the mark of our databases ("TrMd"). Both are in the head of
+        /// the file, as user_version and application_id of SQLite.
+        static constexpr int FORMAT = 5;
+        static constexpr std::int64_t APPLICATION = 1416777060;
+
         /// Where a note goes among its siblings: at this index, or behind the last one.
         static constexpr int AT_END = -1;
 

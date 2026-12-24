@@ -13,6 +13,22 @@
 
 namespace treemd
 {
+    /// What can be said of a vault without opening it.
+    struct VaultState
+    {
+        enum class Kind
+        {
+            Missing, ///< there is no database
+            Ready,
+            Older,  ///< opening it upgrades it, and older versions of the program cannot open it any more
+            Newer,  ///< this version cannot open it
+            Foreign ///< the database is of another program, or damaged
+        };
+        Kind kind = Kind::Missing;
+        std::int64_t changedAt = 0; ///< the time of the file
+        [[nodiscard]] bool canBeOpened() const { return kind == Kind::Ready || kind == Kind::Older; }
+    };
+
     /// A directory that holds everything of one collection of notes:
     ///
     ///     <vault>/tree-md.sqlite3                    the notes (see Store)
@@ -36,6 +52,8 @@ namespace treemd
         [[nodiscard]] Store& store() { return *store_; }
         /// Whether a directory holds a vault already.
         [[nodiscard]] static bool exists(const std::filesystem::path& directory);
+        /// Only reads a few bytes of the database and its journal, so nothing changes and no lock is needed.
+        [[nodiscard]] static VaultState look(const std::filesystem::path& directory);
 
         /// A first tree with a note that explains the application, if the vault is new.
         void createFirstContent();
@@ -90,12 +108,19 @@ namespace treemd
         /// Writes the file; false if it could not be written.
         bool save() const;
 
+        /// The vaults that were open, the last one first.
+        [[nodiscard]] std::vector<std::filesystem::path> vaults() const;
+        /// Puts a vault at the front of vaults(), which keeps ten.
+        void rememberVault(const std::filesystem::path& directory);
+        void forgetVault(const std::filesystem::path& directory);
+
         /// "config" in platform::configDirectory().
         [[nodiscard]] static std::filesystem::path defaultFile();
-        /// "vault" in platform::dataDirectory(): the vault that is opened the first time.
+        /// "vault" in platform::dataDirectory(): where a vault is made if the user names no other place.
         [[nodiscard]] static std::filesystem::path defaultVaultDirectory();
 
     private:
+        void setVaults(const std::vector<std::filesystem::path>& directories);
         std::filesystem::path file_;
         std::map<std::string, std::string> values_;
     };

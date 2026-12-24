@@ -2,6 +2,7 @@
 
 #include <fstream>
 
+#include "RemovedDirectory.hpp"
 #include "core/Util.hpp"
 #include "core/Vault.hpp"
 
@@ -221,4 +222,64 @@ TEST_F(VaultTest, FailuresLeaveFilesAndRecordsTogether)
     EXPECT_ANY_THROW(vault.removeAttachment(kept.id));
     EXPECT_EQ(files(), 1);
     EXPECT_EQ(read(vault.attachmentFile(kept)), "a");
+}
+
+TEST(VaultState, IsReadFromTheHeadOfTheFile)
+{
+    using Kind = VaultState::Kind;
+    const RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-look-" + newUuid())};
+    const auto kind = [&root](const std::string& name) { return Vault::look(root / name).kind; };
+    const auto file = [&root](const std::string& name) {
+        std::filesystem::create_directories(root / name);
+        return root / name / Vault::DATABASE_FILE;
+    };
+    EXPECT_EQ(kind("nowhere"), Kind::Missing);
+    std::filesystem::create_directories(root / "empty");
+    EXPECT_EQ(kind("empty"), Kind::Missing);
+    {
+        Vault vault(root / "now");
+        EXPECT_EQ(kind("now"), Kind::Ready) << "while it is open, and all is in the journal";
+        vault.createFirstContent();
+        EXPECT_EQ(kind("now"), Kind::Ready);
+        // As after a program that was killed while it upgraded the vault.
+        std::filesystem::copy(root / "now", root / "killed", std::filesystem::copy_options::recursive);
+        EXPECT_EQ(kind("killed"), Kind::Ready);
+        std::filesystem::remove(root / "killed" / "tree-md.sqlite3-wal");
+        EXPECT_NE(kind("killed"), Kind::Ready) << "so it was the journal that told it";
+        vault.store().database().execute("PRAGMA wal_checkpoint(TRUNCATE)");
+        EXPECT_EQ(kind("now"), Kind::Ready);
+    }
+    EXPECT_EQ(kind("now"), Kind::Ready);
+    EXPECT_GT(Vault::look(root / "now").changedAt, 1'700'000'000'000);
+    std::filesystem::copy_file(std::filesystem::path(TREEMD_TEST_DATA) / "vault-0.1.0.sqlite3", file("old"));
+    EXPECT_EQ(kind("old"), Kind::Older);
+    const auto made = [&](const std::string& name, const std::string& sql) {
+        Database(file(name)).execute(sql);
+        return kind(name);
+    };
+    const std::string ours = "PRAGMA application_id = " + std::to_string(Store::APPLICATION) + "; PRAGMA user_version = ";
+    EXPECT_EQ(made("newer", ours + std::to_string(Store::FORMAT + 1) + "; CREATE TABLE t(a)"), Kind::Newer);
+    EXPECT_EQ(made("other", "PRAGMA user_version = 5; CREATE TABLE t(a)"), Kind::Foreign);
+    std::ofstream(file("text")) << "no database";
+    EXPECT_EQ(kind("text"), Kind::Foreign);
+}
+
+TEST(AppConfigVaults, TheLastOneIsInFront)
+{
+    const RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-config-" + newUuid())};
+    AppConfig config(root / "config");
+    config.set("vault", "/a"); // as 0.2.0 wrote it
+    EXPECT_EQ(config.vaults(), (std::vector<std::filesystem::path>{"/a"}));
+    config.rememberVault("/b");
+    config.rememberVault("/a");
+    config.rememberVault("/c");
+    ASSERT_TRUE(config.save());
+    AppConfig again(root / "config");
+    EXPECT_EQ(again.vaults(), (std::vector<std::filesystem::path>{"/c", "/a", "/b"}));
+    EXPECT_EQ(again.get("vault"), "/c") << "tree-md --capture and older versions read it";
+    again.forgetVault("/c");
+    EXPECT_EQ(again.get("vault"), "/a");
+    for (int i = 0; i < 20; ++i)
+        again.rememberVault("/v" + std::to_string(i));
+    EXPECT_EQ(again.vaults().size(), 10u);
 }

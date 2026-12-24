@@ -22,6 +22,8 @@ namespace treemd::ui::dialogs
     [[nodiscard]] bool isOpen();
     /// The window that a new dialog belongs to: that of the dialog above all others, else that of the application.
     [[nodiscard]] stage::Window* owner(Host& host);
+    /// The same without a Host, before a vault is open: @p window if no dialog is open.
+    [[nodiscard]] stage::Window* owner(stage::Window& window);
 
     /// Lets the user find a note by its title; the list follows the typing.
     [[nodiscard]] std::optional<Id> quickOpen(Host& host, const std::string& header);
@@ -41,6 +43,7 @@ namespace treemd::ui::dialogs
     bool showTrash(Host& host);
 
     [[nodiscard]] std::optional<std::string> askText(Host& host, const std::string& header, const std::string& label, const std::string& initial = {});
+    [[nodiscard]] std::optional<std::string> askText(stage::Window& window, const std::string& header, const std::string& label, const std::string& initial = {});
     /// @p action is the text of the button that agrees.
     [[nodiscard]] bool confirm(Host& host, const std::string& header, const std::string& text, const std::string& action);
     /// Whether something is meant for a note alone (false) or also for the notes below it (true); nothing if the user
@@ -51,6 +54,7 @@ namespace treemd::ui::dialogs
     void showHelp(Host& host);
     /// Asks for a folder, or for files. @p start is where the user begins to look; empty for the home folder.
     [[nodiscard]] std::optional<std::filesystem::path> chooseFolder(Host& host, const std::string& title, const std::filesystem::path& start = {});
+    [[nodiscard]] std::optional<std::filesystem::path> chooseFolder(stage::Window& window, const std::string& title, const std::filesystem::path& start = {});
     [[nodiscard]] std::vector<std::filesystem::path> chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start = {});
     struct TemplateChoice
     {

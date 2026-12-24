@@ -134,12 +134,14 @@ namespace treemd::ui::dialogs
 
     bool isOpen() { return !scopes().empty(); }
 
-    stage::Window* owner(Host& host)
+    stage::Window* owner(Host& host) { return owner(static_cast<stage::Window&>(host.stage())); }
+
+    stage::Window* owner(stage::Window& window)
     {
         for (auto pane = scopes().rbegin(); pane != scopes().rend(); ++pane)
             if (*pane != nullptr && (*pane)->getScene() != nullptr && (*pane)->getScene()->getWindow() != nullptr)
                 return (*pane)->getScene()->getWindow();
-        return &host.stage();
+        return &window;
     }
 
     std::optional<Id> quickOpen(Host& host, const std::string& header)
@@ -297,8 +299,13 @@ namespace treemd::ui::dialogs
 
     std::optional<std::string> askText(Host& host, const std::string& header, const std::string& label, const std::string& initial)
     {
+        return askText(static_cast<stage::Window&>(host.stage()), header, label, initial);
+    }
+
+    std::optional<std::string> askText(stage::Window& window, const std::string& header, const std::string& label, const std::string& initial)
+    {
         TextInputDialog dialog(initial);
-        dialog.initOwner(owner(host));
+        dialog.initOwner(owner(window));
         dialog.setTitle(APP_NAME);
         dialog.setHeaderText(header);
         dialog.setContentText(label);

@@ -14,8 +14,8 @@ namespace treemd
     {
         // Format 4 is that of the releases 0.1.0 and 0.1.1. What is released is never changed any more: people have vaults of it. A change of
         // the tables is a new SCHEMA_6 and so on, which keeps all content, and tests/data gets a vault of each release.
-        constexpr int SCHEMA_VERSION = 5;
-        constexpr std::int64_t APPLICATION_ID = 1416777060; // "TrMd"
+        constexpr int SCHEMA_VERSION = Store::FORMAT;
+        constexpr std::int64_t APPLICATION_ID = Store::APPLICATION;
 
         constexpr const char* SCHEMA_1 = R"sql(
 CREATE TABLE tree (

@@ -10,6 +10,7 @@
 #include "core/WebExport.hpp"
 #include "ui/Dialogs.hpp"
 #include "ui/Emoji.hpp"
+#include "ui/VaultChooser.hpp"
 
 namespace treemd::ui
 {
@@ -1510,13 +1511,17 @@ namespace treemd::ui
 
     void MainWindow::chooseVault()
     {
-        const auto directory = dialogs::chooseFolder(*this, "Which folder is the vault?", vault_->directory().parent_path());
-        if (!directory)
-            return;
-        if (!Vault::exists(*directory) &&
-            !dialogs::confirm(*this, "Make a new vault here?", directory->string() + " is not a vault yet. A database and a folder for attachments are created in it.", "Make a vault"))
-            return;
-        if (mayClose())
+        Dialog<std::filesystem::path> dialog;
+        dialog.initOwner(dialogs::owner(*this));
+        dialog.setTitle("Vaults");
+        dialog.setHeaderText("Which vault do you want to open?");
+        dialog.setResizable(true);
+        dialog.getDialogPane()->getButtonTypes().add(ButtonType::CANCEL);
+        dialog.setResultConverter([](const std::optional<ButtonType>&) -> std::optional<std::filesystem::path> { return std::nullopt; });
+        auto chooser = std::make_shared<VaultChooser>(stage_, environment_.knownVaults(), VaultChooser::Actions{[&dialog](const std::filesystem::path& directory) { dialog.setResult(directory); }, environment_.forgetVault});
+        dialog.getDialogPane()->setContent(chooser);
+        dialog.setOnShown([chooser](DialogEvent&) { application::Platform::runLater([chooser] { chooser->focus(); }); });
+        if (const auto directory = dialogs::wait(dialog); directory && mayClose())
             environment_.switchVault(*directory);
     }
 }

@@ -7,20 +7,21 @@
 #
 # The script has one command a line: `shot` takes a picture (<directory>/shot-0.png and so on), `sleep 0.5` waits,
 # everything else goes to xdotool (`mousemove 100 50`, `click 1`, `type abc`, `key ctrl+n`). Lines with # are comments.
-# The vault <directory>/vault stays for the next run. The output of the program is in <directory>/log.
+# With ASK=1 the program gets no vault, so that it asks for one. The vault <directory>/vault stays for the next run. The output of the program is in <directory>/log.
 # Needs xvfb-run, xdotool and import (ImageMagick).
 set -u
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 [ $# -ge 1 ] || { sed -n '2,14p' "$0"; exit 2; }
 mkdir -p "$1" && OUT=$(cd "$1" && pwd)
-export OUT PROGRAM=${2:-$root/build/tree-md} SCRIPT
+[ -n "${ASK:-}" ] && VAULT="" || VAULT=$OUT/vault
+export VAULT OUT PROGRAM=${2:-$root/build/tree-md} SCRIPT
 SCRIPT=$(cat)
 export XDG_CONFIG_HOME=$OUT/config XDG_DATA_HOME=$OUT/data SDL_VIDEO_DRIVER=x11 SDL_AUDIODRIVER=dummy
 export CNA_GRAPHICS_RENDERER=${CNA_GRAPHICS_RENDERER:-OPENGLES3}
 unset WAYLAND_DISPLAY
 rm -f "$OUT"/shot-*.png
 xvfb-run -a -s "-screen 0 ${SCREEN:-1280x800}x24" bash -c '
-"$PROGRAM" "$OUT/vault" > "$OUT/log" 2>&1 & program=$!
+"$PROGRAM" ${VAULT:+"$VAULT"} > "$OUT/log" 2>&1 & program=$!
 for i in $(seq 100); do window=$(xdotool search --onlyvisible --class tree-md 2>/dev/null | head -1); [ -n "$window" ] && break; sleep 0.1; done
 sleep 1.2
 for i in 1 2 3 4 5; do xdotool windowmove "$window" 0 0; sleep 0.2; xdotool getwindowgeometry "$window" | grep -q "Position: 0,0" && break; done

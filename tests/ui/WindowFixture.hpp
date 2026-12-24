@@ -51,7 +51,9 @@ namespace treemd::test
             vault->createFirstContent();
             MainWindow::Environment environment;
             environment.openDocument = [this](const std::string& address) { opened.push_back(address); };
-            environment.switchVault = [](const std::filesystem::path&) {};
+            environment.switchVault = [this](const std::filesystem::path& other) { switched.push_back(other); };
+            environment.knownVaults = [this] { return std::vector{directory / "vault"}; };
+            environment.forgetVault = [](const std::filesystem::path&) {};
             environment.saveSettings = [this](const Settings& changed) { settings = changed; };
             environment.clipboard = [this] { return pasted; };
             environment.playSound = [this] { ++sounds; };
@@ -364,6 +366,7 @@ namespace treemd::test
         std::vector<ai::Request> aiRequests;
         ai::Result aiResult;             ///< what "Claude" answers
         std::vector<std::function<void(const update::Answer&)>> updateQuestions; ///< that wait for an answer
+        std::vector<std::filesystem::path> switched; ///< vaults that were chosen in place of this one
         std::vector<std::string> opened; ///< what was given to the programs of the system
         std::deque<std::function<void(const std::shared_ptr<scene::Parent>&)>> answers;
         int waiting = 0;

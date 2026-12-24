@@ -27,6 +27,9 @@ namespace treemd::ui
             std::function<void(const std::string&)> openDocument;
             /// Shows another vault in place of this one.
             std::function<void(std::filesystem::path)> switchVault;
+            /// See AppConfig::vaults() and forgetVault().
+            std::function<std::vector<std::filesystem::path>()> knownVaults;
+            std::function<void(const std::filesystem::path&)> forgetVault;
             /// Stores the settings.
             std::function<void(const Settings&)> saveSettings;
             /// Pictures and files in the clipboard; nothing if it is empty.

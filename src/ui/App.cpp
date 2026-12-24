@@ -15,6 +15,7 @@
 #endif
 
 #include "ui/Dialogs.hpp"
+#include "ui/Emoji.hpp"
 
 namespace treemd::ui
 {
@@ -97,16 +98,6 @@ namespace treemd::ui
     {
         stage_ = &stage;
         const auto& arguments = getParameters().getUnnamed();
-        std::filesystem::path directory = !arguments.empty() ? std::filesystem::path(arguments.front()) : std::filesystem::path(config_.get("vault", AppConfig::defaultVaultDirectory().string()));
-        // The vault of the last time may be on a disk that is not there now. A new empty one in its place would look as
-        // if all notes were lost.
-        std::string missing;
-        if (arguments.empty() && !Vault::exists(directory) && directory != AppConfig::defaultVaultDirectory())
-        {
-            missing = directory.string();
-            directory = AppConfig::defaultVaultDirectory();
-        }
-
         const auto screen = stage::Screen::getPrimary().getVisualBounds();
         const double width = std::clamp(number(config_.get("window.width"), 1240), 480.0, std::max(480.0, screen.getWidth()));
         const double height = std::clamp(number(config_.get("window.height"), 780), 320.0, std::max(320.0, screen.getHeight()));
@@ -116,9 +107,12 @@ namespace treemd::ui
         stage.setMinWidth(480);
         stage.setMinHeight(320);
         stage.setTitle(APP_NAME);
-        openVault(directory);
-        if (!window_ && arguments.empty() && directory != AppConfig::defaultVaultDirectory())
-            openVault(AppConfig::defaultVaultDirectory()); // or nobody could ever start the program again
+        // Without a directory the user says which vault it shall be. The last one is not opened by itself: this may be another
+        // version of the program, which would upgrade it.
+        if (arguments.empty())
+            showChooser();
+        else
+            openVault(std::filesystem::path(arguments.front()));
         if (config_.get("window.maximized") == "1")
             stage.setMaximized(true);
         stage.setOnCloseRequest([this](stage::WindowEvent& event) {
@@ -126,8 +120,31 @@ namespace treemd::ui
                 event.consume();
         });
         stage.show();
-        if (!missing.empty() && window_)
-            application::Platform::runLater([this, missing] { dialogs::showError(*window_, "The vault of the last time is not there.", missing + "\nThe default vault was opened instead."); });
+        if (chooser_)
+            chooser_->focus();
+    }
+
+    void App::showChooser()
+    {
+        const Settings settings = Settings::read(config_);
+        loadEmojiFont();
+        applyScale(settings);
+        chooser_ = std::make_shared<VaultChooser>(*stage_, config_.vaults(), VaultChooser::Actions{[this](const std::filesystem::path& directory) { openVaultLater(directory); }, [this](const std::filesystem::path& directory) { forgetVault(directory); }});
+        chooser_->setMaxWidth(px(760));
+        VBox::setVgrow(chooser_, Priority::ALWAYS);
+        auto title = std::make_shared<Label>(APP_NAME);
+        title->setStyle("-fx-font-size: 26px; -fx-font-weight: bold;");
+        auto question = std::make_shared<Label>("Which vault do you want to open?");
+        auto page = std::make_shared<VBox>(px(10), title, styledLabel(std::string("Version ") + appVersion(), "dim"), question, chooser_);
+        page->setAlignment(Pos::TOP_CENTER);
+        page->setPadding(Insets(px(36), px(24), px(24), px(24)));
+        stage_->getScene()->setRoot(page);
+    }
+
+    void App::forgetVault(const std::filesystem::path& directory)
+    {
+        config_.forgetVault(directory);
+        config_.save();
     }
 
     void App::openVault(const std::filesystem::path& directory)
@@ -145,6 +162,8 @@ namespace treemd::ui
             MainWindow::Environment environment;
             environment.openDocument = [this](const std::string& address) { getHostServices().showDocument(address); };
             environment.switchVault = [this](const std::filesystem::path& other) { openVaultLater(other); };
+            environment.knownVaults = [this] { return config_.vaults(); };
+            environment.forgetVault = [this](const std::filesystem::path& other) { forgetVault(other); };
             environment.saveSettings = [this](const Settings& settings) {
                 settings.write(config_);
                 config_.save();
@@ -160,7 +179,8 @@ namespace treemd::ui
             next->restoreSession();
             std::swap(window_, next);
             next.reset();
-            config_.set("vault", opened);
+            config_.rememberVault(opened);
+            chooser_.reset();
             config_.save();
         }
         catch (const std::exception& failure)
@@ -178,7 +198,7 @@ namespace treemd::ui
                     const dialogs::Scope scope(alert.getDialogPane().get());
                     (void)alert.showAndWait();
                 }
-                if (!window_)
+                if (!window_ && !chooser_)
                     application::Platform::exit();
             });
         }

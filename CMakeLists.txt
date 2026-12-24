@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(tree-md VERSION 0.2.0 DESCRIPTION "Markdown notes in trees" LANGUAGES C CXX)
+project(tree-md VERSION 0.3.0 DESCRIPTION "Markdown notes in trees" LANGUAGES C CXX)
 if(WIN32)
     enable_language(RC)
 endif()
@@ -118,6 +118,7 @@ if(TREEMD_BUILD_APP)
         src/ui/TaskDialogs.cpp
         src/ui/TaskViews.cpp
         src/ui/UpkeepDialogs.cpp
+        src/ui/VaultChooser.cpp
         src/ui/SpellMarks.cpp
         src/ui/Style.cpp)
     target_link_libraries(treemd_ui PUBLIC treemd_core cnaui::controls cnaui::application PRIVATE cnaui_harfbuzz treemd_flags)
@@ -168,7 +169,7 @@ if(TREEMD_BUILD_APP)
         install(DIRECTORY third_party/dictionaries DESTINATION share/tree-md COMPONENT tree-md)
         install(FILES packaging/tree-md.desktop DESTINATION share/applications COMPONENT tree-md)
         install(FILES packaging/tree-md.svg DESTINATION share/icons/hicolor/scalable/apps COMPONENT tree-md)
-        install(FILES README.md CHANGELOG.md DESTINATION share/doc/tree-md COMPONENT tree-md)
+        install(FILES README.md CHANGELOG.md LICENSE DESTINATION share/doc/tree-md COMPONENT tree-md)
         install(FILES docs/screenshot.png DESTINATION share/doc/tree-md/docs COMPONENT tree-md)
         install(FILES third_party/md4c/LICENSE.md DESTINATION share/doc/tree-md/licenses RENAME md4c.md COMPONENT tree-md)
         install(FILES third_party/hunspell/license.hunspell DESTINATION share/doc/tree-md/licenses RENAME hunspell.txt COMPONENT tree-md)
@@ -209,7 +210,7 @@ database.")
         install(DIRECTORY "${curl_directory}/../dep/" DESTINATION licenses/curl COMPONENT tree-md FILES_MATCHING PATTERN "LICENSE*" PATTERN "COPYING*")
         install(FILES "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/bin/SDL3.dll" "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/bin/SDL3_mixer.dll" DESTINATION . COMPONENT tree-md)
         install(FILES third_party/noto-emoji/NotoEmoji-Regular.ttf DESTINATION fonts COMPONENT tree-md)
-        install(FILES README.md CHANGELOG.md DESTINATION . COMPONENT tree-md)
+        install(FILES README.md CHANGELOG.md LICENSE DESTINATION . COMPONENT tree-md)
         install(FILES docs/screenshot.png DESTINATION docs COMPONENT tree-md)
         install(FILES third_party/md4c/LICENSE.md DESTINATION licenses RENAME md4c.md COMPONENT tree-md)
         install(DIRECTORY third_party/dictionaries DESTINATION . COMPONENT tree-md)
@@ -280,7 +281,7 @@ if(TREEMD_BUILD_TESTS)
     if(TREEMD_BUILD_APP)
         # The whole window in a host of CNAUI that has no display; the test plays the user.
         add_executable(treemd_ui_tests src/ui/App.cpp tests/ui/AppTests.cpp tests/ui/MainWindowTests.cpp tests/ui/MarkdownViewTests.cpp)
-        target_compile_definitions(treemd_ui_tests PRIVATE TREEMD_DICTIONARIES="${CMAKE_CURRENT_SOURCE_DIR}/third_party/dictionaries")
+        target_compile_definitions(treemd_ui_tests PRIVATE TREEMD_DICTIONARIES="${CMAKE_CURRENT_SOURCE_DIR}/third_party/dictionaries" TREEMD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
         target_link_libraries(treemd_ui_tests PRIVATE treemd_ui GTest::gtest_main treemd_flags)
         add_test(NAME treemd_ui_tests COMMAND treemd_ui_tests)
     endif()

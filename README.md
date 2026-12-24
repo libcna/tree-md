@@ -66,8 +66,13 @@ the links to its old title are changed in all notes but the protected ones, unle
 <vault>/tree-md.lock                          keeps a second tree-md from opening the same vault
 ```
 
-The first start makes a vault in `~/.local/share/tree-md/vault`, on Windows in `%LOCALAPPDATA%\tree-md\vault`. *File, Open another vault* or `tree-md <directory>` opens
-another one. When a newer version of Tree MD changes the format of the database, it first puts a copy of it next to it
+At the start Tree MD asks which vault to open: one that was open before, one in another folder, or a new one. Nothing is opened or made before
+that, so another version of the program does not touch, or even upgrade, the vault that you work with; the list says when opening a vault would
+upgrade it. *File, Open another vault* shows the same list. `tree-md <directory>` opens or makes the vault in that directory without asking. A new
+vault goes to `~/.local/share/tree-md`, on Windows to `%LOCALAPPDATA%\tree-md`, unless you choose another place. `tree-md --capture` writes for the
+vault that was open last.
+
+When a newer version of Tree MD changes the format of the database, it first puts a copy of it next to it
 (`tree-md.sqlite3.v2.bak` for format 2); to go back, rename the copy to `tree-md.sqlite3`.
 
 Once a day a checked copy of the database goes to `<vault>/backups`, and the last ten stay. How often, how many and where is in
@@ -78,7 +83,7 @@ work. It has everything but the files of attachments. To go back to it, close Tr
 `tree-md.sqlite3-wal` and `tree-md.sqlite3-shm` away, and put the copy there as `tree-md.sqlite3`. For a backup with the attachments, close
 Tree MD and copy the whole directory.
 
-The window and the last vault are remembered in
+The window and the last ten vaults are remembered in
 `~/.config/tree-md/config`, on Windows in `%APPDATA%\tree-md\config`.
 
 Every release keeps the notes of the ones before: it opens a vault of any older format and upgrades it. The tests do this with a
@@ -206,6 +211,11 @@ No package touches the notes or the settings, and uninstalling leaves them.
 For a new release: set the version in `CMakeLists.txt`, write `CHANGELOG.md`, and add a vault of it to the tests with
 `TREEMD_NEW_VAULT=tests/data/vault-<version>.sqlite3 ./build/treemd_tests --gtest_also_run_disabled_tests --gtest_filter='*WriteOne'`.
 A schema that was released is never changed; changes are a new one after it.
+
+## Licence
+
+Tree MD is under the [MIT licence](LICENSE). The parts of others that come with it have their own ones; they are named below and lie in the
+directories of the parts. The Czech dictionary is a separate file under the GPL 2, which the program only reads.
 
 ## The code
 

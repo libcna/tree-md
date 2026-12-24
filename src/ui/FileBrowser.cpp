@@ -46,10 +46,10 @@ namespace treemd::ui::dialogs
             std::shared_ptr<HBox> line_ = std::make_shared<HBox>(6.0);
         };
 
-        std::vector<fs::path> browse(Host& host, const std::string& title, const std::string& action, const fs::path& start, bool files)
+        std::vector<fs::path> browse(stage::Window& window, const std::string& title, const std::string& action, const fs::path& start, bool files)
         {
             Dialog<std::vector<fs::path>> dialog;
-            dialog.initOwner(owner(host));
+            dialog.initOwner(owner(window));
             dialog.setTitle(title);
             dialog.setHeaderText(title);
             dialog.setResizable(true);
@@ -155,8 +155,8 @@ namespace treemd::ui::dialogs
             for (const auto& drive : platform::drives())
                 top->getChildren().add(at++, toolButton(drive.root_name().string(), "The drive " + drive.root_name().string(), [open, drive] { open(drive); }));
             if (!files)
-                top->getChildren().add(toolButton("New folder…", "Make a folder in this one", [&host, open, &shown, message = message.get()] {
-                    const auto name = askText(host, "New folder", "Name:");
+                top->getChildren().add(toolButton("New folder…", "Make a folder in this one", [&window, open, &shown, message = message.get()] {
+                    const auto name = askText(window, "New folder", "Name:");
                     if (!name)
                         return;
                     std::error_code error;
@@ -185,14 +185,16 @@ namespace treemd::ui::dialogs
         }
     }
 
-    std::optional<std::filesystem::path> chooseFolder(Host& host, const std::string& title, const std::filesystem::path& start)
+    std::optional<std::filesystem::path> chooseFolder(Host& host, const std::string& title, const std::filesystem::path& start) { return chooseFolder(static_cast<stage::Window&>(host.stage()), title, start); }
+
+    std::optional<std::filesystem::path> chooseFolder(stage::Window& window, const std::string& title, const std::filesystem::path& start)
     {
-        const auto chosen = browse(host, title, "Select this folder", start.empty() ? platform::home() : start, false);
+        const auto chosen = browse(window, title, "Select this folder", start.empty() ? platform::home() : start, false);
         return chosen.empty() ? std::nullopt : std::optional(chosen.front());
     }
 
     std::vector<std::filesystem::path> chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start)
     {
-        return browse(host, title, "Choose", start.empty() ? platform::home() : start, true);
+        return browse(host.stage(), title, "Choose", start.empty() ? platform::home() : start, true);
     }
 }

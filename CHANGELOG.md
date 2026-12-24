@@ -1,5 +1,12 @@
 # Changes
 
+## 0.3.0 (not released yet)
+
+- At the start Tree MD asks which vault to open: one that was open before, another one or a new one. It does not open the last one by itself any more.
+  A vault of an older version is marked, and it is upgraded only after *Upgrade and open*. `tree-md <directory>` still opens a vault at once.
+- *File, Open another vault* shows the same list.
+- Tree MD is under the MIT licence.
+
 ## 0.2.0 (2026-12-24)
 
 The database gets format 5; a copy of it as it was is made first.

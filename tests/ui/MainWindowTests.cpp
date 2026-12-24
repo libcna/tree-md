@@ -1598,6 +1598,18 @@ TEST_F(WindowTest, AnEncryptedNoteIsLockedAndUnlocked)
     EXPECT_FALSE(store().info(id)->isEncrypted);
 }
 
+TEST_F(WindowTest, AnotherVaultIsChosenFromTheList)
+{
+    answerWith("Cancel");
+    menu("Open another vault…");
+    frames(4);
+    EXPECT_TRUE(switched.empty());
+    answer([this](const std::shared_ptr<scene::Parent>& pane) { clickText(pane, "Open"); });
+    menu("Open another vault…");
+    frames(4);
+    EXPECT_EQ(switched, std::vector{directory / "vault"});
+}
+
 TEST_F(WindowTest, AForgottenPasswordIsReplaced)
 {
     const Id id = add("Diary", "the wombat sleeps");

@@ -1,5 +1,8 @@
 #include "core/Vault.hpp"
 
+#include <algorithm>
+#include <array>
+#include <chrono>
 #include <fstream>
 
 #include "core/Util.hpp"
@@ -56,6 +59,50 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
 - `Alt+Up` and `Alt+Down` move a note among its siblings, `Alt+Right` and `Alt+Left` change its level.
 )md";
 
+
+        // https://www.sqlite.org/fileformat.html: the head of a database has 100 bytes, its numbers begin with the highest byte.
+        using Head = std::array<char, 100>;
+
+        std::uint32_t numberAt(const Head& head, std::size_t at)
+        {
+            std::uint32_t result = 0;
+            for (std::size_t i = at; i < at + 4; ++i)
+                result = result << 8 | static_cast<unsigned char>(head[i]);
+            return result;
+        }
+
+        /// Zeros in place of what is not there.
+        Head headOf(std::ifstream& in, std::streamoff at)
+        {
+            Head head{};
+            in.clear();
+            in.seekg(at);
+            in.read(head.data(), head.size());
+            return head;
+        }
+
+        /// The head in the journal (the write-ahead log), if the first page was changed since the journal was last carried over:
+        /// so it is while the vault is open, and after a program that did not end as it should.
+        std::optional<Head> newestHead(std::ifstream& journal)
+        {
+            const Head start = headOf(journal, 0);
+            if ((numberAt(start, 0) & ~1U) != 0x377f0682)
+                return std::nullopt;
+            const std::streamoff page = numberAt(start, 8);
+            std::optional<Head> result, waiting;
+            for (std::streamoff at = 32;; at += 24 + page)
+            {
+                // Before each page: its number, the size of the database if a transaction ends with it, and two marks. Frames
+                // with other marks than the journal are left from before.
+                const Head frame = headOf(journal, at);
+                if (numberAt(frame, 0) == 0 || numberAt(frame, 8) != numberAt(start, 16) || numberAt(frame, 12) != numberAt(start, 20))
+                    return result;
+                if (numberAt(frame, 0) == 1)
+                    waiting = headOf(journal, at + 24);
+                if (numberAt(frame, 4) != 0 && waiting)
+                    result = waiting;
+            }
+        }
     }
 
     Vault::Vault(std::filesystem::path directory) : directory_(std::move(directory))
@@ -81,6 +128,37 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
     {
         std::error_code error;
         return std::filesystem::is_regular_file(directory / DATABASE_FILE, error);
+    }
+
+    VaultState Vault::look(const std::filesystem::path& directory)
+    {
+        using Kind = VaultState::Kind;
+        if (!exists(directory))
+            return {};
+        VaultState state{Kind::Foreign, 0};
+        const auto file = directory / DATABASE_FILE;
+        // The newest changes may still be in the journal beside it.
+        for (const char* end : {"", "-wal"})
+        {
+            std::error_code error;
+            auto part = file;
+            part += end;
+            if (const auto time = std::filesystem::last_write_time(part, error); !error)
+                state.changedAt = std::max<std::int64_t>(state.changedAt, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::file_clock::to_sys(time).time_since_epoch()).count());
+        }
+        std::ifstream in(file, std::ios::binary);
+        const Head written = headOf(in, 0);
+        auto journal = file;
+        journal += "-wal";
+        std::ifstream changes(journal, std::ios::binary);
+        const Head head = newestHead(changes).value_or(written);
+        std::error_code error;
+        if (std::filesystem::file_size(file, error) == 0 && !error && std::string_view(head.data(), 1) == std::string_view("\0", 1))
+            state.kind = Kind::Ready; // an empty file is an empty database
+        else if (std::string_view(head.data(), 16) == std::string_view("SQLite format 3\0", 16))
+            if (const auto format = numberAt(head, 60); numberAt(head, 68) == Store::APPLICATION && format > 0)
+                state.kind = format == Store::FORMAT ? Kind::Ready : format < Store::FORMAT ? Kind::Older : Kind::Newer;
+        return state;
     }
 
     void Vault::createFirstContent()
@@ -138,6 +216,12 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
         }
     }
 
+    namespace
+    {
+        constexpr int MOST_VAULTS = 10;
+        std::string vaultKey(int number) { return number == 1 ? "vault" : "vault." + std::to_string(number); }
+    }
+
     AppConfig::AppConfig(std::filesystem::path file) : file_(std::move(file))
     {
         std::ifstream in(file_);
@@ -154,6 +238,42 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
     {
         const auto found = values_.find(key);
         return found != values_.end() ? found->second : fallback;
+    }
+
+    std::vector<std::filesystem::path> AppConfig::vaults() const
+    {
+        // "vault" is the last one; the others are "vault.2" and so on. Before 0.3.0 there was only the last one.
+        std::vector<std::filesystem::path> result;
+        for (int i = 1; i <= MOST_VAULTS; ++i)
+            if (const std::string directory = get(vaultKey(i)); !directory.empty() && std::ranges::find(result, std::filesystem::path(directory)) == result.end())
+                result.emplace_back(directory);
+        if (result.empty() && Vault::exists(defaultVaultDirectory()))
+            result.push_back(defaultVaultDirectory());
+        return result;
+    }
+
+    void AppConfig::setVaults(const std::vector<std::filesystem::path>& directories)
+    {
+        for (int i = 1; i <= MOST_VAULTS; ++i)
+            if (const auto at = static_cast<std::size_t>(i - 1); at < directories.size())
+                set(vaultKey(i), directories[at].string());
+            else
+                values_.erase(vaultKey(i));
+    }
+
+    void AppConfig::rememberVault(const std::filesystem::path& directory)
+    {
+        auto known = vaults();
+        std::erase(known, directory);
+        known.insert(known.begin(), directory);
+        setVaults(known);
+    }
+
+    void AppConfig::forgetVault(const std::filesystem::path& directory)
+    {
+        auto known = vaults();
+        std::erase(known, directory);
+        setVaults(known);
     }
 
     void AppConfig::set(const std::string& key, const std::string& value) { values_[key] = value; }
