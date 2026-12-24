@@ -15,9 +15,14 @@
 #include <shellapi.h>
 #else
 #include <cerrno>
+#include <csignal>
+#include <cstdint>
 #include <fcntl.h>
 #include <spawn.h>
 #include <sys/file.h>
+#if defined(__linux__)
+#include <sys/vfs.h>
+#endif
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -120,6 +125,16 @@ namespace treemd::platform
         const bool done = FlushFileBuffers(handle) != 0;
         CloseHandle(handle);
         return done;
+    }
+
+    bool isBeingWritten(const std::filesystem::path& file)
+    {
+        // It cannot be opened without a leave for others to write if somebody does.
+        const HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (handle == INVALID_HANDLE_VALUE)
+            return GetLastError() == ERROR_SHARING_VIOLATION;
+        CloseHandle(handle);
+        return false;
     }
 
     FileLock::FileLock(const std::filesystem::path& file)
@@ -264,6 +279,35 @@ namespace treemd::platform
         const bool done = ::fsync(descriptor) == 0;
         ::close(descriptor);
         return done;
+    }
+
+    bool isBeingWritten(const std::filesystem::path& file)
+    {
+#if defined(__linux__)
+        const int descriptor = ::open(file.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+        if (descriptor < 0)
+            return false;
+        // These refuse a lease for reasons of their own.
+        struct statfs place{};
+        const bool isKnown = ::fstatfs(descriptor, &place) == 0;
+        const auto type = static_cast<std::uint32_t>(place.f_type);
+        const bool isRemote = type == 0x6969U /* NFS */ || type == 0xFF534D42U /* CIFS */ || type == 0xFE534D42U /* SMB2 */;
+        bool isWritten = false;
+        // A lease for reading is not given while the file is open for writing. Who opens it so in the moment in which it is
+        // held here makes the kernel send a signal, which would end this program: SIGURG is one that does nothing.
+        if (isKnown && !isRemote && ::fcntl(descriptor, F_SETSIG, SIGURG) == 0)
+        {
+            if (::fcntl(descriptor, F_SETLEASE, F_RDLCK) == 0)
+                ::fcntl(descriptor, F_SETLEASE, F_UNLCK);
+            else
+                isWritten = errno == EAGAIN;
+        }
+        ::close(descriptor);
+        return isWritten;
+#else
+        (void)file;
+        return false;
+#endif
     }
 
     FileLock::FileLock(const std::filesystem::path& file)

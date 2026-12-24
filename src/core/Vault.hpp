@@ -111,8 +111,8 @@ namespace treemd
         /// Says that the values are what this program goes by, and not changes of it: save() does not write them over those of
         /// another program. For values that are not in the file because they are the usual ones.
         void takeAsKnown() { changes_.clear(); }
-        /// Writes the changes into the file. False if it could not be written, or if another program has kept it locked for two
-        /// seconds; the changes are kept then, and the next save() writes them.
+        /// Writes the changes into the file. False if it could not be written, or if it could not be locked in two seconds,
+        /// as when another program keeps it; the changes are kept then, and the next save() writes them.
         [[nodiscard]] bool save();
 
         /// The vaults that were open, the last one first.

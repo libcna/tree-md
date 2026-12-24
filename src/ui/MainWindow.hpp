@@ -33,7 +33,7 @@ namespace treemd::ui
             std::function<std::vector<std::filesystem::path>()> knownVaults;
             std::function<void(const std::filesystem::path&)> forgetVault;
             /// Stores the settings.
-            std::function<void(const Settings&)> saveSettings;
+            std::function<bool(const Settings&)> saveSettings; ///< false if they could not be written
             /// Pictures and files in the clipboard; nothing if it is empty.
             std::function<Pasted()> clipboard;
             /// The sound for overdue tasks and reminders.

@@ -24,5 +24,6 @@ namespace treemd
     };
     /// Makes notes of the texts that were left. Their files are removed. One that cannot be removed becomes only one note:
     /// the vault remembers it together with the note. If another text comes into such a file, that is a note of its own.
+    /// A file that another program is still writing is left for the next time.
     TakenIdeas takeInbox(Vault& vault, Id treeId);
 }

@@ -353,7 +353,7 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
         }
         catch (const std::exception&)
         {
-            // A file system without locks: without them nothing would ever be kept there.
+            return false; // the lock file cannot be opened: another program may be writing now
         }
         auto now = read(file_);
         // What cannot be read is not written over: nobody knows what is in it.

@@ -235,7 +235,7 @@ namespace treemd::ui
             if (answer.release)
             {
                 environment_.settings.updatesChecked = static_cast<int>(nowMillis() / 86'400'000);
-                environment_.saveSettings(environment_.settings);
+                (void)environment_.saveSettings(environment_.settings); // if it fails, it is only asked again sooner
             }
             const bool isNew = answer.release && update::isNewer(answer.release->version, appVersion());
             if (isNew)
@@ -1299,7 +1299,8 @@ namespace treemd::ui
         environment_.spelling->use(settings.spelling);
         for (const auto& open : pages_)
             open->page->applySettings();
-        environment_.saveSettings(settings);
+        if (!environment_.saveSettings(settings))
+            showStatus("The settings hold now, but their file could not be written. It is tried again when Tree MD ends.");
     }
 
     void MainWindow::showStatus(const std::string& text)

@@ -2129,3 +2129,18 @@ TEST_F(WindowTest, ReplacingLeavesOutWhatIsNotListedAnyMore)
         left += store().note(note.id)->content == "colour";
     EXPECT_EQ(left, 0);
 }
+
+TEST_F(WindowTest, SettingsThatCannotBeWrittenAreTold)
+{
+    const std::string told = "The settings hold now, but their file could not be written. It is tried again when Tree MD ends.";
+    Settings changed = settings;
+    changed.historyCount = 7;
+    window->setSettings(changed);
+    frames(2);
+    EXPECT_FALSE(shows(told));
+    canSave = false;
+    changed.historyCount = 8;
+    window->setSettings(changed);
+    frames(2);
+    EXPECT_TRUE(shows(told));
+}

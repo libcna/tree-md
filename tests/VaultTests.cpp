@@ -412,6 +412,12 @@ TEST(AppConfigVaults, NothingIsWrittenWithoutTheLock)
         EXPECT_FALSE(config.save());
         EXPECT_EQ(AppConfig(file).get("look"), "");
     }
+    // Nor if the lock cannot even be asked for.
+    std::filesystem::remove(root / "config.lock");
+    std::filesystem::create_directory(root / "config.lock");
+    EXPECT_FALSE(config.save());
+    EXPECT_EQ(AppConfig(file).get("look"), "");
+    std::filesystem::remove(root / "config.lock");
     ASSERT_TRUE(config.save()) << "the changes were kept";
     EXPECT_EQ(AppConfig(file).get("look"), "dark");
     EXPECT_EQ(AppConfig(file).vaults(), (std::vector<std::filesystem::path>{"/new", "/old"}));

@@ -36,12 +36,26 @@ namespace treemd
             return in.bad() ? std::nullopt : std::optional(std::move(text));
         }
 
-        /// An empty file may be one that another program is about to write into.
-        bool isFresh(const std::filesystem::path& file)
+        /// Whether the file was changed in this last time. One from the future comes from a clock that was wrong.
+        bool isFresh(const std::filesystem::path& file, std::chrono::seconds time)
         {
             std::error_code error;
-            const auto changed = std::filesystem::last_write_time(file, error);
-            return error || std::filesystem::file_time_type::clock::now() - changed < std::chrono::minutes(1);
+            const auto age = std::filesystem::file_time_type::clock::now() - std::filesystem::last_write_time(file, error);
+            return error || (age < time && age > -time);
+        }
+
+        /// Whether leaveForInbox() has made the file: it gets its name when it is whole. "<milliseconds>-<uuid>.txt"
+        bool isOurs(const std::string& name)
+        {
+            const auto dash = name.find('-');
+            return dash != std::string::npos && dash > 0 && name.find_first_not_of("0123456789") == dash && name.size() == dash + 1 + 36 + 4;
+        }
+
+        /// Whether another program may still be at work on the file: it has it open, or it has just written a part of it and
+        /// opens it again for the next one.
+        bool isUnfinished(const std::filesystem::path& file)
+        {
+            return !isOurs(file.filename().string()) && (platform::isBeingWritten(file) || isFresh(file, std::chrono::seconds(5)));
         }
 
         std::filesystem::path folderOf(const std::filesystem::path& vault) { return vault / "inbox"; }
@@ -181,6 +195,12 @@ namespace treemd
         for (const auto& file : files)
         {
             const std::string name = file.filename().string();
+            if (isUnfinished(file))
+            {
+                if (!isFresh(file, std::chrono::minutes(1)))
+                    tell("The file " + file.string() + " is open in another program and comes into the Inbox when it is closed.");
+                continue;
+            }
             const auto text = readFile(file);
             if (!text)
             {
@@ -192,8 +212,8 @@ namespace treemd
             {
                 if (trim(*text).empty())
                 {
-                    if (isFresh(file))
-                        continue;
+                    if (isFresh(file, std::chrono::minutes(1)))
+                        continue; // somebody may be about to write into it
                 }
                 else
                 {
@@ -206,7 +226,7 @@ namespace treemd
                     result.notes.push_back(id);
                 }
             }
-            if (readFile(file) != text)
+            if (isUnfinished(file) || readFile(file) != text)
                 continue; // it was written to meanwhile, and comes in the next time with its new text
             if (std::filesystem::remove(file, error); error)
                 tell("The file " + file.string() + " is in the vault as a note but cannot be removed: " + error.message());

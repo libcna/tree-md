@@ -75,6 +75,9 @@ the links to its old title are changed in all notes but the protected ones, unle
 <vault>/tree-md.lock                          keeps a second tree-md from opening the same vault
 ```
 
+Another program can leave an idea as a text file (`*.txt`, UTF-8) in `inbox`. Tree MD takes it some seconds after the last change and when no program has it
+open for writing any more. It is safest to write the file under another ending and to rename it when it is whole.
+
 At the start Tree MD asks which vault to open: one that was open before, one in another folder, or a new one. Nothing is opened or made before
 that, so another version of the program does not touch, or even upgrade, the vault that you work with; the list says when opening a vault would
 upgrade it. *File, Open another vault* shows the same list. `tree-md <directory>` opens or makes the vault in that directory without asking. A new

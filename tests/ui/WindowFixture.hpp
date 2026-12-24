@@ -54,7 +54,10 @@ namespace treemd::test
             environment.switchVault = [this](const std::filesystem::path& other) { switched.push_back(other); };
             environment.knownVaults = [this] { return std::vector{directory / "vault"}; };
             environment.forgetVault = [](const std::filesystem::path&) {};
-            environment.saveSettings = [this](const Settings& changed) { settings = changed; };
+            environment.saveSettings = [this](const Settings& changed) {
+                settings = changed;
+                return canSave;
+            };
             environment.clipboard = [this] { return pasted; };
             environment.playSound = [this] { ++sounds; };
             environment.notify = [this](const std::string& title, const std::string& text) { notified.push_back(title + "|" + text); };
@@ -365,6 +368,7 @@ namespace treemd::test
         std::unique_ptr<stage::Stage> stage;
         std::unique_ptr<MainWindow> window;
         Settings settings;               ///< as the application keeps them from one start to the next
+        bool canSave = true;             ///< whether their file can be written
         int sounds = 0;
         std::vector<std::string> notified; ///< how often something was heard
         Host::Pasted pasted;             ///< what the clipboard has besides text

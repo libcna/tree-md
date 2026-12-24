@@ -153,11 +153,13 @@ namespace treemd::ui
         stage_->getScene()->setRoot(page);
     }
 
-    void App::saveConfig()
+    bool App::saveConfig()
     {
         // It is tried again with the next change, at the latest when the program ends.
-        if (!config_.save())
+        const bool done = config_.save();
+        if (!done)
             std::fprintf(stderr, "tree-md: the settings cannot be written to '%s'.\n", AppConfig::defaultFile().string().c_str());
+        return done;
     }
 
     void App::forgetVault(const std::filesystem::path& directory)
@@ -188,7 +190,7 @@ namespace treemd::ui
             environment.forgetVault = [this](const std::filesystem::path& other) { forgetVault(other); };
             environment.saveSettings = [this](const Settings& settings) {
                 settings.write(config_);
-                saveConfig();
+                return saveConfig();
             };
             environment.clipboard = readClipboard;
             environment.playSound = playChime;

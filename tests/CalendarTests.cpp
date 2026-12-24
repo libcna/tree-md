@@ -6,6 +6,7 @@
 #include "RemovedDirectory.hpp"
 #include "core/Calendar.hpp"
 #include "core/Inbox.hpp"
+#include "core/Platform.hpp"
 #include "core/Tasks.hpp"
 #include "core/Templates.hpp"
 #include "core/Util.hpp"
@@ -139,7 +140,10 @@ TEST_F(DailyTest, AnotherTextInAFileThatStaysIsNotLost)
     using std::filesystem::perms;
     const auto inbox = std::filesystem::path(root) / "inbox", away = std::filesystem::path(root) / "away";
     std::filesystem::create_directories(inbox);
-    const auto write = [&](const std::string& text) { std::ofstream(inbox / "a:b.txt") << text; };
+    const auto write = [&](const std::string& text) {
+        std::ofstream(inbox / "a:b.txt") << text;
+        std::filesystem::last_write_time(inbox / "a:b.txt", std::filesystem::file_time_type::clock::now() - std::chrono::minutes(2));
+    };
 #if defined(_WIN32)
     GTEST_SKIP() << "a folder cannot be made read-only here";
 #endif
@@ -168,6 +172,34 @@ TEST_F(DailyTest, AnotherTextInAFileThatStaysIsNotLost)
     EXPECT_TRUE(std::filesystem::is_empty(inbox));
     EXPECT_EQ(store.setting("inbox.taken"), "");
     EXPECT_EQ(store.quickFind("the").size(), 2u);
+}
+
+TEST_F(DailyTest, AFileThatIsStillWrittenIsLeftAlone)
+{
+    const auto inbox = std::filesystem::path(root) / "inbox", file = inbox / "outside.txt";
+    std::filesystem::create_directories(inbox);
+    const auto isOld = [&] { std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now() - std::chrono::minutes(2)); };
+    std::ofstream out(file);
+    out << "The first part" << std::flush;
+    EXPECT_TRUE(takeInbox(vault, tree).notes.empty());
+    // Also if the other program takes its time.
+    isOld();
+    EXPECT_TRUE(platform::isBeingWritten(file));
+    const auto waiting = takeInbox(vault, tree);
+    EXPECT_TRUE(waiting.notes.empty());
+    EXPECT_NE(waiting.problem.find("is open in another program"), std::string::npos);
+    out << " and the second" << std::flush;
+    out.close();
+    EXPECT_FALSE(platform::isBeingWritten(file));
+    EXPECT_TRUE(takeInbox(vault, tree).notes.empty()) << "it may be opened again for more";
+    std::ofstream(file, std::ios::app) << " and the third";
+    EXPECT_TRUE(takeInbox(vault, tree).notes.empty());
+    isOld();
+    const auto taken = takeInbox(vault, tree);
+    ASSERT_EQ(taken.notes.size(), 1u);
+    EXPECT_EQ(taken.problem, "");
+    EXPECT_EQ(store.note(taken.notes[0])->title, "The first part and the second and the third");
+    EXPECT_FALSE(std::filesystem::exists(file));
 }
 
 TEST_F(DailyTest, AnEmptyFileWaitsForItsText)

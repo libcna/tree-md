@@ -13,9 +13,10 @@ Corrections. The format of the database is the same as in 0.2.0 and 0.3.0.
 - `Tab` in a table and *Format, Table* leave alone what stands directly below the table, such as a heading, a quotation or a list with a `|` in it.
   They work in a table that begins in the line of a list item, too.
 - An idea for the *Inbox* becomes one note also when its file cannot be removed, and Tree MD says so. If another text comes into that file, it is a note of
-  its own. One bad file does not hold up the others.
+  its own. One bad file does not hold up the others, and a file that another program is still writing is left until it is done.
 - `tree-md --capture` refuses a text of more than 16 MiB, which would never have come into the vault.
 - Several windows of Tree MD keep the settings that the others have changed, and quick notes go to the vault that was opened last.
+  If the settings cannot be written, the window says so.
 - When an earlier state of a note comes back, other notes whose links change with its title keep their earlier states.
 - If a note cannot be made from a template, nothing of it stays.
 - Export to markdown: a link of a note to itself is right also when the file gets another name, and no property comes twice.

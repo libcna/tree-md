@@ -20,7 +20,7 @@ namespace treemd::ui
 
     private:
         void showChooser();
-        void saveConfig();
+        bool saveConfig();
         void forgetVault(const std::filesystem::path& directory);
         void openVaultLater(const std::filesystem::path& directory);
         stage::Stage* stage_ = nullptr;
