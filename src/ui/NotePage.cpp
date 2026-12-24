@@ -1497,16 +1497,23 @@ namespace treemd::ui
         add->setTooltip(std::make_shared<Tooltip>("Links and searches find the note by it as by its title."));
         add->setOnAction([this, field = add.get()] {
             const std::string name = trim(field->getText()); // may have a comma in it, so there is one at a time
-            field->clear();
             if (name.empty())
                 return;
-            if (!store().addAlias(note_.id, name))
-                return host_.showStatus("The note is called '" + name + "' already.");
-            if (const auto same = store().resolveLink(name); same.size() > 1)
+            try
             {
+                const auto same = store().resolveLink(name); // before it is this note, too
                 const auto other = std::ranges::find_if(same, [this](const NoteInfo& each) { return each.id != note_.id; });
-                host_.showStatus("'" + store().pathText(other->id) + "' has this name, too. A link to it asks which note is meant.");
+                if (other != same.end() && !isUuid(name) &&
+                    !dialogs::confirm(host_, "Call this note '" + name + "', too?", "'" + store().pathText(other->id) + "' is called so already. Links to this name will ask which note is meant.", "Add the alias"))
+                    return;
+                if (!store().addAlias(note_.id, name))
+                    return host_.showStatus("The note is called '" + name + "' already.");
             }
+            catch (const std::exception& error)
+            {
+                return host_.showStatus(error.what());
+            }
+            field->clear();
             host_.nameGiven(note_.id, name);
             later([this] {
                 rebuildDetails();

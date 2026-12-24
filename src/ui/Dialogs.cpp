@@ -205,9 +205,9 @@ namespace treemd::ui::dialogs
         return title ? std::optional(TemplateChoice{chosen->noteId, *title}) : std::nullopt;
     }
 
-    std::optional<Id> chooseAmong(Host& host, const std::string& title, const std::vector<NoteInfo>& notes)
+    std::optional<Id> chooseAmong(Host& host, const std::string& question, const std::vector<NoteInfo>& notes)
     {
-        const auto chosen = pick(host, "Which note?", std::to_string(notes.size()) + " notes have the title '" + title + "'. Which one do you mean?", "Open", [&](const std::string&) {
+        const auto chosen = pick(host, "Which note?", question, "Open", [&](const std::string&) {
             std::vector<PickPtr> picks;
             for (const auto& note : notes)
                 picks.push_back(std::make_shared<Pick>(Pick{host.vault().store().pathText(note.id), "Changed " + formatTime(note.updatedAt), note.id, {}}));

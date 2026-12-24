@@ -96,6 +96,29 @@ TEST_F(NameTest, ANameOfSeveralNotesMeansEachOfThem)
     EXPECT_EQ(store.note(only("Two"))->content, "[[" + store.info(a)->uuid + "]]");
 }
 
+TEST_F(NameTest, AnAliasTakesNoLinkAway)
+{
+    const Id delta = add("delta"), other = add("Other"), third = add("Third"), text = add("Text", "[[Delta]]");
+    ASSERT_EQ(only("Delta"), delta);
+    store.addAlias(other, "Delta");
+    const auto meant = store.resolveLink("Delta");
+    ASSERT_EQ(meant.size(), 2u) << "it asks now";
+    EXPECT_EQ(meant[0].id, delta);
+    EXPECT_EQ(only("delta"), delta) << "exactly its title";
+    EXPECT_EQ(store.backlinks(delta).size(), 1u);
+    // Nor from another alias, whatever its case.
+    store.addAlias(other, "Omega");
+    ASSERT_EQ(only("OMEGA"), other);
+    store.addAlias(third, "OMEGA");
+    EXPECT_EQ(store.resolveLink("OMEGA").size(), 2u);
+    // The link does not follow one of two.
+    store.setTitle(delta, "epsilon");
+    EXPECT_EQ(store.note(text)->content, "[[Delta]]");
+    // A link by an identifier can mean only the note that has it.
+    EXPECT_THROW((void)store.addAlias(other, store.info(delta)->uuid), ModelError);
+    EXPECT_THROW((void)store.addAlias(other, newUuid()), ModelError);
+}
+
 TEST_F(NameTest, NamesMayHaveSigns)
 {
     for (const std::string title : {"operator[]", "f(x)", "{a; b}", "a.b-c;", "C#", "std::vector<int>", "a_b_c", "a*b*c", "~x & y", "\"quoted\"", "50 % (approx.)", "a/b", "[draft] plan", "a|b", "`code`", "<b>"})
@@ -199,6 +222,66 @@ TEST_F(NameTest, LinksWantNotes)
     store.setTitle(there, "Here");
     EXPECT_EQ(store.note(second)->content, "[[Here]]");
     EXPECT_EQ(wanted(), (Names{"std::multimap"}));
+}
+
+TEST_F(NameTest, ALinkThatFollowsATitleOfAnotherTreeWantsTheNewName)
+{
+    const Id old = add("Old", {}, work), text = add("Text", "[[Old]]");
+    ASSERT_EQ(wanted(), (Names{"Old"}));
+    store.setTitle(old, "New");
+    EXPECT_EQ(store.note(text)->content, "[[New]]");
+    EXPECT_EQ(wanted(), (Names{"New"}));
+    EXPECT_TRUE(wanted(work).empty());
+    // One that the user has kept stays beside it.
+    store.keepWanted(store.wantedNamed(cpp, "New")->id);
+    store.setTitle(old, "Newer");
+    EXPECT_EQ(wanted(), (Names{"New", "Newer"}));
+}
+
+TEST_F(NameTest, ANameThatIsGoneIsWantedIfALinkNeedsIt)
+{
+    const Id note = add("Note"), text = add("Text", "[[alias]] [[Note]]");
+    ASSERT_EQ(wanted(), (Names{"alias"}));
+    store.addAlias(note, "Alias");
+    store.addAlias(note, "unused");
+    store.removeWanted(store.wantedNamed(cpp, "alias")->id);
+    store.removeAlias(note, "unused");
+    EXPECT_TRUE(wanted().empty());
+    store.removeAlias(note, "Alias");
+    EXPECT_EQ(wanted(), (Names{"alias"}));
+    // In the trash, and back.
+    store.trashNote(note);
+    EXPECT_EQ(wanted(), (Names{"alias", "Note"}));
+    store.restoreNote(note);
+    EXPECT_EQ(wanted(), (Names{"alias"}));
+    // To another tree, and back.
+    store.moveNote(note, work, std::nullopt);
+    EXPECT_EQ(wanted(), (Names{"alias", "Note"}));
+    store.moveNote(note, cpp, std::nullopt);
+    EXPECT_EQ(wanted(), (Names{"alias"}));
+    // A link that cannot follow a new title, as its note is protected.
+    store.setProtected(text, true, false);
+    store.setTitle(note, "Renamed");
+    EXPECT_EQ(wanted(), (Names{"alias", "Note"}));
+    // Both notes at once: nothing links any more.
+    store.setProtected(text, false, false);
+    store.trashNote(text);
+    EXPECT_TRUE(wanted().empty());
+}
+
+TEST_F(NameTest, TheNotesWithALinkAreThoseOfTheTree)
+{
+    const Id first = add("First", "[[+++]]"), second = add("second", "x [[+++|label]] [[+++]]");
+    add("Only the text", "+++");
+    add("Abroad", "[[+++]]", work);
+    store.trashNote(add("Thrown away", "[[+++]]"));
+    const auto links = store.wantedNamed(cpp, "+++");
+    ASSERT_TRUE(links.has_value());
+    EXPECT_EQ(links->links, 2);
+    const auto notes = store.wantedBy(links->id);
+    ASSERT_EQ(notes.size(), 2u);
+    EXPECT_EQ(notes[0].id, first);
+    EXPECT_EQ(notes[1].id, second);
 }
 
 TEST_F(NameTest, AnEncryptedTextGivesNoNamesAway)

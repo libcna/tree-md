@@ -38,8 +38,8 @@ namespace treemd::ui::dialogs
     /// Asks for the icon and the colour of a note in the tree.
     [[nodiscard]] std::optional<NoteLook> chooseLook(Host& host, const std::string& title, const NoteLook& present);
 
-    /// Asks which of several notes of the same title is meant.
-    [[nodiscard]] std::optional<Id> chooseAmong(Host& host, const std::string& title, const std::vector<NoteInfo>& notes);
+    /// Asks which of several notes is meant. @p question tells what they have in common.
+    [[nodiscard]] std::optional<Id> chooseAmong(Host& host, const std::string& question, const std::vector<NoteInfo>& notes);
 
     struct Destination
     {

@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -265,7 +266,8 @@ namespace treemd
         /// A link by an alias leads to the note as one by its title does. Several notes may have the same name.
         /// @{
         [[nodiscard]] std::vector<std::string> aliases(Id noteId);
-        /// False if the name is empty or the note is called so already. Throws ModelError if the note is protected.
+        /// False if the name is empty or the note is called so already. Throws ModelError if the note is protected, or if the name
+        /// looks like the identifier of a note: a link with it would never mean this one.
         bool addAlias(Id noteId, const std::string& name);
         void removeAlias(Id noteId, const std::string& name);
         /// The notes of a tree with this title or alias, compared without regard to case.
@@ -273,7 +275,8 @@ namespace treemd
         /// @}
 
         /// @name Wanted notes: names of notes that are still to be made, for each tree
-        /// The user adds them, and a new link in a text to a name that no note of the tree has does so by itself.
+        /// The user adds them, and so does a link in a text to a name that no note of the tree has, when it is written or when
+        /// the note that had the name is gone. What the user has removed comes back only with a link that is new.
         /// @{
         /// By their names.
         [[nodiscard]] std::vector<WantedNote> wantedNotes(Id treeId);
@@ -284,6 +287,8 @@ namespace treemd
         void removeWanted(Id id);
         /// The one of this name, compared without regard to case.
         [[nodiscard]] std::optional<WantedNote> wantedNamed(Id treeId, const std::string& name);
+        /// The notes of its tree with a link to this name, by their titles.
+        [[nodiscard]] std::vector<NoteInfo> wantedBy(Id id);
         /// It stays until the user removes it, also without a link.
         void keepWanted(Id id);
         /// Makes the note and takes it off the list.
@@ -292,8 +297,9 @@ namespace treemd
 
         /// @name Links
         /// @{
-        /// The notes that a link target means: the note with that UUID, or the notes with that title or alias. Names are
-        /// compared exactly first and without regard to case if none is exactly the same.
+        /// The notes that a link target means: the note with that UUID, or the notes with that title or alias. If there is a
+        /// title that is exactly the same, only names that are exactly the same count, else all without regard to case. So an
+        /// alias never takes a link away from the note that it has led to: the link means both then.
         [[nodiscard]] std::vector<NoteInfo> resolveLink(std::string_view target);
         /// The notes whose text has a link to this note, by UUID or by title.
         [[nodiscard]] std::vector<NoteInfo> backlinks(Id noteId);
@@ -398,13 +404,31 @@ namespace treemd
         [[nodiscard]] std::vector<Id> siblingIds(Id treeId, std::optional<Id> parentId);
         void renumber(const std::vector<Id>& ordered);
         void indexLinks(Id noteId, const std::string& content);
-        /// The notes that are called so, by title or alias; without those in the trash.
-        [[nodiscard]] std::vector<Id> notesCalled(const std::string& key);
-        /// Puts the names that no note has into the list of the tree of the note, whose text has links to them.
-        void wantTargets(Id noteId, const std::vector<std::string>& targets);
-        void forgetUnlinkedWanted();
-        /// After notes have come into a tree, or gone.
-        void wantAgain(const std::vector<Id>& notes);
+        /// A name of a note that is not in the trash.
+        struct Called
+        {
+            Id id = 0;
+            std::string name;
+            bool isAlias = false;
+        };
+        /// All names with this key, by their notes. A note may have the same name twice, as its title and as an alias.
+        [[nodiscard]] std::vector<Called> called(const std::string& key);
+        /// Which of them a link means; see resolveLink().
+        [[nodiscard]] static std::set<Id> meantBy(const std::string& target, const std::vector<Called>& called);
+        [[nodiscard]] std::set<Id> notesCalled(const std::string& key);
+
+        /// @name The wanted notes that are there because of links
+        /// Each is given the names, as keys, for which something has changed, so that nothing else is looked at.
+        /// @{
+        [[nodiscard]] std::set<std::string> namesOf(const std::vector<Id>& notes);
+        [[nodiscard]] std::set<std::string> linkedFrom(const std::vector<Id>& notes);
+        /// Puts those into the list to which a note of the tree has a link and which no note of the tree has.
+        void wantLinked(Id treeId, const std::set<std::string>& keys);
+        /// Takes those off to which no note of the tree has a link any more.
+        void forgetUnlinked(Id treeId, const std::set<std::string>& keys);
+        /// Takes those off that a note of the tree has, after it has come back.
+        void forgetFulfilled(Id treeId, const std::set<std::string>& keys);
+        /// @}
         [[nodiscard]] std::vector<std::string> subtreeUuids(Id id);
 
         /// Keeps the present state of a note as a version if the last one is old enough or @p always.
@@ -416,6 +440,7 @@ namespace treemd
         std::int64_t versionInterval_ = 10 * 60 * 1000; ///< milliseconds
         int versionCount_ = 100;
         std::string arrivingKey_; ///< the title that a note is about to get: links to it are written already
+        Id arrivingTree_ = 0;     ///< the tree of that note
         Id historyPausedFor_ = 0; ///< this note keeps no versions while one of them comes back
     };
 }

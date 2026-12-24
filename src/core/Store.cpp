@@ -177,7 +177,7 @@ CREATE TABLE saved_search (
 );
 )sql";
 
-        // The names of notes that are still to be made start with the links that lead nowhere now.
+        // The names of notes that are still to be made start with the links to names that no note of their tree has, as Store::wantLinked() would find them.
         constexpr const char* SCHEMA_6 = R"sql(
 CREATE TABLE note_alias (
     note_id INTEGER NOT NULL REFERENCES note(id) ON DELETE CASCADE,
@@ -198,7 +198,7 @@ CREATE TABLE wanted_note (
 );
 INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at)
     SELECT n.tree_id, l.target, l.target_key, 1, CAST(strftime('%s', 'now') AS INTEGER) * 1000 FROM link l JOIN note n ON n.id = l.source_id
-    WHERE l.by_uuid = 0 AND n.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM note t WHERE t.title_key = l.target_key AND t.deleted_at IS NULL)
+    WHERE l.by_uuid = 0 AND n.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM note t WHERE t.title_key = l.target_key AND t.tree_id = n.tree_id AND t.deleted_at IS NULL)
     ORDER BY n.id;
 )sql";
 
@@ -705,24 +705,7 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
 
     std::function<bool(const std::string&)> Store::meansOnly(Id id, const std::string& titleKey)
     {
-        // The rule of resolveLink(): notes of exactly this name, else those whose name differs in case only.
-        std::vector<std::pair<Id, std::string>> called;
-        auto rows = database_.query("SELECT id, title FROM note WHERE title_key = ?1 AND deleted_at IS NULL "
-                                    "UNION SELECT n.id, a.name FROM note_alias a JOIN note n ON n.id = a.note_id WHERE a.key = ?1 AND n.deleted_at IS NULL", titleKey);
-        while (rows.step())
-            called.emplace_back(rows.integer(0), rows.text(1));
-        return [id, titleKey, called](const std::string& target) {
-            if (foldCase(target) != titleKey)
-                return false;
-            std::set<Id> exact, all; // a note may have the name twice, as its title and as an alias
-            for (const auto& [each, name] : called)
-            {
-                all.insert(each);
-                if (name == target)
-                    exact.insert(each);
-            }
-            return (exact.empty() ? all : exact) == std::set<Id>{id};
-        };
+        return [id, titleKey, names = called(titleKey)](const std::string& target) { return foldCase(target) == titleKey && meantBy(target, names) == std::set<Id>{id}; };
     }
 
     RenameResult Store::setTitle(Id id, const std::string& title, bool updateLinks)
@@ -740,10 +723,21 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
         const auto othersCalled = [&](const std::string& key) { return std::ranges::any_of(notesCalled(key), [id](Id each) { return each != id; }); };
         struct Arrival
         {
-            std::string& key;
-            Arrival(std::string& mark, const std::string& name) : key(mark) { key = name; }
-            ~Arrival() { key.clear(); }
-        } const arrival(arrivingKey_, newKey);
+            Store& store;
+            Arrival(Store& to, Id tree, const std::string& key) : store(to)
+            {
+                store.arrivingTree_ = tree;
+                store.arrivingKey_ = key;
+            }
+            ~Arrival()
+            {
+                store.arrivingTree_ = 0;
+                store.arrivingKey_.clear();
+            }
+        };
+        std::optional<Arrival> arrival;
+        if (!before.deleted)
+            arrival.emplace(*this, before.treeId, newKey);
         // A title that only changes its case is still found, unless another note has it too.
         if (updateLinks && (oldKey != newKey || othersCalled(oldKey)))
         {
@@ -773,6 +767,9 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
         }
         remember(id, false);
         database_.run("UPDATE note SET title = ?, title_key = ?, updated_at = ? WHERE id = ?", name, newKey, nowMillis(), id);
+        arrival.reset();
+        if (!before.deleted)
+            wantLinked(before.treeId, {oldKey}); // links that could not follow
         transaction.commit();
         return result;
     }
@@ -928,7 +925,14 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
                           "UPDATE note SET tree_id = ?2 WHERE id IN (SELECT id FROM sub)",
                           id, treeId);
         if (moved.treeId != treeId)
-            wantAgain(withDescendants(id));
+        {
+            const auto all = withDescendants(id);
+            const auto names = namesOf(all), linked = linkedFrom(all);
+            forgetUnlinked(moved.treeId, linked);
+            wantLinked(moved.treeId, names);
+            wantLinked(treeId, linked);
+            forgetFulfilled(treeId, names);
+        }
         renumber(siblings);
         transaction.commit();
     }
@@ -995,7 +999,10 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
         last.step();
         const std::int64_t stamp = std::max(nowMillis(), last.integer(0) + 1);
         database_.run(SUBTREE + "UPDATE note SET deleted_at = ?2 WHERE id IN (SELECT id FROM sub) AND deleted_at IS NULL", id, stamp);
-        forgetUnlinkedWanted();
+        const auto all = withDescendants(id);
+        const Id tree = requireInfo(id).treeId;
+        forgetUnlinked(tree, linkedFrom(all));
+        wantLinked(tree, namesOf(all));
         transaction.commit();
     }
 
@@ -1014,7 +1021,9 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
                               restored.treeId, id);
         }
         database_.run(SUBTREE + "UPDATE note SET deleted_at = NULL WHERE id IN (SELECT id FROM sub) AND deleted_at = ?2", id, restored.deletedAt);
-        wantAgain(withDescendants(id));
+        const auto all = withDescendants(id);
+        wantLinked(restored.treeId, linkedFrom(all));
+        forgetFulfilled(restored.treeId, namesOf(all));
         transaction.commit();
     }
 
@@ -1189,15 +1198,10 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
             auto found = infoByUuid(text);
             return found && !found->deleted ? std::vector{*found} : std::vector<NoteInfo>{};
         }
-        auto exact = database_.query(SELECT_INFO + "WHERE n.id IN (SELECT id FROM note WHERE title_key = ?1 AND title = ?2 UNION SELECT note_id FROM note_alias WHERE key = ?1 AND name = ?2) "
-                                                   "AND n.deleted_at IS NULL ORDER BY n.tree_id, n.id", foldCase(text), text);
-        auto result = infos(exact);
-        if (result.empty())
-        {
-            auto folded = database_.query(SELECT_INFO + "WHERE n.id IN (SELECT id FROM note WHERE title_key = ?1 UNION SELECT note_id FROM note_alias WHERE key = ?1) "
-                                                        "AND n.deleted_at IS NULL ORDER BY n.tree_id, n.id", foldCase(text));
-            result = infos(folded);
-        }
+        std::vector<NoteInfo> result;
+        for (const Id id : meantBy(text, called(foldCase(text))))
+            result.push_back(requireInfo(id));
+        std::ranges::stable_sort(result, {}, &NoteInfo::treeId);
         return result;
     }
 

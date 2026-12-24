@@ -118,17 +118,24 @@ TEST(ReleasedVaults, KeepAllTheirContent)
             ASSERT_EQ(store.attachments(horse).size(), 1u);
             EXPECT_EQ(store.attachments(horse)[0].fileName, "horse.png");
             EXPECT_EQ(only(store.backlinks(vector)), horse);
-            // Since format 6 there are other names, and the links that led nowhere want notes.
+            // Since format 6 there are other names, and links want the notes that their tree does not have: the same ones as if
+            // the texts were written now.
+            const auto wantedNow = [&] {
+                std::vector<std::string> names;
+                for (const auto& tree : trees)
+                    for (const auto& wanted : store.wantedNotes(tree.id))
+                        names.push_back(tree.name + "/" + wanted.title + "/" + std::to_string(wanted.links) + (wanted.byLink ? "" : "!"));
+                return names;
+            };
+            const auto upgraded = wantedNow();
+            EXPECT_EQ(upgraded, (std::vector<std::string>{"Práce/std::vector/1"}));
+            store.setContent(horse, "");
+            EXPECT_TRUE(wantedNow().empty());
+            store.setContent(horse, TEXT);
+            EXPECT_EQ(wantedNow(), upgraded);
             EXPECT_TRUE(store.aliases(horse).empty());
             EXPECT_TRUE(store.addAlias(horse, "Equus"));
             EXPECT_EQ(only(store.resolveLink("equus")), horse);
-            for (const auto& tree : trees)
-                for (const auto& wanted : store.wantedNotes(tree.id))
-                {
-                    EXPECT_TRUE(wanted.byLink);
-                    EXPECT_GT(wanted.links, 0);
-                    EXPECT_TRUE(store.resolveLink(wanted.title).empty()) << wanted.title;
-                }
             ASSERT_EQ(store.search("zlutoucky").size(), 1u);
             EXPECT_EQ(store.trash().size(), 1u);
             EXPECT_EQ(store.setting("a setting"), "its value");

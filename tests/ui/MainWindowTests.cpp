@@ -175,8 +175,8 @@ TEST_F(WindowTest, ALinkToNothingOffersToCreateTheNote)
     EXPECT_EQ(title()->getText(), "New one");
     EXPECT_EQ(store().wantedNotes(treeId()).size(), 1u);
     // Without it there is only the one question.
-    store().removeWanted(store().wantedNotes(treeId())[0].id);
     store().trashNote(page()->noteId());
+    store().removeWanted(store().wantedNotes(treeId())[0].id);
     show(store().resolveLink("A").front().id);
     answerWith("Create");
     clickText(page(), "New one");
@@ -259,6 +259,51 @@ TEST_F(WindowTest, ALinkWantsANoteAndItsNameTakesItAway)
     page()->reload();
     frames(3);
     EXPECT_EQ(field(page(), "Add another name"), nullptr);
+}
+
+TEST_F(WindowTest, AnAliasThatAnotherNoteHasAsks)
+{
+    add("delta");
+    const Id other = add("Other");
+    show(other);
+    const auto enter = [this](const std::string& name) {
+        const auto alias = field(page(), "Add another name");
+        alias->requestFocus();
+        alias->selectAll();
+        type(name);
+        key(KeyCode::ENTER);
+        frames(4);
+    };
+    answerWith("Cancel");
+    enter("Delta");
+    EXPECT_TRUE(store().aliases(other).empty());
+    answerWith("Add the alias");
+    enter("Delta");
+    EXPECT_EQ(store().aliases(other), std::vector<std::string>{"Delta"});
+    enter(newUuid());
+    EXPECT_EQ(store().aliases(other).size(), 1u) << "told in the status line";
+    enter("free");
+    EXPECT_EQ(store().aliases(other).size(), 2u);
+}
+
+TEST_F(WindowTest, TheNotesThatWantANoteAreShown)
+{
+    add("Text only", "missing");
+    const Id first = add("First", "[[missing]]");
+    show(add("Other"));
+    menu("Wanted notes");
+    window->command(Host::Command::ShowWantedLinks, store().wantedNamed(treeId(), "missing")->id);
+    frames(3);
+    EXPECT_EQ(page()->noteId(), first);
+    const Id second = add("Second", "[[missing]]");
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "Notes / First"), nullptr);
+        clickText(pane, "Notes / Second");
+        clickText(pane, "Open");
+    });
+    window->command(Host::Command::ShowWantedLinks, store().wantedNamed(treeId(), "missing")->id);
+    frames(3);
+    EXPECT_EQ(page()->noteId(), second);
 }
 
 TEST_F(WindowTest, RenamingChangesLinksAlsoInOpenTabsWithNewText)

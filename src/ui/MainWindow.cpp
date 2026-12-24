@@ -1391,7 +1391,7 @@ namespace treemd::ui
                 return openNote(found.front().id, newTab);
             if (found.size() > 1)
             {
-                if (const auto id = dialogs::chooseAmong(*this, target, found))
+                if (const auto id = dialogs::chooseAmong(*this, std::to_string(found.size()) + " notes are called '" + target + "'. Which one do you mean?", found))
                     openNote(*id, newTab);
                 return;
             }
@@ -1625,6 +1625,18 @@ namespace treemd::ui
             showCreated(made, std::nullopt);
             return;
         }
+        case Command::ShowWantedLinks:
+            if (const auto wanted = store.wantedNote(id))
+            {
+                const auto notes = store.wantedBy(id);
+                if (notes.empty())
+                    showStatus("No note of this tree has a link to '" + wanted->title + "'.");
+                else if (notes.size() == 1)
+                    openNote(notes.front().id, false);
+                else if (const auto chosen = dialogs::chooseAmong(*this, std::to_string(notes.size()) + " notes have a link to '" + wanted->title + "'. Which one do you want to see?", notes))
+                    openNote(*chosen, false);
+            }
+            return;
         case Command::RemoveWanted:
             if (const auto wanted = store.wantedNote(id))
             {

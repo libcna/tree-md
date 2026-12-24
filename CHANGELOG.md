@@ -7,10 +7,12 @@ do not open it any more.
 
 - **Wanted notes**: names of notes that are still to be made, a list for each tree (*Wanted* at the left). While you type a name, Tree MD shows
   the notes and the wanted ones that are called so. A new link to a name that no note of the tree has puts it there by itself, and it goes
-  with the last such link unless you have added or kept it. Names that nothing leads to in the vaults of before are there after the upgrade.
+  with the last such link unless you have added or kept it. Links to notes that are not there are in the list after the upgrade, too, and when the note
+  that they lead to is thrown away, moved to another tree or loses the alias.
   When a note gets the name of a wanted one, by its title or an alias, Tree MD asks whether it goes off the list.
   Links in encrypted notes want nothing, as the names would be readable.
 - **Aliases**: a note may have other names, in its details at the right. Links by them lead to it, they are suggested after `[[`, and searches find them.
+  An alias takes no link away from another note: if both are called so, a click asks which one is meant, and Tree MD says so before the alias is added.
   Export as markdown writes them as `aliases`.
 
 ## 0.3.1 (not released yet)

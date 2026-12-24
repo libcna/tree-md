@@ -124,11 +124,7 @@ namespace treemd::ui
         };
         auto menu = std::make_shared<ContextMenu>();
         menu->getItems().addAll(std::vector<MenuItemPtr>{menuItem("Create the note", act(Host::Command::CreateWanted)), menuItem("Create it below the note that is shown", act(Host::Command::CreateWantedBelow)),
-                                                         menuItem("Find the notes with the link", [this] {
-                                                             if (const auto id = selected())
-                                                                 if (const auto wanted = host_.vault().store().wantedNote(*id))
-                                                                     host_.searchFor("\"" + wanted->title + "\"");
-                                                         }),
+                                                         menuItem("Notes with a link to it…", act(Host::Command::ShowWantedLinks)),
                                                          menuItem("Remove from the list", act(Host::Command::RemoveWanted))});
         return menu;
     }

@@ -221,6 +221,7 @@ namespace treemd::ui
             CreateWanted, ///< @p id is a wanted note here and in the next two
             CreateWantedBelow, ///< below the note that is shown
             RemoveWanted,
+            ShowWantedLinks, ///< the notes that have a link to it
             NewTree,
             RenameTree,
             MoveTreeUp, ///< in the list of trees

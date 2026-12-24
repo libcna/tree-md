@@ -1,6 +1,7 @@
 // The part of Store that knows by which names notes are called: their aliases, and the notes that are wanted.
 #include "core/Store.hpp"
 
+#include <algorithm>
 #include <set>
 
 #include "core/Util.hpp"
@@ -44,6 +45,8 @@ namespace treemd
         const std::string text = nameOf(name), key = foldCase(text);
         if (text.empty())
             return false;
+        if (isUuid(text))
+            throw ModelError("An alias cannot look like the identifier of a note: a link with it means the note that has this identifier.");
         Transaction transaction(database_);
         requireWritable(noteId);
         if (foldCase(requireInfo(noteId).title) == key)
@@ -59,16 +62,36 @@ namespace treemd
         Transaction transaction(database_);
         requireWritable(noteId);
         database_.run("DELETE FROM note_alias WHERE note_id = ? AND key = ?", noteId, foldCase(nameOf(name)));
+        wantLinked(requireInfo(noteId).treeId, {foldCase(nameOf(name))});
         transaction.commit();
     }
 
-    std::vector<Id> Store::notesCalled(const std::string& key)
+    std::vector<Store::Called> Store::called(const std::string& key)
     {
-        std::vector<Id> ids;
-        auto rows = database_.query("SELECT id FROM note WHERE deleted_at IS NULL AND id IN (SELECT id FROM note WHERE title_key = ?1 UNION SELECT note_id FROM note_alias WHERE key = ?1) ORDER BY id", key);
+        std::vector<Called> names;
+        auto rows = database_.query("SELECT id, title, 0 FROM note WHERE title_key = ?1 AND deleted_at IS NULL "
+                                    "UNION ALL SELECT n.id, a.name, 1 FROM note_alias a JOIN note n ON n.id = a.note_id WHERE a.key = ?1 AND n.deleted_at IS NULL", key);
         while (rows.step())
-            ids.push_back(rows.integer(0));
-        return ids;
+            names.push_back({rows.integer(0), rows.text(1), rows.flag(2)});
+        return names;
+    }
+
+    std::set<Id> Store::meantBy(const std::string& target, const std::vector<Called>& called)
+    {
+        const bool isExact = std::ranges::any_of(called, [&target](const Called& each) { return !each.isAlias && each.name == target; });
+        std::set<Id> notes;
+        for (const auto& each : called)
+            if (!isExact || each.name == target)
+                notes.insert(each.id);
+        return notes;
+    }
+
+    std::set<Id> Store::notesCalled(const std::string& key)
+    {
+        std::set<Id> notes;
+        for (const auto& each : called(key))
+            notes.insert(each.id);
+        return notes;
     }
 
     std::vector<NoteInfo> Store::notesNamed(Id treeId, const std::string& name)
@@ -130,6 +153,19 @@ namespace treemd
         return row.step() ? wantedNote(row.integer(0)) : std::nullopt;
     }
 
+    std::vector<NoteInfo> Store::wantedBy(Id id)
+    {
+        std::vector<Id> sources;
+        auto rows = database_.query("SELECT DISTINCT n.id FROM wanted_note w JOIN link l ON l.target_key = w.title_key AND l.by_uuid = 0 JOIN note n ON n.id = l.source_id "
+                                    "WHERE w.id = ? AND n.tree_id = w.tree_id AND n.deleted_at IS NULL ORDER BY skey(n.title), n.id", id);
+        while (rows.step())
+            sources.push_back(rows.integer(0));
+        std::vector<NoteInfo> result;
+        for (const Id source : sources)
+            result.push_back(requireInfo(source));
+        return result;
+    }
+
     void Store::keepWanted(Id id) { database_.run("UPDATE wanted_note SET by_link = 0 WHERE id = ?", id); }
 
     Note Store::createWanted(Id wantedId, std::optional<Id> parentId, int position)
@@ -144,60 +180,72 @@ namespace treemd
         return note;
     }
 
-    void Store::wantTargets(Id noteId, const std::vector<std::string>& targets)
+    std::set<std::string> Store::namesOf(const std::vector<Id>& notes)
     {
-        const auto source = info(noteId);
-        if (!source || source->deleted)
-            return;
-        for (const auto& target : targets)
+        std::set<std::string> keys;
+        for (const Id id : notes)
         {
-            const std::string key = foldCase(target);
-            if (isUuid(target) || key == arrivingKey_)
-                continue;
-            auto there = database_.query("SELECT " + calledIn("?1", "?2"), source->treeId, key);
-            there.step();
-            if (!there.flag(0))
-                database_.run("INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at) VALUES (?, ?, ?, 1, ?)", source->treeId, target, key, nowMillis());
+            auto rows = database_.query("SELECT title_key FROM note WHERE id = ?1 UNION SELECT key FROM note_alias WHERE note_id = ?1", id);
+            while (rows.step())
+                keys.insert(rows.text(0));
         }
+        return keys;
     }
 
-    void Store::forgetUnlinkedWanted()
+    std::set<std::string> Store::linkedFrom(const std::vector<Id>& notes)
     {
-        database_.run("DELETE FROM wanted_note WHERE by_link != 0 AND NOT EXISTS "
-                      "(SELECT 1 FROM link l JOIN note n ON n.id = l.source_id WHERE l.target_key = wanted_note.title_key AND l.by_uuid = 0 AND n.tree_id = wanted_note.tree_id AND n.deleted_at IS NULL)");
+        std::set<std::string> keys;
+        for (const Id id : notes)
+        {
+            auto rows = database_.query("SELECT target_key FROM link WHERE source_id = ? AND by_uuid = 0", id);
+            while (rows.step())
+                keys.insert(rows.text(0));
+        }
+        return keys;
+    }
+
+    void Store::wantLinked(Id treeId, const std::set<std::string>& keys)
+    {
+        for (const auto& key : keys)
+            if (treeId != arrivingTree_ || key != arrivingKey_)
+                database_.run("INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at) "
+                              "SELECT ?1, l.target, ?2, 1, ?3 FROM link l JOIN note n ON n.id = l.source_id "
+                              "WHERE l.target_key = ?2 AND l.by_uuid = 0 AND n.tree_id = ?1 AND n.deleted_at IS NULL AND NOT " + calledIn("?1", "?2") + " ORDER BY n.id, l.rowid LIMIT 1", treeId, key, nowMillis());
+    }
+
+    void Store::forgetUnlinked(Id treeId, const std::set<std::string>& keys)
+    {
+        for (const auto& key : keys)
+            database_.run("DELETE FROM wanted_note WHERE tree_id = ?1 AND title_key = ?2 AND by_link != 0 AND NOT EXISTS "
+                          "(SELECT 1 FROM link l JOIN note n ON n.id = l.source_id WHERE l.target_key = ?2 AND l.by_uuid = 0 AND n.tree_id = ?1 AND n.deleted_at IS NULL)", treeId, key);
+    }
+
+    void Store::forgetFulfilled(Id treeId, const std::set<std::string>& keys)
+    {
+        for (const auto& key : keys)
+            database_.run("DELETE FROM wanted_note WHERE tree_id = ?1 AND title_key = ?2 AND by_link != 0 AND " + calledIn("?1", "?2"), treeId, key);
     }
 
     void Store::indexLinks(Id noteId, const std::string& content)
     {
-        std::set<std::string> before;
-        auto known = database_.query("SELECT target_key FROM link WHERE source_id = ? AND by_uuid = 0", noteId);
-        while (known.step())
-            before.insert(known.text(0));
+        std::set<std::string> gone = linkedFrom({noteId}), added;
+        const std::set<std::string> before = gone;
         database_.run("DELETE FROM link WHERE source_id = ?", noteId);
-        std::vector<std::string> added;
         for (const auto& link : scanWikiLinks(content))
         {
             const std::string key = foldCase(link.target);
             database_.run("INSERT INTO link(source_id, target, target_key, by_uuid) VALUES (?, ?, ?, ?)", noteId, link.target, key, link.byUuid());
-            if (!link.byUuid() && !before.contains(key))
-                added.push_back(link.target);
+            if (link.byUuid())
+                continue;
+            gone.erase(key);
+            if (!before.contains(key))
+                added.insert(key);
         }
+        const NoteInfo source = requireInfo(noteId);
+        if (source.deleted)
+            return;
         // Only what is new: a wanted note that the user has removed does not come back with every letter of the text.
-        wantTargets(noteId, added);
-        if (!before.empty())
-            forgetUnlinkedWanted();
-    }
-
-    void Store::wantAgain(const std::vector<Id>& notes)
-    {
-        for (const Id id : notes)
-        {
-            std::vector<std::string> targets;
-            auto rows = database_.query("SELECT target FROM link WHERE source_id = ? AND by_uuid = 0", id);
-            while (rows.step())
-                targets.push_back(rows.text(0));
-            wantTargets(id, targets);
-        }
-        forgetUnlinkedWanted();
+        wantLinked(source.treeId, added);
+        forgetUnlinked(source.treeId, gone);
     }
 }
