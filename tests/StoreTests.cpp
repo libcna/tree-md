@@ -527,7 +527,7 @@ TEST(Store, VaultsOfTheFirstFormatAreUpgraded)
         source = store.createNote(tree.id, std::nullopt, "Source").id;
         store.setContent(source, "[[žluťoučký KŮŇ]]");
         // As the first format was.
-        store.database().execute("DROP TABLE task; DROP TABLE reminder; DROP TABLE note_version; DROP INDEX note_title_key; ALTER TABLE note DROP COLUMN title_key; ALTER TABLE note DROP COLUMN protected; PRAGMA user_version = 1;");
+        store.database().execute("DROP TABLE saved_search; ALTER TABLE note DROP COLUMN secret; DROP TABLE task; DROP TABLE reminder; DROP TABLE note_version; DROP INDEX note_title_key; ALTER TABLE note DROP COLUMN title_key; ALTER TABLE note DROP COLUMN protected; PRAGMA user_version = 1;");
     }
     const std::filesystem::path copy = file.string() + ".v1.bak";
     std::filesystem::create_directories(copy / "in the way");

@@ -1,5 +1,13 @@
 # Changes
 
+## 0.2.0 (not released yet)
+
+The database gets format 5; a copy of it as it was is made first.
+
+- The search takes conditions: properties (`status:done`), times (`changed:7d`), trees and more, and `-` turns one round. A search can be kept under a name.
+- *Search, Replace in many notes* shows what would change before it changes the notes that you choose.
+- *Search, Check links and attachments* lists links to nowhere, notes without links and attachments that no text shows.
+
 ## 0.1.1 (2026-12-24)
 
 - Tree MD runs on Windows, too.

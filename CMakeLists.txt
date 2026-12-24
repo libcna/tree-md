@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(tree-md VERSION 0.1.1 DESCRIPTION "Markdown notes in trees" LANGUAGES C CXX)
+project(tree-md VERSION 0.2.0 DESCRIPTION "Markdown notes in trees" LANGUAGES C CXX)
 if(WIN32)
     enable_language(RC)
 endif()
@@ -40,10 +40,12 @@ add_library(treemd_core STATIC
     src/core/MarkdownEdit.cpp
     src/core/MarkdownExport.cpp
     src/core/Platform.cpp
+    src/core/Query.cpp
     src/core/Settings.cpp
     src/core/Store.cpp
     src/core/Tasks.cpp
     src/core/Templates.cpp
+    src/core/Upkeep.cpp
     src/core/Util.cpp
     src/core/Vault.cpp
     src/core/WebExport.cpp
@@ -87,6 +89,7 @@ if(TREEMD_BUILD_APP)
         src/ui/SidePanels.cpp
         src/ui/TaskDialogs.cpp
         src/ui/TaskViews.cpp
+        src/ui/UpkeepDialogs.cpp
         src/ui/Style.cpp)
     target_link_libraries(treemd_ui PUBLIC treemd_core cnaui::controls cnaui::application PRIVATE cnaui_harfbuzz treemd_flags)
     target_compile_definitions(treemd_ui PRIVATE TREEMD_FONTS="${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji")
@@ -192,11 +195,13 @@ if(TREEMD_BUILD_TESTS)
         tests/MarkdownEditTests.cpp
         tests/MarkdownExportTests.cpp
         tests/MarkdownTests.cpp
+        tests/QueryTests.cpp
         tests/ReleasedVaultTests.cpp
         tests/SettingsTests.cpp
         tests/StoreTests.cpp
         tests/TaskTests.cpp
         tests/TemplateTests.cpp
+        tests/UpkeepTests.cpp
         tests/VaultTests.cpp
         tests/WebExportTests.cpp
         tests/WikiLinkTests.cpp)

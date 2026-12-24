@@ -1,0 +1,236 @@
+#include <CNAUI/scene/control/ComboBox.hpp>
+
+#include "core/Upkeep.hpp"
+#include "ui/Dialogs.hpp"
+
+namespace treemd::ui::dialogs
+{
+    namespace
+    {
+        constexpr std::size_t MOST_ROWS = 300; ///< more would only be scrolled past, and take long to make
+
+        std::shared_ptr<Button> noteLink(const std::string& title, std::function<void()> action)
+        {
+            auto button = std::make_shared<Button>(title);
+            button->setMnemonicParsing(false);
+            button->getStyleClass().add("link-button");
+            button->setOnAction(std::move(action));
+            return button;
+        }
+        std::shared_ptr<Tab> page(const std::string& name, std::size_t count, const std::string& text, const std::shared_ptr<VBox>& rows)
+        {
+            if (count > MOST_ROWS)
+                rows->getChildren().add(styledLabel("… and " + std::to_string(count - MOST_ROWS) + " more", "dim"));
+            rows->setPadding(Insets(8));
+            auto scroll = std::make_shared<ScrollPane>(rows);
+            scroll->setFitToWidth(true);
+            scroll->setPrefSize(px(620), px(340));
+            VBox::setVgrow(scroll, Priority::ALWAYS);
+            auto explanation = styledLabel(text, "dim");
+            explanation->setWrapText(true);
+            explanation->setPadding(Insets(8));
+            return std::make_shared<Tab>(name + " (" + std::to_string(count) + ")", std::make_shared<VBox>(explanation, scroll));
+        }
+    }
+
+    std::optional<Id> showLinkCheck(Host& host)
+    {
+        Dialog<Id> dialog;
+        dialog.initOwner(owner(host));
+        dialog.setTitle("Links and attachments");
+        dialog.setHeaderText("What leads nowhere, and what nothing leads to");
+        dialog.setResizable(true);
+        dialog.getDialogPane()->getButtonTypes().add(ButtonType::CLOSE);
+        dialog.setResultConverter([](const std::optional<ButtonType>&) -> std::optional<Id> { return std::nullopt; });
+        const auto go = [&dialog](Id id) { return [&dialog, id] { dialog.setResult(id); }; };
+
+        auto pages = std::make_shared<TabPane>();
+        pages->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
+        // Made anew when an attachment was removed.
+        const std::function<void()> fill = [&, pages = pages.get()] {
+            const int shown = std::max(0, pages->getSelectionModel()->getSelectedIndex());
+            const LinkReport report = checkLinks(host.vault());
+            const auto first = [](std::size_t count) { return std::min(count, MOST_ROWS); };
+
+            auto broken = std::make_shared<VBox>(2.0);
+            for (std::size_t i = 0; i < first(report.broken.size()); ++i)
+            {
+                const auto& each = report.broken[i];
+                auto row = std::make_shared<HBox>(4.0, noteLink(each.source.title, go(each.source.id)), styledLabel("→  " + (isUuid(each.target) ? "a note that was deleted" : each.target), "dim"));
+                row->setAlignment(Pos::CENTER_LEFT);
+                broken->getChildren().add(row);
+            }
+            auto alone = std::make_shared<VBox>(2.0);
+            for (std::size_t i = 0; i < first(report.alone.size()); ++i)
+            {
+                auto link = noteLink(report.alone[i].title, go(report.alone[i].id));
+                link->setTooltip(std::make_shared<Tooltip>(host.vault().store().pathText(report.alone[i].id)));
+                alone->getChildren().add(link);
+            }
+            auto files = std::make_shared<VBox>(2.0);
+            for (std::size_t i = 0; i < first(report.attachments.size()); ++i)
+            {
+                const auto& each = report.attachments[i];
+                auto row = std::make_shared<HBox>(4.0, noteLink(each.note.title, go(each.note.id)), std::make_shared<Label>(each.attachment.fileName),
+                                                  styledLabel(each.missing ? "its file is missing" : formatSize(each.attachment.size) + ", not in the text", "dim"), spring());
+                if (!each.note.isProtected)
+                {
+                    auto remove = std::make_shared<Button>("Remove");
+                    remove->getStyleClass().add("tool-button");
+                    remove->setOnAction([&, id = each.attachment.id, name = each.attachment.fileName] {
+                        if (!confirm(host, "Remove '" + name + "'?", "The attachment and its file in the vault are deleted.", "Remove"))
+                            return;
+                        try
+                        {
+                            host.vault().removeAttachment(id);
+                        }
+                        catch (const std::exception& error)
+                        {
+                            showError(host, "That did not work.", error.what());
+                        }
+                        application::Platform::runLater(fill); // the button that calls this goes
+                    });
+                    row->getChildren().add(remove);
+                }
+                row->setAlignment(Pos::CENTER_LEFT);
+                files->getChildren().add(row);
+            }
+            pages->getTabs().setAll(std::vector<std::shared_ptr<Tab>>{page("Links to nowhere", report.broken.size(), "No note has the title that these links name. The link in the note offers to create it.", broken),
+                                                                      page("Notes without links", report.alone.size(), "No other note links to these, and they link to none.", alone),
+                                                                      page("Attachments", report.attachments.size(), "Files that the text of their note does not mention, and files that are missing.", files)});
+            pages->getSelectionModel()->select(shown);
+        };
+        fill();
+        dialog.getDialogPane()->setContent(pages);
+        return wait(dialog);
+    }
+
+    bool replaceInNotes(Host& host, Id treeId)
+    {
+        Store& store = host.vault().store();
+        const ButtonType replace("Replace", ButtonBar::ButtonData::OK_DONE);
+        Dialog<ButtonType> dialog;
+        dialog.initOwner(owner(host));
+        dialog.setTitle("Replace in many notes");
+        dialog.setHeaderText("Replace a text in the texts of notes");
+        dialog.setResizable(true);
+        dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{replace, ButtonType::CANCEL});
+
+        auto wanted = std::make_shared<TextField>(), replacement = std::make_shared<TextField>();
+        wanted->setPromptText("Text to find");
+        replacement->setPromptText("Text to put in its place; empty removes it");
+        auto matchCase = std::make_shared<CheckBox>("Match case"), words = std::make_shared<CheckBox>("Whole words only");
+        auto scope = std::make_shared<ComboBox<std::string>>();
+        const auto tree = store.tree(treeId);
+        scope->getItems().add("All trees");
+        if (tree)
+            scope->getItems().add("The tree '" + tree->name + "'");
+        scope->getSelectionModel()->select(0);
+
+        auto grid = std::make_shared<GridPane>();
+        grid->setHgap(10);
+        grid->setVgap(6);
+        grid->add(std::make_shared<Label>("Find"), 0, 0);
+        grid->add(wanted, 1, 0);
+        grid->add(std::make_shared<Label>("Replace with"), 0, 1);
+        grid->add(replacement, 1, 1);
+        grid->add(std::make_shared<Label>("In"), 0, 2);
+        grid->add(scope, 1, 2);
+        GridPane::setHgrow(*wanted, Priority::ALWAYS);
+        auto choices = std::make_shared<HBox>(14.0, matchCase, words);
+        auto summary = styledLabel("", "dim");
+        summary->setWrapText(true);
+        auto rows = std::make_shared<VBox>(6.0);
+        rows->setPadding(Insets(8));
+        auto scroll = std::make_shared<ScrollPane>(rows);
+        scroll->setFitToWidth(true);
+        scroll->setPrefSize(px(620), px(320));
+        VBox::setVgrow(scroll, Priority::ALWAYS);
+        dialog.getDialogPane()->setContent(std::make_shared<VBox>(8.0, grid, choices, summary, scroll));
+
+        const auto button = dialog.getDialogPane()->lookupButton(replace);
+        std::vector<std::pair<Id, std::shared_ptr<CheckBox>>> chosen;
+        std::vector<ReplaceHit> hits;
+        ReplaceOptions options;
+        const auto count = [&] {
+            int notes = 0, places = 0;
+            for (std::size_t i = 0; i < chosen.size(); ++i)
+                if (chosen[i].second->isSelected())
+                {
+                    ++notes;
+                    places += hits[i].count;
+                }
+            return std::pair(notes, places);
+        };
+        const auto update = [&] {
+            options = {wanted->getText(), replacement->getText(), matchCase->isSelected(), words->isSelected(), scope->getSelectionModel()->getSelectedIndex() == 1 ? treeId : 0};
+            const ReplacePlan plan = options.wanted.empty() ? ReplacePlan{} : planReplace(store, options);
+            hits = plan.hits;
+            chosen.clear();
+            std::vector<NodePtr> made;
+            int places = 0;
+            for (const auto& hit : hits)
+            {
+                places += hit.count;
+                auto check = std::make_shared<CheckBox>(hit.note.title + "  (" + std::to_string(hit.count) + ")");
+                check->setMnemonicParsing(false);
+                check->setSelected(true);
+                check->setOnAction([&, button = button.get()] { button->setDisable(count().first == 0); });
+                chosen.emplace_back(hit.note.id, check);
+                if (made.size() >= MOST_ROWS)
+                    continue; // still counted and changed; the summary says how many there are
+                auto before = styledLabel(hit.before, "diff-removed"), after = styledLabel(hit.after, "diff-added");
+                for (const auto& line : {before, after})
+                {
+                    line->getStyleClass().add("diff-line");
+                    line->setMaxWidth(Region::USE_COMPUTED_SIZE);
+                    VBox::setMargin(line, Insets(0, 0, 0, 24));
+                }
+                made.push_back(std::make_shared<VBox>(1.0, check, before, after));
+            }
+            if (chosen.size() > MOST_ROWS)
+                made.push_back(styledLabel("… and " + std::to_string(chosen.size() - MOST_ROWS) + " more notes", "dim"));
+            rows->getChildren().setAll(made);
+            std::string text = options.wanted.empty() ? "" : hits.empty() ? "Nothing found." : std::to_string(places) + (places == 1 ? " place in " : " places in ") + std::to_string(hits.size()) + (hits.size() == 1 ? " note." : " notes.");
+            if (plan.isProtected > 0)
+                text += " " + std::to_string(plan.isProtected) + (plan.isProtected == 1 ? " protected note has" : " protected notes have") + " the text too and will not change.";
+            if (plan.encrypted > 0)
+                text += " Encrypted notes are left out.";
+            summary->setText(text);
+            button->setDisable(hits.empty());
+        };
+        // A moment after the last change of a field: a vault may be large.
+        animation::PauseTransition timer(util::Duration::millis(200));
+        timer.setOnFinished(update);
+        const auto soon = [&timer, button = button.get()] {
+            button->setDisable(true); // what is replaced is what was shown
+            timer.playFromStart();
+        };
+        for (const auto& field : {wanted, replacement})
+            field->textProperty().addListener([soon](const auto&, const std::string&, const std::string&) { soon(); });
+        for (const auto& check : {matchCase, words})
+            check->setOnAction([soon] { soon(); });
+        scope->setOnAction([soon] { soon(); });
+        update();
+        dialog.setOnShown([wanted](DialogEvent&) { application::Platform::runLater([wanted] { wanted->requestFocus(); }); });
+        const bool agreed = wait(dialog) == replace;
+        timer.stop();
+        if (!agreed)
+            return false;
+        std::vector<Id> notes;
+        for (const auto& [id, check] : chosen)
+            if (check->isSelected())
+                notes.push_back(id);
+        try
+        {
+            const int changed = applyReplace(store, options, notes);
+            host.showStatus(std::to_string(changed) + (changed == 1 ? " place" : " places") + " changed in " + std::to_string(notes.size()) + (notes.size() == 1 ? " note." : " notes.") + " The texts before are in the history of the notes.");
+            return changed > 0;
+        }
+        catch (const std::exception& error)
+        {
+            showError(host, "Nothing was replaced.", error.what());
+            return false;
+        }
+    }
+}

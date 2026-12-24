@@ -255,9 +255,25 @@ namespace treemd::ui
                                                 if (const auto open = current())
                                                     open->page->showFind();
                                             }),
-                                       item("Search all notes", "Shortcut+Shift+F", [this] {
-                                           side_->getSelectionModel()->select(searchTab_);
-                                           later([this] { search_->focusField(); });
+                                       item("Search all notes", "Shortcut+Shift+F",
+                                            [this] {
+                                                side_->getSelectionModel()->select(searchTab_);
+                                                later([this] { search_->focusField(); });
+                                            }),
+                                       separator(), item("Replace in many notes…", "Shortcut+R",
+                                                         [this] {
+                                                             if (!finishPages() || !dialogs::replaceInNotes(*this, tree_->treeId()))
+                                                                 return;
+                                                             for (const auto& each : pages_)
+                                                                 each->page->refresh();
+                                                             notesChanged();
+                                                         }),
+                                       item("Check links and attachments…", "", [this] {
+                                           if (!finishPages())
+                                               return;
+                                           if (const auto id = dialogs::showLinkCheck(*this))
+                                               openNote(*id, false);
+                                           notesChanged(); // attachments may have been removed
                                        })});
         using Format = NotePage::Format;
         const auto format = [this](const std::string& text, const char* keys, Format which) {
@@ -658,6 +674,11 @@ namespace treemd::ui
         return saved;
     }
 
+    bool MainWindow::finishPages()
+    {
+        return std::ranges::all_of(std::vector(pages_), [](const OpenPagePtr& each) { return each->page->finish(); });
+    }
+
     bool MainWindow::mayClose()
     {
         return saveAll() || dialogs::confirm(*this, "Close without saving?", "Some notes could not be saved. What was written last would be lost.", "Close anyway");
@@ -1005,9 +1026,8 @@ namespace treemd::ui
         case Command::DailyNote:
         case Command::FromTemplate:
         {
-            for (const auto& each : pages_)
-                if (!each->page->finish())
-                    return;
+            if (!finishPages())
+                return;
             if (tree_->treeId() == 0)
                 runCommand(Command::NewTree, 0);
             if (tree_->treeId() == 0)
@@ -1099,9 +1119,8 @@ namespace treemd::ui
             store.requireWritable(id);
             if (note->childCount > 0 && !dialogs::confirm(*this, "Move '" + note->title + "' to the trash?", "The notes below it go with it. They can be restored from the trash.", "Move to the trash"))
                 return;
-            for (const auto& each : pages_)
-                if (!each->page->finish())
-                    return;
+            if (!finishPages())
+                return;
             store.trashNote(id);
             showStatus("'" + note->title + "' is in the trash (File, Trash…).");
             break;
@@ -1131,9 +1150,8 @@ namespace treemd::ui
         case Command::ExportWeb:
         case Command::ExportMarkdown:
         {
-            for (const auto& each : pages_)
-                if (!each->page->finish())
-                    return;
+            if (!finishPages())
+                return;
             const auto directory = dialogs::chooseFolder(*this, which == Command::ExportWeb ? "Where should the folder with the web pages go?" : "Where should the markdown files go?");
             if (directory)
                 exportTo(id, *directory, which == Command::ExportWeb);
@@ -1141,9 +1159,8 @@ namespace treemd::ui
         }
         case Command::History:
         {
-            for (const auto& each : pages_)
-                if (!each->page->finish())
-                    return;
+            if (!finishPages())
+                return;
             const auto version = dialogs::showHistory(*this, *note);
             if (!version)
                 return;
@@ -1155,9 +1172,8 @@ namespace treemd::ui
         }
         case Command::ToggleProtected:
         {
-            for (const auto& each : pages_)
-                if (!each->page->finish())
-                    return;
+            if (!finishPages())
+                return;
             const bool protect = !note->isProtected;
             bool descendants = false;
             if (const int count = store.descendantCount(id); count > 0)

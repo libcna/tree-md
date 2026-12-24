@@ -29,7 +29,7 @@ namespace treemd::ui
         Host& host_;
     };
 
-    /// Full-text search: the results follow the typing.
+    /// Full-text search: the results follow the typing. Without a query it shows the searches that the user has kept.
     class SearchPanel : public VBox
     {
     public:
@@ -40,7 +40,11 @@ namespace treemd::ui
         void refresh();
 
     private:
+        void keepSearch();
+        void showSaved();
         Host& host_;
+        std::shared_ptr<Button> keep_;
+        std::shared_ptr<VBox> saved_;
         std::shared_ptr<TextField> field_;
         std::shared_ptr<Label> count_;
         std::shared_ptr<NoteList> results_;

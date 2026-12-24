@@ -4,6 +4,7 @@
 #include <map>
 
 #include "core/Platform.hpp"
+#include "core/Query.hpp"
 #include "core/Util.hpp"
 #include "core/WikiLink.hpp"
 
@@ -11,9 +12,9 @@ namespace treemd
 {
     namespace
     {
-        // Format 4 is that of release 0.1.0. What is released is never changed any more: people have vaults of it. A change of
-        // the tables is a new SCHEMA_5 and so on, which keeps all content, and tests/data gets a vault of each release.
-        constexpr int SCHEMA_VERSION = 4;
+        // Format 4 is that of the releases 0.1.0 and 0.1.1. What is released is never changed any more: people have vaults of it. A change of
+        // the tables is a new SCHEMA_6 and so on, which keeps all content, and tests/data gets a vault of each release.
+        constexpr int SCHEMA_VERSION = 5;
         constexpr std::int64_t APPLICATION_ID = 1416777060; // "TrMd"
 
         constexpr const char* SCHEMA_1 = R"sql(
@@ -163,9 +164,21 @@ CREATE INDEX reminder_note ON reminder(note_id);
 CREATE INDEX reminder_due ON reminder(due_at);
 )sql";
 
+        // secret is the text of an encrypted note, whose content is empty then: whatever does not know of encryption, such as
+        // the full-text index, finds nothing there that it could give away.
+        constexpr const char* SCHEMA_5 = R"sql(
+ALTER TABLE note ADD COLUMN secret TEXT;
+ALTER TABLE note_version ADD COLUMN secret TEXT;
+CREATE TABLE saved_search (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    query TEXT NOT NULL
+);
+)sql";
+
         const std::string COLUMNS = "n.id, n.uuid, n.tree_id, n.parent_id, n.position, n.title, n.expanded, n.favorite_at, n.deleted_at, n.created_at, n.updated_at, "
-                                    "(SELECT count(*) FROM note c WHERE c.parent_id = n.id AND c.deleted_at IS NULL), n.protected";
-        constexpr int COLUMN_COUNT = 13;
+                                    "(SELECT count(*) FROM note c WHERE c.parent_id = n.id AND c.deleted_at IS NULL), n.protected, n.secret IS NOT NULL";
+        constexpr int COLUMN_COUNT = 14;
         const std::string SELECT_INFO = "SELECT " + COLUMNS + " FROM note n ";
         /// The note ?1 and everything below it.
         const std::string SUBTREE = "WITH RECURSIVE sub(id) AS (SELECT ?1 UNION ALL SELECT n.id FROM note n JOIN sub ON n.parent_id = sub.id) ";
@@ -187,6 +200,7 @@ CREATE INDEX reminder_due ON reminder(due_at);
             info.updatedAt = row.integer(10);
             info.childCount = row.number(11);
             info.isProtected = row.flag(12);
+            info.isEncrypted = row.flag(13);
             return info;
         }
 
@@ -213,14 +227,6 @@ CREATE INDEX reminder_due ON reminder(due_at);
         }
         constexpr const char* SELECT_ATTACHMENT = "SELECT id, uuid, note_id, file_name, size, created_at FROM attachment ";
 
-        std::string tagName(const std::string& name)
-        {
-            std::string text = trim(name);
-            while (!text.empty() && text.front() == '#')
-                text.erase(text.begin());
-            return trim(text);
-        }
-
         /// A text as a pattern of LIKE ... ESCAPE '\' that finds it anywhere.
         std::string containsPattern(std::string_view text)
         {
@@ -241,60 +247,6 @@ CREATE INDEX reminder_due ON reminder(due_at);
                 const auto byte = static_cast<unsigned char>(c);
                 return byte >= 0x80 || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
             });
-        }
-
-        struct Query
-        {
-            struct Term
-            {
-                std::string text;
-                bool phrase = false; ///< was in quotes: whole words only
-            };
-            std::vector<Term> terms;
-            std::vector<std::string> tags;
-        };
-
-        Query parseQuery(const std::string& query)
-        {
-            Query result;
-            for (std::size_t at = 0; at < query.size();)
-            {
-                if (query[at] == ' ' || query[at] == '\t' || query[at] == '\n')
-                {
-                    ++at;
-                    continue;
-                }
-                Query::Term term;
-                if (foldCase(query.substr(at, 5)) == "tag:\"")
-                {
-                    const auto close = query.find('"', at + 5);
-                    if (const std::string tag = tagName(query.substr(at + 5, close == std::string::npos ? std::string::npos : close - at - 5)); !tag.empty())
-                        result.tags.push_back(foldCase(tag));
-                    at = close == std::string::npos ? query.size() : close + 1;
-                    continue;
-                }
-                if (query[at] == '"')
-                {
-                    const auto close = query.find('"', at + 1);
-                    term.text = query.substr(at + 1, close == std::string::npos ? std::string::npos : close - at - 1);
-                    term.phrase = true;
-                    at = close == std::string::npos ? query.size() : close + 1;
-                }
-                else
-                {
-                    const auto end = query.find_first_of(" \t\n", at);
-                    term.text = query.substr(at, end == std::string::npos ? std::string::npos : end - at);
-                    at = end == std::string::npos ? query.size() : end;
-                }
-                if (!term.phrase && startsWith(foldCase(term.text), "tag:"))
-                {
-                    if (const std::string tag = tagName(term.text.substr(4)); !tag.empty())
-                        result.tags.push_back(foldCase(tag));
-                }
-                else if (!trim(term.text).empty())
-                    result.terms.push_back(std::move(term));
-            }
-            return result;
         }
 
         /// The terms as an expression of FTS5: each one a quoted string, the unquoted ones as prefixes.
@@ -321,7 +273,52 @@ CREATE INDEX reminder_due ON reminder(due_at);
             return expression;
         }
 
-        const std::string HAS_TAG = " AND EXISTS (SELECT 1 FROM note_tag nt JOIN tag t ON t.id = nt.tag_id WHERE nt.note_id = n.id AND t.key = ?)";
+        const std::string HAS_TAG = "EXISTS (SELECT 1 FROM note_tag nt JOIN tag t ON t.id = nt.tag_id WHERE nt.note_id = n.id AND t.key = ?)";
+
+        /// The conditions as a piece of a WHERE clause; bind() gives their values in the same order.
+        std::string clause(const Query& query)
+        {
+            using Kind = Query::Condition::Kind;
+            std::string sql;
+            for (const auto& each : query.conditions)
+            {
+                sql += each.negated ? " AND NOT " : " AND ";
+                switch (each.kind)
+                {
+                case Kind::Tag: sql += HAS_TAG; break;
+                case Kind::Property:
+                    sql += std::string("EXISTS (SELECT 1 FROM note_property np WHERE np.note_id = n.id AND fold(np.key) = ? AND skey(trim(np.value)) ") + (each.prefix ? "LIKE ? ESCAPE '\\')" : "= ?)");
+                    break;
+                case Kind::Changed: sql += "(n.updated_at >= ? AND n.updated_at < ?)"; break;
+                case Kind::Created: sql += "(n.created_at >= ? AND n.created_at < ?)"; break;
+                case Kind::Tree: sql += "EXISTS (SELECT 1 FROM tree tr WHERE tr.id = n.tree_id AND skey(tr.name) LIKE ? ESCAPE '\\')"; break;
+                case Kind::Favorite: sql += "(n.favorite_at IS NOT NULL)"; break;
+                case Kind::Protected: sql += "(n.protected != 0)"; break;
+                case Kind::Encrypted: sql += "(n.secret IS NOT NULL)"; break;
+                }
+            }
+            return sql;
+        }
+        void bind(Statement& statement, int& index, const Query& query)
+        {
+            using Kind = Query::Condition::Kind;
+            for (const auto& each : query.conditions)
+                switch (each.kind)
+                {
+                case Kind::Tag: statement.bind(++index, each.value); break;
+                case Kind::Property:
+                    statement.bind(++index, each.name);
+                    statement.bind(++index, each.prefix ? containsPattern(each.value).substr(1) : each.value);
+                    break;
+                case Kind::Changed:
+                case Kind::Created:
+                    statement.bind(++index, each.from);
+                    statement.bind(++index, each.to);
+                    break;
+                case Kind::Tree: statement.bind(++index, containsPattern(each.value).substr(1)); break;
+                default: break;
+                }
+        }
     }
 
     Store::Store(const std::filesystem::path& databaseFile) : file_(databaseFile), database_(databaseFile) { migrate(); }
@@ -410,6 +407,8 @@ CREATE INDEX reminder_due ON reminder(due_at);
             database_.execute(SCHEMA_3);
         if (found < 4)
             database_.execute(SCHEMA_4);
+        if (found < 5)
+            database_.execute(SCHEMA_5);
         database_.execute("PRAGMA user_version = " + std::to_string(SCHEMA_VERSION));
         checkFormat();
         transaction.commit();
@@ -419,12 +418,12 @@ CREATE INDEX reminder_due ON reminder(due_at);
     {
         try
         {
-            for (const std::string& sql : {"SELECT " + COLUMNS + ", n.content, n.title_key FROM note n", std::string("SELECT id, uuid, name, position FROM tree"), std::string("SELECT id, name, key FROM tag"),
+            for (const std::string& sql : {"SELECT " + COLUMNS + ", n.content, n.title_key, n.secret FROM note n", std::string("SELECT id, uuid, name, position FROM tree"), std::string("SELECT id, name, key FROM tag"),
                                            std::string("SELECT note_id, tag_id FROM note_tag"), std::string("SELECT note_id, key, value, position FROM note_property"),
                                            std::string("SELECT id, uuid, note_id, file_name, size, created_at FROM attachment"), std::string("SELECT source_id, target, target_key, by_uuid FROM link"),
-                                           std::string("SELECT key, value FROM setting"), std::string("SELECT id, note_id, title, content, written_at, kept_at FROM note_version"), std::string("SELECT rowid, title, content FROM note_fts"),
+                                           std::string("SELECT key, value FROM setting"), std::string("SELECT id, note_id, title, content, written_at, kept_at, secret FROM note_version"), std::string("SELECT rowid, title, content FROM note_fts"),
                                            std::string("SELECT id, uuid, tree_id, note_id, title, description, group_name, deadline, repeat_days, asap, done_at, last_done_at, created_at FROM task"),
-                                           std::string("SELECT id, uuid, note_id, text, days, due_at, created_at FROM reminder")})
+                                           std::string("SELECT id, uuid, note_id, text, days, due_at, created_at FROM reminder"), std::string("SELECT id, name, query FROM saved_search")})
                 (void)database_.prepare(sql);
         }
         catch (const SqlError& error)
@@ -1045,7 +1044,7 @@ CREATE INDEX reminder_due ON reminder(due_at);
 
     std::vector<NoteInfo> Store::notesWithTag(const std::string& name)
     {
-        auto rows = database_.query(SELECT_INFO + "WHERE n.deleted_at IS NULL" + HAS_TAG + " ORDER BY skey(n.title), n.id", foldCase(tagName(name)));
+        auto rows = database_.query(SELECT_INFO + "WHERE n.deleted_at IS NULL AND " + HAS_TAG + " ORDER BY skey(n.title), n.id", foldCase(tagName(name)));
         return infos(rows);
     }
 
@@ -1169,13 +1168,11 @@ CREATE INDEX reminder_due ON reminder(due_at);
 
     std::vector<SearchHit> Store::search(const std::string& text, int limit)
     {
-        const Query query = parseQuery(text);
+        const Query query = parseQuery(text, [this](const std::string& name) { return database_.query("SELECT 1 FROM note_property WHERE fold(key) = ? LIMIT 1", name).step(); }, nowMillis());
         std::vector<SearchHit> hits;
-        if (query.terms.empty() && query.tags.empty())
+        if (query.empty())
             return hits;
-        std::string tagClause;
-        for (std::size_t i = 0; i < query.tags.size(); ++i)
-            tagClause += HAS_TAG;
+        const std::string conditions = clause(query);
         const auto seen = [&hits](Id id) { return std::ranges::any_of(hits, [id](const SearchHit& hit) { return hit.note.id == id; }); };
 
         if (const std::string expression = ftsExpression(query); !expression.empty())
@@ -1183,11 +1180,10 @@ CREATE INDEX reminder_due ON reminder(due_at);
             try
             {
                 auto rows = database_.prepare("SELECT " + COLUMNS + ", snippet(note_fts, 1, char(1), char(2), '…', 14) FROM note_fts JOIN note n ON n.id = note_fts.rowid "
-                                              "WHERE note_fts MATCH ? AND n.deleted_at IS NULL" + tagClause + " ORDER BY skey(n.title) = ? DESC, bm25(note_fts, 8.0, 1.0), n.id LIMIT ?");
+                                              "WHERE note_fts MATCH ? AND n.deleted_at IS NULL" + conditions + " ORDER BY skey(n.title) = ? DESC, bm25(note_fts, 8.0, 1.0), n.id LIMIT ?");
                 int index = 0;
                 rows.bind(++index, expression);
-                for (const auto& tag : query.tags)
-                    rows.bind(++index, tag);
+                bind(rows, index, query);
                 rows.bind(++index, searchKey(trim(text))); // the note that is called exactly so comes first
                 rows.bind(++index, limit);
                 while (rows.step())
@@ -1206,13 +1202,12 @@ CREATE INDEX reminder_due ON reminder(due_at);
         std::string sql = SELECT_INFO + "WHERE n.deleted_at IS NULL";
         for (std::size_t i = 0; i < query.terms.size(); ++i)
             sql += " AND skey(n.title) LIKE ? ESCAPE '\\'";
-        sql += tagClause + " ORDER BY skey(n.title), n.id LIMIT ?";
+        sql += conditions + (query.terms.empty() && query.asksForTime() ? " ORDER BY n.updated_at DESC, n.id LIMIT ?" : " ORDER BY skey(n.title), n.id LIMIT ?");
         auto rows = database_.prepare(sql);
         int index = 0;
         for (const auto& term : query.terms)
             rows.bind(++index, containsPattern(searchKey(term.text)));
-        for (const auto& tag : query.tags)
-            rows.bind(++index, tag);
+        bind(rows, index, query);
         rows.bind(++index, limit);
         while (rows.step() && static_cast<int>(hits.size()) < limit)
             if (NoteInfo found = readInfo(rows); !seen(found.id))
@@ -1239,6 +1234,24 @@ CREATE INDEX reminder_due ON reminder(due_at);
         rows.bind(++index, limit);
         return infos(rows);
     }
+
+    std::vector<SavedSearch> Store::savedSearches()
+    {
+        std::vector<SavedSearch> result;
+        auto rows = database_.query("SELECT id, name, query FROM saved_search ORDER BY id");
+        while (rows.step())
+            result.push_back({rows.integer(0), rows.text(1), rows.text(2)});
+        return result;
+    }
+
+    void Store::saveSearch(const std::string& name, const std::string& query)
+    {
+        if (trim(name).empty() || trim(query).empty())
+            throw ModelError("A saved search needs a name and something to search for.");
+        database_.run("INSERT INTO saved_search(name, query) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET query = excluded.query", trim(name), trim(query));
+    }
+
+    void Store::removeSavedSearch(Id id) { database_.run("DELETE FROM saved_search WHERE id = ?", id); }
 
     // --- attachments ----------------------------------------------------------------------------------------------
 

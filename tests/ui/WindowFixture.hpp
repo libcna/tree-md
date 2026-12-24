@@ -170,6 +170,29 @@ namespace treemd::test
             ASSERT_FALSE(button->isDisabled()) << text;
             button->fire();
         }
+        /// Chooses an item of the menu of the window.
+        void menu(const std::string& text)
+        {
+            const std::function<std::shared_ptr<MenuItem>(const collections::ObservableList<MenuItemPtr>&)> search = [&](const auto& items) -> std::shared_ptr<MenuItem> {
+                for (const auto& item : items)
+                {
+                    if (item->getText() == text)
+                        return item;
+                    if (const auto sub = std::dynamic_pointer_cast<Menu>(item))
+                        if (const auto found = search(sub->getItems()))
+                            return found;
+                }
+                return nullptr;
+            };
+            for (const auto& each : lookup<MenuBar>(window->root(), ".menu-bar")->getMenus())
+                if (const auto item = search(each->getItems()))
+                {
+                    item->fire();
+                    frames(2);
+                    return;
+                }
+            ADD_FAILURE() << "no menu has the item '" << text << "'";
+        }
         void drag(const Node& from, geometry::Point2D to)
         {
             const auto start = center(from);

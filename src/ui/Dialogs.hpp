@@ -72,6 +72,11 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<int> askDays(Host& host, const std::string& question, int initial);
     /// @p page is the name of the page that is shown first.
     void showSettings(Host& host, const std::string& page = {});
+    /// Shows links that lead nowhere, notes without links and attachments that no text shows. The user can go to one of
+    /// the notes: its id.
+    [[nodiscard]] std::optional<Id> showLinkCheck(Host& host);
+    /// Lets the user replace a text in many notes, after showing what would change. True if notes were changed.
+    bool replaceInNotes(Host& host, Id treeId);
     /// Asks what is to be done with a text.
     [[nodiscard]] std::optional<std::string> askInstruction(Host& host, const std::string& text);
     /// Has a request done and shows the answer as it comes. The text that is to take the place of @p text, if the user

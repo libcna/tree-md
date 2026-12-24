@@ -36,6 +36,8 @@ namespace treemd
         /// trash either, and no note can be added directly below it. It can still be moved, and the notes below it can be
         /// ordered, as this does not change the note itself.
         bool isProtected = false;
+        /// The text is stored encrypted; see Store::unlock(). The title, tags and properties are not.
+        bool isEncrypted = false;
         int childCount = 0;
         std::int64_t createdAt = 0, updatedAt = 0, deletedAt = 0;
     };
@@ -75,6 +77,14 @@ namespace treemd
     {
         std::string name;
         int notes = 0;
+    };
+
+    /// A search that the user has given a name.
+    struct SavedSearch
+    {
+        Id id = 0;
+        std::string name, query;
+        friend bool operator==(const SavedSearch&, const SavedSearch&) = default;
     };
 
     struct SearchHit
@@ -231,12 +241,18 @@ namespace treemd
         /// @name Search
         /// @{
         /// Full-text search in titles and texts. Every word must occur, as a word or as the start of one; letters are
-        /// compared without case and diacritics; "several words" in quotes must follow each other; tag:name keeps
-        /// only notes with that tag (tag:"two words" if it has a blank). Notes whose title merely contains the query follow. The best matches come first.
+        /// compared without case and diacritics; "several words" in quotes must follow each other. Conditions such as
+        /// tag:name, changed:7d or status:done keep only some of the notes; see Query. Notes whose title merely contains
+        /// the query follow. The best matches come first, or the notes changed last if only a time is asked for.
         [[nodiscard]] std::vector<SearchHit> search(const std::string& query, int limit = 100);
         /// Notes whose title contains every word of @p text, for choosing a note quickly. Without a text: the notes
         /// that were changed last.
         [[nodiscard]] std::vector<NoteInfo> quickFind(const std::string& text, int limit = 50);
+        /// In the order in which they were made.
+        [[nodiscard]] std::vector<SavedSearch> savedSearches();
+        /// One of the same name gets the new query.
+        void saveSearch(const std::string& name, const std::string& query);
+        void removeSavedSearch(Id id);
         /// @}
 
         /// @name Records of attachments; see Vault for the files

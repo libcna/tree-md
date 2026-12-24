@@ -74,8 +74,18 @@ still being worked on with another directory** (`./build/tree-md /some/other/vau
 
 ## Search
 
-Words are found by their beginning and all of them must occur. `"several words"` in quotes must follow each other, and
-`tag:name` or `tag:"two words"` keeps only the notes with that tag.
+Words are found by their beginning and all of them must occur. `"several words"` in quotes must follow each other. Conditions keep
+only some of the notes, and a minus before one (`-tag:old`) keeps the others:
+
+| Written | Keeps |
+|---|---|
+| `tag:name`, `tag:"two words"` | notes with the tag |
+| `status:done`, `status:do*`, `status:*` | notes whose property `status` is `done`, begins so, or is there at all |
+| `changed:7d`, `changed:today`, `created:2026-12`, `changed:>2026-12-01` | notes changed or made in that time (`d`, `w`, `m`, `y`; also `<`, `>=`, `<=`) |
+| `tree:garden` | notes of the trees whose name begins so |
+| `is:favourite`, `is:protected`, `is:encrypted` | such notes |
+
+*Keep…* gives a search a name; the kept ones are listed when the field is empty.
 
 ## Claude
 

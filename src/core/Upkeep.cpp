@@ -1,0 +1,215 @@
+#include "core/Upkeep.hpp"
+
+#include <algorithm>
+#include <map>
+#include <set>
+
+#include "core/Util.hpp"
+
+namespace treemd
+{
+    namespace
+    {
+        std::vector<NoteInfo> allNotes(Store& store, Id treeId = 0)
+        {
+            std::vector<NoteInfo> notes;
+            for (const auto& tree : store.trees())
+                if (treeId == 0 || tree.id == treeId)
+                    for (auto& note : store.treeNotes(tree.id))
+                        notes.push_back(std::move(note));
+            return notes;
+        }
+
+        bool isWordByte(char c) { return static_cast<unsigned char>(c) >= 0x80 || c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+
+        /// "%20" for a blank and so on, as addresses of attachments may be written.
+        std::string withoutBlanks(const std::string& name)
+        {
+            std::string text;
+            for (const char c : name)
+                text += c == ' ' ? "%20" : std::string(1, c);
+            return text;
+        }
+
+        std::string lineAt(std::string_view text, std::size_t at)
+        {
+            const auto before = text.rfind('\n', at);
+            std::size_t begin = at == 0 || before == std::string_view::npos ? 0 : before + 1;
+            const auto end = text.find('\n', at);
+            std::string line(text.substr(begin, end == std::string_view::npos ? std::string_view::npos : end - begin));
+            if (at - begin > 60) // a long paragraph: from a little before the place
+            {
+                std::size_t from = at - begin - 40;
+                while (from < line.size() && (static_cast<unsigned char>(line[from]) & 0xC0) == 0x80)
+                    ++from;
+                line = "…" + line.substr(from);
+            }
+            return line;
+        }
+    }
+
+    LinkReport checkLinks(Vault& vault)
+    {
+        Store& store = vault.store();
+        LinkReport report;
+        std::map<Id, NoteInfo> notes;
+        for (auto& note : allNotes(store))
+            notes.emplace(note.id, std::move(note));
+
+        std::set<Id> linked;
+        std::map<std::string, std::vector<Id>> targets; // each is looked up once
+        auto links = store.database().query("SELECT DISTINCT source_id, target FROM link ORDER BY source_id, target");
+        while (links.step())
+        {
+            const Id source = links.integer(0);
+            const std::string target = links.text(1);
+            const auto note = notes.find(source);
+            if (note == notes.end())
+                continue; // in the trash
+            auto known = targets.find(target);
+            if (known == targets.end())
+            {
+                std::vector<Id> ids;
+                for (const auto& each : store.resolveLink(target))
+                    ids.push_back(each.id);
+                known = targets.emplace(target, std::move(ids)).first;
+            }
+            if (known->second.empty())
+                report.broken.push_back({note->second, target});
+            for (const Id id : known->second)
+                if (id != source)
+                {
+                    linked.insert(id);
+                    linked.insert(source);
+                }
+        }
+        for (const auto& [id, note] : notes)
+            if (!linked.contains(id) && !note.isEncrypted)
+                report.alone.push_back(note);
+
+        for (const auto& [id, note] : notes)
+        {
+            const auto attachments = store.attachments(id);
+            if (attachments.empty())
+                continue;
+            const std::string text = note.isEncrypted ? std::string() : store.note(id)->content;
+            for (const auto& attachment : attachments)
+            {
+                std::error_code error;
+                const bool missing = !std::filesystem::exists(vault.attachmentFile(attachment), error);
+                const bool mentioned = note.isEncrypted || text.find(attachment.fileName) != std::string::npos || text.find(withoutBlanks(attachment.fileName)) != std::string::npos;
+                if (missing || !mentioned)
+                    report.attachments.push_back({note, attachment, missing});
+            }
+        }
+        const auto byTitle = [](const NoteInfo& a, const NoteInfo& b) { return searchKey(a.title) < searchKey(b.title); };
+        std::ranges::stable_sort(report.broken, [&](const auto& a, const auto& b) { return byTitle(a.source, b.source); });
+        std::ranges::stable_sort(report.alone, byTitle);
+        std::ranges::stable_sort(report.attachments, [&](const auto& a, const auto& b) { return byTitle(a.note, b.note); });
+        return report;
+    }
+
+    std::vector<TextPlace> findAll(std::string_view text, const ReplaceOptions& options)
+    {
+        std::vector<TextPlace> places;
+        if (options.wanted.empty())
+            return places;
+        const auto fits = [&](std::size_t at, std::size_t length) {
+            return !options.wholeWords || ((at == 0 || !isWordByte(text[at - 1]) || !isWordByte(text[at])) &&
+                                           (at + length >= text.size() || !isWordByte(text[at + length]) || !isWordByte(text[at + length - 1])));
+        };
+        if (options.matchCase)
+        {
+            for (std::size_t at = text.find(options.wanted); at != std::string_view::npos;)
+            {
+                const bool found = fits(at, options.wanted.size());
+                if (found)
+                    places.push_back({at, options.wanted.size()});
+                at = text.find(options.wanted, at + (found ? options.wanted.size() : 1));
+            }
+            return places;
+        }
+        // Letter by letter: the lower case of a letter may have another number of bytes.
+        const std::string wanted = foldCase(options.wanted);
+        for (std::size_t at = 0; at < text.size();)
+        {
+            std::size_t end = at, matched = 0;
+            while (end < text.size() && matched < wanted.size())
+            {
+                const auto length = static_cast<std::size_t>(utf8Length(text, end));
+                const std::string letter = foldCase(text.substr(end, length));
+                if (wanted.compare(matched, letter.size(), letter) != 0)
+                    break;
+                matched += letter.size();
+                end += length;
+            }
+            if (matched == wanted.size() && fits(at, end - at))
+            {
+                places.push_back({at, end - at});
+                at = end;
+            }
+            else
+                at += static_cast<std::size_t>(utf8Length(text, at));
+        }
+        return places;
+    }
+
+    std::string replaceAll(std::string_view text, const ReplaceOptions& options)
+    {
+        std::string result;
+        std::size_t from = 0;
+        for (const auto& place : findAll(text, options))
+        {
+            result += text.substr(from, place.at - from);
+            result += options.replacement;
+            from = place.at + place.length;
+        }
+        result += text.substr(from);
+        return result;
+    }
+
+    ReplacePlan planReplace(Store& store, const ReplaceOptions& options)
+    {
+        ReplacePlan plan;
+        for (const auto& note : allNotes(store, options.treeId))
+        {
+            if (note.isEncrypted)
+            {
+                ++plan.encrypted;
+                continue;
+            }
+            const std::string text = store.note(note.id)->content;
+            const auto places = findAll(text, options);
+            if (places.empty())
+                continue;
+            if (note.isProtected)
+            {
+                ++plan.isProtected;
+                continue;
+            }
+            const std::string line = lineAt(text, places.front().at);
+            plan.hits.push_back({note, static_cast<int>(places.size()), line, replaceAll(line, options)});
+        }
+        return plan;
+    }
+
+    int applyReplace(Store& store, const ReplaceOptions& options, const std::vector<Id>& notes)
+    {
+        int count = 0;
+        Transaction transaction(store.database());
+        for (const Id id : notes)
+        {
+            const auto note = store.note(id);
+            if (!note || note->isEncrypted)
+                continue;
+            const auto places = findAll(note->content, options);
+            if (places.empty())
+                continue;
+            store.keepVersion(id);
+            store.setContent(id, replaceAll(note->content, options));
+            count += static_cast<int>(places.size());
+        }
+        transaction.commit();
+        return count;
+    }
+}

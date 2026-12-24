@@ -1377,3 +1377,61 @@ TEST_F(WindowTest, TheDatabaseIsBackedUpWithWhatWasJustWritten)
     });
     window->backUpTo(directory / "missing");
 }
+
+TEST_F(WindowTest, ASearchCanBeKept)
+{
+    store().setProperty(add("Carrots", "roots"), "status", "done");
+    add("Beans", "green");
+    window->searchFor("status:done");
+    frames(3);
+    const auto root = window->root();
+    EXPECT_TRUE(shows("1 note"));
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        lookup<TextField>(pane, ".text-field")->setText("Finished");
+        clickText(pane, "OK");
+    });
+    press(root, "Keep…");
+    frames(3);
+    ASSERT_EQ(store().savedSearches().size(), 1u);
+    window->searchFor("");
+    frames(3);
+    clickText(root, "Finished");
+    frames(3);
+    EXPECT_EQ(field(root, "Search all notes")->getText(), "status:done");
+    EXPECT_TRUE(shows("1 note"));
+}
+
+TEST_F(WindowTest, ATextIsReplacedInTheChosenNotes)
+{
+    const Id a = add("A", "one colour"), b = add("B", "two colours"), c = add("C", "nothing");
+    show(a);
+    editor()->appendText(", another colour"); // not saved yet
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        field(pane, "Text to find")->setText("colour");
+        field(pane, "Text to put in its place; empty removes it")->setText("color");
+        wait(400);
+        EXPECT_NE(find(pane, "3 places in 2 notes."), nullptr);
+        EXPECT_NE(find(pane, "two colors"), nullptr);
+        clickText(pane, "B  (1)"); // not this one
+        clickText(pane, "Replace");
+    });
+    key(KeyCode::R, ctrl());
+    frames(5);
+    EXPECT_EQ(store().note(a)->content, "one color, another color");
+    EXPECT_EQ(editor()->getText(), "one color, another color");
+    EXPECT_EQ(store().note(b)->content, "two colours");
+    EXPECT_EQ(store().note(c)->content, "nothing");
+}
+
+TEST_F(WindowTest, LinksToNowhereAreListed)
+{
+    const Id a = add("A", "see [[nobody]]");
+    add("B");
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "→  nobody"), nullptr);
+        clickText(pane, "A");
+    });
+    menu("Check links and attachments…");
+    frames(5);
+    EXPECT_EQ(page()->noteId(), a);
+}

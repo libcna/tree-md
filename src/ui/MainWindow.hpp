@@ -53,6 +53,9 @@ namespace treemd::ui
         [[nodiscard]] NotePage* currentPage() const;
         /// Saves all texts and which notes are open. False if a text could not be saved.
         bool saveAll();
+        /// Stores what is being typed in all pages, before something works with the stored notes. False if that failed; the
+        /// status line tells why then.
+        bool finishPages();
         /// Saves everything; if that fails, asks whether to close nevertheless.
         bool mayClose();
 

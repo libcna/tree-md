@@ -358,6 +358,7 @@ namespace treemd::ui::dialogs
             {"Ctrl+P", "Open a note by its title"},
             {"Ctrl+Shift+O", "Go to a heading of the note"},
             {"Ctrl+Shift+F, Ctrl+F", "Search all notes, find in the note"},
+            {"Ctrl+R", "Replace a text in many notes"},
             {"Ctrl+W", "Close the tab"},
             {"Ctrl+Tab, Ctrl+Shift+Tab, Alt+1 to 9", "Next tab, previous tab, a tab by its number"},
             {"Ctrl+click, middle click", "Open in a new tab"},

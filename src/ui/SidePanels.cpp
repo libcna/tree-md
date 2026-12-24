@@ -1,5 +1,7 @@
 #include "ui/SidePanels.hpp"
 
+#include "ui/Dialogs.hpp"
+
 namespace treemd::ui
 {
     namespace
@@ -144,7 +146,11 @@ namespace treemd::ui
         getStyleClass().add("side-bar");
         field_ = std::make_shared<TextField>();
         field_->setPromptText("Search all notes");
-        field_->setTooltip(std::make_shared<Tooltip>("Words are found by their beginning, without regard to case and accents.\n\"Several words\" in quotes must follow each other.\ntag:name keeps only notes with that tag."));
+        field_->setTooltip(std::make_shared<Tooltip>("Words are found by their beginning, without regard to case and accents.\n\"Several words\" in quotes must follow each other.\n\n"
+                                                      "Conditions keep only some notes, and -condition the others:\n"
+                                                      "tag:name    tree:garden    is:favourite, is:protected, is:encrypted\n"
+                                                      "changed:7d, created:2026-12, changed:>2026-12-01\n"
+                                                      "status:done    a property and its value; status:do* and status:* too"));
         HBox::setHgrow(field_, Priority::ALWAYS);
         count_ = styledLabel("", "dim small");
         results_ = std::make_shared<NoteList>(host);
@@ -160,9 +166,51 @@ namespace treemd::ui
             }
         });
         timer_.setOnFinished([this] { refresh(); });
-        auto top = std::make_shared<VBox>(3.0, field_, count_);
+        keep_ = toolButton("Keep…", "Give this search a name, to find it here again", [this] { keepSearch(); });
+        saved_ = std::make_shared<VBox>(1.0);
+        auto line = std::make_shared<HBox>(count_, spring(), keep_);
+        line->setAlignment(Pos::CENTER_LEFT);
+        auto top = std::make_shared<VBox>(3.0, field_, line, saved_);
         top->getStyleClass().add("side-tools");
         getChildren().addAll(std::vector<NodePtr>{top, results_});
+        refresh();
+    }
+
+    void SearchPanel::keepSearch()
+    {
+        const std::string query = trim(field_->getText());
+        const auto name = dialogs::askText(host_, "Keep the search '" + query + "'", "Name:");
+        if (!name)
+            return;
+        host_.vault().store().saveSearch(*name, query);
+        host_.showStatus("The search is kept. It is listed here when the field is empty.");
+    }
+
+    void SearchPanel::showSaved()
+    {
+        std::vector<NodePtr> rows;
+        for (const auto& search : host_.vault().store().savedSearches())
+        {
+            auto name = std::make_shared<Button>(search.name);
+            name->setMnemonicParsing(false);
+            name->getStyleClass().add("link-button");
+            name->setTooltip(std::make_shared<Tooltip>(search.query));
+            name->setOnAction([this, query = search.query] { host_.later([this, query] { setQuery(query); }); });
+            auto remove = std::make_shared<Button>("✕");
+            remove->getStyleClass().add("chip-remove");
+            remove->setFocusTraversable(false);
+            remove->setTooltip(std::make_shared<Tooltip>("Forget this search"));
+            remove->setOnAction([this, search] {
+                host_.vault().store().removeSavedSearch(search.id);
+                host_.later([this] { refresh(); });
+            });
+            auto row = std::make_shared<HBox>(2.0, name, spring(), remove);
+            row->setAlignment(Pos::CENTER_LEFT);
+            rows.push_back(row);
+        }
+        if (!rows.empty())
+            rows.insert(rows.begin(), styledLabel("Kept searches", "side-heading"));
+        saved_->getChildren().setAll(rows);
     }
 
     void SearchPanel::setQuery(const std::string& query)
@@ -181,8 +229,15 @@ namespace treemd::ui
     {
         timer_.stop();
         const std::string query = trim(field_->getText());
+        const auto show = [](const NodePtr& node, bool shown) {
+            node->setVisible(shown);
+            node->setManaged(shown);
+        };
+        show(keep_, !query.empty());
+        show(saved_, query.empty());
         if (query.empty())
         {
+            showSaved();
             results_->getItems().clear();
             count_->setText("");
             return;
