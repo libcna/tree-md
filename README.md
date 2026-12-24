@@ -212,6 +212,8 @@ A schema that was released is never changed; changes are a new one after it.
 - `src/core` has no user interface: `Store` (the database), `Tasks` (tasks and reminders in it), `Vault` (the directory with attachments), `WikiLink`, `Markdown` (a
   text as a tree of blocks), `MarkdownEdit` (what the tool bar does to a text).
 - `src/ui` is the window. `Host` in `Ui.hpp` is what its parts ask of `MainWindow`.
+- `web` is the web site: one page with its pictures and fonts, without scripts and without anything from other servers. Open `web/index.html`,
+  or put the directory on any web server. The fonts are Red Hat Display, Text and Mono under the SIL Open Font License 1.1.
 - `third_party/md4c` is [md4c](https://github.com/mity/md4c) 0.5.2 by Martin Mitáš, under the MIT license.
 - `third_party/hunspell` is [Hunspell](https://hunspell.github.io) 1.7.2, under the MPL 1.1 (or GPL 2, LGPL 2.1), and `third_party/dictionaries` has the
   dictionaries of LibreOffice for Czech (by Pavel Janík, under the GPL 2) and for American English. See the files with them.

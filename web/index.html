@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tree MD – markdown notes in trees</title>
+<meta name="description" content="Tree MD is a desktop editor for markdown notes that are kept in trees, for Linux and Windows. Links, search, tasks, a calendar, encrypted notes and code that runs.">
+<meta property="og:title" content="Tree MD – markdown notes in trees">
+<meta property="og:description" content="A desktop editor for markdown notes, for Linux and Windows. Your notes stay in one file on your computer.">
+<meta property="og:type" content="website">
+<link rel="icon" href="images/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+    <nav class="bar wide" aria-label="Site">
+        <a class="brand" href="#top"><img src="images/icon.svg" alt="">Tree MD</a>
+        <a href="#write">Features</a>
+        <a href="#keys">Keys</a>
+        <a href="#download">Download</a>
+        <a href="https://github.com/libcna/tree-md">GitHub</a>
+    </nav>
+    <div class="hero wide" id="top">
+        <h1>Markdown notes that grow in trees</h1>
+        <div>
+            <p>Tree MD is a fast desktop editor for Linux and Windows. Every note has its place in a tree, and all of them are in one SQLite database on your own computer. No account, no cloud.</p>
+            <div class="buttons">
+                <a class="button" href="#download">Download</a>
+                <a class="button second" href="https://github.com/libcna/tree-md">Source on GitHub</a>
+            </div>
+        </div>
+    </div>
+    <div class="stage">
+        <a class="shot wide" href="images/main.webp"><img src="images/main.webp" width="1920" height="1200" alt="The window of Tree MD: a tree of notes about a garden at the left, the markdown source of the note Tomatoes with its preview in the middle, and its contents, tasks, tags and properties at the right"></a>
+    </div>
+</header>
+
+<div class="page wide">
+<nav class="tree" aria-label="Contents of this page">
+    <a href="#top">Tree MD</a>
+    <ul>
+        <li><a href="#write">Write</a></li>
+        <li><a href="#order">Keep order</a></li>
+        <li><a href="#find">Find</a></li>
+        <li><a href="#connect">Connect</a></li>
+        <li><a href="#plan">Plan</a></li>
+        <li><a href="#run">Run code</a></li>
+        <li><a href="#protect">Protect</a></li>
+        <li><a href="#own">Own your notes</a></li>
+        <li><a href="#claude">Ask Claude</a></li>
+        <li><a href="#keys">Keys</a></li>
+    </ul>
+</nav>
+
+<main>
+<section id="write">
+    <h2>Write, and see it as you go</h2>
+    <p>Source, source with preview, or preview alone: <kbd>Ctrl+E</kbd> switches. Both sides scroll together, and notes save themselves. The tool bar writes the markdown if you do not want to remember it.</p>
+    <a class="shot" href="images/table.webp"><img loading="lazy" src="images/table.webp" width="1500" height="770" alt="A table in the source with its columns written below each other, a misspelled word underlined with a menu of suggestions, and the finished table in the preview"></a>
+    <ul class="notes">
+        <li><h3>Tables without counting spaces</h3><p><kbd>Tab</kbd> goes to the next cell and lines up the columns. A menu adds, moves and removes rows and columns.</p></li>
+        <li><h3>Spelling in several languages at once</h3><p>Czech and English come with it, and other Hunspell dictionaries can be added.</p></li>
+        <li><h3>Code in colours</h3><p>Syntax colours for about thirty languages, and a button that copies the block.</p></li>
+        <li><h3>Templates and a note for today</h3><p>Any note tagged <code>template</code> is one. <code>{{date}}</code>, <code>{{title}}</code> and others are filled in.</p></li>
+        <li><h3>Pictures and files</h3><p>Paste a picture from the clipboard or drop a file on the text. Attachments stay ordinary files.</p></li>
+        <li><h3>Contents</h3><p>The headings stand beside the note. A click, or <kbd>Ctrl+Shift+O</kbd>, goes to one.</p></li>
+    </ul>
+</section>
+
+<section id="order">
+    <h2>A place for every note</h2>
+    <p>Have as many trees as you like: one for the garden, one for work, one for a language you learn. Every note can have notes below it. Drag them, or move them with <kbd>Alt</kbd> and the arrow keys, also to another tree.</p>
+    <ul class="notes">
+        <li><h3>Tabs that come back</h3><p>The notes that were open are there again at the next start, each tab with its own history.</p></li>
+        <li><h3>The path at the top</h3><p>It shows where the note is. Every part of it can be clicked.</p></li>
+        <li><h3>Tags and properties</h3><p>Label notes, and give them pairs such as <code>sow: March</code>. Both can be searched.</p></li>
+        <li><h3>Favourites and a trash</h3><p>Keep the important ones at hand, and take back what you deleted.</p></li>
+    </ul>
+</section>
+
+<section id="find">
+    <h2>Find it while you type</h2>
+    <p>The search goes through all titles and texts with every letter, and does not mind capitals or accents. Conditions make it precise.</p>
+    <div class="pair uneven">
+        <a class="shot" href="images/search.webp"><img loading="lazy" src="images/search.webp" width="1160" height="760" alt="The search panel with the conditions tag:vegetable and -sow:October, and the notes that match them"></a>
+        <div class="scroll" style="margin-top:0">
+        <table>
+            <tr><th>Written</th><th>Keeps</th></tr>
+            <tr><td><code>"late blight"</code></td><td>these words together</td></tr>
+            <tr><td><code>tag:vegetable</code></td><td>notes with the tag</td></tr>
+            <tr><td><code>sow:March</code></td><td>notes with the property</td></tr>
+            <tr><td><code>changed:7d</code></td><td>changed in the last week</td></tr>
+            <tr><td><code>tree:garden</code></td><td>notes of that tree</td></tr>
+            <tr><td><code>-tag:old</code></td><td>all but these</td></tr>
+        </table>
+        </div>
+    </div>
+    <ul class="notes">
+        <li><h3>Kept searches</h3><p>Give a search a name and it is one click away.</p></li>
+        <li><h3>Replace in many notes</h3><p>You see every change first and choose which notes get it. The texts before stay in the history.</p></li>
+    </ul>
+</section>
+
+<section id="connect">
+    <h2>Notes that know each other</h2>
+    <p>Type <code>[[</code> and Tree MD suggests the note. Every note lists the ones that link to it, and when a title changes, the links to it change too.</p>
+    <div class="pair">
+        <figure>
+            <a class="shot" href="images/graph.webp"><img loading="lazy" src="images/graph.webp" width="1322" height="952" alt="The graph of notes: circles with titles such as Tomatoes, Garlic and Compost, joined by lines"></a>
+            <figcaption>The graph of a tree, of all trees or around one note. It draws up to 600 notes at once, those with the most links.</figcaption>
+        </figure>
+        <figure>
+            <a class="shot" href="images/links.webp"><img loading="lazy" src="images/links.webp" width="1130" height="814" alt="A list of notes suggested below the text while a link is typed"></a>
+            <figcaption>Suggestions while a link is typed. If several notes have the same title, Tree MD asks which one you mean.</figcaption>
+        </figure>
+    </div>
+    <ul class="notes">
+        <li><h3>Links to nowhere</h3><p>A check lists broken links, notes without links and attachments that no text shows.</p></li>
+        <li><h3>Links that last</h3><p>A link can also use the identifier of the note, which never changes.</p></li>
+    </ul>
+</section>
+
+<section id="plan">
+    <h2>Tasks live beside the notes</h2>
+    <p>A task belongs to a tree or to one note, with a deadline, a group and a description. It can come again after some days. What is overdue stands in red at the top of the window.</p>
+    <div class="pair narrow">
+        <figure>
+            <a class="shot" href="images/calendar.webp"><img loading="lazy" src="images/calendar.webp" width="1176" height="982" alt="The calendar of a month with daily notes, deadlines and reminders on their days"></a>
+            <figcaption>The calendar shows daily notes, deadlines and reminders. A click opens the note of a day or makes it.</figcaption>
+        </figure>
+        <figure>
+            <a class="shot" href="images/tasks.webp"><img loading="lazy" src="images/tasks.webp" width="424" height="880" alt="The panel Tasks with one overdue task, tasks for the next days and two reminders"></a>
+            <figcaption>All tasks and reminders of the vault in one panel.</figcaption>
+        </figure>
+    </div>
+    <ul class="notes">
+        <li><h3>Reminders</h3><p>Bring a note back to mind after some days. It stays above the notes until you confirm it or put it off.</p></li>
+        <li><h3>An inbox for ideas</h3><p><kbd>Ctrl+Shift+A</kbd> writes an idea down without leaving your note. <code>tree-md --capture</code> does it from anywhere on the desktop.</p></li>
+        <li><h3>Messages of the system</h3><p>While Tree MD runs behind other windows, the desktop tells you about reminders and overdue tasks.</p></li>
+        <li><h3>Daily notes</h3><p><kbd>Ctrl+Shift+D</kbd> opens the note of today, made from your own template.</p></li>
+    </ul>
+</section>
+
+<section id="run">
+    <h2>Code that runs where you wrote it</h2>
+    <p>Press <em>Run</em> on a block of code, or <kbd>F5</kbd>. A terminal opens below the note with the messages of the compiler and the output, and with a field for what the program asks: <code>std::cin</code> works.</p>
+    <a class="shot" href="images/run.webp"><img loading="lazy" src="images/run.webp" width="1920" height="1200" alt="A C++ game in a note and below it the terminal, where the player typed three guesses"></a>
+    <ul class="notes">
+        <li><h3>Your compilers</h3><p>Commands for C++, C, Python, JavaScript, Java, Go, Rust, shell and others are set up. Change them or add your own in the settings.</p></li>
+        <li><h3>Stop at any time</h3><p>A program that would run for ever ends with one click.</p></li>
+    </ul>
+    <p class="warn"><strong>Read code before you run it.</strong> It runs with all your rights and is not locked in. Compilers and interpreters are not part of Tree MD.</p>
+</section>
+
+<section id="protect">
+    <h2>Safe from others, and from yourself</h2>
+    <p>Encrypt the notes that are nobody’s business, protect those that must not change by accident, and go back to what you wrote last week.</p>
+    <div class="pair">
+        <figure>
+            <a class="shot" href="images/lock.webp"><img loading="lazy" src="images/lock.webp" width="1330" height="915" alt="A tree with a key beside the encrypted note, and the question for its password"></a>
+            <figcaption>Encrypted notes lock themselves after ten idle minutes.</figcaption>
+        </figure>
+        <figure>
+            <a class="shot" href="images/history.webp"><img loading="lazy" src="images/history.webp" width="1224" height="842" alt="The history of the note Tomatoes with removed lines in red and added lines in green"></a>
+            <figcaption>The history shows what has changed since, and brings a state back.</figcaption>
+        </figure>
+    </div>
+    <ul class="notes">
+        <li><h3>Encryption</h3><p>The text and its earlier states are sealed with XChaCha20-Poly1305, and the password is turned into a key with Argon2id. Titles, tags, properties, tasks and attachments stay readable.</p></li>
+        <li><h3>A copy every day</h3><p>The database is copied once a day and the last ten copies stay, in a folder of your choice.</p></li>
+        <li><h3>Protected notes</h3><p>They cannot be changed or deleted until you take the protection away.</p></li>
+        <li><h3>Upgrades that keep your notes</h3><p>Every version opens the vaults of the ones before, and copies the database first if its format changes.</p></li>
+    </ul>
+    <p class="warn"><strong>Nobody can recover a forgotten password.</strong> You can then choose a new one for new notes, but the old ones stay encrypted until you remember it.</p>
+</section>
+
+<section id="own">
+    <h2>The notes are yours</h2>
+    <p>One SQLite database and a folder with the attachments: copy it, back it up, read it with any tool. And when you want to leave or to publish, take everything with you.</p>
+    <ul class="notes">
+        <li><h3>Export as web pages</h3><p>A note with all notes below it, with the tree, links, tags and pictures. The pages need no server and no scripts.</p></li>
+        <li><h3>Export as markdown</h3><p>Folders are the tree, tags and properties are YAML front matter, and links lead to the files.</p></li>
+        <li><h3>Nothing leaves by itself</h3><p>Tree MD goes to the network only when you ask Claude, or look for a new version. The daily look for versions is off until you switch it on.</p></li>
+        <li><h3>Uninstalling keeps them</h3><p>No package touches your notes or settings.</p></li>
+    </ul>
+</section>
+
+<section id="claude">
+    <h2>Ask Claude, if you like</h2>
+    <p>With your own key of the Claude API, Claude corrects the text that you have selected, or does with it what you write. You see the result and its price first, and nothing changes before you press <em>Apply</em>. Only the selected text and your instruction are sent. Without a key, this part stays asleep.</p>
+</section>
+
+<section id="keys">
+    <h2>Hands on the keyboard</h2>
+    <p><kbd>F1</kbd> shows all keys. These are the ones to begin with.</p>
+    <div class="scroll">
+    <table>
+        <tr><td><kbd>Ctrl+P</kbd></td><td>Open a note by its title</td></tr>
+        <tr><td><kbd>Ctrl+N</kbd>, <kbd>Ctrl+Shift+N</kbd></td><td>New note, new note below this one</td></tr>
+        <tr><td><kbd>Ctrl+Shift+F</kbd></td><td>Search all notes</td></tr>
+        <tr><td><kbd>Ctrl+E</kbd></td><td>Source, split, preview</td></tr>
+        <tr><td><kbd>Ctrl+Shift+D</kbd></td><td>The note of today</td></tr>
+        <tr><td><kbd>Ctrl+Shift+A</kbd></td><td>Quick note for the inbox</td></tr>
+        <tr><td><kbd>Ctrl+Shift+C</kbd></td><td>Calendar</td></tr>
+        <tr><td><kbd>Ctrl+Shift+W</kbd></td><td>Graph of notes</td></tr>
+        <tr><td><kbd>F5</kbd></td><td>Run the block of code</td></tr>
+        <tr><td><kbd>F8</kbd></td><td>Light or dark</td></tr>
+    </table>
+    </div>
+</section>
+</main>
+</div>
+
+<div class="night">
+    <div class="wide">
+        <h2>Also after sunset</h2>
+        <p>One key, <kbd style="background:#262b33;border-color:#4a5361">F8</kbd>, turns the whole window dark, code and headings included. The size of the letters and of the interface is yours to set.</p>
+        <a class="shot" href="images/dark.webp"><img loading="lazy" src="images/dark.webp" width="1920" height="1200" alt="The same window in the dark look"></a>
+    </div>
+</div>
+
+<div class="get" id="download">
+    <div class="wide">
+        <h2>Download Tree MD 0.2.0</h2>
+        <p>For 64-bit computers. A newer package updates the older one.</p>
+        <div class="packages">
+            <div>
+                <h3>Debian 13, Ubuntu 24.04 and later</h3>
+                <p><a href="https://github.com/libcna/tree-md/releases/download/v0.2.0/tree-md_0.2.0_amd64.deb">tree-md_0.2.0_amd64.deb</a></p>
+                <pre><code>sudo apt install ./tree-md_0.2.0_amd64.deb</code></pre>
+            </div>
+            <div>
+                <h3>Windows 10 (1903) and later</h3>
+                <p><a href="https://github.com/libcna/tree-md/releases/download/v0.2.0/tree-md-0.2.0-windows-setup.exe">tree-md-0.2.0-windows-setup.exe</a> installs it for you alone, without administrator rights. It is not signed, so Windows may warn first: choose <em>More info</em>, then <em>Run anyway</em>.</p>
+            </div>
+            <div>
+                <h3>Other Linux systems</h3>
+                <p><a href="https://github.com/libcna/tree-md/releases/download/v0.2.0/tree-md-0.2.0-linux-x86_64.tar.gz">tree-md-0.2.0-linux-x86_64.tar.gz</a>, for one user:</p>
+                <pre><code>tar -xzf tree-md-0.2.0-linux-x86_64.tar.gz -C ~/.local --strip-components=1</code></pre>
+            </div>
+            <div>
+                <h3>Windows without installing</h3>
+                <p><a href="https://github.com/libcna/tree-md/releases/download/v0.2.0/tree-md-0.2.0-windows-x86_64.zip">tree-md-0.2.0-windows-x86_64.zip</a>: unpack it anywhere and start <code>tree-md.exe</code>.</p>
+            </div>
+        </div>
+        <a class="button" href="https://github.com/libcna/tree-md/releases">All releases</a>
+    </div>
+</div>
+
+<footer>
+    <div class="wide">
+        <p>Tree MD is written in C++23 with <a href="https://github.com/libcna/cna-ui">CNAUI</a>.</p>
+        <a href="https://github.com/libcna/tree-md#readme">Documentation</a>
+        <a href="https://github.com/libcna/tree-md/blob/develop/CHANGELOG.md">Changes</a>
+        <a href="https://github.com/libcna/tree-md/issues">Report a problem</a>
+    </div>
+</footer>
+</body>
+</html>

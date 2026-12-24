@@ -50,6 +50,19 @@ namespace
         task.title = "Finished";
         tasks.complete(tasks.save(task), "2026-12-24");
         tasks.remind(horse, 7, "look again", 1'000'000);
+        // Since 0.2.0.
+        store.saveSearch("Yellow ones", "colour:yellow");
+        const auto addSecret = [&store, other](const std::string& title, const std::string& text) {
+            const Id id = store.createNote(other, std::nullopt, title).id;
+            store.setContent(id, "before: " + text);
+            store.setContent(id, text);
+            store.encrypt({id});
+        };
+        store.choosePassword("the forgotten one");
+        addSecret("Left behind", "the wombat sleeps");
+        store.lock();
+        store.replacePassword("the present one");
+        addSecret("Secret", "the quokka smiles");
         store.database().execute("PRAGMA journal_mode = DELETE"); // one file
     }
 
@@ -120,6 +133,25 @@ TEST(ReleasedVaults, KeepAllTheirContent)
             EXPECT_EQ(tasks.all(false).size(), 1u);
             ASSERT_EQ(tasks.remindersOf(horse).size(), 1u);
             EXPECT_EQ(tasks.remindersOf(horse)[0].text, "look again");
+
+            if (released.filename() != "vault-0.1.0.sqlite3" && released.filename() != "vault-0.1.1.sqlite3")
+            {
+                ASSERT_EQ(store.savedSearches().size(), 1u);
+                EXPECT_EQ(store.savedSearches()[0].name + "|" + store.savedSearches()[0].query, "Yellow ones|colour:yellow");
+                const Id secret = only(store.resolveLink("Secret")), left = only(store.resolveLink("Left behind"));
+                EXPECT_TRUE(store.note(secret)->isLocked);
+                EXPECT_FALSE(store.unlock("the forgotten one"));
+                ASSERT_TRUE(store.unlock("the present one"));
+                EXPECT_EQ(store.note(secret)->content, "the quokka smiles");
+                EXPECT_TRUE(store.note(left)->isLeftBehind);
+                EXPECT_EQ(store.recover("the forgotten one"), 1);
+                EXPECT_EQ(store.note(left)->content, "the wombat sleeps");
+                for (const Id id : {secret, left})
+                {
+                    const auto states = store.versions(id);
+                    EXPECT_TRUE(std::ranges::any_of(states, [](const Version& each) { return each.content.starts_with("before: the "); }));
+                }
+            }
 
             auto whole = store.database().query("PRAGMA integrity_check");
             ASSERT_TRUE(whole.step());
