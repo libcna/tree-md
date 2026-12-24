@@ -162,7 +162,7 @@ if(TREEMD_BUILD_APP)
                 if(NOT EXISTS \"\${file}\")
                     message(FATAL_ERROR \"tree-md: ${built} is missing, so the package would not run\")
                 endif()
-                file(INSTALL \"\${file}\" DESTINATION \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/lib/tree-md\" RENAME ${library})" COMPONENT tree-md)
+                file(INSTALL \"\${file}\" DESTINATION \"\${CMAKE_INSTALL_PREFIX}/lib/tree-md\" RENAME ${library})" COMPONENT tree-md)
         endforeach()
         install(FILES third_party/noto-emoji/NotoEmoji-Regular.ttf DESTINATION share/tree-md/fonts COMPONENT tree-md)
         install(DIRECTORY third_party/dictionaries DESTINATION share/tree-md COMPONENT tree-md)
@@ -184,6 +184,7 @@ if(TREEMD_BUILD_APP)
         set(CPACK_STRIP_FILES ON)
         # The package for Debian and its relatives. What the program is linked with is found by dpkg-shlibdeps; SDL loads
         # the libraries of the desktop while it runs, so they have to be named.
+        set(CPACK_INSTALL_DEFAULT_DIRECTORY_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
         set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT) # tree-md_<version>_amd64.deb
         set(CPACK_DEBIAN_PACKAGE_MAINTAINER "libcna <libcna@users.noreply.github.com>")
         set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/libcna/tree-md")

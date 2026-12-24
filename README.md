@@ -180,7 +180,7 @@ program in a private X server and takes pictures.
 
 `cpack` in the build directory writes two packages to `dist/`.
 
-**Debian 13, Ubuntu 24.10 and later**: `tree-md_<version>_amd64.deb`. It puts Tree MD into the menu, and the newer one updates the older one:
+**Debian 13, Ubuntu 24.04 and later**: `tree-md_<version>_amd64.deb`. It puts Tree MD into the menu, and the newer one updates the older one:
 
 ```sh
 sudo apt install ./tree-md_0.2.0_amd64.deb
