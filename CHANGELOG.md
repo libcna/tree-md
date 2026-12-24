@@ -8,6 +8,15 @@
 - *File, Back up the database* puts the copy next to the database, with the date and the time in its name, and does not ask for a folder any more.
 - The menus say *Protect* or *Unprotect*, as the note needs it.
 - Pictures with an address of the web are shown in the preview. *Settings, Appearance* can switch this off.
+- The preview shows WebP and SVG, too.
+- A click on a picture in the preview shows it over the whole window. The right mouse button gives it a width, which is written into the text: `![name|300](address)`, `![[picture.png|300]]`.
+- *Keep it as an attachment* in the same menu stores a picture of the web in the vault, and the text shows that one from then on.
+- `Ctrl+V` pastes a part of a web page or of a document as markdown, with its headings, lists, links, tables and pictures. `Ctrl+Shift+V` pastes the plain text.
+- Cells of a spreadsheet are pasted as a table. *Format, Table* makes one of CSV on the clipboard or of a CSV file.
+- A note can have an icon and a colour in the tree: *Note, Icon and colour*.
+- Two notes can be shown side by side: *Open beside the note that is shown* in the tree, or `Ctrl+Shift+B` for the note that is shown.
+- `Ctrl+J` lists the notes that were opened last.
+- *Search, Check the vault* checks the database and finds attachments whose files are missing or were changed.
 - Tree MD is under the MIT licence.
 
 ## 0.2.0 (2026-12-24)

@@ -8,11 +8,17 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 
 - **Trees.** A vault has any number of named trees. A note belongs to one tree and has a parent note in the same tree, or none.
   Notes are moved by dragging, with the buttons below the tree or with `Alt` and the arrow keys, also to another tree.
-- **Tabs** with a history each. The open notes are there again at the next start.
+  A note can have an icon and a colour there; they are its properties `icon` (an emoji) and `color` (a name such as `red`, or `#3b82e6`).
+- **Tabs** with a history each. The open notes are there again at the next start. `Ctrl+J` lists the notes that were opened last.
+- **Two sides**: `Ctrl+Shift+B` moves a note to the other side of the window, and *Open beside the note that is shown* in the menu of the tree opens one there.
+  Each side has its tabs. A click chooses the side where notes are opened. A note is open at one side only.
+  The details are hidden while there are two sides; `F4` shows them.
 - **The path** of the note stands at the top; every part of it can be clicked.
 - **Editing** with a tool bar, a menu and keys; source, source with preview, or preview. Both sides scroll together. Notes are saved by themselves.
   Text can be selected with the mouse and copied in the preview, too; a block of code has a button for it.
-- **Tables**: `Tab` goes to the next cell and writes the columns below each other; *Format, Table* does the rest.
+- **Pasting** (`Ctrl+V`) keeps the headings, lists, links, tables and pictures of a web page or a document, as markdown. `Ctrl+Shift+V` pastes the plain text.
+- **Tables**: `Tab` goes to the next cell and writes the columns below each other; *Format, Table* does the rest. Cells of a spreadsheet can be pasted, and a table can be made of CSV.
+- **Pictures**: PNG, JPEG, GIF, BMP, WebP and SVG. A click in the preview shows one over the whole window; the right mouse button gives it a width or keeps a picture of the web as an attachment.
 - **Code** in the preview has syntax colours, and a block can be run, with its output and its questions below the note. See below.
 - **Spelling**: wrong words are underlined, in Czech and English at once. More dictionaries of Hunspell can be put into `~/.config/tree-md/dictionaries` (`%APPDATA%\tree-md\dictionaries`).
 - **Contents**: the headings of the note in the panel at the right; a click, or `Ctrl+Shift+O`, goes to one.
@@ -53,6 +59,7 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 | `[[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11\|vector]]` | the same, shown with this text |
 | `![[picture.png]]` | an attachment of the note; pictures are shown in place |
 | `![name](https://…/picture.png)` | a picture on the web, shown in place |
+| `![[picture.png\|300]]`, `![name\|300](https://…)` | the same, 300 points wide |
 
 *Copy link* and *Link to a note* write the title if only one note has it, else the identifier. When a note gets another title,
 the links to its old title are changed in all notes but the protected ones, unless several notes had that title.
@@ -84,6 +91,9 @@ Once a day a checked copy of the database goes to `<vault>/backups`, and the las
 work. These copies stay until you delete them. It has everything but the files of attachments. To go back to it, close Tree MD, move `tree-md.sqlite3` and, if they are there,
 `tree-md.sqlite3-wal` and `tree-md.sqlite3-shm` away, and put the copy there as `tree-md.sqlite3`. For a backup with the attachments, close
 Tree MD and copy the whole directory.
+
+*Search, Check the vault* looks whether the database is sound, whether the search has what the notes have, and whether the file of every
+attachment is there with its right size. It changes nothing by itself.
 
 The window and the last ten vaults are remembered in
 `~/.config/tree-md/config`, on Windows in `%APPDATA%\tree-md\config`.
@@ -168,8 +178,8 @@ encryption, the commands that run code, and Claude. They hold for all vaults and
 about you, your computer or your notes is sent, and nothing is downloaded: you get the page of the release.
 
 Pictures with an address of the web, `![name](https://…)`, are loaded when the preview shows them, so their servers see the address of your computer
-and when that was. *Settings, Appearance* can switch this off; a link stands there then. They are kept in memory only, until Tree MD ends. PNG, JPEG,
-GIF and BMP can be shown, WebP and SVG cannot.
+and when that was. *Settings, Appearance* can switch this off; a link stands there then. They are kept in memory only, until Tree MD ends,
+unless you choose *Keep it as an attachment*. An SVG cannot make Tree MD read other files or addresses.
 
 ## Building
 
@@ -234,5 +244,8 @@ directories of the parts. The Czech dictionary is a separate file under the GPL 
 - `third_party/hunspell` is [Hunspell](https://hunspell.github.io) 1.7.2, under the MPL 1.1 (or GPL 2, LGPL 2.1), and `third_party/dictionaries` has the
   dictionaries of LibreOffice for Czech (by Pavel Janík, under the GPL 2) and for American English. See the files with them.
 - `third_party/monocypher` is [Monocypher](https://monocypher.org) 4.0.2 by Loup Vaillant, under the BSD license or CC-0.
+- `third_party/libwebp` is the part of [libwebp](https://chromium.googlesource.com/webm/libwebp) 1.6.0 by Google that reads pictures, under the BSD license.
+- `third_party/lunasvg` is [LunaSVG](https://github.com/sammycage/lunasvg) 3.5.0 with PlutoVG by Samuel Ugochukwu, under the MIT license; PlutoVG has a part of
+  FreeType, under the FreeType License. Tree MD has added limits for time and size, and files that an SVG names are not read.
 - `third_party/noto-emoji` is [Noto Emoji](https://github.com/google/fonts/tree/main/ofl/notoemoji) by Google at weight 400, under the
   SIL Open Font License 1.1. The preview takes coloured emoji from Noto Color Emoji if the system has it.

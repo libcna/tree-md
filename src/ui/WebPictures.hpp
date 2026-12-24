@@ -22,6 +22,10 @@ namespace treemd::ui
         };
         [[nodiscard]] State state() const { return state_; }
         [[nodiscard]] const std::shared_ptr<scene::image::Image>& image() const { return image_; }
+        /// How wide it is by itself; an SVG has more pixels than that.
+        [[nodiscard]] double width() const { return width_; }
+        /// The file as it came.
+        [[nodiscard]] const std::string& bytes() const { return bytes_; }
         /// Why it is not shown, as a sentence.
         [[nodiscard]] const std::string& error() const { return error_; }
         /// Calls @p changed when the state changes, for as long as the result is kept.
@@ -32,6 +36,8 @@ namespace treemd::ui
         void finish(const web::Loaded& loaded);
         State state_ = State::Loading;
         std::shared_ptr<scene::image::Image> image_;
+        double width_ = 0;
+        std::string bytes_;
         std::string error_;
         std::vector<std::weak_ptr<std::function<void()>>> watchers_;
         std::uint64_t asked_ = 0; ///< the larger, the later

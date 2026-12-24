@@ -42,6 +42,7 @@ namespace treemd
         /// Encrypted with a password that was forgotten; see Store::replacePassword(). The present one does not open it.
         bool isLeftBehind = false;
         int childCount = 0;
+        std::string icon, color; ///< how the tree shows it, from the properties of these names; filled by treeNotes() only
         std::int64_t createdAt = 0, updatedAt = 0, deletedAt = 0;
     };
 
@@ -235,6 +236,13 @@ namespace treemd
         /// @{
         [[nodiscard]] std::vector<Property> properties(Id noteId);
         void setProperty(Id noteId, const std::string& key, const std::string& value);
+        /// @name How the tree shows a note
+        /// The properties "icon", an emoji, and "color", a name or "#rrggbb", in large or small letters.
+        /// @{
+        [[nodiscard]] static bool isLook(const std::string& key);
+        /// Icon and colour of a note; an empty one takes the property away.
+        void setLook(Id noteId, const std::string& icon, const std::string& color);
+        /// @}
         void removeProperty(Id noteId, const std::string& key);
         /// Gives a property another key and keeps its place. False if the new key is taken or empty.
         bool renameProperty(Id noteId, const std::string& key, const std::string& newKey);
@@ -298,6 +306,12 @@ namespace treemd
         /// @name Records of attachments; see Vault for the files
         /// @{
         [[nodiscard]] std::vector<Attachment> attachments(Id noteId);
+        /// Those of all notes, also of those in the trash.
+        [[nodiscard]] std::vector<Attachment> allAttachments();
+        /// Whether the index of the search has what the notes have.
+        [[nodiscard]] bool isSearchSound();
+        /// Makes that index anew from the notes.
+        void rebuildSearch();
         [[nodiscard]] std::optional<Attachment> attachment(Id id);
         [[nodiscard]] std::optional<Attachment> attachmentByName(Id noteId, const std::string& fileName);
         Attachment addAttachment(Id noteId, const std::string& fileName, std::int64_t size);

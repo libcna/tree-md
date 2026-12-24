@@ -34,6 +34,9 @@ namespace treemd::platform
     /// Waits until the content of a file is on the disk. False if that is not possible.
     [[nodiscard]] bool flushToDisk(const std::filesystem::path& file);
 
+    /// The page that a browser or a text processor has put on the clipboard of Windows. Empty elsewhere, where SDL gives it.
+    [[nodiscard]] std::string clipboardPage();
+
     /// Fills a buffer with bytes that nobody can guess. Throws std::runtime_error if the system has none.
     void randomBytes(std::uint8_t* to, std::size_t count);
     /// Starts a program and does not wait for it. False if it cannot be started.

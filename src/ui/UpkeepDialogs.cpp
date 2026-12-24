@@ -1,6 +1,7 @@
 #include <CNAUI/scene/control/ComboBox.hpp>
 
 #include "core/Upkeep.hpp"
+#include "core/VaultCheck.hpp"
 #include "ui/Dialogs.hpp"
 
 namespace treemd::ui::dialogs
@@ -102,6 +103,85 @@ namespace treemd::ui::dialogs
         };
         fill();
         dialog.getDialogPane()->setContent(pages);
+        return wait(dialog);
+    }
+
+    std::optional<Id> showVaultCheck(Host& host)
+    {
+        const VaultReport report = checkVault(host.vault());
+        const auto count = [](std::size_t number, const std::string& one) { return std::to_string(number) + " " + one + (number == 1 ? "" : "s"); };
+        Dialog<Id> dialog;
+        dialog.initOwner(owner(host));
+        dialog.setTitle("Check of the vault");
+        dialog.setHeaderText(report.isSound() ? "The vault is sound." : "Something is wrong in the vault.");
+        dialog.setResizable(true);
+        dialog.getDialogPane()->getButtonTypes().add(ButtonType::CLOSE);
+        dialog.setResultConverter([](const std::optional<ButtonType>&) -> std::optional<Id> { return std::nullopt; });
+
+        auto rows = std::make_shared<VBox>(4.0);
+        const auto text = [&rows](const std::string& content, const char* style) {
+            auto label = styledLabel(content, style);
+            label->setWrapText(true);
+            rows->getChildren().add(label);
+        };
+        const auto rest = [&](std::size_t all) {
+            if (all > MOST_ROWS)
+                text("… and " + std::to_string(all - MOST_ROWS) + " more", "dim");
+        };
+        text("Database", "side-heading");
+        if (report.database.empty())
+            text("No damage was found. It has " + count(static_cast<std::size_t>(report.notes), "note") + ", those in the trash included.", "dim");
+        else
+        {
+            for (std::size_t i = 0; i < std::min(report.database.size(), MOST_ROWS); ++i)
+                text(report.database[i], "label");
+            text("Copy the whole folder of the vault before you do anything else. A backup of the database is beside it if one was made; File, Open another vault can look into a copy.", "dim");
+        }
+        if (report.searchDamaged)
+        {
+            auto repair = std::make_shared<Button>("Make it anew");
+            auto row = std::make_shared<HBox>(8.0, std::make_shared<Label>("The index of the search does not fit the notes. The notes themselves are not concerned."), repair);
+            row->setAlignment(Pos::CENTER_LEFT);
+            repair->setOnAction([&host, button = repair.get()] {
+                try
+                {
+                    host.vault().store().rebuildSearch();
+                    button->setText("Done");
+                    button->setDisable(true);
+                }
+                catch (const std::exception& error)
+                {
+                    showError(host, "That did not work.", error.what());
+                }
+            });
+            rows->getChildren().add(row);
+        }
+        text("Attachments", "side-heading");
+        if (report.files.empty())
+            text(report.attachments == 0 ? std::string("There are none.") : count(static_cast<std::size_t>(report.attachments), "file") + " with " + formatSize(report.bytes) + ": all are there, with their right sizes.", "dim");
+        for (std::size_t i = 0; i < std::min(report.files.size(), MOST_ROWS); ++i)
+        {
+            const auto& each = report.files[i];
+            const NodePtr note = each.note.deleted ? NodePtr(std::make_shared<Label>(each.note.title + " (in the trash)")) : NodePtr(noteLink(each.note.title, [&dialog, id = each.note.id] { dialog.setResult(id); }));
+            auto row = std::make_shared<HBox>(6.0, note, std::make_shared<Label>(each.attachment.fileName),
+                                              styledLabel(each.missing ? "its file is missing" : "has " + formatSize(each.size) + " instead of " + formatSize(each.attachment.size), "dim"));
+            row->setAlignment(Pos::CENTER_LEFT);
+            rows->getChildren().add(row);
+        }
+        rest(report.files.size());
+        if (!report.strangers.empty())
+        {
+            text("Files that belong to no note", "side-heading");
+            text("They do no harm. Nothing of the vault shows them.", "dim");
+            for (std::size_t i = 0; i < std::min(report.strangers.size(), MOST_ROWS); ++i)
+                rows->getChildren().add(noteLink(report.strangers[i].lexically_relative(host.vault().attachmentsDirectory()).string(), [&host, folder = report.strangers[i].parent_path()] { host.openExternally(folder.string()); }));
+            rest(report.strangers.size());
+        }
+        rows->setPadding(Insets(8));
+        auto scroll = std::make_shared<ScrollPane>(rows);
+        scroll->setFitToWidth(true);
+        scroll->setPrefSize(px(640), px(360));
+        dialog.getDialogPane()->setContent(scroll);
         return wait(dialog);
     }
 

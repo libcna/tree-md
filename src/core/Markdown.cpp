@@ -397,6 +397,8 @@ namespace treemd::md
                     Span image{SpanKind::Image, {}, tag.attribute("src"), tag.attribute("title"), false, {}};
                     if (const std::string alt = tag.attribute("alt"); !alt.empty())
                         image.children.push_back({SpanKind::Text, alt, {}, {}, false, {}});
+                    if (const std::string width = tag.attribute("width"); !width.empty() && width.size() <= 5 && std::ranges::all_of(width, [](char c) { return c >= '0' && c <= '9'; }))
+                        image.width = std::stoi(width);
                     spans().push_back(std::move(image));
                     return true;
                 }
@@ -734,6 +736,54 @@ namespace treemd::md
                 findEmbeds(child);
         }
 
+        /// Takes the width from the end of what is written for a picture: "name|300", "name|300x200", or "300" alone if that is
+        /// @p enough. The height follows from the picture. 0 if there is none.
+        int takeWidth(std::string& label, bool enough)
+        {
+            const auto bar = label.rfind('|');
+            if (bar == std::string::npos && !enough)
+                return 0;
+            const std::string_view size = trimmed(std::string_view(label).substr(bar == std::string::npos ? 0 : bar + 1));
+            const auto isNumber = [](std::string_view text) { return !text.empty() && text.size() <= 5 && std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; }); };
+            const auto cross = size.find('x');
+            if (!isNumber(size.substr(0, cross)) || (cross != std::string_view::npos && !isNumber(size.substr(cross + 1))))
+                return 0;
+            const int width = std::stoi(std::string(size.substr(0, cross)));
+            label = bar == std::string::npos ? std::string() : std::string(trimmed(std::string_view(label).substr(0, bar)));
+            return width;
+        }
+
+        void findWidths(std::vector<Span>& spans)
+        {
+            for (auto& span : spans)
+            {
+                const bool embed = span.kind == SpanKind::WikiLink && span.embed;
+                if (span.kind != SpanKind::Image && !embed)
+                {
+                    findWidths(span.children);
+                    continue;
+                }
+                if (span.width > 0) // of HTML
+                    continue;
+                std::string label = plainText(span.children);
+                span.width = takeWidth(label, embed && label != span.target);
+                if (span.width == 0)
+                    continue;
+                if (label.empty() && embed)
+                    label = span.target;
+                span.children.clear();
+                if (!label.empty())
+                    span.children.push_back({SpanKind::Text, label, {}, {}, false, {}});
+            }
+        }
+
+        void findWidths(Block& block)
+        {
+            findWidths(block.spans);
+            for (auto& child : block.children)
+                findWidths(child);
+        }
+
         void collectText(const std::vector<Span>& spans, std::string& out)
         {
             for (const auto& span : spans)
@@ -788,6 +838,7 @@ namespace treemd::md
         md_parse(markdown.data(), static_cast<MD_SIZE>(markdown.size()), &parser, &builder);
         Block document = builder.finish();
         findEmbeds(document);
+        findWidths(document);
         return document;
     }
 

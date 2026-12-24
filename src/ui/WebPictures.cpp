@@ -18,11 +18,17 @@ namespace treemd::ui
         error_ = loaded.error;
         if (error_.empty())
         {
-            image_ = std::make_shared<scene::image::Image>(std::span(reinterpret_cast<const unsigned char*>(loaded.bytes.data()), loaded.bytes.size()));
+            image_ = loaded.pixels ? std::make_shared<scene::image::Image>(loaded.pixels->width, loaded.pixels->height, loaded.pixels->rgba)
+                                   : std::make_shared<scene::image::Image>(std::span(reinterpret_cast<const unsigned char*>(loaded.bytes.data()), loaded.bytes.size()));
             if (image_->isError())
             {
                 error_ = "The file is damaged.";
                 image_.reset();
+            }
+            else
+            {
+                width_ = image_->getWidth() / (loaded.pixels ? loaded.pixels->scale : 1);
+                bytes_ = loaded.bytes;
             }
         }
         state_ = image_ ? State::Shown : State::Failed;

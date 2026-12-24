@@ -1,6 +1,5 @@
 #include "core/WebPicture.hpp"
 
-#include <cstdlib>
 #include <thread>
 
 #include "core/Util.hpp"
@@ -10,7 +9,6 @@ namespace treemd::web
     namespace
     {
         constexpr std::size_t MOST_BYTES = 32 * 1024 * 1024;
-        constexpr std::int64_t MOST_PIXELS = 50'000'000; // 200 MB when it is shown
 
         class ThreadJob final : public http::Job
         {
@@ -45,62 +43,61 @@ namespace treemd::web
         return result;
     }
 
-    std::optional<Size> pictureSize(std::string_view bytes)
+    std::string fileNameOf(const std::string& address, picture::Format format)
     {
-        const auto at = [&bytes](std::size_t place) { return static_cast<std::int64_t>(static_cast<unsigned char>(bytes[place])); };
-        const auto big = [&at](std::size_t place) { return at(place) << 8 | at(place + 1); };        // the highest byte first
-        const auto little = [&at](std::size_t place) { return at(place) | at(place + 1) << 8; };
-        if (bytes.size() >= 24 && startsWith(bytes, "\x89PNG\r\n\x1a\n"))
-            return Size{big(16) << 16 | big(18), big(20) << 16 | big(22)};
-        if (bytes.size() >= 10 && (startsWith(bytes, "GIF87a") || startsWith(bytes, "GIF89a")))
-            return Size{little(6), little(8)};
-        if (bytes.size() >= 26 && startsWith(bytes, "BM"))
-        {
-            if (little(14) == 12 && little(16) == 0) // the oldest form
-                return Size{little(18), little(20)};
-            // A negative height means that the rows begin at the top.
-            const auto number = [&little](std::size_t place) { return std::abs(static_cast<std::int64_t>(static_cast<std::int32_t>(little(place) | little(place + 2) << 16))); };
-            return Size{number(18), number(22)};
-        }
-        if (bytes.size() >= 4 && startsWith(bytes, "\xFF\xD8\xFF"))
-            // Segments: FF, a kind, a length. The one that begins the picture has its size.
-            for (std::size_t place = 2; place + 9 < bytes.size() && at(place) == 0xFF;)
-            {
-                const auto kind = at(place + 1);
-                if (kind == 0xFF) // padding
-                {
-                    ++place;
-                    continue;
-                }
-                if (kind >= 0xC0 && kind <= 0xCF && kind != 0xC4 && kind != 0xC8 && kind != 0xCC)
-                    return Size{big(place + 7), big(place + 5)};
-                place += 2 + (kind == 0x01 || (kind >= 0xD0 && kind <= 0xD8) ? 0 : static_cast<std::size_t>(big(place + 2)));
-            }
-        return std::nullopt;
+        std::string name = address.substr(0, address.find_first_of("?#"));
+        name = percentDecoded(name.substr(std::min(name.size(), name.find("//") + 2))); // "https://" has no path without another "/"
+        const auto slash = name.find_last_of('/');
+        name = slash == std::string::npos ? std::string() : name.substr(slash + 1);
+        if (picture::hasPictureName(name))
+            name.resize(name.rfind('.'));
+        std::string clean;
+        for (const char c : name) // no name of a file may have these, or no link in brackets
+            clean += static_cast<unsigned char>(c) < 32 || c == 127 || std::string_view("/\\:*?\"<>|[]#^%").find(c) != std::string_view::npos ? '-' : c;
+        std::size_t end = 0;
+        while (end < clean.size() && end + static_cast<std::size_t>(utf8Length(clean, end)) <= 80)
+            end += static_cast<std::size_t>(utf8Length(clean, end));
+        clean = trim(clean.substr(0, std::min(end, clean.size())));
+        while (!clean.empty() && clean.front() == '.')
+            clean.erase(0, 1);
+        return (clean.empty() ? "picture" : clean) + picture::extensionOf(format);
     }
 
     Loaded read(http::Answer answer)
     {
         if (!answer.error.empty())
-            return {{}, answer.error};
+            return {{}, {}, answer.error};
         if (answer.status != 200)
-            return {{}, "The server has answered with the error " + std::to_string(answer.status) + "."};
-        const auto size = pictureSize(answer.body);
-        if (!size)
-            return {{}, "It is not a PNG, JPEG, GIF or BMP file."};
-        if (size->width <= 0 || size->height <= 0)
-            return {{}, "The file is damaged."};
-        if (size->width > MOST_PIXELS / size->height)
-            return {{}, "It is too large."};
-        return {std::move(answer.body), {}};
+            return {{}, {}, "The server has answered with the error " + std::to_string(answer.status) + "."};
+        const auto format = picture::formatOf(answer.body);
+        if (!format)
+            return {{}, {}, "It is not a PNG, JPEG, GIF, BMP, WebP or SVG file."};
+        if (*format != picture::Format::Svg)
+        {
+            const auto size = picture::sizeOf(answer.body);
+            if (!size || size->width <= 0 || size->height <= 0)
+                return {{}, {}, "The file is damaged."};
+            if (size->width > picture::MOST_PIXELS / size->height)
+                return {{}, {}, "It is too large."};
+        }
+        Loaded loaded{std::move(answer.body), {}, {}};
+        if (*format == picture::Format::WebP || *format == picture::Format::Svg)
+            try
+            {
+                loaded.pixels = picture::decode(loaded.bytes);
+            }
+            catch (const std::exception& error)
+            {
+                return {{}, {}, error.what()};
+            }
+        return loaded;
     }
 
     std::unique_ptr<http::Job> load(const std::string& address, std::function<void(std::function<void()>)> post, std::function<void(const Loaded&)> done)
     {
         auto job = std::make_unique<ThreadJob>();
         std::thread([cancelled = job->cancelled, address, post = std::move(post), done = std::move(done)] {
-            // Some servers choose the format by what is asked for, and WebP cannot be shown.
-            auto loaded = std::make_shared<const Loaded>(read(http::get({encoded(address), {"Accept: image/png, image/jpeg, image/gif, image/bmp"}, false, MOST_BYTES}, *cancelled)));
+            auto loaded = std::make_shared<const Loaded>(read(http::get({encoded(address), {"Accept: image/png, image/jpeg, image/webp, image/gif, image/bmp, image/svg+xml"}, false, MOST_BYTES}, *cancelled)));
             if (*cancelled)
                 return; // the window may be gone
             post([cancelled, done, loaded] {

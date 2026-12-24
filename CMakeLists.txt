@@ -28,6 +28,17 @@ find_package(nlohmann_json 3.11 REQUIRED)
 add_library(treemd_md4c STATIC third_party/md4c/md4c.c)
 target_include_directories(treemd_md4c SYSTEM PUBLIC third_party/md4c)
 
+# WebP and SVG, which CNAUI cannot read.
+file(GLOB webp_sources third_party/libwebp/src/*/*.c)
+add_library(treemd_webp STATIC ${webp_sources})
+target_include_directories(treemd_webp SYSTEM PUBLIC third_party/libwebp third_party/libwebp/src)
+target_compile_options(treemd_webp PRIVATE -w)
+file(GLOB svg_sources third_party/lunasvg/source/*.cpp third_party/lunasvg/plutovg/source/*.c)
+add_library(treemd_svg STATIC ${svg_sources})
+target_include_directories(treemd_svg SYSTEM PUBLIC third_party/lunasvg/include PRIVATE third_party/lunasvg/source third_party/lunasvg/plutovg/include)
+target_compile_definitions(treemd_svg PUBLIC LUNASVG_BUILD_STATIC PRIVATE LUNASVG_BUILD PLUTOVG_BUILD PLUTOVG_BUILD_STATIC)
+target_compile_options(treemd_svg PRIVATE -w)
+
 add_library(treemd_monocypher STATIC third_party/monocypher/monocypher.c)
 target_include_directories(treemd_monocypher SYSTEM PUBLIC third_party/monocypher)
 
@@ -55,6 +66,10 @@ add_library(treemd_core STATIC
     src/core/Markdown.cpp
     src/core/MarkdownEdit.cpp
     src/core/MarkdownExport.cpp
+    src/core/HtmlToMarkdown.cpp
+    src/core/Picture.cpp
+    src/core/PictureEdit.cpp
+    src/core/TableText.cpp
     src/core/Platform.cpp
     src/core/Process.cpp
     src/core/Query.cpp
@@ -67,6 +82,7 @@ add_library(treemd_core STATIC
     src/core/Templates.cpp
     src/core/Update.cpp
     src/core/Upkeep.cpp
+    src/core/VaultCheck.cpp
     src/core/Util.cpp
     src/core/Vault.cpp
     src/core/WebExport.cpp
@@ -77,7 +93,7 @@ set_source_files_properties(src/core/Util.cpp PROPERTIES COMPILE_DEFINITIONS "TR
 if(WIN32)
     target_link_libraries(treemd_core PUBLIC bcrypt)
 endif()
-target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c treemd_hunspell treemd_monocypher nlohmann_json::nlohmann_json CURL::libcurl treemd_flags)
+target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c treemd_hunspell treemd_monocypher treemd_webp treemd_svg nlohmann_json::nlohmann_json CURL::libcurl treemd_flags)
 
 # --- the application --------------------------------------------------------------------------
 if(TREEMD_BUILD_APP)
@@ -108,8 +124,10 @@ if(TREEMD_BUILD_APP)
         src/ui/FileBrowser.cpp
         src/ui/GraphDialog.cpp
         src/ui/HistoryDialog.cpp
+        src/ui/LookDialog.cpp
         src/ui/MainWindow.cpp
         src/ui/MarkdownView.cpp
+        src/ui/PictureViewer.cpp
         src/ui/PreviewSelection.cpp
         src/ui/NotePage.cpp
         src/ui/NoteTree.cpp
@@ -175,6 +193,11 @@ if(TREEMD_BUILD_APP)
         install(FILES README.md CHANGELOG.md LICENSE DESTINATION share/doc/tree-md COMPONENT tree-md)
         install(FILES docs/screenshot.png DESTINATION share/doc/tree-md/docs COMPONENT tree-md)
         install(FILES third_party/md4c/LICENSE.md DESTINATION share/doc/tree-md/licenses RENAME md4c.md COMPONENT tree-md)
+        install(FILES third_party/libwebp/COPYING DESTINATION share/doc/tree-md/licenses RENAME libwebp.txt COMPONENT tree-md)
+        install(FILES third_party/libwebp/PATENTS DESTINATION share/doc/tree-md/licenses RENAME libwebp-PATENTS.txt COMPONENT tree-md)
+        install(FILES third_party/lunasvg/LICENSE DESTINATION share/doc/tree-md/licenses RENAME lunasvg.txt COMPONENT tree-md)
+        install(FILES third_party/lunasvg/plutovg/LICENSE DESTINATION share/doc/tree-md/licenses RENAME plutovg.txt COMPONENT tree-md)
+        install(FILES third_party/lunasvg/plutovg/source/FTL.TXT DESTINATION share/doc/tree-md/licenses RENAME plutovg-FreeType.txt COMPONENT tree-md)
         install(FILES third_party/hunspell/license.hunspell DESTINATION share/doc/tree-md/licenses RENAME hunspell.txt COMPONENT tree-md)
         install(FILES third_party/hunspell/COPYING.MPL DESTINATION share/doc/tree-md/licenses RENAME hunspell-MPL.txt COMPONENT tree-md)
         install(FILES third_party/monocypher/LICENCE.md DESTINATION share/doc/tree-md/licenses RENAME monocypher.md COMPONENT tree-md)
@@ -216,6 +239,11 @@ database.")
         install(FILES README.md CHANGELOG.md LICENSE DESTINATION . COMPONENT tree-md)
         install(FILES docs/screenshot.png DESTINATION docs COMPONENT tree-md)
         install(FILES third_party/md4c/LICENSE.md DESTINATION licenses RENAME md4c.md COMPONENT tree-md)
+        install(FILES third_party/libwebp/COPYING DESTINATION licenses RENAME libwebp.txt COMPONENT tree-md)
+        install(FILES third_party/libwebp/PATENTS DESTINATION licenses RENAME libwebp-PATENTS.txt COMPONENT tree-md)
+        install(FILES third_party/lunasvg/LICENSE DESTINATION licenses RENAME lunasvg.txt COMPONENT tree-md)
+        install(FILES third_party/lunasvg/plutovg/LICENSE DESTINATION licenses RENAME plutovg.txt COMPONENT tree-md)
+        install(FILES third_party/lunasvg/plutovg/source/FTL.TXT DESTINATION licenses RENAME plutovg-FreeType.txt COMPONENT tree-md)
         install(DIRECTORY third_party/dictionaries DESTINATION . COMPONENT tree-md)
         install(FILES third_party/hunspell/license.hunspell DESTINATION licenses RENAME hunspell.txt COMPONENT tree-md)
         install(FILES third_party/hunspell/COPYING.MPL DESTINATION licenses RENAME hunspell-MPL.txt COMPONENT tree-md)
@@ -256,9 +284,11 @@ if(TREEMD_BUILD_TESTS)
         tests/CodeRunTests.cpp
         tests/DiffTests.cpp
         tests/GraphTests.cpp
+        tests/HtmlToMarkdownTests.cpp
         tests/MarkdownEditTests.cpp
         tests/MarkdownExportTests.cpp
         tests/MarkdownTests.cpp
+        tests/PictureTests.cpp
         tests/QueryTests.cpp
         tests/ReleasedVaultTests.cpp
         tests/SecretTests.cpp

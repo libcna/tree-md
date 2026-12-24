@@ -711,3 +711,23 @@ TEST(Store, ACopyOfTheDatabaseIsWholeAndReplacesNothing)
     }
     std::filesystem::remove_all(directory);
 }
+
+TEST(Store, TheTreeKnowsIconsAndColours)
+{
+    Store store(":memory:");
+    const Id tree = store.createTree("T").id, a = store.createNote(tree, std::nullopt, "A").id, b = store.createNote(tree, std::nullopt, "B").id;
+    store.setProperty(b, "Icon", "x");
+    store.setLook(a, " \U0001F525 ", "red");
+    store.setLook(b, "y", "");
+    const auto notes = store.treeNotes(tree);
+    EXPECT_EQ(notes[0].icon, "\U0001F525");
+    EXPECT_EQ(notes[0].color, "red");
+    EXPECT_EQ(notes[1].icon, "y");
+    EXPECT_EQ(notes[1].color, "");
+    ASSERT_EQ(store.properties(b).size(), 1u);
+    EXPECT_EQ(store.properties(b)[0].key, "Icon") << "the key stays as it was written";
+    store.setLook(a, "", "");
+    EXPECT_TRUE(store.properties(a).empty());
+    EXPECT_TRUE(Store::isLook("Color"));
+    EXPECT_FALSE(Store::isLook("colours"));
+}

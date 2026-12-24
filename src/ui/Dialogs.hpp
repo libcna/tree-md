@@ -28,6 +28,16 @@ namespace treemd::ui::dialogs
     /// Lets the user find a note by its title; the list follows the typing.
     [[nodiscard]] std::optional<Id> quickOpen(Host& host, const std::string& header);
 
+    /// Lets the user go back to one of these notes; the first one is chosen already.
+    [[nodiscard]] std::optional<Id> chooseRecent(Host& host, const std::vector<NoteInfo>& notes);
+
+    struct NoteLook
+    {
+        std::string icon, color;
+    };
+    /// Asks for the icon and the colour of a note in the tree.
+    [[nodiscard]] std::optional<NoteLook> chooseLook(Host& host, const std::string& title, const NoteLook& present);
+
     /// Asks which of several notes of the same title is meant.
     [[nodiscard]] std::optional<Id> chooseAmong(Host& host, const std::string& title, const std::vector<NoteInfo>& notes);
 
@@ -101,6 +111,8 @@ namespace treemd::ui::dialogs
     /// Shows links that lead nowhere, notes without links and attachments that no text shows. The user can go to one of
     /// the notes: its id.
     [[nodiscard]] std::optional<Id> showLinkCheck(Host& host);
+    /// Checks the database and the files of the attachments and tells what is wrong. The note that the user wants to see.
+    [[nodiscard]] std::optional<Id> showVaultCheck(Host& host);
     /// Lets the user replace a text in many notes, after showing what would change. True if notes were changed.
     bool replaceInNotes(Host& host, Id treeId);
     /// Asks what is to be done with a text.

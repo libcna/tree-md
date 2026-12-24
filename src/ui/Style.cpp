@@ -108,6 +108,9 @@ namespace treemd::ui
 
 .status-bar { -fx-padding: 3 10 3 10; -fx-spacing: 14; -fx-background-color: -tm-bar; -fx-border-color: -tm-line transparent transparent transparent; }
 .dim { -fx-text-fill: -tm-dim; }
+.notes-side { -fx-border-color: transparent; -fx-border-width: 2 0 0 0; }
+.active-side { -fx-border-color: -tm-link; }
+.picture-viewer { -fx-background-color: rgba(16, 18, 22, 0.88); }
 .small { -fx-font-size: 11px; }
 
 .side-bar { -fx-background-color: -tm-side; }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <set>
 
 #include "core/Update.hpp"
@@ -94,6 +95,7 @@ namespace treemd::ui
         void checkDue();
         [[nodiscard]] Pasted clipboard() override { return environment_.clipboard ? environment_.clipboard() : Pasted{}; }
         [[nodiscard]] std::shared_ptr<WebPicture> webPicture(const std::string& address) override { return environment_.settings.webPictures ? webPictures_.at(address) : nullptr; }
+        void showPicture(const std::shared_ptr<scene::image::Image>& image, double width) override;
         [[nodiscard]] std::unique_ptr<ai::Job> startAi(const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) override;
         void command(Command command, Id id = 0) override;
 
@@ -112,7 +114,29 @@ namespace treemd::ui
         [[nodiscard]] std::shared_ptr<MenuBar> buildMenu();
         [[nodiscard]] OpenPagePtr current() const;
         [[nodiscard]] OpenPagePtr pageOf(const std::shared_ptr<Tab>& tab) const;
-        OpenPagePtr addPage(Id noteId);
+        /// A new tab in @p pane, behind the one that is shown there.
+        OpenPagePtr addPage(Id noteId, const std::shared_ptr<TabPane>& pane);
+        /// @name The two sides of the window
+        /// Tabs are at the left, and at the right too as soon as the user puts one there. What the user does means the
+        /// active side, tabs_: the one that was clicked or written in last.
+        /// @{
+        [[nodiscard]] std::shared_ptr<TabPane> makePane();
+        [[nodiscard]] std::shared_ptr<TabPane> paneOf(const std::shared_ptr<Tab>& tab) const;
+        [[nodiscard]] bool isDivided() const { return !panes_[1]->getTabs().isEmpty(); }
+        void activate(const std::shared_ptr<TabPane>& pane);
+        /// Shows as many sides as have tabs; after tabs were added or taken away.
+        void arrangeSides();
+        void keepDivider();
+        /// The pages that are in sight: that of the active side first.
+        [[nodiscard]] std::vector<OpenPagePtr> visiblePages() const;
+        /// Shows a page that is there, at whichever side it is.
+        void showPage(const OpenPagePtr& open);
+        /// Shows a note at the side that is not active. The tab moves there if the note has one.
+        void openBeside(Id noteId);
+        /// @}
+        void rememberOpened(const std::string& uuid);
+        void chooseRecent();
+        void checkVault();
         bool showIn(OpenPage& open, Id noteId, bool remember);
         void go(int by);
         void closePage(const std::shared_ptr<Tab>& tab);
@@ -157,7 +181,14 @@ namespace treemd::ui
 
         std::shared_ptr<BorderPane> root_;
         std::shared_ptr<SplitPane> split_;
-        std::shared_ptr<TabPane> side_, tabs_;
+        std::shared_ptr<TabPane> side_;
+        std::array<std::shared_ptr<TabPane>, 2> panes_; ///< left and right
+        std::shared_ptr<TabPane> tabs_;                 ///< the active one of them
+        std::shared_ptr<StackPane> center_;
+        std::shared_ptr<SplitPane> sides_; ///< has both; there only while both are shown
+        double divider_ = 0.5;
+        std::shared_ptr<Label> noNote_;
+        std::vector<std::string> recent_; ///< UUIDs of the notes that were shown, the last one first
         std::shared_ptr<Tab> searchTab_;
         std::shared_ptr<NoteTree> tree_;
         std::shared_ptr<SearchPanel> search_;
@@ -170,7 +201,7 @@ namespace treemd::ui
         bool details_ = true;
         bool restoring_ = false;
         bool refreshing_ = false; ///< a refresh of all parts is waiting for the next frame
-        util::ScopedSubscription tabSelection_;
+        std::vector<util::ScopedSubscription> tabSelection_;
         std::vector<util::ScopedSubscription> keys_;
         util::ScopedSubscription windows_;
         std::shared_ptr<TasksPanel> tasks_;

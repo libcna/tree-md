@@ -155,6 +155,18 @@ namespace treemd::ui::dialogs
         return chosen ? std::optional(chosen->noteId) : std::nullopt;
     }
 
+    std::optional<Id> chooseRecent(Host& host, const std::vector<NoteInfo>& notes)
+    {
+        const auto chosen = pick(host, "Recently opened", "Which note do you want to go back to?", "Open", [&](const std::string& text) {
+            std::vector<PickPtr> picks;
+            for (const auto& note : notes)
+                if (searchKey(note.title).find(searchKey(trim(text))) != std::string::npos)
+                    picks.push_back(std::make_shared<Pick>(Pick{note.title, place(host, note), note.id, {}}));
+            return picks;
+        }, true);
+        return chosen ? std::optional(chosen->noteId) : std::nullopt;
+    }
+
     std::optional<std::size_t> chooseHeading(Host& host, const std::vector<md::Heading>& headings)
     {
         const auto chosen = pick(host, "Contents", "Which heading do you want to go to?", "Go", [&](const std::string& text) {
@@ -379,6 +391,8 @@ namespace treemd::ui::dialogs
             {"Ctrl+click, middle click", "Open in a new tab"},
             {"Alt+Left, Alt+Right", "Back and forward; in the tree: change the level of the note"},
             {"Alt+Up, Alt+Down", "Move the note among its siblings"},
+            {"Ctrl+J", "Recently opened notes; the one before is chosen already"},
+            {"Ctrl+Shift+B", "Show the note at the other side of the window, beside another one"},
             {"F2, F7, Delete", "Rename, move elsewhere, move to the trash (in the tree)"},
             {"Ctrl+D, Ctrl+Shift+L", "Favourite, copy a link to the note"},
             {"Ctrl+F9, F9", "New task, show the tasks and reminders"},
@@ -391,7 +405,8 @@ namespace treemd::ui::dialogs
             {"Ctrl+S", "Save now (notes are saved by themselves too)"},
             {"Ctrl++, Ctrl+-, Ctrl+wheel", "Larger letters, smaller letters"},
             {"Ctrl+Z, Ctrl+Y", "Undo, redo"},
-            {"Ctrl+V", "Paste, also a picture, which becomes an attachment"},
+            {"Ctrl+V", "Paste: a picture as an attachment, a part of a web page or a table as markdown"},
+            {"Ctrl+Shift+V", "Paste the plain text"},
             {"[[, ![[", "Suggest notes to link to, attachments to show"},
             {"Ctrl+B, Ctrl+I, Ctrl+Shift+S, Ctrl+M", "Bold, italic, strikethrough, code"},
             {"Ctrl+H, Ctrl+1 to 6, Ctrl+0", "Next level of heading, heading of a level, none"},

@@ -1,5 +1,7 @@
 #include "ui/NoteTree.hpp"
 
+#include "ui/NoteLook.hpp"
+
 namespace treemd::ui
 {
     namespace
@@ -75,7 +77,17 @@ namespace treemd::ui
             {
                 TreeCell::updateItem(note, empty);
                 setText(empty || !note ? std::string() : std::string(note->favorite ? "★ " : "") + (note->isEncrypted ? "🔑 " : "") + note->title);
-                setGraphic(!empty && note && note->isProtected ? NodePtr(lock_) : nullptr);
+                if (empty || !note)
+                    return setGraphic(nullptr);
+                setGraphic(nullptr); // the lock may be a part of it
+                NodePtr mark = noteMark(note->icon, note->color);
+                if (mark && note->isProtected)
+                {
+                    auto both = std::make_shared<HBox>(4.0, lock_, mark);
+                    both->setAlignment(Pos::CENTER);
+                    mark = both;
+                }
+                setGraphic(mark ? mark : note->isProtected ? NodePtr(lock_) : nullptr);
             }
 
         private:
@@ -189,9 +201,9 @@ namespace treemd::ui
             pointedCell_.reset();
         });
         menu->getItems().addAll(std::vector<std::shared_ptr<MenuItem>>{
-            menuItem("Open in a new tab", act(Host::Command::OpenInNewTab)), std::make_shared<SeparatorMenuItem>(),
+            menuItem("Open in a new tab", act(Host::Command::OpenInNewTab)), menuItem("Open beside the note that is shown", act(Host::Command::OpenBeside)), std::make_shared<SeparatorMenuItem>(),
             menuItem("New note below this one", act(Host::Command::NewChild)), menuItem("New note behind this one", act(Host::Command::NewSibling)),
-            std::make_shared<SeparatorMenuItem>(), menuItem("Rename", act(Host::Command::Rename)), menuItem("Favourite", act(Host::Command::ToggleFavorite)),
+            std::make_shared<SeparatorMenuItem>(), menuItem("Rename", act(Host::Command::Rename)), menuItem("Icon and colour…", act(Host::Command::Appearance)), menuItem("Favourite", act(Host::Command::ToggleFavorite)),
             menuItem("Export as web pages…", act(Host::Command::ExportWeb)), menuItem("Export as markdown files…", act(Host::Command::ExportMarkdown)), menuItem("History…", act(Host::Command::History)), protect,
             menuItem("Copy link", act(Host::Command::CopyLink)), menuItem("New task…", act(Host::Command::NewTask)), menuItem("Remind me…", act(Host::Command::NewReminder)), std::make_shared<SeparatorMenuItem>(), menuItem("Move up", act(Host::Command::MoveUp)),
             menuItem("Move down", act(Host::Command::MoveDown)), menuItem("Move one level up", act(Host::Command::Outdent)),
@@ -284,7 +296,7 @@ namespace treemd::ui
                 const auto& item = items_.at(note.id);
                 if (item->isExpanded() != note.expanded && note.childCount > 0)
                     item->setExpanded(note.expanded);
-                if (item->getValue()->title != note.title || item->getValue()->favorite != note.favorite || item->getValue()->isProtected != note.isProtected || item->getValue()->isEncrypted != note.isEncrypted)
+                if (item->getValue()->title != note.title || item->getValue()->favorite != note.favorite || item->getValue()->isProtected != note.isProtected || item->getValue()->isEncrypted != note.isEncrypted || item->getValue()->icon != note.icon || item->getValue()->color != note.color)
                     item->setValue(std::make_shared<NoteInfo>(std::move(note)));
             }
             syncing_ = false;

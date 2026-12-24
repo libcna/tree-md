@@ -9,7 +9,7 @@ namespace treemd::ui
 {
     using scene::control::skin::TextAreaSkin;
 
-    SpellMarks::SpellMarks(Host& host, TextArea& editor) : host_(host), editor_(editor), lines_(std::make_shared<scene::shape::Path>()), menu_(std::make_shared<ContextMenu>())
+    SpellMarks::SpellMarks(Host& host, TextArea& editor, std::function<void()> paste) : host_(host), editor_(editor), paste_(std::move(paste)), lines_(std::make_shared<scene::shape::Path>()), menu_(std::make_shared<ContextMenu>())
     {
         setMouseTransparent(true);
         lines_->setManaged(false);
@@ -173,7 +173,8 @@ namespace treemd::ui
         const bool selected = editor_.getSelection().getLength() > 0, editable = editor_.isEditable();
         item("Cut", [this] { editor_.cut(); }, selected && editable);
         item("Copy", [this] { editor_.copy(); }, selected);
-        item("Paste", [this] { editor_.paste(); }, editable);
+        item("Paste", [this] { paste_(); }, editable);
+        item("Paste as plain text", [this] { editor_.paste(); }, editable);
         item("Select all", [this] { editor_.selectAll(); });
         menu_->getItems().setAll(items);
         menu_->show(editor_, screenX, screenY);

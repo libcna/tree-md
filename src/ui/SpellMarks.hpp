@@ -14,7 +14,8 @@ namespace treemd::ui
     class SpellMarks : public Pane, private Deferred
     {
     public:
-        SpellMarks(Host& host, TextArea& editor);
+        /// @p paste does what the item of the menu says; there the user chooses between it and the plain text.
+        SpellMarks(Host& host, TextArea& editor, std::function<void()> paste);
         ~SpellMarks() override { retire(); }
         /// Marks nothing while it is off, as in protected notes.
         void setOn(bool on);
@@ -32,6 +33,7 @@ namespace treemd::ui
 
         Host& host_;
         TextArea& editor_;
+        std::function<void()> paste_;
         std::shared_ptr<scene::shape::Path> lines_;
         std::shared_ptr<ContextMenu> menu_;
         bool on_ = true, asked_ = false;

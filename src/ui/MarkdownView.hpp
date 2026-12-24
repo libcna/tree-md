@@ -39,6 +39,16 @@ namespace treemd::ui
             friend bool operator==(const Target&, const Target&) = default;
         };
 
+        /// A picture that is shown.
+        struct Picture
+        {
+            std::string target; ///< as edit::picturesOf() tells it
+            int number = 0;     ///< among those of the text with the same target
+            std::shared_ptr<scene::image::Image> image;
+            double width = 0; ///< its own
+            int chosen = 0;   ///< that the text gives it; 0 if none
+        };
+
         /// What the view asks of its owner. Every function may be missing.
         struct Callbacks
         {
@@ -52,6 +62,9 @@ namespace treemd::ui
             std::function<std::optional<std::filesystem::path>(const std::string& source)> resolveFile;
             /// The picture at an address of the web; nullptr if it shall not be loaded.
             std::function<std::shared_ptr<WebPicture>(const std::string& address)> webPicture;
+            /// A picture was clicked with the left or with the right button of the mouse.
+            std::function<void(const Picture& picture)> showPicture;
+            std::function<void(const Picture& picture, double screenX, double screenY)> pictureMenu;
             std::function<Target(const std::string& target)> lookUp;
             /// The text of a block of code was put on the clipboard with its button.
             std::function<void()> codeCopied;
@@ -113,10 +126,13 @@ namespace treemd::ui
         void addInline(const std::vector<md::Span>& spans, Pane& into, const Style& style);
         void walk(const std::vector<md::Span>& spans, const Style& style, std::shared_ptr<EmojiFlow>& flow, Pane& into);
         void addText(const std::string& content, const Style& style, EmojiFlow& flow);
-        void addPicture(const std::filesystem::path& file, std::shared_ptr<EmojiFlow>& flow, Pane& into);
+        class PictureNode;
+        /// @p target and @p chosen as in Picture.
+        void addPicture(const std::filesystem::path& file, const std::string& target, int chosen, const Style& style, std::shared_ptr<EmojiFlow>& flow, Pane& into);
         /// A picture from the web, or a link to it until it is there. False if none shall be loaded.
-        bool addWebPicture(const std::string& address, const std::string& alt, const Style& style, std::shared_ptr<EmojiFlow>& flow, Pane& into);
-        void addImage(const std::shared_ptr<scene::image::Image>& image, Pane& into);
+        bool addWebPicture(const std::string& address, int chosen, const std::string& alt, const Style& style, std::shared_ptr<EmojiFlow>& flow, Pane& into);
+        void addImage(const std::shared_ptr<scene::image::Image>& image, double width, const std::string& target, int chosen, const Style& style, Pane& into);
+        [[nodiscard]] Picture pictureOf(const PictureNode& node) const;
         /// What stands for a picture that cannot be shown.
         void addPictureLink(const std::string& address, const std::string& alt, Style style, EmojiFlow& flow);
         /// Ends the paragraph: what comes next stands below it.
@@ -134,7 +150,15 @@ namespace treemd::ui
         std::vector<md::Block> blocks_; ///< what is shown
         std::vector<int> counts_;       ///< how many nodes each of them has
         Look look_ = lookOf({});
-        std::vector<std::weak_ptr<scene::image::ImageView>> pictures_;
+        std::vector<std::weak_ptr<PictureNode>> pictures_;
+        struct Drawn
+        {
+            std::filesystem::file_time_type changed;
+            std::uintmax_t size = 0;
+            std::weak_ptr<scene::image::Image> image;
+            double width = 0;
+        };
+        std::map<std::filesystem::path, Drawn> drawn_; ///< the pictures that take long to read, as long as they are shown
         util::ScopedSubscription width_;
         PreviewSelection selection_{*this};
     };

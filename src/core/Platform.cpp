@@ -182,6 +182,24 @@ namespace treemd::platform
                 Shell_NotifyIconW(NIM_DELETE, &old);
             });
     }
+    std::string clipboardPage()
+    {
+        static const UINT format = RegisterClipboardFormatW(L"HTML Format");
+        if (!IsClipboardFormatAvailable(format) || !OpenClipboard(nullptr))
+            return {};
+        std::string result;
+        if (const HANDLE handle = GetClipboardData(format); handle != nullptr)
+            if (const auto* const text = static_cast<const char*>(GlobalLock(handle)); text != nullptr)
+            {
+                const std::size_t size = GlobalSize(handle);
+                result.assign(text, size <= 64 * 1024 * 1024 ? size : 0);
+                GlobalUnlock(handle);
+                result.resize(std::min(result.size(), result.find('\0'))); // the memory may be larger than the text
+            }
+        CloseClipboard();
+        return result;
+    }
+
 #else
     std::filesystem::path environmentPath(const char* name)
     {
@@ -285,6 +303,8 @@ namespace treemd::platform
         }).detach();
         return true;
     }
+
+    std::string clipboardPage() { return {}; }
 
     void notify(const std::string& title, const std::string& text)
     {

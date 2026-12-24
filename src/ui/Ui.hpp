@@ -69,6 +69,11 @@
 #include "core/Util.hpp"
 #include "core/Vault.hpp"
 
+namespace cnaui::scene::image
+{
+    class Image;
+}
+
 namespace treemd::ui
 {
     using namespace cnaui;
@@ -170,10 +175,13 @@ namespace treemd::ui
         {
             std::string pictureExtension, picture;    ///< ".png" and the contents of such a file; empty without a picture
             std::vector<std::filesystem::path> files; ///< files that were copied in a file manager
+            std::string html;                         ///< what a browser or a text processor gives beside the plain text
         };
         [[nodiscard]] virtual Pasted clipboard() = 0;
         /// A picture on the web; nullptr if the user does not want such ones to be loaded.
         [[nodiscard]] virtual std::shared_ptr<WebPicture> webPicture(const std::string& address) = 0;
+        /// Shows a picture over the whole window until the user clicks. @p width is how wide it is by itself.
+        virtual void showPicture(const std::shared_ptr<scene::image::Image>& image, double width) = 0;
         /// Has Claude work on a request; see ai::start().
         [[nodiscard]] virtual std::unique_ptr<ai::Job> startAi(const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) = 0;
 
@@ -181,6 +189,8 @@ namespace treemd::ui
         enum class Command
         {
             OpenInNewTab,
+            OpenBeside,   ///< at the other side of the window, beside the note that is shown
+            Appearance,   ///< asks for the icon and the colour of the note in the tree
             FromTemplate, ///< a note made of a template that the user chooses
             DailyNote,    ///< the note of today, which is made if it is not there
             NewSibling, ///< a note behind this one

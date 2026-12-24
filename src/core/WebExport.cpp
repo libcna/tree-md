@@ -459,11 +459,11 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                     const auto to = address(span.target);
                     return to ? "<a href=\"" + escaped(*to) + "\"" + (span.title.empty() ? std::string() : " title=\"" + escaped(span.title) + "\"") + ">" + shown + "</a>" : "<span class=\"outside\">" + shown + "</span>";
                 }
-                case Kind::Image: return picture(span.target, md::plainText(span.children));
+                case Kind::Image: return picture(span.target, md::plainText(span.children), span.width);
                 case Kind::WikiLink:
                 {
                     if (span.embed)
-                        return picture("attachment:" + span.target, md::plainText(span.children));
+                        return picture("attachment:" + span.target, md::plainText(span.children), span.width);
                     const std::string label = md::plainText(span.children);
                     const auto notes = store_.resolveLink(span.target);
                     std::vector<Id> here;
@@ -481,7 +481,7 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                 return {};
             }
 
-            std::string picture(const std::string& source, const std::string& label)
+            std::string picture(const std::string& source, const std::string& label, int width)
             {
                 const auto from = address(source);
                 const std::string name = startsWith(source, "attachment:") ? source.substr(11) : source;
@@ -489,7 +489,7 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                 if (!from)
                     return "<span class=\"outside\">" + shown + "</span>";
                 if (startsWith(foldCase(source), "http") || isPicture(name))
-                    return "<img src=\"" + escaped(*from) + "\" alt=\"" + shown + "\">";
+                    return "<img src=\"" + escaped(*from) + "\" alt=\"" + shown + "\"" + (width > 0 ? " width=\"" + std::to_string(width) + "\"" : std::string()) + ">";
                 return "<a href=\"" + escaped(*from) + "\">" + shown + "</a>";
             }
 

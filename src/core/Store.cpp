@@ -546,7 +546,16 @@ CREATE TABLE saved_search (
     std::vector<NoteInfo> Store::treeNotes(Id treeId)
     {
         auto rows = database_.query(SELECT_INFO + "WHERE n.tree_id = ? AND n.deleted_at IS NULL ORDER BY n.parent_id, n.position, n.id", treeId);
-        return infos(rows);
+        auto notes = infos(rows);
+        auto looks = database_.query("SELECT note_id, key, value FROM note_property WHERE key COLLATE NOCASE IN ('icon', 'color') AND value != ''");
+        std::map<Id, std::pair<std::string, std::string>> found;
+        while (looks.step())
+            (foldCase(looks.text(1)) == "icon" ? found[looks.integer(0)].first : found[looks.integer(0)].second) = looks.text(2);
+        if (!found.empty())
+            for (auto& note : notes)
+                if (const auto look = found.find(note.id); look != found.end())
+                    std::tie(note.icon, note.color) = look->second;
+        return notes;
     }
 
     std::vector<NoteInfo> Store::children(Id treeId, std::optional<Id> parentId)
@@ -1092,6 +1101,26 @@ CREATE TABLE saved_search (
                       noteId, name, value);
     }
 
+    bool Store::isLook(const std::string& key) { return foldCase(trim(key)) == "icon" || foldCase(trim(key)) == "color"; }
+
+    void Store::setLook(Id noteId, const std::string& icon, const std::string& color)
+    {
+        requireWritable(noteId);
+        Transaction transaction(database_);
+        for (const auto& [name, value] : {std::pair(std::string("icon"), trim(icon)), std::pair(std::string("color"), trim(color))})
+        {
+            std::string key = name;
+            for (const auto& property : properties(noteId))
+                if (foldCase(property.key) == name)
+                    key = property.key; // as the user has written it
+            if (value.empty())
+                removeProperty(noteId, key);
+            else
+                setProperty(noteId, key, value);
+        }
+        transaction.commit();
+    }
+
     void Store::removeProperty(Id noteId, const std::string& key)
     {
         requireWritable(noteId);
@@ -1444,6 +1473,30 @@ CREATE TABLE saved_search (
     void Store::removeSavedSearch(Id id) { database_.run("DELETE FROM saved_search WHERE id = ?", id); }
 
     // --- attachments ----------------------------------------------------------------------------------------------
+
+    std::vector<Attachment> Store::allAttachments()
+    {
+        std::vector<Attachment> result;
+        auto rows = database_.query(std::string(SELECT_ATTACHMENT) + "ORDER BY note_id, id");
+        while (rows.step())
+            result.push_back(readAttachment(rows));
+        return result;
+    }
+
+    bool Store::isSearchSound()
+    {
+        try
+        {
+            database_.run("INSERT INTO note_fts(note_fts, rank) VALUES ('integrity-check', 1)"); // 1: also against the notes
+            return true;
+        }
+        catch (const SqlError&)
+        {
+            return false;
+        }
+    }
+
+    void Store::rebuildSearch() { database_.run("INSERT INTO note_fts(note_fts) VALUES ('rebuild')"); }
 
     std::vector<Attachment> Store::attachments(Id noteId)
     {

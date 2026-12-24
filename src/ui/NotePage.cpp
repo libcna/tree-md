@@ -3,12 +3,19 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <iterator>
 
 #include <CNAUI/scene/control/skin/TextAreaSkin.hpp>
 
+#include "core/HtmlToMarkdown.hpp"
+#include "core/Picture.hpp"
+#include "core/PictureEdit.hpp"
+#include "core/TableText.hpp"
 #include "core/WikiLink.hpp"
 #include "ui/Dialogs.hpp"
 #include "ui/TaskViews.hpp"
+#include "ui/WebPictures.hpp"
 
 namespace treemd::ui
 {
@@ -16,6 +23,8 @@ namespace treemd::ui
     {
         using scene::input::DragEvent;
         using scene::input::TransferMode;
+
+        constexpr std::size_t MOST_ROWS = 2000; ///< of a table that is taken over
 
         std::shared_ptr<ToggleButton> toggle(const std::string& text, const std::string& tip)
         {
@@ -183,7 +192,7 @@ namespace treemd::ui
                 event.consume();
         });
 
-        spellMarks_ = std::make_shared<SpellMarks>(host_, *editor_);
+        spellMarks_ = std::make_shared<SpellMarks>(host_, *editor_, [this] { paste(); });
         source_ = std::make_shared<StackPane>(editor_, spellMarks_);
 
         preview_ = std::make_shared<MarkdownView>();
@@ -235,6 +244,8 @@ namespace treemd::ui
             return std::nullopt;
         };
         callbacks.webPicture = [this](const std::string& address) { return host_.webPicture(address); };
+        callbacks.showPicture = [this](const MarkdownView::Picture& picture) { host_.showPicture(picture.image, picture.width); };
+        callbacks.pictureMenu = [this](const MarkdownView::Picture& picture, double screenX, double screenY) { showPictureMenu(picture, screenX, screenY); };
         callbacks.lookUp = [this](const std::string& target) {
             const auto found = store().resolveLink(target);
             MarkdownView::Target result;
@@ -832,7 +843,7 @@ namespace treemd::ui
         else if (code == KeyCode::Y)
             editor_->redo(); // the text area itself knows Ctrl+Shift+Z only
         else if (code == KeyCode::V)
-            return pastePicture();
+            shift ? editor_->paste() : paste();
         else
             return false;
         return true;
@@ -844,10 +855,7 @@ namespace treemd::ui
         {
             // A file manager gives the names as text too; only pictures are meant to be put in.
             const auto pasted = host_.clipboard();
-            const auto isPicture = [](const std::filesystem::path& file) {
-                const std::string extension = foldCase(file.extension().string());
-                return extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".gif" || extension == ".bmp";
-            };
+            const auto isPicture = [](const std::filesystem::path& file) { return picture::hasPictureName(file.filename().string()); };
             if (pasted.files.empty() || !std::ranges::all_of(pasted.files, isPicture))
                 return false;
             attachFiles(pasted.files);
@@ -876,6 +884,152 @@ namespace treemd::ui
             host_.showStatus(std::string("The picture could not be attached: ") + error.what());
         }
         return true;
+    }
+
+    void NotePage::paste()
+    {
+        if (refuseChange() || pastePicture())
+            return;
+        const auto markdown = pastedMarkdown();
+        if (!markdown)
+            return editor_->paste();
+        if (markdown->find('\n') == std::string::npos && !startsWith(*markdown, "#"))
+            modify([&](const std::string& t, int s, int e) { return edit::insertText(t, s, e, *markdown); });
+        else
+            modify([&](const std::string& t, int s, int e) { return edit::insertBlock(t, s, e, *markdown); });
+        host_.showStatus("Pasted with its form as markdown. Ctrl+Shift+V pastes the plain text.");
+    }
+
+    std::optional<std::string> NotePage::pastedMarkdown()
+    {
+        // In code and in the cells of a table the letters alone are meant.
+        const std::string& text = editor_->getText();
+        const int caret = editor_->getSelection().getStart();
+        if (code::blockAt(std::string(text).insert(static_cast<std::size_t>(caret), "x"), static_cast<std::size_t>(caret)) || edit::isInTable(text, caret)) // "x": also in an empty block
+            return std::nullopt;
+        if (auto page = html::toMarkdown(host_.clipboard().html))
+            return page;
+        if (const auto rows = table::ofTabs(scene::input::Clipboard::getSystemClipboard().getString()); rows && rows->size() <= MOST_ROWS)
+            return table::toMarkdown(table::literal(*rows));
+        return std::nullopt;
+    }
+
+    void NotePage::insertTable(const std::vector<std::vector<std::string>>& rows)
+    {
+        if (rows.empty())
+            return host_.showStatus("There are no cells of a table.");
+        if (rows.size() > MOST_ROWS)
+            return host_.showStatus("The table has " + std::to_string(rows.size()) + " rows. More than " + std::to_string(MOST_ROWS) + " are too many for a note; attach the file instead.");
+        modify([&](const std::string& t, int s, int e) { return edit::insertBlock(t, s, e, table::toMarkdown(table::literal(rows))); });
+    }
+
+    void NotePage::replaceText(const std::string& text)
+    {
+        const std::string& old = editor_->getText();
+        std::size_t begin = 0, end = 0;
+        while (begin < old.size() && begin < text.size() && old[begin] == text[begin])
+            ++begin;
+        while (end < old.size() - begin && end < text.size() - begin && old[old.size() - 1 - end] == text[text.size() - 1 - end])
+            ++end;
+        const auto isInside = [](const std::string& where, std::size_t at) { return at < where.size() && (static_cast<unsigned char>(where[at]) & 0xC0) == 0x80; };
+        while (begin > 0 && (isInside(old, begin) || isInside(text, begin))) // never a part of a letter
+            --begin;
+        while (end > 0 && (isInside(old, old.size() - end) || isInside(text, text.size() - end)))
+            --end;
+        const int caret = editor_->getCaretPosition(), last = static_cast<int>(old.size() - end), grown = static_cast<int>(text.size()) - static_cast<int>(old.size());
+        const std::string with = text.substr(begin, text.size() - end - begin);
+        editor_->replaceText(static_cast<int>(begin), last, with);
+        editor_->positionCaret(caret >= last ? caret + grown : std::min(caret, static_cast<int>(begin)));
+        updatePreview();
+    }
+
+    void NotePage::showPictureMenu(const MarkdownView::Picture& picture, double screenX, double screenY)
+    {
+        const auto item = [this](const std::string& text, std::function<void()> action) {
+            auto result = std::make_shared<MenuItem>(text);
+            result->setMnemonicParsing(false);
+            result->setOnAction([this, action = std::move(action)] { later(action); }); // the picture is made anew by most of them
+            return result;
+        };
+        auto widths = std::make_shared<Menu>("Width");
+        for (const int width : {150, 250, 400, 600, 800})
+            widths->getItems().add(item((picture.chosen == width ? "● " : "    ") + std::to_string(width), [this, picture, width] { setPictureWidth(picture, width); }));
+        widths->getItems().add(item("Other width…", [this, picture] {
+            const auto text = dialogs::askText(host_, "Width of the picture", "Points, or nothing for its own width:", std::to_string(picture.chosen > 0 ? picture.chosen : static_cast<int>(std::lround(picture.width))));
+            if (!text)
+                return;
+            const std::string number = trim(*text);
+            if (number.size() > 5 || !std::ranges::all_of(number, [](char c) { return c >= '0' && c <= '9'; }))
+                return host_.showStatus("'" + number + "' is no width.");
+            setPictureWidth(picture, number.empty() ? 0 : std::stoi(number));
+        }));
+        widths->getItems().add(item(std::string(picture.chosen == 0 ? "● " : "    ") + "Its own width", [this, picture] { setPictureWidth(picture, 0); }));
+
+        const bool web = web::isAddress(picture.target);
+        std::vector<std::shared_ptr<MenuItem>> items{item("Show large", [this, picture] { host_.showPicture(picture.image, picture.width); }), widths, std::make_shared<SeparatorMenuItem>()};
+        if (web)
+            items.push_back(item("Keep it as an attachment", [this, address = picture.target] { keepPicture(address); }));
+        items.push_back(item(web ? "Open it in the browser" : "Open it with its program", [this, address = picture.target] {
+            if (web::isAddress(address))
+                host_.openExternally(address);
+            else if (const auto file = attachmentNamed(startsWith(address, "attachment:") ? address.substr(11) : address))
+                host_.openExternally(file->string());
+            else
+                host_.openExternally(address);
+        }));
+        if (web)
+            items.push_back(item("Copy its address", [this, address = picture.target] {
+                scene::input::ClipboardContent content;
+                content.putString(address);
+                scene::input::Clipboard::getSystemClipboard().setContent(content);
+                host_.showStatus("The address is on the clipboard.");
+            }));
+        pictureMenu_->getItems().setAll(items);
+        pictureMenu_->show(*preview_, screenX, screenY);
+    }
+
+    void NotePage::setPictureWidth(const MarkdownView::Picture& picture, int width)
+    {
+        if (refuseChange())
+            return;
+        std::string text = editor_->getText();
+        if (preview_->getMarkdown() != text)
+        {
+            updatePreview();
+            return host_.showStatus("The text has just changed. Try it again.");
+        }
+        if (!edit::setPictureWidth(text, picture.target, picture.number, width))
+            return host_.showStatus("The width could not be written into the text. Write it yourself: ![name|300](address).");
+        if (text != editor_->getText())
+            replaceText(text);
+    }
+
+    void NotePage::keepPicture(const std::string& address)
+    {
+        if (refuseChange())
+            return;
+        const auto picture = host_.webPicture(address);
+        const auto format = picture ? picture::formatOf(picture->bytes()) : std::nullopt;
+        if (!format)
+            return host_.showStatus("The picture is not loaded.");
+        const std::string name = web::fileNameOf(address, *format);
+        std::string text = editor_->getText();
+        if (edit::pictureToAttachment(text, address, name) == 0)
+            return host_.showStatus("The address could not be found in the text.");
+        try
+        {
+            const Attachment attachment = host_.vault().attachData(note_.id, name, picture->bytes());
+            text = editor_->getText();
+            const int count = edit::pictureToAttachment(text, address, attachment.fileName); // the name may have got a number
+            replaceText(text);
+            rebuildDetails();
+            preview_->refreshLinks();
+            host_.showStatus("The picture is kept as '" + attachment.fileName + "'" + (count > 1 ? ", and " + std::to_string(count) + " places show it." : "."));
+        }
+        catch (const std::exception& error)
+        {
+            host_.showStatus(std::string("The picture could not be kept: ") + error.what());
+        }
     }
 
     void NotePage::updateCompletion()
@@ -988,6 +1142,40 @@ namespace treemd::ui
         case Format::Attachment: chooseAttachments(); break;
         case Format::CodeBlock: modify(edit::insertCodeBlock); break;
         case Format::Table: modify(edit::insertTable); break;
+        case Format::TableFromClipboard:
+        {
+            if (refuseChange())
+                break;
+            const auto page = html::toMarkdown(host_.clipboard().html);
+            if (page && page->find("| --") != std::string::npos)
+                modify([&](const std::string& t, int s, int e) { return edit::insertBlock(t, s, e, *page); });
+            else
+                insertTable(table::readCsv(scene::input::Clipboard::getSystemClipboard().getString()));
+            break;
+        }
+        case Format::TableFromFile:
+        {
+            if (refuseChange())
+                break;
+            static std::filesystem::path last;
+            const auto files = dialogs::chooseFiles(host_, "Choose a CSV file", last);
+            if (files.empty())
+                break;
+            last = files.front().parent_path();
+            std::error_code error;
+            if (std::filesystem::file_size(files.front(), error) > 16 * 1024 * 1024 || error)
+            {
+                host_.showStatus("The file is too large, or it cannot be read.");
+                break;
+            }
+            std::ifstream in(files.front(), std::ios::binary);
+            const std::string bytes{std::istreambuf_iterator<char>(in), {}};
+            if (table::decoded(bytes).find('\0') != std::string::npos)
+                host_.showStatus("This is no text. Save the table as CSV first.");
+            else
+                insertTable(table::readCsv(table::decoded(bytes)));
+            break;
+        }
         case Format::Rule: modify(edit::insertRule); break;
         }
     }
@@ -1292,6 +1480,8 @@ namespace treemd::ui
                     return false;
                 if (store().renameProperty(id, *name, wanted))
                 {
+                    if (Store::isLook(*name) || Store::isLook(wanted))
+                        host_.notesChanged(); // the tree shows it
                     *name = wanted;
                     return true;
                 }
@@ -1306,6 +1496,8 @@ namespace treemd::ui
                     if (stored.key == *name)
                         store().setProperty(id, *name, field->getText());
                 *known = field->getText();
+                if (Store::isLook(*name))
+                    host_.notesChanged();
             };
             if (!note_.isProtected)
             {
@@ -1322,6 +1514,8 @@ namespace treemd::ui
             remove->setFocusTraversable(false);
             remove->setOnAction([this, id = note_.id, name] {
                 store().removeProperty(id, *name);
+                if (Store::isLook(*name))
+                    host_.notesChanged();
                 later([this] { rebuildDetails(); });
             });
             grid->add(key, 0, row);
@@ -1342,6 +1536,8 @@ namespace treemd::ui
             if (trim(key->getText()).empty())
                 return false;
             store().setProperty(id, key->getText(), value->getText());
+            if (Store::isLook(key->getText()))
+                host_.notesChanged();
             key->clear();
             value->clear();
             return true;

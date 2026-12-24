@@ -32,6 +32,7 @@ namespace treemd::md
         std::string title;
         bool embed = false; ///< a WikiLink written with a leading "!": the target is to be shown in place
         std::vector<Span> children;
+        int width = 0; ///< of an Image or of what is embedded: "![name|300](address)", "![[picture.png|300]]"; 0 if none is given
         friend bool operator==(const Span&, const Span&) = default;
     };
 

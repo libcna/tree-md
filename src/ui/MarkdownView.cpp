@@ -2,6 +2,8 @@
 #include "ui/WebPictures.hpp"
 
 #include <algorithm>
+#include <fstream>
+#include <iterator>
 
 #include <CNAUI/geometry/HPos.hpp>
 #include <CNAUI/scene/image/Image.hpp>
@@ -9,6 +11,7 @@
 
 #include "core/CodeColors.hpp"
 #include "core/EmojiText.hpp"
+#include "core/Picture.hpp"
 
 namespace treemd::ui
 {
@@ -23,8 +26,7 @@ namespace treemd::ui
 
         bool isPicture(const std::filesystem::path& file)
         {
-            const std::string extension = foldCase(file.extension().string());
-            if (extension != ".png" && extension != ".jpg" && extension != ".jpeg" && extension != ".gif" && extension != ".bmp")
+            if (!picture::hasPictureName(file.filename().string()))
                 return false;
             // It is read at once while the text is shown, so it must be an ordinary file of a size that can be read.
             std::error_code error;
@@ -34,6 +36,15 @@ namespace treemd::ui
             return !error && size <= 64ULL * 1024 * 1024;
         }
     }
+
+    class MarkdownView::PictureNode : public scene::image::ImageView
+    {
+    public:
+        using ImageView::ImageView;
+        std::string target;
+        double width = 0;
+        int chosen = 0;
+    };
 
     MarkdownView::MarkdownView()
     {
@@ -103,6 +114,7 @@ namespace treemd::ui
         counts_.insert(counts_.begin() + static_cast<std::ptrdiff_t>(before), counts.begin(), counts.end());
         blocks_ = std::move(blocks);
         std::erase_if(pictures_, [](const auto& picture) { return picture.expired(); });
+        std::erase_if(drawn_, [](const auto& each) { return each.second.image.expired(); });
         fitPictures();
     }
 
@@ -412,11 +424,11 @@ namespace treemd::ui
                 const auto file = resolveFile(span.target);
                 if (file && isPicture(*file))
                 {
-                    addPicture(*file, flow, into);
+                    addPicture(*file, span.target, span.width, inner, flow, into);
                     break;
                 }
                 const std::string alt = md::plainText(span.children);
-                if (!web::isAddress(span.target) || !addWebPicture(span.target, alt, inner, flow, into))
+                if (!web::isAddress(span.target) || !addWebPicture(span.target, span.width, alt, inner, flow, into))
                     addPictureLink(span.target, alt, inner, *flow);
                 break;
             }
@@ -428,7 +440,7 @@ namespace treemd::ui
                     const auto file = resolveFile("attachment:" + span.target);
                     if (file && isPicture(*file))
                     {
-                        addPicture(*file, flow, into);
+                        addPicture(*file, "attachment:" + span.target, span.width, inner, flow, into);
                         break;
                     }
                     inner.color = file ? look_.link : look_.missing;
@@ -489,18 +501,55 @@ namespace treemd::ui
         }
     }
 
-    void MarkdownView::addPicture(const std::filesystem::path& file, std::shared_ptr<EmojiFlow>& flow, Pane& into)
+    void MarkdownView::addPicture(const std::filesystem::path& file, const std::string& target, int chosen, const Style& style, std::shared_ptr<EmojiFlow>& flow, Pane& into)
     {
         endFlow(flow, into);
-        auto image = std::make_shared<scene::image::Image>(file.string());
-        if (image->isError())
+        std::shared_ptr<scene::image::Image> image;
+        double width = 0;
+        std::string reason;
+        std::ifstream in(file, std::ios::binary);
+        std::string bytes(4096, '\0');
+        in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        bytes.resize(static_cast<std::size_t>(in.gcount()));
+        const auto format = picture::formatOf(bytes);
+        if (format == picture::Format::WebP || format == picture::Format::Svg)
         {
-            auto label = std::make_shared<Label>("The picture " + file.filename().string() + " cannot be shown.");
+            // Drawing takes a while, and the paragraph is made anew with every letter that is typed into it.
+            std::error_code error;
+            const auto changed = std::filesystem::last_write_time(file, error);
+            const auto size = std::filesystem::file_size(file, error);
+            Drawn& drawn = drawn_[file];
+            image = drawn.image.lock();
+            width = drawn.width;
+            if (!image || drawn.changed != changed || drawn.size != size)
+                try
+                {
+                    in.clear();
+                    bytes.append(std::istreambuf_iterator<char>(in), {});
+                    const auto pixels = picture::decode(bytes);
+                    image = std::make_shared<scene::image::Image>(pixels.width, pixels.height, pixels.rgba);
+                    width = pixels.width / pixels.scale;
+                    drawn = {changed, size, image, width};
+                }
+                catch (const std::exception& failure)
+                {
+                    image.reset();
+                    reason = std::string(" ") + failure.what();
+                }
+        }
+        else
+        {
+            image = std::make_shared<scene::image::Image>(file.string());
+            width = image->getWidth();
+        }
+        if (!image || image->isError())
+        {
+            auto label = std::make_shared<Label>("The picture " + file.filename().string() + " cannot be shown." + reason);
             label->getStyleClass().add("dim");
             into.getChildren().add(label);
             return;
         }
-        addImage(image, into);
+        addImage(image, width, target, chosen, style, into);
     }
 
     void MarkdownView::endFlow(std::shared_ptr<EmojiFlow>& flow, Pane& into)
@@ -512,12 +561,53 @@ namespace treemd::ui
         flow = newFlow();
     }
 
-    void MarkdownView::addImage(const std::shared_ptr<scene::image::Image>& image, Pane& into)
+    void MarkdownView::addImage(const std::shared_ptr<scene::image::Image>& image, double width, const std::string& target, int chosen, const Style& style, Pane& into)
     {
-        auto view = std::make_shared<scene::image::ImageView>(image);
+        auto view = std::make_shared<PictureNode>(image);
+        view->target = target;
+        view->width = width;
+        view->chosen = chosen;
         view->setPreserveRatio(true);
+        view->setSmooth(true);
+        view->setCursor(scene::Cursor::HAND);
+        view->setOnMouseClicked([this, node = view.get(), click = style.click](MouseEvent& event) {
+            const bool middle = event.getButton() == MouseButton::MIDDLE;
+            if (event.getButton() != MouseButton::PRIMARY && !(middle && click))
+                return;
+            event.consume();
+            if (click) // the picture is what a link shows
+                click(event.isControlDown() || middle);
+            else if (callbacks_.showPicture)
+                callbacks_.showPicture(pictureOf(*node));
+        });
+        view->setOnContextMenuRequested([this, node = view.get()](scene::input::ContextMenuEvent& event) {
+            if (!callbacks_.pictureMenu)
+                return;
+            event.consume();
+            callbacks_.pictureMenu(pictureOf(*node), event.getScreenX(), event.getScreenY());
+        });
         pictures_.push_back(view);
         into.getChildren().add(view);
+    }
+
+    MarkdownView::Picture MarkdownView::pictureOf(const PictureNode& node) const
+    {
+        Picture result{node.target, 0, node.getImage(), node.width, node.chosen};
+        // Its number is counted now: what stands before it may have changed since it was made.
+        const std::function<bool(const Node&)> count = [&](const Node& parent) {
+            for (const auto& child : parent.childNodes())
+            {
+                if (child.get() == &node)
+                    return true;
+                if (const auto* other = dynamic_cast<const PictureNode*>(child.get()); other != nullptr && other->target == node.target)
+                    ++result.number;
+                if (count(*child))
+                    return true;
+            }
+            return false;
+        };
+        count(*this);
+        return result;
     }
 
     void MarkdownView::addPictureLink(const std::string& address, const std::string& alt, Style style, EmojiFlow& flow)
@@ -531,7 +621,7 @@ namespace treemd::ui
         addText(alt.empty() ? address : alt, style, flow);
     }
 
-    bool MarkdownView::addWebPicture(const std::string& address, const std::string& alt, const Style& style, std::shared_ptr<EmojiFlow>& flow, Pane& into)
+    bool MarkdownView::addWebPicture(const std::string& address, int chosen, const std::string& alt, const Style& style, std::shared_ptr<EmojiFlow>& flow, Pane& into)
     {
         const auto picture = callbacks_.webPicture ? callbacks_.webPicture(address) : nullptr;
         if (!picture)
@@ -547,17 +637,17 @@ namespace treemd::ui
         auto box = std::make_shared<Box>();
         box->picture = picture;
         // The box is a part of this view, so the view is there for as long as this can be called.
-        const auto fill = [this, address, alt, style, inside = box.get()] {
-            const auto& picture = *inside->picture;
+        const auto fill = [this, address, chosen, alt, style, inside = box.get()] {
+            const auto& present = *inside->picture;
             inside->getChildren().clear();
-            if (picture.state() == WebPicture::State::Shown)
+            if (present.state() == WebPicture::State::Shown)
             {
-                addImage(picture.image(), *inside);
+                addImage(present.image(), present.width(), address, chosen, style, *inside);
                 return;
             }
             auto link = newFlow();
             addPictureLink(address, alt, style, *link);
-            auto state = styledLabel(picture.state() == WebPicture::State::Loading ? "The picture is loading…" : "The picture cannot be shown. " + picture.error(), "dim");
+            auto state = styledLabel(present.state() == WebPicture::State::Loading ? "The picture is loading…" : "The picture cannot be shown. " + present.error(), "dim");
             state->setWrapText(true);
             inside->getChildren().addAll(std::vector<NodePtr>{link, state});
         };
@@ -576,7 +666,10 @@ namespace treemd::ui
     {
         const double room = getWidth() - 48;
         for (const auto& weak : pictures_)
-            if (const auto view = weak.lock(); view && view->getImage())
-                view->setFitWidth(room > 40 && view->getImage()->getWidth() > room ? room : 0);
+            if (const auto view = weak.lock())
+            {
+                const double wanted = view->chosen > 0 ? view->chosen : view->width;
+                view->setFitWidth(room > 40 ? std::min(wanted, room) : wanted);
+            }
     }
 }

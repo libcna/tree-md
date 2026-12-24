@@ -14,6 +14,7 @@
 #include <SDL3/SDL_stdinc.h>
 #endif
 
+#include "core/HtmlToMarkdown.hpp"
 #include "ui/Dialogs.hpp"
 #include "ui/Emoji.hpp"
 
@@ -67,13 +68,16 @@ namespace treemd::ui
             for (const auto& line : split(clipboardData("text/uri-list"), '\n'))
                 if (const std::string address = trim(line); startsWith(address, "file://"))
                     pasted.files.push_back(platform::pathOfFileAddress(percentDecoded(address)));
-            static constexpr std::pair<const char*, const char*> types[] = {{"image/png", ".png"}, {"image/jpeg", ".jpg"}, {"image/gif", ".gif"}, {"image/bmp", ".bmp"}};
+            static constexpr std::pair<const char*, const char*> types[] = {{"image/png", ".png"}, {"image/jpeg", ".jpg"}, {"image/webp", ".webp"}, {"image/svg+xml", ".svg"}, {"image/gif", ".gif"}, {"image/bmp", ".bmp"}};
             for (const auto& [type, extension] : types)
                 if (pasted.picture = clipboardData(type); !pasted.picture.empty())
                 {
                     pasted.pictureExtension = extension;
                     break;
                 }
+            pasted.html = clipboardData("text/html");
+            if (pasted.html.empty())
+                pasted.html = html::pageOfWindows(platform::clipboardPage());
             return pasted;
         }
 #else

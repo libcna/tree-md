@@ -17,6 +17,18 @@ namespace
     const std::atomic<bool> GO = false;
 }
 
+TEST(WebPicture, TheNameOfTheFileComesFromTheAddress)
+{
+    using picture::Format;
+    EXPECT_EQ(web::fileNameOf("https://a.org/x/Photo%20one.jpg?itok=6", Format::Png), "Photo one.png");
+    EXPECT_EQ(web::fileNameOf("https://a.org/x/v1.2", Format::WebP), "v1.2.webp");
+    EXPECT_EQ(web::fileNameOf("https://a.org/", Format::Svg), "picture.svg");
+    EXPECT_EQ(web::fileNameOf("https://a.org", Format::Svg), "picture.svg");
+    EXPECT_EQ(web::fileNameOf("https://a.org/..%2F..%2Fa%5D%5D%7C%0Ab", Format::Gif), "a----b.gif");
+    EXPECT_EQ(web::fileNameOf("https://a.org/..", Format::Gif), "picture.gif");
+    EXPECT_LE(web::fileNameOf("https://a.org/" + std::string(500, 'a'), Format::Jpeg).size(), 84u);
+}
+
 TEST(WebPicture, AddressesOfTheWeb)
 {
     for (const char* good : {"https://a.org/x.png", "HTTP://a.org", "https://a.org/x?y=z"})
@@ -30,7 +42,7 @@ TEST(WebPicture, AddressesOfTheWeb)
 TEST(WebPicture, TheSizeIsReadFromTheFile)
 {
     const auto size = [](const std::string& bytes) {
-        const auto found = web::pictureSize(bytes);
+        const auto found = picture::sizeOf(bytes);
         return found ? std::to_string(found->width) + "x" + std::to_string(found->height) : std::string("-");
     };
     EXPECT_EQ(size(PNG), "392x32");
@@ -43,7 +55,7 @@ TEST(WebPicture, TheSizeIsReadFromTheFile)
     // Every beginning of a file is looked at without a step beyond its end.
     for (const std::string& whole : {PNG, "\xFF\xD8\xFF\xE0\0\x04"s + "ab" + "\xFF\xC2\0\x0B\x08\x01\0\x02\0\x03"s})
         for (std::size_t length = 0; length < whole.size(); ++length)
-            (void)web::pictureSize(std::string(whole.data(), length));
+            (void)picture::sizeOf(std::string(whole.data(), length));
 }
 
 TEST(WebPicture, OnlyWhatCanBeShownIsTaken)

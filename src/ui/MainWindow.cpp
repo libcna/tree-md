@@ -10,6 +10,7 @@
 #include "core/WebExport.hpp"
 #include "ui/Dialogs.hpp"
 #include "ui/Emoji.hpp"
+#include "ui/PictureViewer.hpp"
 #include "ui/VaultChooser.hpp"
 
 namespace treemd::ui
@@ -39,6 +40,18 @@ namespace treemd::ui
             try
             {
                 return std::stoi(text);
+            }
+            catch (const std::exception&)
+            {
+                return fallback;
+            }
+        }
+
+        double toDouble(const std::string& text, double fallback)
+        {
+            try
+            {
+                return std::stod(text);
             }
             catch (const std::exception&)
             {
@@ -83,7 +96,7 @@ namespace treemd::ui
         messageTimer_.stop();
         dueTimer_.stop();
         inboxTimer_.stop();
-        tabSelection_.unsubscribe();
+        tabSelection_.clear();
         windows_.unsubscribe();
         keys_.clear();
     }
@@ -101,20 +114,17 @@ namespace treemd::ui
         side_->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
         side_->setMinWidth(180);
 
-        tabs_ = std::make_shared<TabPane>();
-        tabs_->setTabClosingPolicy(TabPane::TabClosingPolicy::ALL_TABS);
-        tabs_->setTabDragPolicy(TabPane::TabDragPolicy::REORDER);
-        tabSelection_ = tabs_->getSelectionModel()->selectedItemProperty().addListener([this](const auto&, const std::shared_ptr<Tab>&, const std::shared_ptr<Tab>&) { currentChanged(); });
-        auto placeholder = styledLabel("No note is open. Choose one at the left, or press Ctrl+P.", "dim");
-        placeholder->visibleProperty().bind(beans::binding::Bindings::createBooleanBinding([tabs = tabs_.get()] { return tabs->getTabs().isEmpty(); }, tabs_->getTabs()));
-        auto center = std::make_shared<StackPane>(tabs_, placeholder);
+        panes_ = {makePane(), makePane()};
+        tabs_ = panes_[0];
+        noNote_ = styledLabel("No note is open. Choose one at the left, or press Ctrl+P.", "dim");
+        center_ = std::make_shared<StackPane>(panes_[0], noNote_);
 
         crumbs_ = std::make_shared<Breadcrumbs>(*this, [this] { go(-1); }, [this] { go(1); }, [this](Id treeId) {
             tree_->showTree(treeId);
             side_->getSelectionModel()->select(0);
         });
 
-        split_ = std::make_shared<SplitPane>(side_, center);
+        split_ = std::make_shared<SplitPane>(side_, center_);
         SplitPane::setResizableWithParent(*side_, false);
         split_->setDividerPositions(0.22);
 
@@ -386,7 +396,7 @@ namespace treemd::ui
         later([this] {
             day_.clear();
             checkDue();
-            if (const auto open = current())
+            for (const auto& open : visiblePages())
                 open->page->rebuildDetails();
         });
     }
@@ -477,7 +487,8 @@ namespace treemd::ui
                                                 if (const auto id = chooseNote("Open a note"))
                                                     openNote(*id, false);
                                             }),
-                                       separator(), item("Rename", "F2", run(Command::Rename)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "Shortcut+Shift+L", run(Command::CopyLink)),
+                                       item("Recently opened…", "Shortcut+J", [this] { later([this] { chooseRecent(); }); }),
+                                       separator(), item("Rename", "F2", run(Command::Rename)), item("Icon and colour…", "", run(Command::Appearance)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "Shortcut+Shift+L", run(Command::CopyLink)),
                                        item("Export as web pages…", "Shortcut+Shift+E", run(Command::ExportWeb)), item("Export as markdown files…", "Shortcut+Shift+K", run(Command::ExportMarkdown)), item("History…", "Shortcut+Shift+H", run(Command::History)), protect,
                                        menu("Encryption", {item("Encrypted", "Shortcut+Shift+X", run(Command::ToggleEncrypted)), item("Unlock the encrypted notes…", "", run(Command::Unlock)),
                                                            item("Lock them now", "", run(Command::Lock)), item("Change the password…", "", [this] { later([this] { dialogs::changePassword(*this); }); }),
@@ -539,7 +550,8 @@ namespace treemd::ui
                                            if (const auto id = dialogs::showLinkCheck(*this))
                                                openNote(*id, false);
                                            notesChanged(); // attachments may have been removed
-                                       })});
+                                       }),
+                                       item("Check the vault…", "", [this] { later([this] { checkVault(); }); })});
         using Format = NotePage::Format;
         const auto format = [this](const std::string& text, const char* keys, Format which) {
             return item(text, keys, [this, which] {
@@ -557,7 +569,8 @@ namespace treemd::ui
                     open->page->editTable(action);
             });
         };
-        auto tables = menu("Table", {format("New table", "Shortcut+Shift+T", Format::Table), table("Put the columns below each other", "", TableAction::Align), separator(),
+        auto tables = menu("Table", {format("New table", "Shortcut+Shift+T", Format::Table), format("From the clipboard", "", Format::TableFromClipboard), format("From a CSV file…", "", Format::TableFromFile),
+                                     table("Put the columns below each other", "", TableAction::Align), separator(),
                                      table("Row above", "", TableAction::RowAbove), table("Row below", "Shortcut+ENTER", TableAction::RowBelow), table("Move the row up", "", TableAction::MoveRowUp),
                                      table("Move the row down", "", TableAction::MoveRowDown), table("Delete the row", "", TableAction::DeleteRow), separator(),
                                      table("Column to the left", "", TableAction::ColumnLeft), table("Column to the right", "", TableAction::ColumnRight), table("Move the column left", "", TableAction::MoveColumnLeft),
@@ -588,7 +601,7 @@ namespace treemd::ui
                 settings.scale = percent;
                 setSettings(settings);
             }));
-        auto view = menu("_View", {item("Source, split, preview", "Shortcut+E", [this] { cycleMode(); }),
+        auto view = menu("_View", {item("Source, split, preview", "Shortcut+E", [this] { cycleMode(); }), item("Show the note at the other side", "Shortcut+Shift+B", run(Command::OpenBeside)),
                                    item("Tree or text", "F6",
                                         [this] {
                                             const auto open = current();
@@ -604,8 +617,10 @@ namespace treemd::ui
                                         [this] {
                                             if (const auto open = current())
                                             {
-                                                details_ = !open->page->isDetailsShown();
-                                                open->page->setDetailsShown(details_);
+                                                const bool shown = !open->page->isDetailsShown();
+                                                open->page->setDetailsShown(shown);
+                                                if (!isDivided())
+                                                    details_ = shown;
                                             }
                                         }),
                                    separator(), item("Larger letters", "Shortcut+PLUS", [this] { zoom(1); }), item("Smaller letters", "Shortcut+MINUS", [this] { zoom(-1); }),
@@ -683,6 +698,153 @@ namespace treemd::ui
         }));
     }
 
+    // --- the two sides ---------------------------------------------------------------------------------------------
+
+    std::shared_ptr<TabPane> MainWindow::makePane()
+    {
+        auto pane = std::make_shared<TabPane>();
+        pane->getStyleClass().add("notes-side");
+        pane->setTabClosingPolicy(TabPane::TabClosingPolicy::ALL_TABS);
+        pane->setTabDragPolicy(TabPane::TabDragPolicy::REORDER);
+        pane->setMinWidth(px(160));
+        const std::weak_ptr<TabPane> weak = pane;
+        tabSelection_.emplace_back(pane->getSelectionModel()->selectedItemProperty().addListener([this, weak](const auto&, const std::shared_ptr<Tab>&, const std::shared_ptr<Tab>& tab) {
+            if (weak.lock() == tabs_)
+                currentChanged();
+            else if (const auto open = pageOf(tab); open && !restoring_)
+                open->page->refresh();
+        }));
+        const auto use = [this, weak](const auto&) {
+            if (const auto used = weak.lock())
+                activate(used);
+        };
+        tabSelection_.emplace_back(pane->addEventFilter(MouseEvent::MOUSE_PRESSED, use));
+        tabSelection_.emplace_back(pane->addEventFilter(KeyEvent::KEY_PRESSED, use)); // the focus may have come with Tab
+        return pane;
+    }
+
+    std::shared_ptr<TabPane> MainWindow::paneOf(const std::shared_ptr<Tab>& tab) const { return panes_[1]->getTabs().contains(tab) ? panes_[1] : panes_[0]; }
+
+    void MainWindow::activate(const std::shared_ptr<TabPane>& pane)
+    {
+        if (pane == tabs_ || pane->getTabs().isEmpty())
+            return;
+        tabs_ = pane;
+        arrangeSides();
+        currentChanged(false);
+    }
+
+    void MainWindow::arrangeSides()
+    {
+        if (panes_[0]->getTabs().isEmpty() && isDivided())
+            std::swap(panes_[0], panes_[1]); // what is left is at the left
+        if (tabs_->getTabs().isEmpty())
+            tabs_ = panes_[0];
+        const bool divided = isDivided();
+        // The parts of a split pane of CNAUI cannot be taken away while it is shown, so it is made when it is needed.
+        if (divided && !sides_)
+        {
+            for (const auto& open : pages_)
+                open->page->setDetailsShown(false); // there is little room now; F4 shows them
+            center_->getChildren().remove(panes_[0]);
+            sides_ = std::make_shared<SplitPane>(panes_[0], panes_[1]);
+            sides_->setDividerPositions(divider_);
+            center_->getChildren().add(0, sides_);
+        }
+        else if (!divided && sides_)
+        {
+            keepDivider();
+            center_->getChildren().remove(sides_);
+            const auto before = std::exchange(sides_, nullptr);
+            for (const auto& pane : panes_)
+                if (auto* const parent = dynamic_cast<Pane*>(pane->getParent()))
+                    parent->getChildren().remove(pane);
+            center_->getChildren().add(0, panes_[0]);
+            for (const auto& open : pages_)
+                open->page->setDetailsShown(details_);
+            application::Platform::runLater([before] {}); // its divider may be what is held with the mouse
+        }
+        for (const auto& pane : panes_)
+        {
+            auto& classes = pane->getStyleClass();
+            const bool marked = divided && pane == tabs_;
+            if (marked != classes.contains("active-side"))
+                marked ? (void)classes.add("active-side") : (void)classes.remove(std::string("active-side"));
+        }
+        noNote_->setVisible(pages_.empty());
+    }
+
+    void MainWindow::keepDivider()
+    {
+        if (!sides_)
+            return;
+        if (const auto positions = sides_->getDividerPositions(); !positions.empty())
+            divider_ = positions.front();
+    }
+
+    std::vector<MainWindow::OpenPagePtr> MainWindow::visiblePages() const
+    {
+        std::vector<OpenPagePtr> shown;
+        for (const auto& pane : {tabs_, tabs_ == panes_[0] ? panes_[1] : panes_[0]})
+            if (const auto open = pageOf(pane->getSelectionModel()->getSelectedItem()))
+                shown.push_back(open);
+        return shown;
+    }
+
+    void MainWindow::showPage(const OpenPagePtr& open)
+    {
+        const auto before = current();
+        const auto pane = paneOf(open->tab);
+        restoring_ = true; // once is enough, at the end
+        activate(pane);
+        pane->getSelectionModel()->select(open->tab);
+        restoring_ = false;
+        arrangeSides();
+        currentChanged(open != before);
+    }
+
+    void MainWindow::openBeside(Id noteId)
+    {
+        const auto note = vault_->store().info(noteId);
+        if (!note || note->deleted)
+            return;
+        const auto target = tabs_ == panes_[0] ? panes_[1] : panes_[0];
+        const auto found = std::ranges::find_if(pages_, [&](const OpenPagePtr& open) { return open->page->noteId() == noteId; });
+        if (found == pages_.end())
+        {
+            const bool first = target->getTabs().isEmpty();
+            const auto open = addPage(noteId, target);
+            if (first && !tabs_->getTabs().isEmpty())
+            {
+                // Half of the window has little room, and mostly the note is only read there.
+                open->page->setMode(NotePage::Mode::Preview);
+                details_ = current()->page->isDetailsShown();
+            }
+            return showPage(open);
+        }
+        const auto open = *found;
+        const auto from = paneOf(open->tab);
+        if (from == target)
+            return showPage(open);
+        if (from->getTabs().size() == 1 && target->getTabs().isEmpty())
+        {
+            // A note has one editor only, so there must be another one for the other side.
+            const auto other = chooseNote("Which note shall be shown beside '" + note->title + "'?");
+            if (other && *other != noteId)
+                openBeside(*other);
+            else if (other)
+                showStatus("This note is shown already. Choose another one for the other side.");
+            return;
+        }
+        if (!isDivided())
+            details_ = open->page->isDetailsShown();
+        restoring_ = true;
+        from->getTabs().remove(open->tab);
+        target->getTabs().add(open->tab);
+        restoring_ = false;
+        showPage(open);
+    }
+
     // --- pages ---------------------------------------------------------------------------------------------------
 
     MainWindow::OpenPagePtr MainWindow::pageOf(const std::shared_ptr<Tab>& tab) const
@@ -699,18 +861,21 @@ namespace treemd::ui
         return open ? open->page.get() : nullptr;
     }
 
-    MainWindow::OpenPagePtr MainWindow::addPage(Id noteId)
+    MainWindow::OpenPagePtr MainWindow::addPage(Id noteId, const std::shared_ptr<TabPane>& pane)
     {
-        const auto before = current();
+        auto before = pageOf(pane->getSelectionModel()->getSelectedItem());
+        if (!before && !restoring_)
+            before = current();
         auto open = std::make_shared<OpenPage>();
         open->page = std::make_shared<NotePage>(*this, noteId);
         if (before)
         {
             mode_ = before->page->mode();
-            details_ = before->page->isDetailsShown();
+            if (!isDivided())
+                details_ = before->page->isDetailsShown();
         }
         open->page->setMode(mode_);
-        open->page->setDetailsShown(details_);
+        open->page->setDetailsShown(details_ && !isDivided());
         open->tab = std::make_shared<Tab>("", open->page);
         open->history = {vault_->store().info(noteId)->uuid};
         const std::weak_ptr<Tab> weak = open->tab;
@@ -723,9 +888,12 @@ namespace treemd::ui
         });
         const auto closeOthers = [this, weak](bool own) {
             std::vector<std::shared_ptr<Tab>> closing;
-            for (const auto& each : pages_)
-                if (own || each->tab != weak.lock())
-                    closing.push_back(each->tab);
+            const auto kept = weak.lock();
+            if (!kept)
+                return;
+            for (const auto& each : paneOf(kept)->getTabs()) // of this side
+                if (own || each != kept)
+                    closing.push_back(each);
             for (const auto& tab : closing)
                 closePage(tab);
         };
@@ -735,12 +903,22 @@ namespace treemd::ui
                                                                                 if (const auto tab = weak.lock())
                                                                                     closePage(tab);
                                                                             }),
-                                                                       item("Close the others", "", [closeOthers] { closeOthers(false); }), item("Close all", "", [closeOthers] { closeOthers(true); })});
+                                                                       item("Close the others", "", [closeOthers] { closeOthers(false); }), item("Close all", "", [closeOthers] { closeOthers(true); }),
+                                                                       std::make_shared<SeparatorMenuItem>(), item("Move to the other side", "", [this, weak] {
+                                                                           later([this, weak] {
+                                                                               const auto tab = weak.lock();
+                                                                               const auto moved = tab ? pageOf(tab) : nullptr;
+                                                                               if (!moved)
+                                                                                   return;
+                                                                               activate(paneOf(tab));
+                                                                               openBeside(moved->page->noteId());
+                                                                           });
+                                                                       })});
         open->tab->setContextMenu(menu);
         pages_.push_back(open);
         updateTab(*open);
-        const int index = before ? tabs_->getTabs().indexOf(before->tab) + 1 : tabs_->getTabs().size();
-        tabs_->getTabs().add(index, open->tab);
+        const int at = before ? pane->getTabs().indexOf(before->tab) : -1;
+        pane->getTabs().add(at >= 0 ? at + 1 : pane->getTabs().size(), open->tab);
         return open;
     }
 
@@ -783,12 +961,12 @@ namespace treemd::ui
         if (found != pages_.end())
         {
             if (*found != shown)
-                tabs_->getSelectionModel()->select((*found)->tab);
+                showPage(*found);
             else
                 currentChanged();
         }
         else if (newTab || !shown)
-            tabs_->getSelectionModel()->select(addPage(noteId)->tab);
+            showPage(addPage(noteId, tabs_));
         else
             showIn(*shown, noteId, true);
     }
@@ -820,7 +998,10 @@ namespace treemd::ui
             return; // the status line tells why; the text is only in this page
         open->page->close();
         std::erase(pages_, open);
-        tabs_->getTabs().remove(tab);
+        restoring_ = true;
+        paneOf(tab)->getTabs().remove(tab);
+        restoring_ = false;
+        arrangeSides();
         currentChanged();
         // The page may be what called this; it goes when the call is over.
         application::Platform::runLater([open] {});
@@ -836,9 +1017,11 @@ namespace treemd::ui
         {
             open->page->close();
             std::erase(pages_, open);
-            tabs_->getTabs().remove(open->tab);
+            paneOf(open->tab)->getTabs().remove(open->tab);
             application::Platform::runLater([open] {});
         }
+        if (!gone.empty())
+            arrangeSides();
     }
 
     void MainWindow::currentChanged(bool refresh)
@@ -858,6 +1041,7 @@ namespace treemd::ui
             tree_->select(id);
             if (refresh)
                 open->page->refresh();
+            rememberOpened(vault_->store().info(*id)->uuid);
         }
         updateTitle();
         updateStatus();
@@ -886,6 +1070,45 @@ namespace treemd::ui
         }
     }
 
+    void MainWindow::rememberOpened(const std::string& uuid)
+    {
+        constexpr std::size_t MOST = 50;
+        std::erase(recent_, uuid);
+        recent_.insert(recent_.begin(), uuid);
+        recent_.resize(std::min(recent_.size(), MOST));
+    }
+
+    void MainWindow::chooseRecent()
+    {
+        std::vector<NoteInfo> notes;
+        const auto shown = current();
+        for (const auto& uuid : recent_)
+            if (const auto note = vault_->store().infoByUuid(uuid); note && !note->deleted && (!shown || shown->page->noteId() != note->id))
+                notes.push_back(*note);
+        if (notes.empty())
+            return showStatus("No other note was opened yet.");
+        if (const auto id = dialogs::chooseRecent(*this, notes))
+            openNote(*id, false);
+    }
+
+    void MainWindow::checkVault()
+    {
+        if (!finishPages())
+            return;
+        if (const auto id = dialogs::showVaultCheck(*this))
+            openNote(*id, false);
+    }
+
+    void MainWindow::showPicture(const std::shared_ptr<scene::image::Image>& image, double width)
+    {
+        Node* const owner = stage_.getScene() ? stage_.getScene()->getFocusOwner() : nullptr;
+        const std::weak_ptr<Node> before = owner != nullptr ? owner->shared_from_this() : nullptr;
+        std::make_shared<PictureViewer>(image, width, [before] {
+            if (const auto node = before.lock(); node && node->getScene() != nullptr)
+                node->requestFocus();
+        })->showOver(*root_);
+    }
+
     // --- the session -----------------------------------------------------------------------------------------------
 
     void MainWindow::saveSession()
@@ -893,18 +1116,27 @@ namespace treemd::ui
         if (restoring_)
             return;
         // In the order of the tabs, which the user can change: "<UUID>:<mode>", separated by commas.
-        std::vector<std::string> notes;
-        for (const auto& tab : tabs_->getTabs())
-            if (const auto open = pageOf(tab))
-                if (const auto note = vault_->store().info(open->page->noteId()))
-                    notes.push_back(note->uuid + ":" + std::to_string(static_cast<int>(open->page->mode())));
         Store& store = vault_->store();
+        const auto listOf = [&](const std::shared_ptr<TabPane>& pane) {
+            std::vector<std::string> notes;
+            for (const auto& tab : pane->getTabs())
+                if (const auto open = pageOf(tab))
+                    if (const auto note = store.info(open->page->noteId()))
+                        notes.push_back(note->uuid + ":" + std::to_string(static_cast<int>(open->page->mode())));
+            return join(notes, ",");
+        };
         Transaction transaction(store.database());
-        store.setSetting("session.tabs", join(notes, ","));
-        store.setSetting("session.active", std::to_string(tabs_->getSelectionModel()->getSelectedIndex()));
+        store.setSetting("session.tabs", listOf(panes_[0]));
+        store.setSetting("session.active", std::to_string(panes_[0]->getSelectionModel()->getSelectedIndex()));
+        store.setSetting("session.tabs.right", listOf(panes_[1]));
+        store.setSetting("session.active.right", std::to_string(panes_[1]->getSelectionModel()->getSelectedIndex()));
+        store.setSetting("session.side", tabs_ == panes_[0] ? "0" : "1");
+        keepDivider();
+        store.setSetting("session.sides", std::to_string(divider_));
+        store.setSetting("session.recent", join(recent_, ","));
         if (const auto tree = store.tree(tree_->treeId()))
             store.setSetting("session.tree", tree->uuid);
-        if (const auto open = current())
+        if (const auto open = current(); open && !isDivided()) // beside another note they are mostly hidden
             details_ = open->page->isDetailsShown();
         store.setSetting("session.details", details_ ? "1" : "0");
         if (const auto positions = split_->getDividerPositions(); !positions.empty())
@@ -918,40 +1150,42 @@ namespace treemd::ui
         Store& store = vault_->store();
         details_ = store.setting("session.details", "1") != "0";
         const std::string saved = store.setting("session.tabs", "?");
-        const int active = toInt(store.setting("session.active"), 0);
+        for (const auto& uuid : split(store.setting("session.recent"), ','))
+            if (isUuid(uuid))
+                recent_.push_back(uuid);
         const std::string treeUuid = store.setting("session.tree");
-        try
-        {
-            split_->setDividerPositions(std::clamp(std::stod(store.setting("session.split", "0.22")), 0.05, 0.8));
-        }
-        catch (const std::exception&)
-        {
-            // Not a number: the position that build() has set stays.
-        }
-        std::shared_ptr<Tab> selected;
-        int number = 0;
-        for (const auto& entry : split(saved, ','))
-        {
-            const auto parts = split(entry, ':');
-            const auto note = store.infoByUuid(parts.front());
-            if (note && !note->deleted)
+        split_->setDividerPositions(std::clamp(toDouble(store.setting("session.split", "0.22"), 0.22), 0.05, 0.8));
+        const auto restore = [&](const std::shared_ptr<TabPane>& pane, const std::string& list, int active) {
+            std::shared_ptr<Tab> selected;
+            int number = 0;
+            for (const auto& entry : split(list, ','))
             {
-                mode_ = modeOf(parts.size() > 1 ? toInt(parts[1], 1) : 1);
-                tabs_->getSelectionModel()->clearSelection(); // so that the new tab goes to the end with its own mode
-                const auto open = addPage(note->id);
-                if (number == active || !selected)
-                    selected = open->tab;
+                const auto parts = split(entry, ':');
+                const auto note = store.infoByUuid(parts.front());
+                if (note && !note->deleted && std::ranges::none_of(pages_, [&](const OpenPagePtr& open) { return open->page->noteId() == note->id; }))
+                {
+                    mode_ = modeOf(parts.size() > 1 ? toInt(parts[1], 1) : 1);
+                    pane->getSelectionModel()->clearSelection(); // so that the new tab goes to the end with its own mode
+                    const auto open = addPage(note->id, pane);
+                    if (number == active || !selected)
+                        selected = open->tab;
+                }
+                ++number;
             }
-            ++number;
-        }
+            if (selected)
+                pane->getSelectionModel()->select(selected);
+        };
+        restore(panes_[0], saved, toInt(store.setting("session.active"), 0));
+        restore(panes_[1], store.setting("session.tabs.right"), toInt(store.setting("session.active.right"), 0));
         if (saved == "?") // the first start with this vault: show its first note
         {
             mode_ = NotePage::Mode::Split;
             if (const auto notes = store.children(tree_->treeId(), std::nullopt); !notes.empty())
-                selected = addPage(notes.front().id)->tab;
+                panes_[0]->getSelectionModel()->select(addPage(notes.front().id, panes_[0])->tab);
         }
-        if (selected)
-            tabs_->getSelectionModel()->select(selected);
+        tabs_ = store.setting("session.side") == "1" && isDivided() ? panes_[1] : panes_[0];
+        divider_ = std::clamp(toDouble(store.setting("session.sides", "0.5"), 0.5), 0.1, 0.9);
+        arrangeSides();
         restoring_ = false;
         currentChanged();
         if (const auto& copy = store.upgradeBackup())
@@ -1010,8 +1244,8 @@ namespace treemd::ui
             // The tree that the user looks at stays, also when the note is in another one.
             const auto note = open ? vault_->store().info(open->page->noteId()) : std::nullopt;
             crumbs_->show(note ? std::optional(note->id) : std::nullopt);
-            if (open)
-                open->page->refresh();
+            for (const auto& each : visiblePages())
+                each->page->refresh();
             if (note && note->treeId == tree_->treeId())
                 tree_->select(note->id);
             updateTitle();
@@ -1022,8 +1256,10 @@ namespace treemd::ui
 
     void MainWindow::contentSaved(Id noteId)
     {
-        if (const auto open = current(); open && !restoring_ && open->page->noteId() != noteId)
-            open->page->rebuildDetails(); // the notes that link to it
+        if (!restoring_)
+            for (const auto& open : visiblePages())
+                if (open->page->noteId() != noteId)
+                    open->page->rebuildDetails(); // the notes that link to it
 
         if (side_->getSelectionModel()->getSelectedItem() == searchTab_)
             search_->refresh();
@@ -1268,6 +1504,7 @@ namespace treemd::ui
         Store& store = vault_->store();
         switch (which)
         {
+        case Command::OpenBeside: return openBeside(id);
         case Command::NewTree:
             if (const auto name = dialogs::askText(*this, "New tree", "Name:"))
             {
@@ -1440,6 +1677,21 @@ namespace treemd::ui
             }
             break;
         case Command::ToggleFavorite: store.setFavorite(id, !note->favorite); break;
+        case Command::Appearance:
+        {
+            if (!finishPages())
+                return;
+            store.requireWritable(id);
+            dialogs::NoteLook present;
+            for (const auto& property : store.properties(id))
+                if (Store::isLook(property.key))
+                    (foldCase(property.key) == "icon" ? present.icon : present.color) = property.value;
+            const auto look = dialogs::chooseLook(*this, note->title, present);
+            if (!look)
+                return;
+            store.setLook(id, look->icon, look->color);
+            break;
+        }
         case Command::NewReminder:
             if (const auto choice = dialogs::askReminder(*this, note->title))
             {

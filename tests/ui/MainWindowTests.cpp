@@ -1833,3 +1833,213 @@ TEST_F(WindowTest, ANewVersionIsTold)
     ASSERT_FALSE(opened.empty());
     EXPECT_EQ(opened.back(), std::string(update::PAGES) + "releases/tag/v999.0.0");
 }
+
+TEST_F(WindowTest, APartOfAPageIsPastedAsMarkdown)
+{
+    const auto copied = [this](const std::string& text, const std::string& html) {
+        scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(text));
+        pasted.html = html;
+    };
+    const Id id = add("A", "before");
+    show(id);
+    editor()->requestFocus();
+    editor()->end();
+    copied("T\na\nb", "<h2>T</h2><ul><li>a</li><li><a href='https://a.org'>b</a></li></ul>");
+    key(KeyCode::V, ctrl());
+    EXPECT_EQ(trim(editor()->getText()), "before\n\n## T\n\n- a\n- [b](https://a.org)");
+    editor()->undo();
+    EXPECT_EQ(editor()->getText(), "before");
+    editor()->end();
+    key(KeyCode::V, ctrl(true));
+    EXPECT_EQ(editor()->getText(), "beforeT\na\nb") << "the plain text";
+
+    editor()->setText("x ");
+    editor()->end();
+    copied("bold", "<b>bold</b>");
+    key(KeyCode::V, ctrl());
+    EXPECT_EQ(editor()->getText(), "x **bold**") << "in the line";
+    editor()->setText("```\n\n```");
+    editor()->positionCaret(4);
+    key(KeyCode::V, ctrl());
+    EXPECT_EQ(editor()->getText(), "```\nbold\n```") << "code stays code";
+
+    editor()->setText("");
+    copied("a\tb*\n1\t2\n", "");
+    key(KeyCode::V, ctrl());
+    EXPECT_EQ(trim(editor()->getText()), "| a   | b\\* |\n| --- | --- |\n| 1   | 2   |");
+    editor()->setText("");
+    copied("name;price\nbread;1,5", "");
+    menu("From the clipboard");
+    EXPECT_EQ(trim(editor()->getText()), "| name  | price |\n| ----- | ----- |\n| bread | 1,5   |");
+}
+
+TEST_F(WindowTest, RecentlyOpenedNotesAreOneKeyAway)
+{
+    const Id a = add("A"), b = add("B"), c = add("C");
+    show(a);
+    show(b);
+    show(c);
+    answerWith("Open");
+    key(KeyCode::J, ctrl());
+    frames(3);
+    EXPECT_EQ(page()->noteId(), b) << "the one before is chosen already";
+    answerWith("Open");
+    key(KeyCode::J, ctrl());
+    frames(3);
+    EXPECT_EQ(page()->noteId(), c) << "and back";
+    store().trashNote(b);
+    restart();
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_EQ(find(pane, "B"), nullptr) << "in the trash";
+        EXPECT_NE(find(pane, "A"), nullptr) << "known after a new start";
+        clickText(pane, "Open");
+    });
+    menu("Recently opened…");
+    frames(3);
+    EXPECT_EQ(page()->noteId(), a);
+}
+
+TEST_F(WindowTest, ANoteGetsAnIconAndAColour)
+{
+    const Id a = add("A");
+    show(a);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        field(pane, "An emoji, or nothing")->setText("too long");
+        frames(2);
+        EXPECT_NE(find(pane, "The icon is one emoji, or one or two letters."), nullptr);
+        field(pane, "An emoji, or nothing")->setText("ab");
+        field(pane, "A name, #rrggbb, or nothing")->setText("blue");
+        frames(2);
+        clickText(pane, "OK");
+    });
+    menu("Icon and colour…");
+    frames(5);
+    EXPECT_TRUE(shows("ab")) << "in the tree";
+    EXPECT_EQ(store().treeNotes(treeId()).back().color, "blue");
+    ASSERT_EQ(store().properties(a).size(), 2u);
+    ASSERT_NE(fieldWith(page(), "blue"), nullptr) << "among the properties of the note";
+}
+
+TEST_F(WindowTest, TheVaultIsChecked)
+{
+    const Id a = add("A"), b = add("B");
+    const auto lost = window->vault().attachData(a, "lost.txt", "x");
+    show(b);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "The vault is sound."), nullptr);
+        clickText(pane, "Close");
+    });
+    menu("Check the vault…");
+    frames(3);
+    std::filesystem::remove(window->vault().attachmentFile(lost));
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "lost.txt"), nullptr);
+        EXPECT_NE(find(pane, "its file is missing"), nullptr);
+        clickText(pane, "A");
+    });
+    menu("Check the vault…");
+    frames(5);
+    EXPECT_EQ(page()->noteId(), a);
+}
+
+TEST_F(WindowTest, TwoNotesSideBySide)
+{
+    const auto sides = [this] {
+        std::vector<std::shared_ptr<TabPane>> found;
+        const std::function<void(const NodePtr&)> walk = [&](const NodePtr& node) {
+            if (const auto pane = std::dynamic_pointer_cast<TabPane>(node); pane && pane->getStyleClass().contains("notes-side"))
+                found.push_back(pane);
+            for (const auto& child : node->childNodes())
+                walk(child);
+        };
+        walk(window->root());
+        return found;
+    };
+    const auto names = [](const std::shared_ptr<TabPane>& pane) {
+        std::string text;
+        for (const auto& tab : pane->getTabs())
+            text += tab->getText() + " ";
+        return text;
+    };
+    const Id a = add("A", "text of a"), b = add("B", "to [[A]]"), c = add("C", "text of c");
+    show(a);
+    EXPECT_EQ(sides().size(), 1u);
+    window->command(Host::Command::OpenBeside, b);
+    frames(5);
+    ASSERT_EQ(sides().size(), 2u);
+    EXPECT_EQ(names(sides()[0]), "A ");
+    EXPECT_EQ(names(sides()[1]), "B ");
+    EXPECT_EQ(page()->noteId(), b) << "the new one is active";
+    EXPECT_EQ(page()->mode(), NotePage::Mode::Preview);
+    EXPECT_FALSE(page()->isDetailsShown());
+    EXPECT_NE(find(sides()[0], "Split"), nullptr);
+    EXPECT_FALSE(sides()[0]->getStyleClass().contains("active-side"));
+    EXPECT_TRUE(sides()[1]->getStyleClass().contains("active-side"));
+
+    // A click at the left makes that side the active one, and notes are opened there.
+    click(*title());
+    click(center(*sides()[0]));
+    EXPECT_EQ(page()->noteId(), a);
+    show(c);
+    EXPECT_EQ(names(sides()[0]), "C ");
+    EXPECT_EQ(names(sides()[1]), "B ");
+    // What is open at the other side is shown there, not twice.
+    show(b);
+    EXPECT_EQ(page()->noteId(), b);
+    EXPECT_EQ(names(sides()[0]), "C ");
+    show(a, true);
+    EXPECT_EQ(names(sides()[1]), "B A ");
+
+    // After a new start everything is as before.
+    restart();
+    ASSERT_EQ(sides().size(), 2u);
+    EXPECT_EQ(names(sides()[0]), "C ");
+    EXPECT_EQ(names(sides()[1]), "B A ");
+    EXPECT_EQ(page()->noteId(), a);
+    EXPECT_TRUE(window->saveAll());
+
+    // Moved by the key; the last one takes the right side away with it.
+    key(KeyCode::B, ctrl(true));
+    frames(5);
+    EXPECT_EQ(names(sides()[0]), "C A ");
+    EXPECT_EQ(page()->noteId(), a);
+    show(b);
+    key(KeyCode::W, ctrl());
+    frames(5);
+    ASSERT_EQ(sides().size(), 1u);
+    EXPECT_EQ(page()->noteId(), a);
+    EXPECT_EQ(names(sides()[0]), "C A ");
+    EXPECT_TRUE(page()->isDetailsShown()) << "as before there were two sides";
+}
+
+TEST_F(WindowTest, TheLeftSideIsNeverTheEmptyOne)
+{
+    const Id a = add("A"), b = add("B");
+    show(a);
+    // A note alone cannot be at both sides, so another one is asked for.
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        field(pane, "Type a part of the title")->setText("B");
+        frames(2);
+        clickText(pane, "Choose");
+    });
+    key(KeyCode::B, ctrl(true));
+    frames(5);
+    EXPECT_EQ(page()->noteId(), b);
+    show(a);
+    key(KeyCode::W, ctrl());
+    frames(5);
+    EXPECT_EQ(page()->noteId(), b);
+    EXPECT_EQ(tabs(), std::vector<std::string>{"B"});
+    // Both sides disappear with their notes.
+    window->command(Host::Command::OpenBeside, a);
+    frames(5);
+    store().trashNote(a);
+    store().trashNote(b);
+    window->notesChanged();
+    frames(5);
+    EXPECT_EQ(window->currentPage(), nullptr);
+    EXPECT_TRUE(shows("No note is open. Choose one at the left, or press Ctrl+P."));
+    const Id c = add("C");
+    show(c);
+    EXPECT_EQ(page()->noteId(), c);
+}

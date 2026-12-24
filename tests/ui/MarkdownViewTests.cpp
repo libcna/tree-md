@@ -276,7 +276,7 @@ TEST_F(ViewTest, PicturesFromTheWebComeLater)
     wait(600);
     ASSERT_EQ(pictureQuestions.size(), 1u);
     EXPECT_EQ(pictureQuestions[0].first, address);
-    pictureQuestions[0].second({file, ""});
+    pictureQuestions[0].second({file, {}, ""});
     frames(3);
     EXPECT_EQ(pictures(), 1);
     EXPECT_FALSE(shows("The picture is loading…"));
@@ -298,7 +298,7 @@ TEST_F(ViewTest, PicturesFromTheWebComeLater)
     wait(600);
     ASSERT_EQ(pictureQuestions.size(), 2u);
     EXPECT_EQ(pictureQuestions[1].first, "https://example.org/b.png");
-    pictureQuestions[1].second({"", "The server has answered with the error 404."});
+    pictureQuestions[1].second({"", {}, "The server has answered with the error 404."});
     frames(3);
     EXPECT_EQ(pictures(), 0);
     EXPECT_TRUE(shows("The picture cannot be shown. The server has answered with the error 404."));
@@ -311,7 +311,7 @@ TEST_F(ViewTest, PicturesFromTheWebComeLater)
 
     // A note that is closed meanwhile: the answer changes nothing.
     show(other);
-    pictureQuestions[2].second({file, ""});
+    pictureQuestions[2].second({file, {}, ""});
     frames(3);
 
     // Four at once, the others when one of them is there.
@@ -321,7 +321,7 @@ TEST_F(ViewTest, PicturesFromTheWebComeLater)
     show(add("Many", many));
     wait(600);
     ASSERT_EQ(pictureQuestions.size(), 7u);
-    pictureQuestions[3].second({file, ""});
+    pictureQuestions[3].second({file, {}, ""});
     ASSERT_EQ(pictureQuestions.size(), 8u);
 
     // Switched off: a link, and nobody is asked.
@@ -333,4 +333,121 @@ TEST_F(ViewTest, PicturesFromTheWebComeLater)
     EXPECT_EQ(pictureQuestions.size(), 8u);
     EXPECT_TRUE(shows("off"));
     EXPECT_FALSE(shows("The picture is loading…"));
+}
+
+namespace
+{
+    /// Two by one pixels, red and blue.
+    const std::string BITMAP = std::string("BM\x3E\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x02\0\0\0\x01\0\0\0\x01\0\x18\0\0\0\0\0\x08\0\0\0", 38) + std::string(16, '\0') + std::string("\0\0\xFF\xFF\0\0\0\0", 8);
+    const std::string DRAWING = "<svg xmlns='http://www.w3.org/2000/svg' width='120' height='60'><rect width='120' height='60' fill='red'/></svg>";
+
+    std::vector<std::shared_ptr<scene::image::ImageView>> picturesIn(const NodePtr& node)
+    {
+        std::vector<std::shared_ptr<scene::image::ImageView>> found;
+        if (const auto view = std::dynamic_pointer_cast<scene::image::ImageView>(node))
+            found.push_back(view);
+        for (const auto& child : node->childNodes())
+            for (const auto& each : picturesIn(child))
+                found.push_back(each);
+        return found;
+    }
+}
+
+TEST_F(ViewTest, AnSvgIsDrawnAndGetsAWidth)
+{
+    const Id id = add("A");
+    (void)window->vault().attachData(id, "d.svg", DRAWING);
+    (void)window->vault().attachData(id, "broken.svg", "<svg");
+    store().setContent(id, "![[d.svg]]\n\n![[d.svg|x|60]]\n\n![[broken.svg]]");
+    show(id);
+    auto shown = picturesIn(view());
+    ASSERT_EQ(shown.size(), 2u);
+    EXPECT_DOUBLE_EQ(shown[0]->getLayoutBounds().getWidth(), 120) << "though it has twice as many pixels";
+    EXPECT_DOUBLE_EQ(shown[0]->getImage()->getWidth(), 240);
+    EXPECT_DOUBLE_EQ(shown[1]->getLayoutBounds().getWidth(), 60);
+    EXPECT_DOUBLE_EQ(shown[1]->getLayoutBounds().getHeight(), 30);
+    EXPECT_EQ(shown[0]->getImage(), shown[1]->getImage()) << "drawn once";
+
+    // The menu of the second one writes into its own link.
+    click(*shown[1], MouseButton::SECONDARY);
+    chooseFromMenu("Show large");
+    frames(3);
+    const auto viewer = window->root()->lookup(".picture-viewer");
+    ASSERT_NE(viewer, nullptr);
+    EXPECT_DOUBLE_EQ(viewer->getLayoutBounds().getWidth(), window->root()->getWidth());
+    EXPECT_GT(picturesIn(viewer->shared_from_this()).at(0)->getLayoutBounds().getWidth(), 400) << "enlarged";
+    key(KeyCode::ESCAPE);
+    EXPECT_EQ(window->root()->lookup(".picture-viewer"), nullptr);
+
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        fieldWith(pane, "60")->setText("90");
+        clickText(pane, "OK");
+    });
+    click(*shown[1], MouseButton::SECONDARY);
+    for (stage::Window* each : std::vector<stage::Window*>(stage::Window::getWindows().asVector()))
+        if (auto* open = dynamic_cast<ContextMenu*>(each); open != nullptr && open->isShowing())
+        {
+            const auto widths = std::dynamic_pointer_cast<Menu>(open->getItems().get(1));
+            open->hide();
+            for (const auto& item : widths->getItems())
+                if (item->getText() == "Other width…")
+                    item->fire();
+            break;
+        }
+    frames(5);
+    EXPECT_TRUE(editor()->getText().starts_with("![[d.svg]]\n\n![[d.svg|x|90]]\n"));
+    shown = picturesIn(view());
+    ASSERT_EQ(shown.size(), 2u);
+    EXPECT_DOUBLE_EQ(shown[1]->getLayoutBounds().getWidth(), 90);
+    editor()->undo();
+    EXPECT_TRUE(editor()->getText().starts_with("![[d.svg]]\n\n![[d.svg|x|60]]\n")) << "in one step";
+}
+
+TEST_F(ViewTest, AClickShowsAPictureLargeAndAnotherClosesIt)
+{
+    const Id id = add("A");
+    (void)window->vault().attachData(id, "d.svg", DRAWING);
+    store().setContent(id, "![[d.svg]] and [![x](attachment:d.svg)](https://a.org)");
+    show(id);
+    const auto shown = picturesIn(view());
+    ASSERT_EQ(shown.size(), 2u);
+    click(*shown[0]);
+    ASSERT_NE(window->root()->lookup(".picture-viewer"), nullptr);
+    click({40, 300});
+    EXPECT_EQ(window->root()->lookup(".picture-viewer"), nullptr);
+    EXPECT_EQ(page()->noteId(), id) << "the click went no further";
+    click(*shown[1]);
+    EXPECT_EQ(window->root()->lookup(".picture-viewer"), nullptr);
+    ASSERT_EQ(opened.size(), 1u) << "this picture is a link";
+    EXPECT_EQ(opened[0], "https://a.org");
+}
+
+TEST_F(ViewTest, APictureOfTheWebIsKeptAsAnAttachment)
+{
+    const std::string address = "https://example.org/x/Photo%201.jpg?a=1";
+    const Id id = add("A", "![one](" + address + ") `" + address + "` ![two|40](" + address + ")");
+    show(id);
+    wait(600);
+    ASSERT_EQ(pictureQuestions.size(), 1u);
+    pictureQuestions[0].second({BITMAP, {}, ""});
+    frames(3);
+    click(*picturesIn(view()).at(0), MouseButton::SECONDARY);
+    chooseFromMenu("Keep it as an attachment");
+    frames(3);
+    ASSERT_EQ(store().attachments(id).size(), 1u);
+    EXPECT_EQ(store().attachments(id)[0].fileName, "Photo 1.bmp") << "what it is, not what the address says";
+    EXPECT_EQ(editor()->getText(), "![one](attachment:Photo%201.bmp) `" + address + "` ![two|40](attachment:Photo%201.bmp)");
+    EXPECT_EQ(picturesIn(view()).size(), 2u);
+    editor()->undo();
+    EXPECT_EQ(editor()->getText(), "![one](" + address + ") `" + address + "` ![two|40](" + address + ")");
+
+    // A protected note stays as it is.
+    page()->save();
+    store().setProtected(id, true, false);
+    window->notesChanged();
+    frames(5);
+    click(*picturesIn(view()).at(0), MouseButton::SECONDARY);
+    chooseFromMenu("Keep it as an attachment");
+    frames(3);
+    EXPECT_EQ(store().attachments(id).size(), 1u);
 }

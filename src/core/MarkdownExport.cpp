@@ -345,7 +345,9 @@ namespace treemd
                     const auto found = std::ranges::find_if(place.attachments, [&](const Attachment& attachment) { return foldCase(attachment.fileName) == foldCase(name); });
                     if (found == place.attachments.end())
                         return false;
-                    const std::string label = bar == std::string::npos ? name : trim(content.substr(bar + 1));
+                    std::string label = bar == std::string::npos ? name : trim(content.substr(bar + 1));
+                    if (!label.empty() && label.find_first_not_of("0123456789x") == std::string::npos && label.front() != 'x')
+                        label = name + "|" + label; // the width alone, as it is written between double brackets
                     changed.replace(at, close + 2 - at, std::string(isPicture(found->fileName) ? "!" : "") + "[" + literal(label) + "](" + address(found->fileName) + ")");
                     return true;
                 });

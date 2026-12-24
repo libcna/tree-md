@@ -49,6 +49,8 @@ namespace treemd::ui
             Attachment,
             CodeBlock,
             Table,
+            TableFromClipboard, ///< cells of a spreadsheet, or CSV
+            TableFromFile,      ///< a CSV file that the user chooses
             Rule
         };
 
@@ -132,8 +134,20 @@ namespace treemd::ui
         bool commitTitle();
         void insertNoteLink();
         void closeFind();
-        /// Puts a picture or picture files of the clipboard into the note. False if there are none, or text beside them.
+        /// Puts what the clipboard has into the note: pictures and files as attachments, a part of a web page or cells of a
+        /// table as markdown, else the plain text.
+        void paste();
+        /// The first of these. False if there are no pictures, or text beside them.
         bool pastePicture();
+        /// The page or the cells of the clipboard as markdown; nothing if the plain text is as good.
+        [[nodiscard]] std::optional<std::string> pastedMarkdown();
+        void insertTable(const std::vector<std::vector<std::string>>& rows);
+        void showPictureMenu(const MarkdownView::Picture& picture, double screenX, double screenY);
+        void setPictureWidth(const MarkdownView::Picture& picture, int width);
+        /// Stores a picture of the web as an attachment, which the text shows from then on.
+        void keepPicture(const std::string& address);
+        /// Gives the source another text as one step that can be undone, without going away from the preview.
+        void replaceText(const std::string& text);
         /// Brings the other side of the split view to the place that is shown on the side where the user scrolls or writes.
         void alignSides();
         [[nodiscard]] NodePtr tasksPart();
@@ -193,6 +207,7 @@ namespace treemd::ui
         std::vector<code::Runner> runners_ = code::defaultRunners(); ///< those that the preview was made for
         bool webPictures_ = false;
         std::shared_ptr<RunPane> runPane_;
+        std::shared_ptr<ContextMenu> pictureMenu_ = std::make_shared<ContextMenu>();
         std::shared_ptr<HBox> findBar_;
         std::shared_ptr<TextField> findField_;
         std::shared_ptr<Label> findStatus_;

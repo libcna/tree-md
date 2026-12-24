@@ -5,6 +5,7 @@
 #include "RemovedDirectory.hpp"
 #include "core/Util.hpp"
 #include "core/Vault.hpp"
+#include "core/VaultCheck.hpp"
 
 using namespace treemd;
 namespace fs = std::filesystem;
@@ -282,4 +283,49 @@ TEST(AppConfigVaults, TheLastOneIsInFront)
     for (int i = 0; i < 20; ++i)
         again.rememberVault("/v" + std::to_string(i));
     EXPECT_EQ(again.vaults().size(), 10u);
+}
+
+TEST_F(VaultTest, TheCheckFindsWhatIsMissing)
+{
+    Vault vault(root / "vault");
+    Store& store = vault.store();
+    const Id tree = store.createTree("T").id, note = store.createNote(tree, std::nullopt, "Note").id, trashed = store.createNote(tree, std::nullopt, "Gone").id;
+    store.setContent(note, "words");
+    const Attachment whole = vault.attach(note, file("whole.txt", "one")), cut = vault.attach(note, file("cut.txt", "four")), lost = vault.attach(trashed, file("lost.txt", "x"));
+    store.trashNote(trashed);
+    auto report = checkVault(vault);
+    EXPECT_TRUE(report.isSound()) << (report.database.empty() ? "" : report.database.front());
+    EXPECT_EQ(report.notes, 2);
+    EXPECT_EQ(report.attachments, 3);
+    EXPECT_EQ(report.bytes, 8);
+    EXPECT_TRUE(report.strangers.empty());
+
+    std::ofstream(vault.attachmentFile(cut), std::ios::binary) << "fo";
+    fs::remove(vault.attachmentFile(lost));
+    std::ofstream(vault.attachmentsDirectory() / "stranger.txt") << "?";
+    report = checkVault(vault);
+    EXPECT_FALSE(report.isSound());
+    ASSERT_EQ(report.files.size(), 2u);
+    EXPECT_EQ(report.files[0].attachment.id, cut.id);
+    EXPECT_FALSE(report.files[0].missing);
+    EXPECT_EQ(report.files[0].size, 2);
+    EXPECT_EQ(report.files[1].attachment.id, lost.id);
+    EXPECT_TRUE(report.files[1].missing);
+    EXPECT_TRUE(report.files[1].note.deleted);
+    ASSERT_EQ(report.strangers.size(), 1u);
+    EXPECT_EQ(report.strangers[0].filename(), "stranger.txt");
+    EXPECT_TRUE(fs::exists(vault.attachmentFile(whole))) << "nothing is changed";
+
+    // An index of the search that does not have what the notes have.
+    store.database().run("INSERT INTO note_fts(note_fts, rowid, title, content) VALUES ('delete', ?, 'Note', 'words')", note);
+    EXPECT_TRUE(store.search("words").empty());
+    EXPECT_TRUE(checkVault(vault).searchDamaged);
+    EXPECT_TRUE(checkVault(vault).database.empty());
+    store.rebuildSearch();
+    EXPECT_FALSE(checkVault(vault).searchDamaged);
+    EXPECT_EQ(store.search("words").size(), 1u);
+    // A row that belongs to nothing.
+    store.database().execute("PRAGMA foreign_keys = OFF; INSERT INTO note_property(note_id, key, value) VALUES (999, 'a', 'b'); PRAGMA foreign_keys = ON;");
+    ASSERT_EQ(checkVault(vault).database.size(), 1u);
+    EXPECT_NE(checkVault(vault).database[0].find("note_property"), std::string::npos);
 }
