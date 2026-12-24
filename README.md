@@ -217,13 +217,13 @@ program in a private X server and takes pictures.
 **Debian 13, Ubuntu 24.04 and later**: `tree-md_<version>_amd64.deb`. It puts Tree MD into the menu, and the newer one updates the older one:
 
 ```sh
-sudo apt install ./tree-md_0.3.0_amd64.deb
+sudo apt install ./tree-md_0.4.0_amd64.deb
 ```
 
 **Other Linux systems**, or without rights of an administrator: `tree-md-<version>-linux-x86_64.tar.gz` installs or updates it for one user:
 
 ```sh
-tar -xzf tree-md-0.3.0-linux-x86_64.tar.gz -C ~/.local --strip-components=1
+tar -xzf tree-md-0.4.0-linux-x86_64.tar.gz -C ~/.local --strip-components=1
 ```
 
 **Windows 10 (1903) and later**: `tools/package_windows.sh` makes both packages on Linux with MinGW-w64; its head lists what it needs.

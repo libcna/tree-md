@@ -32,6 +32,9 @@ namespace
         store.setFavorite(horse, true);
         store.addAttachment(horse, "horse.png", 1234);
         store.setContent(vector, "an array that grows");
+        // Since 0.4.0.
+        store.addAlias(vector, "vec; [dynamic]");
+        store.addWanted(other, "Later");
         store.setProtected(vector, true, false);
         store.trashNote(store.createNote(tree, std::nullopt, "Thrown away").id);
         store.setSetting("a setting", "its value");
@@ -128,9 +131,14 @@ TEST(ReleasedVaults, KeepAllTheirContent)
                 return names;
             };
             const auto upgraded = wantedNow();
-            EXPECT_EQ(upgraded, (std::vector<std::string>{"Práce/std::vector/1"}));
+            const bool hasNames = released.filename().string() >= "vault-0.4";
+            const std::vector<std::string> byUser = hasNames ? std::vector<std::string>{"Práce/Later/0!"} : std::vector<std::string>();
+            auto expected = byUser;
+            expected.push_back("Práce/std::vector/1");
+            EXPECT_EQ(upgraded, expected);
+            EXPECT_EQ(store.aliases(vector), hasNames ? std::vector<std::string>{"vec; [dynamic]"} : std::vector<std::string>());
             store.setContent(horse, "");
-            EXPECT_TRUE(wantedNow().empty());
+            EXPECT_EQ(wantedNow(), byUser);
             store.setContent(horse, TEXT);
             EXPECT_EQ(wantedNow(), upgraded);
             EXPECT_TRUE(store.aliases(horse).empty());
