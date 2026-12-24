@@ -11,11 +11,14 @@
 
 namespace cnaui::scene::image
 {
+    class Image;
     class ImageView;
 }
 
 namespace treemd::ui
 {
+    class WebPicture;
+
     /// Shows a markdown text: headings, paragraphs with styled letters, lists with check boxes, quotations, code,
     /// tables, pictures and links. It is built from nodes of CNAUI, a paragraph being a TextFlow. The text can be selected
     /// and copied, but not changed.
@@ -47,6 +50,8 @@ namespace treemd::ui
             std::function<void(std::size_t markOffset)> toggleTask;
             /// The file behind the address of a picture or an embedded attachment, if it is a local one.
             std::function<std::optional<std::filesystem::path>(const std::string& source)> resolveFile;
+            /// The picture at an address of the web; nullptr if it shall not be loaded.
+            std::function<std::shared_ptr<WebPicture>(const std::string& address)> webPicture;
             std::function<Target(const std::string& target)> lookUp;
             /// The text of a block of code was put on the clipboard with its button.
             std::function<void()> codeCopied;
@@ -109,6 +114,13 @@ namespace treemd::ui
         void walk(const std::vector<md::Span>& spans, const Style& style, std::shared_ptr<EmojiFlow>& flow, Pane& into);
         void addText(const std::string& content, const Style& style, EmojiFlow& flow);
         void addPicture(const std::filesystem::path& file, std::shared_ptr<EmojiFlow>& flow, Pane& into);
+        /// A picture from the web, or a link to it until it is there. False if none shall be loaded.
+        bool addWebPicture(const std::string& address, const std::string& alt, const Style& style, std::shared_ptr<EmojiFlow>& flow, Pane& into);
+        void addImage(const std::shared_ptr<scene::image::Image>& image, Pane& into);
+        /// What stands for a picture that cannot be shown.
+        void addPictureLink(const std::string& address, const std::string& alt, Style style, EmojiFlow& flow);
+        /// Ends the paragraph: what comes next stands below it.
+        void endFlow(std::shared_ptr<EmojiFlow>& flow, Pane& into);
         [[nodiscard]] std::shared_ptr<EmojiFlow> newFlow(double lineSpacing = 3) const;
         [[nodiscard]] NodePtr codeBlock(const md::Block& block, double size);
         [[nodiscard]] NodePtr list(const md::Block& block, double size);

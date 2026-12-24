@@ -63,6 +63,11 @@ namespace treemd::test
                 updateQuestions.push_back(std::move(done));
                 return std::unique_ptr<update::Check>();
             };
+            // Nor for pictures: the test has to answer.
+            environment.loadPicture = [this](const std::string& address, std::function<void(const web::Loaded&)> done) {
+                pictureQuestions.emplace_back(address, std::move(done));
+                return std::make_unique<http::Job>();
+            };
             environment.spelling = std::make_shared<Spelling>(std::vector<std::filesystem::path>{TREEMD_DICTIONARIES}, directory / "words.txt");
             // No test speaks with a server: the answer is prepared, and the request is kept.
             environment.startAi = [this](const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) {
@@ -366,6 +371,7 @@ namespace treemd::test
         std::vector<ai::Request> aiRequests;
         ai::Result aiResult;             ///< what "Claude" answers
         std::vector<std::function<void(const update::Answer&)>> updateQuestions; ///< that wait for an answer
+        std::vector<std::pair<std::string, std::function<void(const web::Loaded&)>>> pictureQuestions;
         std::vector<std::filesystem::path> switched; ///< vaults that were chosen in place of this one
         std::vector<std::string> opened; ///< what was given to the programs of the system
         std::deque<std::function<void(const std::shared_ptr<scene::Parent>&)>> answers;

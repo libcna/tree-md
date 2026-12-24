@@ -1,4 +1,5 @@
 #include "ui/MarkdownView.hpp"
+#include "ui/WebPictures.hpp"
 
 #include <algorithm>
 
@@ -414,15 +415,9 @@ namespace treemd::ui
                     addPicture(*file, flow, into);
                     break;
                 }
-                // A picture that cannot be shown here is a link to it.
-                inner.color = look_.link;
-                inner.tip = span.target;
-                inner.click = [this, address = span.target](bool) {
-                    if (callbacks_.openLink)
-                        callbacks_.openLink(address);
-                };
                 const std::string alt = md::plainText(span.children);
-                addText(alt.empty() ? span.target : alt, inner, *flow);
+                if (!web::isAddress(span.target) || !addWebPicture(span.target, alt, inner, flow, into))
+                    addPictureLink(span.target, alt, inner, *flow);
                 break;
             }
             case md::SpanKind::WikiLink:
@@ -496,12 +491,7 @@ namespace treemd::ui
 
     void MarkdownView::addPicture(const std::filesystem::path& file, std::shared_ptr<EmojiFlow>& flow, Pane& into)
     {
-        // A picture is no part of a TextFlow in CNAUI: the text before it ends here and goes on below it.
-        if (!flow->getChildren().isEmpty())
-        {
-            into.getChildren().add(flow);
-            flow = newFlow();
-        }
+        endFlow(flow, into);
         auto image = std::make_shared<scene::image::Image>(file.string());
         if (image->isError())
         {
@@ -510,10 +500,76 @@ namespace treemd::ui
             into.getChildren().add(label);
             return;
         }
+        addImage(image, into);
+    }
+
+    void MarkdownView::endFlow(std::shared_ptr<EmojiFlow>& flow, Pane& into)
+    {
+        // A picture is no part of a TextFlow in CNAUI: the text before it ends here and goes on below it.
+        if (flow->getChildren().isEmpty())
+            return;
+        into.getChildren().add(flow);
+        flow = newFlow();
+    }
+
+    void MarkdownView::addImage(const std::shared_ptr<scene::image::Image>& image, Pane& into)
+    {
         auto view = std::make_shared<scene::image::ImageView>(image);
         view->setPreserveRatio(true);
         pictures_.push_back(view);
         into.getChildren().add(view);
+    }
+
+    void MarkdownView::addPictureLink(const std::string& address, const std::string& alt, Style style, EmojiFlow& flow)
+    {
+        style.color = look_.link;
+        style.tip = address;
+        style.click = [this, address](bool) {
+            if (callbacks_.openLink)
+                callbacks_.openLink(address);
+        };
+        addText(alt.empty() ? address : alt, style, flow);
+    }
+
+    bool MarkdownView::addWebPicture(const std::string& address, const std::string& alt, const Style& style, std::shared_ptr<EmojiFlow>& flow, Pane& into)
+    {
+        const auto picture = callbacks_.webPicture ? callbacks_.webPicture(address) : nullptr;
+        if (!picture)
+            return false;
+        endFlow(flow, into);
+        /// Keeps the picture, so that it is loaded, and hears when it is there.
+        class Box : public VBox
+        {
+        public:
+            std::shared_ptr<WebPicture> picture;
+            std::shared_ptr<void> watching;
+        };
+        auto box = std::make_shared<Box>();
+        box->picture = picture;
+        // The box is a part of this view, so the view is there for as long as this can be called.
+        const auto fill = [this, address, alt, style, inside = box.get()] {
+            const auto& picture = *inside->picture;
+            inside->getChildren().clear();
+            if (picture.state() == WebPicture::State::Shown)
+            {
+                addImage(picture.image(), *inside);
+                return;
+            }
+            auto link = newFlow();
+            addPictureLink(address, alt, style, *link);
+            auto state = styledLabel(picture.state() == WebPicture::State::Loading ? "The picture is loading…" : "The picture cannot be shown. " + picture.error(), "dim");
+            state->setWrapText(true);
+            inside->getChildren().addAll(std::vector<NodePtr>{link, state});
+        };
+        fill();
+        if (picture->state() == WebPicture::State::Loading)
+            box->watching = picture->watch([this, fill] {
+                selection_.forget();
+                fill();
+                fitPictures();
+            });
+        into.getChildren().add(box);
+        return true;
     }
 
     void MarkdownView::fitPictures()

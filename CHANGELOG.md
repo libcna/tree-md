@@ -7,6 +7,7 @@
 - *File, Open another vault* shows the same list.
 - *File, Back up the database* puts the copy next to the database, with the date and the time in its name, and does not ask for a folder any more.
 - The menus say *Protect* or *Unprotect*, as the note needs it.
+- Pictures with an address of the web are shown in the preview. *Settings, Appearance* can switch this off.
 - Tree MD is under the MIT licence.
 
 ## 0.2.0 (2026-12-24)

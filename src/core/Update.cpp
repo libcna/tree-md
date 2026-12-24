@@ -3,12 +3,11 @@
 #include <array>
 #include <atomic>
 #include <charconv>
-#include <mutex>
 #include <thread>
 
-#include <curl/curl.h>
 #include <nlohmann/json.hpp>
 
+#include "core/Http.hpp"
 #include "core/Util.hpp"
 
 namespace treemd::update
@@ -30,55 +29,10 @@ namespace treemd::update
             return result;
         }
 
-        constexpr std::size_t MOST = 1 << 20;
-
-        std::size_t receive(char* data, std::size_t size, std::size_t count, void* user)
+        Answer ask(const std::string& address, const std::atomic<bool>& cancelled)
         {
-            auto& body = *static_cast<std::string*>(user);
-            if (body.size() + size * count > MOST)
-                return 0;
-            body.append(data, size * count);
-            return size * count;
-        }
-        int watch(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) { return static_cast<std::atomic<bool>*>(user)->load() ? 1 : 0; }
-
-        Answer ask(const std::string& address, std::atomic<bool>& cancelled)
-        {
-            static std::once_flag once;
-            std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
-            CURL* const handle = curl_easy_init();
-            if (handle == nullptr)
-                return {{}, "The connection cannot be made."};
-            curl_slist* headers = curl_slist_append(nullptr, "Accept: application/vnd.github+json");
-            char reason[CURL_ERROR_SIZE] = "";
-            std::string body;
-            curl_easy_setopt(handle, CURLOPT_URL, address.c_str());
-            curl_easy_setopt(handle, CURLOPT_PROTOCOLS_STR, startsWith(address, "http://127.0.0.1:") ? "http" : "https");
-            curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L); // the repository may get another name
-            curl_easy_setopt(handle, CURLOPT_REDIR_PROTOCOLS_STR, "https");
-            curl_easy_setopt(handle, CURLOPT_MAXREDIRS, 3L);
-#if defined(_WIN32)
-            curl_easy_setopt(handle, CURLOPT_SSL_OPTIONS, static_cast<long>(CURLSSLOPT_NATIVE_CA)); // the certificates that Windows trusts
-#endif
-            curl_easy_setopt(handle, CURLOPT_USERAGENT, "tree-md"); // GitHub wants a name; not even the version is told
-            curl_easy_setopt(handle, CURLOPT_HTTPHEADER, headers);
-            curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, receive);
-            curl_easy_setopt(handle, CURLOPT_WRITEDATA, &body);
-            curl_easy_setopt(handle, CURLOPT_XFERINFOFUNCTION, watch);
-            curl_easy_setopt(handle, CURLOPT_XFERINFODATA, &cancelled);
-            curl_easy_setopt(handle, CURLOPT_NOPROGRESS, 0L);
-            curl_easy_setopt(handle, CURLOPT_ERRORBUFFER, reason);
-            curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
-            curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, 15L);
-            curl_easy_setopt(handle, CURLOPT_TIMEOUT, 30L);
-            const CURLcode code = curl_easy_perform(handle);
-            long status = 0;
-            curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status);
-            curl_slist_free_all(headers);
-            curl_easy_cleanup(handle);
-            if (code != CURLE_OK)
-                return {{}, std::string("GitHub cannot be reached: ") + (reason[0] != 0 ? reason : curl_easy_strerror(code))};
-            return read(status, body);
+            const auto answer = http::get({address, {"Accept: application/vnd.github+json"}, !startsWith(address, "http://127.0.0.1:")}, cancelled);
+            return answer.error.empty() ? read(answer.status, answer.body) : Answer{{}, "GitHub cannot be reached: " + answer.error};
         }
 
         class ThreadCheck final : public Check

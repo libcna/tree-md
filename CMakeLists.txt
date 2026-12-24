@@ -50,6 +50,7 @@ add_library(treemd_core STATIC
     src/core/Diff.cpp
     src/core/EmojiText.cpp
     src/core/Graph.cpp
+    src/core/Http.cpp
     src/core/Inbox.cpp
     src/core/Markdown.cpp
     src/core/MarkdownEdit.cpp
@@ -69,6 +70,7 @@ add_library(treemd_core STATIC
     src/core/Util.cpp
     src/core/Vault.cpp
     src/core/WebExport.cpp
+    src/core/WebPicture.cpp
     src/core/WikiLink.cpp)
 target_include_directories(treemd_core PUBLIC src)
 set_source_files_properties(src/core/Util.cpp PROPERTIES COMPILE_DEFINITIONS "TREEMD_VERSION=\"${PROJECT_VERSION}\"")
@@ -119,6 +121,7 @@ if(TREEMD_BUILD_APP)
         src/ui/TaskViews.cpp
         src/ui/UpkeepDialogs.cpp
         src/ui/VaultChooser.cpp
+        src/ui/WebPictures.cpp
         src/ui/SpellMarks.cpp
         src/ui/Style.cpp)
     target_link_libraries(treemd_ui PUBLIC treemd_core cnaui::controls cnaui::application PRIVATE cnaui_harfbuzz treemd_flags)
@@ -269,6 +272,7 @@ if(TREEMD_BUILD_TESTS)
         tests/UpkeepTests.cpp
         tests/VaultTests.cpp
         tests/WebExportTests.cpp
+        tests/WebPictureTests.cpp
         tests/WikiLinkTests.cpp)
     target_link_libraries(treemd_tests PRIVATE treemd_core GTest::gtest_main treemd_flags)
     target_compile_definitions(treemd_tests PRIVATE TREEMD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data" TREEMD_DICTIONARIES="${CMAKE_CURRENT_SOURCE_DIR}/third_party/dictionaries")

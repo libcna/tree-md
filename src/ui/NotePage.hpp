@@ -191,6 +191,7 @@ namespace treemd::ui
         double contentDivider_ = 0.5, outerDivider_ = 0.76;
         std::shared_ptr<VBox> details_;
         std::vector<code::Runner> runners_ = code::defaultRunners(); ///< those that the preview was made for
+        bool webPictures_ = false;
         std::shared_ptr<RunPane> runPane_;
         std::shared_ptr<HBox> findBar_;
         std::shared_ptr<TextField> findField_;

@@ -9,6 +9,7 @@
 #include "ui/NoteTree.hpp"
 #include "ui/SidePanels.hpp"
 #include "ui/Ui.hpp"
+#include "ui/WebPictures.hpp"
 
 namespace treemd::ui
 {
@@ -42,6 +43,8 @@ namespace treemd::ui
             std::shared_ptr<Spelling> spelling;
             /// ai::start() if it is empty; the tests put something in its place.
             std::function<std::unique_ptr<ai::Job>(const ai::Request&, std::function<void(const std::string&)>, std::function<void(const ai::Result&)>)> startAi;
+            /// Loads a picture of the web; web::load() if it is empty.
+            WebPictures::Load loadPicture;
             /// Asks for the newest release; update::start() if it is empty.
             std::function<std::unique_ptr<update::Check>(std::function<void(const update::Answer&)>)> checkForUpdate;
         };
@@ -90,6 +93,7 @@ namespace treemd::ui
         /// Called regularly.
         void checkDue();
         [[nodiscard]] Pasted clipboard() override { return environment_.clipboard ? environment_.clipboard() : Pasted{}; }
+        [[nodiscard]] std::shared_ptr<WebPicture> webPicture(const std::string& address) override { return environment_.settings.webPictures ? webPictures_.at(address) : nullptr; }
         [[nodiscard]] std::unique_ptr<ai::Job> startAi(const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) override;
         void command(Command command, Id id = 0) override;
 
@@ -149,6 +153,7 @@ namespace treemd::ui
         stage::Stage& stage_;
         std::unique_ptr<Vault> vault_;
         Environment environment_;
+        WebPictures webPictures_{environment_.loadPicture};
 
         std::shared_ptr<BorderPane> root_;
         std::shared_ptr<SplitPane> split_;

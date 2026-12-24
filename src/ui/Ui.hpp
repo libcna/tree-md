@@ -130,6 +130,8 @@ namespace treemd::ui
         std::shared_ptr<int> lifetime_ = std::make_shared<int>();
     };
 
+    class WebPicture;
+
     /// What the parts of the window ask of the window: going to notes and telling that something has changed.
     class Host : public Deferred
     {
@@ -170,6 +172,8 @@ namespace treemd::ui
             std::vector<std::filesystem::path> files; ///< files that were copied in a file manager
         };
         [[nodiscard]] virtual Pasted clipboard() = 0;
+        /// A picture on the web; nullptr if the user does not want such ones to be loaded.
+        [[nodiscard]] virtual std::shared_ptr<WebPicture> webPicture(const std::string& address) = 0;
         /// Has Claude work on a request; see ai::start().
         [[nodiscard]] virtual std::unique_ptr<ai::Job> startAi(const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) = 0;
 

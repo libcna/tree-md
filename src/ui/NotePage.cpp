@@ -234,6 +234,7 @@ namespace treemd::ui
                 return attachmentNamed(source);
             return std::nullopt;
         };
+        callbacks.webPicture = [this](const std::string& address) { return host_.webPicture(address); };
         callbacks.lookUp = [this](const std::string& target) {
             const auto found = store().resolveLink(target);
             MarkdownView::Target result;
@@ -330,9 +331,10 @@ namespace treemd::ui
         preview_->setLook(MarkdownView::lookOf(settings));
         spellMarks_->ask();
         runPane_->applySettings();
-        if (runners_ != settings.runners)
+        if (runners_ != settings.runners || webPictures_ != settings.webPictures)
         {
             runners_ = settings.runners;
+            webPictures_ = settings.webPictures;
             preview_->reset(); // the blocks have a button for a language or not
             if (mode_ != Mode::Edit)
                 updatePreview();

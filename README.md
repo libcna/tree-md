@@ -52,6 +52,7 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 | `[[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11]]` | the note with this identifier, shown with its title |
 | `[[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11\|vector]]` | the same, shown with this text |
 | `![[picture.png]]` | an attachment of the note; pictures are shown in place |
+| `![name](https://…/picture.png)` | a picture on the web, shown in place |
 
 *Copy link* and *Link to a note* write the title if only one note has it, else the identifier. When a note gets another title,
 the links to its old title are changed in all notes but the protected ones, unless several notes had that title.
@@ -165,6 +166,10 @@ encryption, the commands that run code, and Claude. They hold for all vaults and
 
 *Help, Look for a new version* asks GitHub for the newest release. *Settings, Appearance* can do it once a day; this is off at first. Nothing
 about you, your computer or your notes is sent, and nothing is downloaded: you get the page of the release.
+
+Pictures with an address of the web, `![name](https://…)`, are loaded when the preview shows them, so their servers see the address of your computer
+and when that was. *Settings, Appearance* can switch this off; a link stands there then. They are kept in memory only, until Tree MD ends. PNG, JPEG,
+GIF and BMP can be shown, WebP and SVG cannot.
 
 ## Building
 

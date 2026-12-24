@@ -1,3 +1,5 @@
+#include <CNAUI/scene/image/ImageView.hpp>
+
 #include "WindowFixture.hpp"
 
 #include <CNAUI/scene/control/ColorPicker.hpp>
@@ -251,4 +253,84 @@ TEST_F(ViewTest, CellsAreAligned)
     };
     EXPECT_LT(offset("x").first, offset("x").second);
     EXPECT_GT(offset("y").first, offset("y").second + 20);
+}
+
+TEST_F(ViewTest, PicturesFromTheWebComeLater)
+{
+    // Two by one pixels, red and blue.
+    const std::string file = std::string("BM\x3E\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x02\0\0\0\x01\0\0\0\x01\0\x18\0\0\0\0\0\x08\0\0\0", 38) + std::string(16, '\0') + std::string("\0\0\xFF\xFF\0\0\0\0", 8);
+    const std::string address = "https://example.org/a.jpg?itok=6FU";
+    const auto pictures = [this] {
+        int count = 0;
+        const std::function<void(const NodePtr&)> walk = [&](const NodePtr& node) {
+            count += std::dynamic_pointer_cast<scene::image::ImageView>(node) != nullptr;
+            for (const auto& child : node->childNodes())
+                walk(child);
+        };
+        walk(view());
+        return count;
+    };
+    const Id id = add("A", "before ![Image](" + address + ") after"), other = add("B", "nothing");
+    show(id);
+    EXPECT_TRUE(shows("The picture is loading…"));
+    wait(600);
+    ASSERT_EQ(pictureQuestions.size(), 1u);
+    EXPECT_EQ(pictureQuestions[0].first, address);
+    pictureQuestions[0].second({file, ""});
+    frames(3);
+    EXPECT_EQ(pictures(), 1);
+    EXPECT_FALSE(shows("The picture is loading…"));
+
+    // It is kept, also for another place.
+    show(other);
+    EXPECT_EQ(pictures(), 0);
+    show(id);
+    wait(600);
+    EXPECT_EQ(pictures(), 1);
+    EXPECT_EQ(pictureQuestions.size(), 1u);
+
+    // While an address is typed, its beginnings are not asked for.
+    for (const char* text : {"![x](https://example.org/b)", "![x](https://example.org/b.p)", "![x](https://example.org/b.png)"})
+    {
+        editor()->setText(text);
+        wait(300);
+    }
+    wait(600);
+    ASSERT_EQ(pictureQuestions.size(), 2u);
+    EXPECT_EQ(pictureQuestions[1].first, "https://example.org/b.png");
+    pictureQuestions[1].second({"", "The server has answered with the error 404."});
+    frames(3);
+    EXPECT_EQ(pictures(), 0);
+    EXPECT_TRUE(shows("The picture cannot be shown. The server has answered with the error 404."));
+    EXPECT_TRUE(shows("x")) << "the link to it is there";
+    ASSERT_TRUE(window->saveAll());
+    show(other);
+    show(id);
+    wait(600);
+    EXPECT_EQ(pictureQuestions.size(), 3u) << "tried again when the note is opened again";
+
+    // A note that is closed meanwhile: the answer changes nothing.
+    show(other);
+    pictureQuestions[2].second({file, ""});
+    frames(3);
+
+    // Four at once, the others when one of them is there.
+    std::string many;
+    for (int i = 0; i < 6; ++i)
+        many += "![p](https://example.org/many/" + std::to_string(i) + ")\n\n";
+    show(add("Many", many));
+    wait(600);
+    ASSERT_EQ(pictureQuestions.size(), 7u);
+    pictureQuestions[3].second({file, ""});
+    ASSERT_EQ(pictureQuestions.size(), 8u);
+
+    // Switched off: a link, and nobody is asked.
+    Settings changed = window->settings();
+    changed.webPictures = false;
+    window->setSettings(changed);
+    show(add("Off", "![off](https://example.org/off.png)"));
+    wait(600);
+    EXPECT_EQ(pictureQuestions.size(), 8u);
+    EXPECT_TRUE(shows("off"));
+    EXPECT_FALSE(shows("The picture is loading…"));
 }

@@ -32,6 +32,8 @@ namespace treemd
         int backupDays = 1, backupKeep = 10;
         std::string backupFolder;
 
+        bool webPictures = true; ///< show pictures that are on the web; their servers learn that from the request
+
         bool updates = false;   ///< look for a new version once a day
         int updatesChecked = 0; ///< the day when that was done last, counted from 1970
 

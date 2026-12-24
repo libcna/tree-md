@@ -181,6 +181,9 @@ namespace treemd::ui::dialogs
         auto updates = std::make_shared<CheckBox>("Look for a new version on GitHub once a day");
         updates->setSelected(before.updates);
         look->add(updates, 0, 13, 3, 1);
+        auto webPictures = std::make_shared<CheckBox>("Load pictures from the web in the preview; their servers see your address then");
+        webPictures->setSelected(before.webPictures);
+        look->add(webPictures, 0, 14, 3, 1);
         const auto editorSize = sizeSpinner(before.editorFontSize), previewSize = sizeSpinner(before.previewFontSize);
         look->add(std::make_shared<Label>("Size of letters in the source"), 0, 8);
         look->add(editorSize, 1, 8);
@@ -327,6 +330,7 @@ namespace treemd::ui::dialogs
         after.updatesChecked = host.settings().updatesChecked; // it may have changed meanwhile
         after.sound = sound->isSelected();
         after.updates = updates->isSelected();
+        after.webPictures = webPictures->isSelected();
         after.notifications = notifications->isSelected();
         after.editorFontSize = editorSize->getValue();
         after.previewFontSize = previewSize->getValue();
