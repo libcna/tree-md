@@ -14,16 +14,30 @@
 
         /**
          * Makes a change, after those that wait already.
-         * @param change {id, title: of the note; name: what the user reads; key: a newer one with the same key takes its place;
+         * @param change {id, title: of the note; name: what the user reads;
+         *     what: 'tag', 'alias', or the 'value' or the 'name' of a property; row: {key}, which one; isRemoval: of it;
          *     make: gets the note as it is and gives what is to be stored, or null if there is nothing (any more);
          *     stored: before the page shows the note as it is stored; done: gets that note, after it; undone: the change does not count any more}
          */
         add(change) {
-            if (change.key) this.list = this.list.filter(each => each.isRunning || each.id !== change.id || each.key !== change.key);
+            const same = this.list.findLast(each => this.replaces(change, each));
+            if (same && same.name === change.name) return this.retry(each => each === same);
+            this.list = this.list.filter(each => each.isRunning || !this.replaces(change, each));
             this.list.push({...change, why: ''});
             return this.retry(() => false);
         },
+        /**
+         * Whether an older change means nothing any more after a newer one. It must not be tried again then, as it would take the
+         * place of what the user wrote last. The keys are compared as they are now: a property may have got another name since.
+         */
+        replaces(newer, older) {
+            const isOfProperty = each => each.what === 'value' || each.what === 'name';
+            return newer.id === older.id && newer.row.key === older.row.key
+                && (newer.what === older.what || isOfProperty(newer) && isOfProperty(older) && Boolean(newer.isRemoval || older.isRemoval));
+        },
+        /** One that the server has already is only not tried again. */
         drop(which) {
+            for (const each of this.list) if (each.isRunning && which(each)) each.isDropped = true;
             const gone = this.list.filter(each => !each.isRunning && which(each));
             this.list = this.list.filter(each => !gone.includes(each));
             for (const each of gone) this.undo(each);
@@ -77,6 +91,8 @@
                         if (error instanceof TM.ApiError && error.status === 401 && this.list.includes(change)) TM.app.signOut('The token is not known any more.');
                     }
                     change.isRunning = false;
+                    const at = this.list.indexOf(change);
+                    if (at >= 0 && (change.isDropped || this.list.some((each, place) => place > at && this.replaces(each, change)))) this.list.splice(at, 1); // it failed, and is not wanted any more
                     this.show();
                 }
                 if (isTold) await TM.app.attempt(() => TM.app.refresh());
@@ -118,7 +134,7 @@
      * seen; and {keyField, valueField}. It follows what is stored. @c clean of a field is what stands in it if nothing is typed.
      */
     TM.propertyChanges = function (note) {
-        const change = (row, what, name, make, more) => changes.add({id: note.id, title: note.title, key: what && `${what} ${row.key}`, name, make, row, ...more});
+        const change = (row, what, name, make, more) => changes.add({id: note.id, title: note.title, what, row, name, make, ...more});
         const has = (now, key) => Object.hasOwn(now.properties, key);
         const ask = async (header, text, mine, other) => {
             const answer = await TM.dialog({title: 'Tree MD', header}, () => h('p.message', text), [[mine, true, 'first'], [other, false]]);
@@ -129,13 +145,18 @@
         const undone = (field, written) => () => { if (field.value.trim() === written.trim()) field.value = field.clean; };
         const knows = (row, change) => {
             Object.assign(row, change);
-            if (row.keyField) for (const [what, field] of [['key', row.keyField], ['value', row.valueField]]) Object.assign(field.dataset, {key: row.key, field: `${what} of ${row.key}`});
-            if (row.keyField) [row.keyField.clean, row.valueField.clean] = [row.key, row.value];
+            if (row.keyField) for (const [what, field] of [['key', row.keyField], ['value', row.valueField]]) {
+                Object.assign(field.dataset, {key: row.key, field: `${what} of ${row.key}`});
+                if (field.value === field.clean && field.clean !== row[what]) field.value = row[what];
+                field.clean = row[what];
+            }
         };
         /** What is stored is known to everything that is about this property: changes that wait, and fields that were made meanwhile. */
         const follow = (row, change) => {
             const {key} = row, shown = TM.app.pages().filter(page => page.shows(note.id)).flatMap(page => page.rows);
-            for (const each of new Set([row, ...shown, ...changes.of(note.id).map(other => other.row)])) if (each && each.key === key) knows(each, change);
+            for (const each of new Set([row, ...shown, ...changes.of(note.id).map(other => other.row)])) {
+                if (each.key === key && !(each.isNew && 'key' in change)) knows(each, change); // a new one has the name that the user gave it
+            }
         };
         /** Somebody else may have changed it since the fields were made. True if the user wants the own change all the same. */
         const mayGoOn = async (row, now, text, value) => {
@@ -147,14 +168,18 @@
             else row.isGone = true;
             return isMine;
         };
+        const waits = (row, what) => changes.of(note.id).some(each => each.what === what && each.row.key === row.key);
         return {
+            waits,
             setValue(row, value) {
-                if (value === row.value && !changes.of(note.id).some(each => each.key === `value ${row.key}`)) return;
+                if (value === row.value && !waits(row, 'value')) return;
                 change(row, 'value', `the property '${row.key}' = '${value}'`, async now => await mayGoOn(row, now, `You have written '${value}'.`, value) ? {properties: {...now.properties, [row.key]: value}} : null,
                     {stored: () => follow(row, {value, isGone: false}), undone: undone(row.valueField, value)});
             },
             rename(row, name) {
+                if (name === row.key && !waits(row, 'name')) return;
                 change(row, 'name', `the name '${name}' of the property '${row.key}'`, async now => {
+                    if (name === row.key) return null; // it has it, or has it again
                     if (has(now, name)) throw new Error(`There is a property '${name}' already.`); // its value must not go
                     if (!has(now, row.key) && !await mayGoOn(row, now, `You have named it '${name}'.`)) return null;
                     const all = Object.entries(now.properties);
@@ -165,17 +190,18 @@
                 change(row, 'value', `the property '${row.key}' is to be removed`, async now => {
                     if (!has(now, row.key) || !await mayGoOn(row, now, 'You have removed it.')) return null;
                     return {properties: Object.fromEntries(Object.entries(now.properties).filter(([key]) => key !== row.key))};
-                });
+                }, {isRemoval: true});
             },
             /** As in the window, a property that is there already gets the new value; but only the one that the user has seen: @p known. */
             add(key, value, known) {
-                change({key}, '', `the property '${key}' = '${value}'`, async now => {
+                const row = {key, value: known, isNew: true};
+                change(row, 'value', `the property '${key}' = '${value}'`, async now => {
                     const there = now.properties[key];
                     if (has(now, key) && there === value) return null;
-                    if (has(now, key) && there !== known && !await ask(`There is a property '${key}' of '${note.title}' already.`, `It is '${there}'. Shall it become '${value}'?`, 'Replace it', 'Leave it as it is')) return null;
-                    known = there;
+                    if (has(now, key) && there !== row.value && !await ask(`There is a property '${key}' of '${note.title}' already.`, `It is '${there}'. Shall it become '${value}'?`, 'Replace it', 'Leave it as it is')) return null;
+                    row.value = there;
                     return {properties: {...now.properties, [key]: value}};
-                });
+                }, {stored: () => follow(row, {value, isGone: false})});
             }
         };
     };

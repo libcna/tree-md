@@ -135,6 +135,7 @@
             document.body.append(this.sheet);
         },
         closeSheet() {
+            if (this.sheet && app.current()) app.current().leaveDetails();
             if (this.sheet) this.sheet.remove();
             this.sheet = null;
         },

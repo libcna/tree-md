@@ -4,7 +4,7 @@
     const {h} = TM;
     const app = TM.app;
     const page = () => app.current();
-    const noteOf = async id => { const open = app.pages().find(each => each.noteId === id); if (open && !await open.save()) return null; await TM.changes.running; return app.attempt(() => TM.api.get('/notes/' + id)); };
+    const noteOf = async id => { const open = app.pages().find(each => each.noteId === id); if (open && (!open.takeDetails() || !await open.save())) return null; await TM.changes.running; return app.attempt(() => TM.api.get('/notes/' + id)); };
     const siblingsOf = note => note.tree === app.treeId ? app.children(note.parent) : [];
 
     async function create(reference, child) {
@@ -140,7 +140,7 @@
             const made = written && await app.act(() => TM.api.post('/inbox', {text: written, ...(app.treeId ? {tree: app.treeId} : {})}));
             if (made) app.status(`'${made.title}' is in the Inbox.`);
         },
-        async save() { if (await app.saveAll()) app.status('Saved.'); },
+        async save() { if (await app.saveAll()) app.status(app.pages().some(page => page.isBegun()) ? 'Saved. What is only begun in the details counts with Enter.' : 'Saved.'); },
         closeTab: () => app.closePage(page()),
         async openByTitle() { const note = await TM.chooseNote('Open a note'); if (note) await app.openNote(note.id); },
         async recent() {

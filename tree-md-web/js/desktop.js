@@ -137,7 +137,7 @@
         },
         pageChanged(page) {
             if (page !== app.current() || !saved) return;
-            saved.textContent = page.failed || TM.changes.list.some(each => each.why) ? 'Not saved' : page.isDirty() || TM.changes.list.length ? 'Writing…' : 'Saved';
+            saved.textContent = page.failed || TM.changes.list.some(each => each.why) ? 'Not saved' : app.isUnsaved() ? 'Writing…' : 'Saved';
             counts.textContent = page.counts();
         }
     };

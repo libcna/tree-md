@@ -633,11 +633,127 @@ try {
         await run(`await TM.app.refresh(); return true`);
     }
     await api('DELETE', '/notes/' + other);
+
+    // What was written last counts, not what failed before it.
+    const settled = name => until(name, `!TM.app.isUnsaved() && !TM.changes.running`), again = () => run(`await TM.changes.retry(); return true`);
+    const field = () => run(`${PAGE}.details.querySelector('${value}')?.value`);
+    await open(slow);
+    await quiet();
+    await fresh({color: 'red'});
+    await refuse();
+    await into(value, 'green');
+    await key('Enter');
+    await held();
+    await into(value, 'blue');
+    await key('Enter');
+    await letGo();
+    await eventually('the newer value is stored', properties, {color: 'blue'});
+    await settled('and the older one is forgotten');
+    await again();
+    check('it does not come back', [await properties(), await field()], [{color: 'blue'}, 'blue']);
+    await refuse();
+    await into(value, 'green');
+    await key('Enter');
+    await held();
+    await letGo();
+    await until('it waits', `${bar}.includes("= 'green'")`);
+    await into('[data-key=color]', 'tint');
+    await key('Enter');
+    await eventually('the property gets another name meanwhile', async () => Object.keys(await properties()), ['tint']);
+    await until('it is shown', `!!${PAGE}.details.querySelector('[data-key=tint]') && !TM.changes.running`);
+    await into('.property input:nth-child(2)[data-key=tint]', 'black');
+    await key('Enter');
+    await eventually('and another value', properties, {tint: 'black'});
+    await settled('nothing waits');
+    await again();
+    check('which stays', await properties(), {tint: 'black'});
+    await run(`const {patch} = TM.api; window.asBefore = () => { TM.api.patch = patch; }; TM.api.patch = async () => { throw new TM.ApiError(503, 'busy', 'Tree MD is busy.'); }; return true`);
+    await click('.tag-chip:has([title="Show the notes with this tag"]) .chip-remove');
+    await until('a tag that could not be removed', `${bar}.includes("the tag 'kept' is to be removed")`);
+    await run(`window.asBefore(); return true`);
+    await into('[placeholder="Add a tag"]', 'kept');
+    await key('Enter');
+    await settled('is wanted again');
+    await again();
+    check('and stays', (await full(slow)).tags, ['kept']);
+
+    // Ctrl+S stores the field in which the caret is, too.
+    const state = () => run(`document.querySelector('.status-bar').children[1].textContent`), said = text => until(text, `document.querySelector('.message-text').textContent === ${JSON.stringify(text)}`);
+    await fresh({color: 'red', size: '1'});
+    await into(value, 'orange');
+    check('it is not called saved before', [await state(), await run(`TM.app.isUnsaved()`)], ['Writing…', true]);
+    await key('s', {ctrl: true});
+    await said('Saved.');
+    check('it is stored', [await properties(), await state()], [{color: 'orange', size: '1'}, 'Saved']);
+    check('and the caret stays there', await run(`document.activeElement.matches('${value}')`));
+    await run(`document.querySelector('.message-text').textContent = ''; return true`);
+    await into('[data-key=color]', 'size');
+    await key('s', {ctrl: true});
+    await said("There is a property 'size' already.");
+    check('a name that is refused changes nothing', await properties(), {color: 'orange', size: '1'});
+    await into('[placeholder="Key"][data-draft]', 'new');
+    await key('s', {ctrl: true});
+    await said('Saved. What is only begun in the details counts with Enter.');
+    await into('[placeholder="Value"][data-draft]', 'one');
+    await key('s', {ctrl: true});
+    await said('Saved.');
+    check('a new property is stored', await properties(), {color: 'orange', new: 'one', size: '1'});
+
+    // What is written there while another note is on its way.
+    await fresh({color: 'red'});
+    await hold('get', '/notes/' + next);
+    await run(`TM.app.openNote('${next}'); return true`);
+    await held();
+    await into(value, 'pink');
+    await into('[placeholder="Key"][data-draft]', 'city');
+    await into('[placeholder="Value"][data-draft]', 'Prague');
+    await letGo();
+    await until('the other one comes', `${PAGE}.noteId === '${next}'`);
+    await eventually('nothing of it is lost', properties, {city: 'Prague', color: 'pink'});
+    await open(slow);
+    await hold('patch', slow);
+    await run(`${PAGE}.editor.focus(); return true`);
+    await type('9');
+    await run(`window.kept = TM.app.closePage(${PAGE}); return true`);
+    await held();
+    await into(value, 'gold');
+    await letGo();
+    await run(`await window.kept; return true`);
+    await eventually('nor while the tab is being closed', properties, {city: 'Prague', color: 'gold'});
+
+    // The fields are made anew while a new name is on its way: they show the one of before, which nobody has written.
+    await open(slow);
+    await fresh({color: 'red'});
+    await hold('patch', slow);
+    await into('[data-key=color]', 'tint');
+    await key('Tab');
+    await held();
+    await run(`${PAGE}.buildDetails(); return true`);
+    await type('gold');
+    await run(`TM.app.saveAll(); return true`);
+    await letGo();
+    await eventually('the name and the value are as they were written', properties, {tint: 'gold'});
+    await settled('and nothing else');
+    check('the fields, too', await run(`[...${PAGE}.details.querySelectorAll('[data-key]')].map(each => each.value)`), ['tint', 'gold']);
+
+    // Or when the note is thrown away elsewhere.
+    for (const button of ['Restore the note', 'Close without saving']) {
+        await open(slow);
+        await fresh({color: 'red'});
+        await into(value, 'grey');
+        await api('DELETE', '/notes/' + slow);
+        await run(`await TM.app.refresh(); return true`);
+        await until('the tab stays with what is typed', `${PAGE}.noteId === '${slow}' && !${PAGE}.lostBar.hidden`);
+        await click('.lost .button', button);
+        await settled(button);
+        if (button !== 'Restore the note') await api('POST', `/notes/${slow}/restore`);
+        await eventually('as the user wants it', properties, {color: button === 'Restore the note' ? 'grey' : 'red'});
+    }
     await open(slow);
     await into('[placeholder="Key"][data-draft]', 'without');
     await into('[placeholder="Value"][data-draft]', 'Enter');
     await run(`await TM.app.closePage(${PAGE}); return true`);
-    check('a new property counts when the tab is closed', await properties(), {color: 'red', without: 'Enter'});
+    await eventually('a new property counts when the tab is closed', properties, {color: 'red', without: 'Enter'});
 
     // The note goes into the trash, and a change of it has no place any more.
     await open(slow);

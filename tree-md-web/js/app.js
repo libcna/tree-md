@@ -198,9 +198,10 @@
 
         pages() { return this.sides.flatMap(side => side.pages); },
         current() { const side = this.sides[this.side]; return side && side.pages[side.active] || null; },
-        isUnsaved() { return TM.changes.list.length > 0 || this.pages().some(page => page.isDirty()); },
+        isUnsaved() { return TM.changes.list.length > 0 || this.pages().some(page => page.isDirty() || page.isTyped()); },
         async saveAll() {
             do {
+                if (!this.pages().map(page => page.takeDetails()).every(Boolean)) return false;
                 if (!(await Promise.all(this.pages().map(page => page.save()))).every(Boolean)) return false;
                 if (!await TM.changes.finish()) return false;
             } while (this.isUnsaved()); // one of them was written in while another one was stored
@@ -335,7 +336,7 @@
     };
 
     addEventListener('beforeunload', event => {
-        if (app.isUnsaved()) {
+        if (app.isUnsaved() || app.pages().some(page => page.isBegun())) {
             app.saveAll();
             event.preventDefault();
         }

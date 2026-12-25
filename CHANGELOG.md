@@ -15,6 +15,8 @@
   - What you type while a tab is being closed, or while another note is being opened, is stored, too.
   - A tag, an alias or a property that is half typed stays when the note changes elsewhere.
   - A tag, an alias or a property that the server did not take is kept: it stands above the note, is tried again, and goes only if you drop it, also when its tab is closed or shows another note.
+    What you wrote after it counts: an older value never takes the place of a newer one.
+  - Ctrl+S stores also the property in whose field the caret is, and *Saved* is not said before. What is written in the details while another note is being opened is stored, too.
   - When a property was changed, renamed or removed elsewhere while you change it, you are asked which one counts, and the field shows it then.
   - A note that was removed elsewhere and is made anew never gets the text of another note that was opened meanwhile.
   - A property cannot get the name of another one of the note, whose value would be gone.

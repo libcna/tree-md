@@ -174,10 +174,25 @@
         go(id) { return this.turnTo(id, [...this.past.slice(0, this.at + 1), id], this.at + 1); }
         /** The same for one that was shown before, or after it. */
         travel(by) { return this.turnTo(this.past[this.at + by], this.past, this.at + by); }
-        /** A property counts as written when its field is left. */
+        /** What is written in the fields of the details counts when they are left. */
         leaveDetails() {
             if (this.details.contains(document.activeElement)) document.activeElement.blur();
+            this.takeDetails();
+        }
+        /** Takes what is written there, also in the field that has the focus, which it keeps. False if something of it is refused. */
+        takeDetails() {
+            // Only where the user has typed: a field may show the name of before while the new one is on its way.
+            const isTaken = this.rows.map(row => [!row.keyField.isTouched || row.takeName(), !row.valueField.isTouched || row.takeValue()]).flat().every(Boolean);
             this.takeProperty();
+            return isTaken;
+        }
+        /** Whether something there would be taken. */
+        isTyped() { return !this.isClosed && (this.isPropertyTyped() || this.rows.some(row => row.isTyped())); }
+        /** Whether something there is only begun: a tag without Enter, a property without a value. */
+        isBegun() { return !this.isClosed && !this.isPropertyTyped() && [...this.details.querySelectorAll('input[data-draft]')].some(each => each.value.trim()); }
+        dropTyped() {
+            for (const field of this.details.querySelectorAll('input[data-field]')) Object.assign(field, {value: field.clean, isTouched: false});
+            this.seen = null;
         }
         async turnTo(id, past, at) {
             const number = ++this.steps;
@@ -208,7 +223,10 @@
             const isBack = Boolean(this.lost);
             this.regain();
             if (!note || note.trashed && !this.note.trashed) return TM.app.takeOut(this);
-            if (isBack) this.saveSoon();
+            if (isBack) {
+                this.takeDetails();
+                this.saveSoon();
+            }
             // What is typed was made for the text of before: saving finds out whether both can stand.
             if (this.isTextDirty() && note.content !== this.note.content || this.isTitleDirty() && note.title !== this.note.title) return;
             if (note.revision !== this.note.revision || note.favorite !== this.note.favorite || note.protected !== this.note.protected || note.path !== this.note.path || JSON.stringify([note.attachments, note.linked_from]) !== JSON.stringify([this.note.attachments, this.note.linked_from])) this.take(note);
@@ -219,7 +237,7 @@
 
         /** Why what is written here cannot be stored in the note as it is now (null: there is none); '' if it can, or if nothing is written. */
         lossIn(note) {
-            if (!this.isDirty() && !TM.changes.of(this.noteId).length) return '';
+            if (!this.isDirty() && !this.isTyped() && !TM.changes.of(this.noteId).length) return '';
             return !note ? 'removed' : note.trashed ? 'trashed' : note.protected ? 'protected' : note.encrypted && this.isTextDirty() ? 'encrypted' : '';
         }
         /** The note was thrown away or closed elsewhere while something is written here. It stays, and the user says what becomes of it. */
@@ -249,6 +267,7 @@
                 if (isTrashed) {
                     await TM.api.post(`/notes/${id}/restore`);
                     this.regain();
+                    if (!this.isClosed) this.takeDetails();
                     await this.save(); // asks if the text has changed, too
                     TM.changes.retry(each => each.id === id);
                     return;
@@ -269,6 +288,7 @@
             this.isComingBack = false;
         }
         async giveUp() {
+            this.dropTyped();
             TM.changes.drop(each => each.id === this.noteId);
             if (this.lost === 'trashed' || this.lost === 'removed') return TM.app.closePage(this, true);
             await TM.app.attempt(async () => {
@@ -627,9 +647,9 @@
             const {note} = this, may = this.mayWriteDetails();
             // What is being typed there stays: nothing is made anew below the hands of the user.
             const present = this.details.contains(document.activeElement) && document.activeElement.dataset.field ? document.activeElement : null;
-            if (present && present.value !== present.clean) return;
+            if (present && present.value !== present.clean || this.lost && this.isTyped()) return;
             const drafts = [...this.details.querySelectorAll('input[data-draft]')].filter(each => each.value).map(each => [each.dataset.draft, each.value]);
-            const change = (name, make, done) => TM.changes.add({id: note.id, title: note.title, name, make, done});
+            const change = (what, key, name, make, done) => TM.changes.add({id: note.id, title: note.title, what, row: {key: TM.key(key)}, name, make, done});
             const entry = (field, value, placeholder, properties) => Object.assign(TM.field(value, placeholder, {...properties, data: {...properties.data, field}}), {clean: value});
             const heading = (text, ...more) => h('div.side-line', h('span.side-heading', text), more);
             const chip = (text, tip, action, remove) => h('span.tag-chip', h('button.chip-text', {type: 'button', title: tip, onclick: action}, text), may && h('button.chip-remove', {type: 'button', title: 'Remove', onclick: remove}, '✕'));
@@ -648,14 +668,20 @@
             const property = ([key, value]) => {
                 const row = {key, value};
                 this.rows.push(row);
-                const rename = event => {
-                    const name = event.target.value.trim(), isTaken = name !== row.key && Object.hasOwn((this.shows(note.id) ? this.note : note).properties, name);
-                    if (name && name !== row.key && !isTaken) return properties.rename(row, name);
-                    event.target.value = row.key;
+                row.isTyped = () => [['name', row.keyField], ['value', row.valueField]].some(([what, field]) => field.isTouched && (field.value !== field.clean || properties.waits(row, what)));
+                row.takeName = () => {
+                    row.keyField.isTouched = false;
+                    const field = row.keyField, name = field.value.trim(), isTaken = name !== row.key && Object.hasOwn((this.shows(note.id) ? this.note : note).properties, name);
+                    if (name && !isTaken) properties.rename(row, name);
+                    if (!name || isTaken || name === row.key) field.value = row.key;
                     if (isTaken) TM.app.status(`There is a property '${name}' already.`);
+                    return !isTaken;
                 };
-                row.keyField = entry('key of ' + key, key, 'Key', {readOnly: !may, onchange: rename, data: {key}});
-                row.valueField = entry('value of ' + key, value, 'Value', {readOnly: !may, onchange: event => properties.setValue(row, event.target.value), data: {key}});
+                row.takeValue = () => { row.valueField.isTouched = false; properties.setValue(row, row.valueField.value); return true; };
+                // A page that is closed has taken everything already, and one whose note is gone waits for what the user decides.
+                const left = take => () => this.isClosed || this.lost || take(), oninput = event => { event.target.isTouched = true; };
+                row.keyField = entry('key of ' + key, key, 'Key', {readOnly: !may, oninput, onchange: left(row.takeName), data: {key}});
+                row.valueField = entry('value of ' + key, value, 'Value', {readOnly: !may, oninput, onchange: left(row.takeValue), data: {key}});
                 return h('div.property', row.keyField, row.valueField, may && h('button.chip-remove', {type: 'button', title: 'Remove', onclick: () => properties.remove(row)}, '✕'));
             };
             const newKey = entry('key', '', 'Key', {data: {draft: 'key'}}), newValue = entry('value', '', 'Value', {data: {draft: 'value'}});
@@ -668,7 +694,8 @@
                 this.seen = null;
             };
             // Without Enter it counts when both are there, as in the window.
-            this.takeProperty = () => { if (may && newKey.value.trim() && newValue.value) takeNew(); };
+            this.isPropertyTyped = () => Boolean(may && newKey.value.trim() && newValue.value);
+            this.takeProperty = () => { if (this.isPropertyTyped()) takeNew(); };
             const addProperty = event => {
                 if (event.key !== 'Enter' || !newKey.value.trim()) return;
                 event.preventDefault();
@@ -683,11 +710,11 @@
                 heading('Tasks', TM.app.mayWrite() && !note.trashed && [TM.tool('+ Task', 'New task for this note', () => TM.command('newNoteTask', note.id)), TM.tool('+ Reminder', 'Bring this note back to mind after some days (Ctrl+Shift+Y)', () => TM.command('newReminder', note.id))]),
                 this.tasks,
                 heading('Tags'),
-                note.tags.length > 0 && h('div.chips', note.tags.map(tag => chip(tag, 'Show the notes with this tag', () => TM.command('showTag', tag), () => change(`the tag '${tag}' is to be removed`, now => ({tags: now.tags.filter(each => each !== tag)}))))),
-                adder('tag', 'Add a tag', tag => change(`the tag '${tag}'`, now => ({tags: [...now.tags, tag]}))),
+                note.tags.length > 0 && h('div.chips', note.tags.map(tag => chip(tag, 'Show the notes with this tag', () => TM.command('showTag', tag), () => change('tag', tag, `the tag '${tag}' is to be removed`, now => ({tags: now.tags.filter(each => each !== tag)}))))),
+                adder('tag', 'Add a tag', tag => change('tag', tag, `the tag '${tag}'`, now => now.tags.includes(tag) ? null : ({tags: [...now.tags, tag]}))),
                 heading('Aliases'),
-                note.aliases.length > 0 && h('div.chips', note.aliases.map(alias => chip(alias, `[[${alias}]] leads to this note, too`, () => {}, () => change(`the alias '${alias}' is to be removed`, now => ({aliases: now.aliases.filter(each => each !== alias)}))))),
-                adder('alias', 'Add another name', alias => change(`the alias '${alias}'`, now => ({aliases: [...now.aliases, alias]}), stored => stored.aliases.includes(alias) && TM.app.nameGiven(stored.tree, alias))),
+                note.aliases.length > 0 && h('div.chips', note.aliases.map(alias => chip(alias, `[[${alias}]] leads to this note, too`, () => {}, () => change('alias', alias, `the alias '${alias}' is to be removed`, now => ({aliases: now.aliases.filter(each => each !== alias)}))))),
+                adder('alias', 'Add another name', alias => change('alias', alias, `the alias '${alias}'`, now => now.aliases.includes(alias) ? null : ({aliases: [...now.aliases, alias]}), stored => stored.aliases.includes(alias) && TM.app.nameGiven(stored.tree, alias))),
                 heading('Properties'),
                 names.map(property),
                 may && h('div.property', newKey, newValue),
@@ -698,6 +725,7 @@
                 note.linked_from.length ? note.linked_from.map(each => h('button.link-button.block', {type: 'button', onclick: event => TM.app.openNote(each.id, {newTab: event.ctrlKey})}, each.title)) : h('div.dim.small', 'No other note links here.'),
                 heading('Note', !note.encrypted && TM.tool('History', 'Earlier states of this note (Ctrl+Shift+H)', () => TM.command('history', note.id)), TM.tool('Copy link', 'Copy a link to this note, to paste it into another note', () => TM.command('copyLink', note.id))),
                 h('div.dim.small', 'Created ' + TM.time(note.created)), h('div.dim.small', 'Changed ' + TM.time(note.updated)), h('div.dim.small.uuid', {title: 'The identifier of this note; it never changes'}, note.id));
+            this.details.oninput = () => this.told();
             this.details.ondragover = event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); };
             this.details.ondrop = event => { if (event.dataTransfer.files.length) { event.preventDefault(); this.attach([...event.dataTransfer.files], false); } };
             for (const [name, value] of drafts) {
@@ -721,7 +749,9 @@
             } catch { /* it is only less to see */ }
         }
 
+        /** Whatever closes it, what is written in the details is taken before, also what was typed while the server was asked for something. */
         close() {
+            if (!this.isClosed) this.takeDetails();
             this.isClosed = true;
             this.renderSoon.cancel();
             this.saveSoon.cancel();
