@@ -35,7 +35,7 @@ namespace treemd::ui
                 Missing    ///< no note
             };
             State state = State::Missing;
-            std::string title; ///< of the note that was found, to show a link that has no text of its own
+            std::string title; ///< of the note that was found, to show a link that has no text of its own; with the heading, if it has one
             friend bool operator==(const Target&, const Target&) = default;
         };
 

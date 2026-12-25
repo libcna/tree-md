@@ -216,3 +216,11 @@ TEST_F(MarkdownExportTest, NothingIsMixedUpWhereNamesAreTaken)
     EXPECT_NE(head.find("property-title: \"property-title\"\n"), std::string::npos) << head;
     EXPECT_NE(head.find("property-property-title: \"title\"\n"), std::string::npos) << head;
 }
+
+TEST_F(MarkdownExportTest, LinksToHeadingsLeadThere)
+{
+    const Id book = add("Book", "# Start\n\n[[Chapter#Two words!]] [[Chapter#Two words!|here]] [[#start]] [[Chapter#none]]");
+    add("Chapter", "# One\n\n## Two *words*!\n\n## Two words!", book);
+    run(book);
+    EXPECT_EQ(body("Book/Book.md"), "# Start\n\n[Chapter › Two words!](Chapter.md#two-words) [here](Chapter.md#two-words) [start](#start) [Chapter › none](Chapter.md)\n");
+}

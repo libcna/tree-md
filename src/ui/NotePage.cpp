@@ -252,8 +252,10 @@ namespace treemd::ui
             const auto found = store().resolveLink(target, note_.id);
             MarkdownView::Target result;
             result.state = found.empty() ? MarkdownView::Target::State::Missing : found.size() == 1 ? MarkdownView::Target::State::Found : MarkdownView::Target::State::Ambiguous;
-            if (found.size() == 1)
-                result.title = found.front().title;
+            // The name as it is written, unless it says nothing to a reader.
+            const auto [name, heading] = store().readLink(target);
+            if (isUuid(name) ? found.size() == 1 : !heading.empty())
+                result.title = shownTarget(isUuid(name) ? found.front().title : name, heading);
             return result;
         };
         callbacks.codeCopied = [this] { host_.showStatus("The code is on the clipboard."); };
@@ -688,6 +690,14 @@ namespace treemd::ui
             later([this, number = *chosen] { goToHeading(number); }); // the window has the keyboard again then
     }
 
+    void NotePage::goToHeading(const std::string& text)
+    {
+        if (const auto found = md::findHeading(md::outline(md::parse(editor_->getText())), text))
+            goToHeading(*found);
+        else
+            host_.showStatus("'" + note_.title + "' has no heading '" + text + "'.");
+    }
+
     void NotePage::goToHeading(std::size_t number)
     {
         const auto headings = md::outline(md::parse(editor_->getText())); // the list may be a moment behind the text
@@ -1057,7 +1067,8 @@ namespace treemd::ui
         }
         else
         {
-            for (const auto& note : store().quickFind(typed->query, 8))
+            addHeadings(typed->query, choices);
+            for (const auto& note : store().quickFind(typed->query, 8 - static_cast<int>(choices.size())))
             {
                 const std::string link = store().linkTo(note.id, note.alias);
                 std::string path = store().pathText(note.id);
@@ -1073,6 +1084,39 @@ namespace treemd::ui
         const auto letter = skin->getCharacterBounds(static_cast<int>(typed->begin) - 1);
         const auto place = editor_->localToScene(geometry::Bounds(letter.getMinX(), letter.getMinY(), letter.getWidth(), letter.getHeight()));
         completion_->show(*editor_, place, std::move(choices), host_.settings());
+    }
+
+    void NotePage::addHeadings(const std::string& query, std::vector<Completion::Choice>& choices)
+    {
+        // The last "#" that has the name of a note before it, as the names may have some themselves.
+        for (std::size_t at = query.rfind('#'); at != std::string::npos; at = at == 0 ? std::string::npos : query.rfind('#', at - 1))
+        {
+            const std::string name = trim(std::string_view(query).substr(0, at)), wanted = searchKey(trim(std::string_view(query).substr(at + 1)));
+            std::vector<NoteInfo> notes;
+            if (name.empty())
+                notes.push_back(note_);
+            else
+                notes = store().resolveLink(name, note_.id);
+            for (const auto& note : notes)
+            {
+                std::set<std::string> known;
+                for (const auto& heading : md::outline(md::parse(note.id == note_.id ? editor_->getText() : store().note(note.id)->content)))
+                {
+                    const std::string text = linkableHeading(heading.text);
+                    if (choices.size() >= 8 || searchKey(text).find(wanted) == std::string::npos || !known.insert(foldCase(text)).second)
+                        continue;
+                    const std::string own = linkTarget({}, text);
+                    std::string target = !name.empty() ? store().targetOf(note.id, text, isUuid(name) ? std::string() : name) : own.size() <= MAX_LINK_TARGET && store().readLink(own).note.empty() ? own : std::string();
+                    if (target.empty())
+                        continue; // too long for a link
+                    if (isUuid(store().readLink(target).note))
+                        target += "|" + linkableHeading(shownTarget(note.title, text));
+                    choices.push_back({text, name.empty() ? "in this note" : store().pathText(note.id), target});
+                }
+            }
+            if (!notes.empty())
+                return;
+        }
     }
 
     void NotePage::complete(const Completion::Choice& choice)

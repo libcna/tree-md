@@ -86,3 +86,21 @@ TEST(WikiLinks, HaveTheLongestTargetOfTheParser)
     EXPECT_EQ(scanWikiLinks("[[" + std::string(100, 'x') + "]]").size(), 1u);
     EXPECT_TRUE(scanWikiLinks("[[" + std::string(101, 'x') + "]]").empty());
 }
+
+TEST(WikiLinks, MayNameAHeading)
+{
+    using Readings = std::vector<LinkReading>;
+    const std::string uuid = "0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11";
+    EXPECT_EQ(linkReadings("Note"), (Readings{{"Note", ""}}));
+    EXPECT_EQ(linkReadings(" Note#One two "), (Readings{{"Note#One two", ""}, {"Note", "One two"}}));
+    EXPECT_EQ(linkReadings("a#b#c"), (Readings{{"a#b#c", ""}, {"a#b", "c"}, {"a", "b#c"}})) << "the longest name first";
+    EXPECT_EQ(linkReadings("#One"), (Readings{{"#One", ""}, {"", "One"}})) << "in the same note";
+    EXPECT_EQ(linkReadings(uuid + "#One#Two"), (Readings{{uuid, "One#Two"}}));
+    EXPECT_EQ(linkReadings("C##Intro"), (Readings{{"C##Intro", ""}, {"C#", "Intro"}}));
+    for (const std::string name : {"C#", "Issue #12", "C# basics", "a#", "#", "##", ""})
+        EXPECT_EQ(linkReadings(name), (Readings{{name, ""}})) << name;
+    EXPECT_TRUE(scanWikiLinks("[[" + uuid + "#One]]").at(0).byUuid());
+    EXPECT_EQ(linkableHeading("## The [list] a|b  \\ end "), "The list a b end");
+    EXPECT_EQ(linkTarget("a", "b"), "a#b");
+    EXPECT_EQ(linkTarget("a", ""), "a");
+}

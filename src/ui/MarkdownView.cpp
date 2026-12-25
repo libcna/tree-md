@@ -463,7 +463,7 @@ namespace treemd::ui
                 };
                 // A link by UUID without a text of its own shows the title of its note.
                 const bool bare = label.empty() || label == span.target;
-                addText(bare && isUuid(span.target) && !target.title.empty() ? target.title : (label.empty() ? span.target : label), inner, *flow);
+                addText(bare && !target.title.empty() ? target.title : (label.empty() ? span.target : label), inner, *flow);
                 break;
             }
             }

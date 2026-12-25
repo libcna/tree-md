@@ -1326,6 +1326,56 @@ TEST_F(WindowTest, LinksAreSuggestedWhileTheyAreTyped)
     EXPECT_EQ(editor()->getText(), "see [[std::vector]] and [[s\n[[std::map]]") << "with the mouse too";
 }
 
+TEST_F(WindowTest, LinksLeadToHeadings)
+{
+    std::string text = "# First\n";
+    for (int i = 0; i < 80; ++i)
+        text += "\nline\n";
+    const Id b = add("Garden", text + "\n## Tomatoes [red]\n\nend");
+    const Id a = add("A", "# Mine\n\n");
+    show(a);
+    editor()->requestFocus();
+    editor()->end();
+    type("[[Garden#t");
+    frames(3);
+    const auto popup = [this] { return host.layers().empty() ? nullptr : lookup<VBox>(host.layers().back()->getScene()->getRoot(), ".completion"); };
+    ASSERT_NE(popup(), nullptr);
+    EXPECT_NE(find(popup(), "Tomatoes red"), nullptr);
+    EXPECT_NE(find(popup(), "First"), nullptr) << "it has a t, too";
+    type("om");
+    frames(3);
+    key(KeyCode::ENTER);
+    EXPECT_EQ(editor()->getText(), "# Mine\n\n[[Garden#Tomatoes red]]");
+    type(" [[#");
+    frames(3);
+    ASSERT_NE(popup(), nullptr);
+    key(KeyCode::ENTER);
+    EXPECT_EQ(editor()->getText(), "# Mine\n\n[[Garden#Tomatoes red]] [[#Mine]]");
+    wait(600);
+
+    page()->setMode(NotePage::Mode::Split);
+    frames(4);
+    clickText(page(), "Garden › Tomatoes red");
+    frames(6);
+    EXPECT_EQ(page()->noteId(), b);
+    EXPECT_EQ(editor()->getCaretPosition(), static_cast<int>(store().note(b)->content.find("Tomatoes [red]")));
+    EXPECT_GT(editor()->getScrollTop(), 100);
+
+    // One that is not there says so; the note is shown all the same.
+    window->followLink(b, "A#Nothing", false);
+    frames(6);
+    EXPECT_EQ(page()->noteId(), a);
+    EXPECT_TRUE(shows("'A' has no heading 'Nothing'."));
+    // A note that is still to be made gets its own name only.
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "Create the note 'New one'?"), nullptr);
+        clickText(pane, "Create");
+    });
+    window->followLink(a, "New one#Part", false);
+    frames(6);
+    EXPECT_EQ(page()->title(), "New one");
+}
+
 TEST_F(WindowTest, SuggestionsStayInsideOfTheWindow)
 {
     for (int i = 0; i < 10; ++i)

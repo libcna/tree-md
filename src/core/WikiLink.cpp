@@ -19,7 +19,40 @@ namespace treemd
         };
     }
 
-    bool WikiLink::byUuid() const { return isUuid(target); }
+    bool WikiLink::byUuid() const { return isUuid(linkReadings(target).front().note); }
+
+    std::vector<LinkReading> linkReadings(std::string_view target)
+    {
+        constexpr std::size_t UUID = 36;
+        const std::string text = trim(target);
+        if (text.size() > UUID + 1 && text[UUID] == '#' && isUuid(text.substr(0, UUID)))
+            return {{text.substr(0, UUID), trim(std::string_view(text).substr(UUID + 1))}};
+        std::vector<LinkReading> readings{{text, {}}};
+        const auto isBlank = [](char c) { return c == ' ' || c == '\t'; };
+        for (std::size_t at = text.rfind('#'); at != std::string::npos; at = at == 0 ? std::string::npos : text.rfind('#', at - 1))
+            if (at + 1 < text.size() && text[at + 1] != '#' && !isBlank(text[at + 1]) && (at == 0 || !isBlank(text[at - 1])))
+                readings.push_back({text.substr(0, at), text.substr(at + 1)});
+        return readings;
+    }
+
+    std::string linkTarget(std::string_view note, std::string_view heading) { return std::string(note) + (heading.empty() ? "" : "#") + std::string(heading); }
+
+    std::string linkableHeading(std::string_view text)
+    {
+        std::string out;
+        for (const char c : text)
+        {
+            const bool isBlank = c == '[' || c == ']' || c == '|' || c == '\\' || static_cast<unsigned char>(c) <= ' ';
+            if (!isBlank)
+                out += c;
+            else if (!out.empty() && out.back() != ' ')
+                out += ' ';
+        }
+        out.erase(0, out.find_first_not_of("# "));
+        return trim(out);
+    }
+
+    std::string shownTarget(std::string_view note, std::string_view heading) { return std::string(note) + (note.empty() || heading.empty() ? "" : " › ") + std::string(heading); }
 
     std::vector<WikiLink> scanWikiLinks(std::string_view text)
     {
@@ -116,16 +149,17 @@ namespace treemd
         return !trim(title).empty() && title.size() <= MAX_LINK_TARGET && title.back() != '\\' && title.find_first_of("[]|\n\r") == std::string_view::npos && !isUuid(trim(title));
     }
 
-    int retargetWikiLinks(std::string& markdown, const std::function<bool(const std::string&)>& meant, std::string_view to)
+    int retargetWikiLinks(std::string& markdown, const std::function<std::optional<std::string>(const std::string&)>& change)
     {
         const auto links = scanWikiLinks(markdown);
         int changed = 0;
         // From the back, so that the places of the links before stay true.
         for (auto link = links.rbegin(); link != links.rend(); ++link)
         {
-            if (link->byUuid() || !meant(link->target))
+            const auto to = change(link->target);
+            if (!to || *to == link->target)
                 continue;
-            std::string written = formatWikiLink(to, link->label);
+            std::string written = formatWikiLink(*to, link->label);
             if (const auto bar = written.find('|'); bar != std::string::npos && markdown.substr(link->begin, link->end - link->begin).find("\\|") != std::string::npos)
                 written.insert(bar, 1, '\\'); // it stands in a table
             markdown.replace(link->begin, link->end - link->begin, written);
@@ -136,6 +170,6 @@ namespace treemd
 
     int retargetWikiLinks(std::string& markdown, std::string_view from, std::string_view to)
     {
-        return retargetWikiLinks(markdown, [wanted = foldCase(from)](const std::string& target) { return foldCase(target) == wanted; }, to);
+        return retargetWikiLinks(markdown, [wanted = foldCase(from), to](const std::string& target) { return foldCase(target) == wanted ? std::optional<std::string>(to) : std::nullopt; });
     }
 }

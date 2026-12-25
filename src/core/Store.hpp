@@ -10,6 +10,7 @@
 
 #include "core/Database.hpp"
 #include "core/Secrets.hpp"
+#include "core/WikiLink.hpp"
 
 namespace treemd
 {
@@ -305,7 +306,13 @@ namespace treemd
         /// title that is exactly the same, only names that are exactly the same count, else all without regard to case. So an
         /// alias never takes a link away from the note that it has led to: the link means both then.
         /// A link in the text of the note @p source means that note itself only if no other one is called so.
+        /// A heading in the target is not looked at here; see readLink().
         [[nodiscard]] std::vector<NoteInfo> resolveLink(std::string_view target, Id source = 0);
+        /// Which part of a target is the name of the note and which one a heading: the longest name that a note has counts.
+        [[nodiscard]] LinkReading readLink(std::string_view target);
+        /// The target for a heading of the note: its name, or its UUID if that would be too long or also mean another note.
+        /// Empty if there is no way to write it.
+        [[nodiscard]] std::string targetOf(Id noteId, const std::string& heading, const std::string& name = {});
         /// The notes whose text has a link to this note, by UUID or by title.
         [[nodiscard]] std::vector<NoteInfo> backlinks(Id noteId);
         /// All links from note to note. One that could mean several notes leads to each of them.
@@ -410,7 +417,13 @@ namespace treemd
         /// The siblings that are not in the trash, in their order.
         [[nodiscard]] std::vector<Id> siblingIds(Id treeId, std::optional<Id> parentId);
         void renumber(const std::vector<Id>& ordered);
+        /// Keeps to which notes the text has links. For [[Note#Heading]] that is "Note".
         void indexLinks(Id noteId, const std::string& content);
+        /// Does it anew for the notes with a link whose reading may be another one, since a note got or lost one of these
+        /// names: that is only so for names with a "#".
+        void rereadLinks(const std::set<std::string>& names);
+        /// The same for links that a version of the program has kept which did not know of headings.
+        void rereadOldLinks();
         /// A name of a note that is not in the trash.
         struct Called
         {

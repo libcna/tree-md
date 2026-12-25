@@ -65,6 +65,7 @@ namespace treemd
             return false;
         database_.run("INSERT OR IGNORE INTO note_alias(note_id, name, key, position) VALUES (?1, ?2, ?3, (SELECT coalesce(max(position), -1) + 1 FROM note_alias WHERE note_id = ?1))", noteId, text, key);
         const bool added = database_.changes() > 0;
+        rereadLinks({key});
         transaction.commit();
         return added;
     }
@@ -74,6 +75,7 @@ namespace treemd
         Transaction transaction(database_);
         requireWritable(noteId);
         database_.run("DELETE FROM note_alias WHERE note_id = ? AND key = ?", noteId, foldCase(nameOf(name)));
+        rereadLinks({foldCase(nameOf(name))});
         wantLinked(requireInfo(noteId).treeId, {foldCase(nameOf(name))});
         transaction.commit();
     }
@@ -268,9 +270,11 @@ namespace treemd
         database_.run("DELETE FROM link WHERE source_id = ?", noteId);
         for (const auto& link : scanWikiLinks(content))
         {
-            const std::string key = foldCase(link.target);
-            database_.run("INSERT INTO link(source_id, target, target_key, by_uuid) VALUES (?, ?, ?, ?)", noteId, link.target, key, link.byUuid());
-            if (link.byUuid())
+            const std::string name = readLink(link.target).note, key = foldCase(name);
+            if (name.empty())
+                continue; // a heading of the same note
+            database_.run("INSERT INTO link(source_id, target, target_key, by_uuid) VALUES (?, ?, ?, ?)", noteId, name, key, isUuid(name));
+            if (isUuid(name))
                 continue;
             gone.erase(key);
             if (!before.contains(key))
@@ -282,5 +286,54 @@ namespace treemd
         // Only what is new: a wanted note that the user has removed does not come back with every letter of the text.
         wantLinked(source.treeId, added);
         forgetUnlinked(source.treeId, gone);
+    }
+
+    void Store::rereadLinks(const std::set<std::string>& names)
+    {
+        std::set<Id> sources;
+        for (const auto& name : names)
+        {
+            if (name.find('#') == std::string::npos)
+                continue;
+            // A link that begins with this name is kept with it, or with one of the shorter names that it can be read as.
+            for (const auto& reading : linkReadings(name))
+            {
+                auto rows = database_.query("SELECT DISTINCT source_id FROM link WHERE target_key = ? AND by_uuid = 0", reading.note);
+                while (rows.step())
+                    sources.insert(rows.integer(0));
+            }
+            // [[#Name]] is kept nowhere as long as it is a heading of the same note.
+            if (name.front() == '#')
+            {
+                auto rows = database_.query("SELECT id FROM note WHERE instr(content, '[[#') > 0");
+                while (rows.step())
+                    sources.insert(rows.integer(0));
+            }
+        }
+        for (const Id source : sources)
+        {
+            auto row = database_.query("SELECT content FROM note WHERE id = ?", source);
+            if (row.step())
+                indexLinks(source, row.text(0));
+        }
+    }
+
+    void Store::rereadOldLinks()
+    {
+        std::set<Id> sources;
+        auto rows = database_.query("SELECT source_id, target, by_uuid FROM link WHERE instr(target, '#') > 0");
+        while (rows.step())
+            if (!rows.flag(2) && readLink(rows.text(1)).note != rows.text(1))
+                sources.insert(rows.integer(0));
+        if (sources.empty())
+            return;
+        Transaction transaction(database_);
+        for (const Id source : sources)
+        {
+            auto row = database_.query("SELECT content FROM note WHERE id = ?", source);
+            if (row.step())
+                indexLinks(source, row.text(0));
+        }
+        transaction.commit();
     }
 }

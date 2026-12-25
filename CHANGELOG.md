@@ -4,6 +4,9 @@
 
 - **A backup of the whole vault**: *File, Back up the whole vault…* writes the database and the files of all attachments into one ZIP archive, while Tree MD is open, and reads it again to
   check it. *File, Restore a full backup…*, or *Restore a backup…* in the list of vaults, makes a new vault of it. Any program that unpacks ZIP archives makes a vault of it, too.
+- **Links to headings**: `[[Note#Heading]]`, and `[[#Heading]]` in the same note. The headings are suggested after `#`, a click goes to the heading, and both exports write links that lead there.
+  They count as links to the note, follow its new title, and *Check links and attachments* finds those whose heading is not there.
+  A note whose title has the `#` itself goes before a heading. A link such as `[[Garden#Trees]]` that was in a vault before now leads to the note *Garden*, if no note is called *Garden#Trees*.
 
 ## 0.5.1 (2026-12-25)
 

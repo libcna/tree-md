@@ -350,7 +350,11 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
         }
     }
 
-    Store::Store(const std::filesystem::path& databaseFile) : file_(databaseFile), database_(databaseFile) { migrate(); }
+    Store::Store(const std::filesystem::path& databaseFile) : file_(databaseFile), database_(databaseFile)
+    {
+        migrate();
+        rereadOldLinks();
+    }
 
     void Store::copyTo(const std::filesystem::path& file)
     {
@@ -524,7 +528,13 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
         auto rows = database_.query("SELECT uuid FROM note WHERE tree_id = ?", id);
         while (rows.step())
             uuids.push_back(rows.text(0));
+        std::vector<Id> going;
+        auto present = database_.query("SELECT id FROM note WHERE tree_id = ? AND deleted_at IS NULL", id);
+        while (present.step())
+            going.push_back(present.integer(0));
+        const auto names = namesOf(going);
         database_.run("DELETE FROM tree WHERE id = ?", id);
+        rereadLinks(names);
         database_.run("DELETE FROM tag WHERE id NOT IN (SELECT tag_id FROM note_tag)");
         transaction.commit();
         return uuids;
@@ -668,6 +678,7 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
             siblings.insert(siblings.begin() + std::clamp(position, 0, static_cast<int>(siblings.size())), id);
             renumber(siblings);
         }
+        rereadLinks({foldCase(name)});
         transaction.commit();
         return *note(id);
     }
@@ -763,7 +774,16 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
                 if (!row.step())
                     continue;
                 std::string content = row.text(0);
-                if (retargetWikiLinks(content, [&](const std::string& each) { return meant(source, each); }, target) == 0)
+                const auto follow = [&](const std::string& each) -> std::optional<std::string> {
+                    const auto [called, heading] = readLink(each);
+                    if (!meant(source, called))
+                        return std::nullopt;
+                    if (heading.empty())
+                        return target;
+                    const std::string wished = linkTarget(target, heading), byUuid = linkTarget(before.uuid, heading);
+                    return wished.size() <= MAX_LINK_TARGET ? wished : byUuid.size() <= MAX_LINK_TARGET ? byUuid : target;
+                };
+                if (retargetWikiLinks(content, follow) == 0)
                     continue;
                 if (row.flag(1))
                 {
@@ -777,6 +797,7 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
         remember(id, false);
         database_.run("UPDATE note SET title = ?, title_key = ?, updated_at = ? WHERE id = ?", name, newKey, nowMillis(), id);
         arrival.reset();
+        rereadLinks({oldKey, newKey});
         if (!before.deleted)
             wantLinked(before.treeId, {oldKey}); // links that could not follow
         transaction.commit();
@@ -1010,6 +1031,7 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
         const auto all = subtree(id, std::nullopt); // not those that are in the trash already
         database_.run(SUBTREE + "UPDATE note SET deleted_at = ?2 WHERE id IN (SELECT id FROM sub) AND deleted_at IS NULL", id, stamp);
         const Id tree = requireInfo(id).treeId;
+        rereadLinks(namesOf(all));
         forgetUnlinked(tree, linkedFrom(all));
         wantLinked(tree, namesOf(all));
         transaction.commit();
@@ -1031,6 +1053,7 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
         }
         const auto all = subtree(id, restored.deletedAt); // not those that stay in the trash
         database_.run(SUBTREE + "UPDATE note SET deleted_at = NULL WHERE id IN (SELECT id FROM sub) AND deleted_at = ?2", id, restored.deletedAt);
+        rereadLinks(namesOf(all));
         wantLinked(restored.treeId, linkedFrom(all));
         forgetFulfilled(restored.treeId, namesOf(all));
         transaction.commit();
@@ -1199,9 +1222,12 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
 
     std::vector<NoteInfo> Store::resolveLink(std::string_view target, Id source)
     {
-        const std::string text = trim(target);
-        if (text.empty())
-            return {};
+        const std::string text = readLink(target).note;
+        if (text.empty()) // a heading of the same note
+        {
+            const auto same = trim(target).empty() ? std::nullopt : info(source);
+            return same && !same->deleted ? std::vector{*same} : std::vector<NoteInfo>{};
+        }
         if (isUuid(text))
         {
             auto found = infoByUuid(text);
@@ -1212,6 +1238,31 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
             result.push_back(requireInfo(id));
         std::ranges::stable_sort(result, {}, &NoteInfo::treeId);
         return result;
+    }
+
+    LinkReading Store::readLink(std::string_view target)
+    {
+        auto readings = linkReadings(target);
+        for (std::size_t i = 0; i + 1 < readings.size(); ++i)
+            if (!called(foldCase(readings[i].note)).empty())
+                return readings[i];
+        return readings.back();
+    }
+
+    std::string Store::targetOf(Id noteId, const std::string& heading, const std::string& name)
+    {
+        const NoteInfo note = requireInfo(noteId);
+        const std::string text = linkableHeading(heading);
+        for (const std::string& each : {name.empty() ? note.title : name, note.uuid})
+        {
+            const std::string target = linkTarget(each, text);
+            if (text.empty() || target.size() > MAX_LINK_TARGET || (each != note.uuid && !isLinkableTitle(each)))
+                continue;
+            const auto found = resolveLink(target);
+            if (readLink(target) == LinkReading{each, text} && found.size() == 1 && found.front().id == noteId)
+                return target;
+        }
+        return {};
     }
 
     std::vector<NoteInfo> Store::backlinks(Id noteId)

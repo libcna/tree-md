@@ -55,7 +55,7 @@ TEST_F(WebExportTest, EveryNoteHasAPageInTheTree)
     EXPECT_TRUE(fs::exists(result.directory / "pages/vektor-2.html")) << "the same title twice";
 
     EXPECT_TRUE(has(index, "<h1 class=\"title\">Kniha &lt;o&gt; C++</h1>"));
-    EXPECT_TRUE(has(index, "<h2>Část</h2>"));
+    EXPECT_TRUE(has(index, "<h2 id=\"část\">Část</h2>"));
     EXPECT_TRUE(has(index, "<span class=\"outside\">Tajné</span>")) << "a note that is not exported has no link";
     EXPECT_TRUE(has(vector, "<a href=\"../index.html\">the book</a>"));
     EXPECT_TRUE(has(vector, "<input type=\"checkbox\" disabled checked>"));
@@ -123,4 +123,18 @@ TEST_F(WebExportTest, NothingIsOverwrittenOrLeftHalfDone)
     EXPECT_THROW((void)run(a), ModelError);
     EXPECT_THROW((void)exportWeb(vault, add("B"), root / "missing", Settings().headingColors), ModelError);
     EXPECT_EQ(std::distance(fs::directory_iterator(root / "out"), fs::directory_iterator()), 2);
+}
+
+TEST_F(WebExportTest, LinksToHeadingsLeadThere)
+{
+    const Id book = add("Book", "# Start\n\n[[Chapter#two]] [[#start|up]] [[Chapter#none]]");
+    const Id chapter = add("Chapter", "# One\n\n> ## Two\n\n## Two\n\n[[Book#Start]]", book);
+    const auto result = run(book);
+    const std::string index = read(result.index), page = read(result.directory / "pages/chapter.html");
+    EXPECT_TRUE(has(index, "<h1 id=\"start\">Start</h1>"));
+    EXPECT_TRUE(has(index, "<a href=\"pages/chapter.html#two\">Chapter › two</a> <a href=\"#start\">up</a> <a href=\"pages/chapter.html\">Chapter › none</a>")) << index;
+    EXPECT_TRUE(has(page, "<h2 id=\"two\">Two</h2>"));
+    EXPECT_TRUE(has(page, "<h2 id=\"two-1\">Two</h2>"));
+    EXPECT_TRUE(has(page, "<a href=\"../index.html#start\">Book › Start</a>"));
+    (void)chapter;
 }

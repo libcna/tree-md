@@ -61,6 +61,7 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 |---|---|
 | `[[std::vector]]` | the note with this title or alias; if there are several, tree-md asks which one, but never counts the note in which the link stands; if there is none, it offers to create it |
 | `[[std::vector\|the class]]` | the same, shown with another text |
+| `[[std::vector#Iterators]]` | the heading *Iterators* of this note; `[[#Iterators]]` is the one of the note itself. The headings are suggested after `#` |
 | `[[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11]]` | the note with this identifier, shown with its title |
 | `[[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11\|vector]]` | the same, shown with this text |
 | `![[picture.png]]` | an attachment of the note; pictures are shown in place |

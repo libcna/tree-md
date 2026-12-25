@@ -370,6 +370,105 @@ TEST_F(NameTest, AnEncryptedTextGivesNoNamesAway)
     EXPECT_EQ(wanted(), (Names{"another one"}));
 }
 
+TEST_F(NameTest, ALinkToAHeadingIsALinkToItsNote)
+{
+    const Id garden = add("Garden", "# Tomatoes\n\n## Water [daily]\n");
+    const Id a = add("A", "[[Garden#Tomatoes]] [[garden#water daily|water]] [[#Here]] [[Shed#Tools]]");
+    EXPECT_EQ(only("Garden#Tomatoes"), garden);
+    EXPECT_EQ(store.readLink("Garden#Tomatoes"), (LinkReading{"Garden", "Tomatoes"}));
+    ASSERT_EQ(store.backlinks(garden).size(), 1u);
+    for (const auto& each : store.noteLinks())
+        EXPECT_EQ(each, std::pair(a, garden));
+    EXPECT_EQ(wanted(), (Names{"Shed"})) << "the note is wanted, not its heading";
+    EXPECT_EQ(store.resolveLink("#Here", a).size(), 1u);
+    EXPECT_TRUE(store.resolveLink("#Here").empty());
+
+    // The links follow a new title and keep their headings.
+    EXPECT_EQ(store.setTitle(garden, "Yard").changed, 1);
+    EXPECT_EQ(store.note(a)->content, "[[Yard#Tomatoes]] [[Yard#water daily|water]] [[#Here]] [[Shed#Tools]]");
+    // By the identifier if the name also is that of another note, or if the whole would be too long.
+    const std::string uuid = store.info(garden)->uuid;
+    const std::string longName = std::string(95, 'x');
+    store.setTitle(garden, longName);
+    EXPECT_EQ(store.note(a)->content, "[[" + uuid + "#Tomatoes]] [[" + uuid + "#water daily|water]] [[#Here]] [[Shed#Tools]]");
+    EXPECT_EQ(store.backlinks(garden).size(), 1u);
+    EXPECT_EQ(store.targetOf(garden, "Tomatoes"), uuid + "#Tomatoes");
+    store.setTitle(garden, "Garden");
+    EXPECT_EQ(store.targetOf(garden, "Water [daily]"), "Garden#Water daily");
+    EXPECT_EQ(store.targetOf(garden, std::string(95, 'y')), "") << "no link can have it";
+    add("garden");
+    EXPECT_EQ(store.targetOf(garden, "Tomatoes"), "Garden#Tomatoes") << "exactly this name";
+    add("Garden");
+    EXPECT_EQ(store.targetOf(garden, "Tomatoes"), uuid + "#Tomatoes");
+}
+
+TEST_F(NameTest, ATitleWithANumberSignGoesBeforeAHeading)
+{
+    const Id c = add("C", "# .NET");
+    const Id a = add("A", "[[C#.NET]] [[C# basics]] [[#top]]");
+    EXPECT_EQ(only("C#.NET"), c);
+    EXPECT_EQ(wanted(), (Names{"C# basics"}));
+    // As soon as a note has the whole name, the link means it; and the heading again when that one is gone.
+    const auto check = [&](Id net) {
+        EXPECT_EQ(only("C#.NET"), net);
+        EXPECT_EQ(store.backlinks(net).size(), 1u);
+        EXPECT_EQ(store.backlinks(c).size(), 0u);
+    };
+    const auto gone = [&] {
+        EXPECT_EQ(only("C#.NET"), c);
+        EXPECT_EQ(store.backlinks(c).size(), 1u);
+        EXPECT_EQ(wanted(), (Names{"C# basics"}));
+    };
+    const Id net = add("C#.NET");
+    check(net);
+    store.trashNote(net);
+    gone();
+    store.restoreNote(net);
+    check(net);
+    store.setTitle(net, "Other", false);
+    gone();
+    store.addAlias(net, "c#.net");
+    check(net);
+    store.removeAlias(net, "C#.net");
+    gone();
+    store.setTitle(net, "C#.NET");
+    check(net);
+    EXPECT_EQ(store.setTitle(net, "Dot#Net").changed, 1);
+    EXPECT_EQ(store.note(a)->content, "[[Dot#Net]] [[C# basics]] [[#top]]");
+    EXPECT_EQ(store.backlinks(net).size(), 1u);
+    // In another tree that is deleted.
+    store.setContent(a, "[[C#x]]");
+    add("C#x", {}, work);
+    EXPECT_EQ(store.backlinks(c).size(), 0u);
+    (void)store.deleteTree(work);
+    EXPECT_EQ(store.backlinks(c).size(), 1u);
+    // Also a name that begins with the sign.
+    store.setContent(a, "[[#top]]");
+    const Id top = add("#top");
+    EXPECT_EQ(store.backlinks(top).size(), 1u);
+}
+
+TEST(HeadingLinks, ThoseOfAnOlderVersionAreReadAnewAtTheStart)
+{
+    RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-heads-" + newUuid())};
+    std::filesystem::create_directories(root);
+    const auto file = root / "notes.sqlite3";
+    Id tree = 0, note = 0;
+    {
+        Store store(file);
+        tree = store.createTree("T").id;
+        note = store.createNote(tree, std::nullopt, "Note").id;
+        const Id a = store.createNote(tree, std::nullopt, "A").id;
+        store.setContent(a, "[[Note#One]]");
+        // What 0.5.1 would have kept of this text.
+        store.database().run("UPDATE link SET target = 'Note#One', target_key = 'note#one' WHERE source_id = ?", a);
+        store.database().run("INSERT INTO wanted_note(id, tree_id, title, title_key, by_link, created_at) VALUES (77, ?, 'Note#One', 'note#one', 1, 0)", tree);
+    }
+    Store store(file);
+    EXPECT_EQ(store.backlinks(note).size(), 1u);
+    EXPECT_TRUE(store.wantedNotes(tree).empty());
+}
+
 TEST(NumberTest, NoNumberIsGivenTwiceAlsoAfterANewStart)
 {
     const RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-numbers-" + newUuid())};

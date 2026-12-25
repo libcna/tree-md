@@ -104,6 +104,8 @@ namespace treemd::ui
         void chooseHeading();
         /// Shows the heading of this number in the source and in the preview, whichever are there.
         void goToHeading(std::size_t number);
+        /// The same for the heading that a link names.
+        void goToHeading(const std::string& text);
         /// Goes into the text, to a place of it or to its end.
         void placeCaret(std::optional<std::size_t> place);
         void showFind();
@@ -119,6 +121,8 @@ namespace treemd::ui
         void rebuildDetails();
 
     private:
+        /// The headings that can be meant by what is typed behind the "#" of a link.
+        void addHeadings(const std::string& query, std::vector<Completion::Choice>& choices);
         /// False if there is no key of the Claude API, also after the user was asked for one.
         bool hasClaudeKey();
         /// With the key of the settings and the model and the effort that hold now. Nothing if the user does not want the answer.

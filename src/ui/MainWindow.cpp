@@ -1481,28 +1481,39 @@ namespace treemd::ui
         // The preview that was clicked may be made anew by what follows.
         later([this, from, target, newTab] {
             Store& store = vault_->store();
+            const auto [name, heading] = store.readLink(target);
             const auto found = store.resolveLink(target, from);
+            const auto open = [&](Id id) {
+                if (id != from || heading.empty() || newTab)
+                    openNote(id, newTab);
+                const auto shown = current();
+                if (!heading.empty() && shown && shown->page->noteId() == id)
+                    later([this, id, heading] { // when the page has its size
+                        if (const auto there = current(); there && there->page->noteId() == id)
+                            there->page->goToHeading(heading);
+                    });
+            };
             if (found.size() == 1)
-                return openNote(found.front().id, newTab);
+                return open(found.front().id);
             if (found.size() > 1)
             {
-                if (const auto id = dialogs::chooseAmong(*this, std::to_string(found.size()) + " notes are called '" + target + "'. Which one do you mean?", found))
-                    openNote(*id, newTab);
+                if (const auto id = dialogs::chooseAmong(*this, std::to_string(found.size()) + " notes are called '" + name + "'. Which one do you mean?", found))
+                    open(*id);
                 return;
             }
-            if (isUuid(target))
+            if (isUuid(name))
                 return showStatus("The note of this link was deleted.");
             const auto source = store.info(from);
             if (!source)
                 return;
-            const std::string question = "Create the note '" + target + "'?", text = "No note has this name yet. The new one is put next to '" + source->title + "'.";
-            const auto wanted = store.wantedNamed(source->treeId, target);
+            const std::string question = "Create the note '" + name + "'?", text = "No note has this name yet. The new one is put next to '" + source->title + "'.";
+            const auto wanted = store.wantedNamed(source->treeId, name);
             // Both questions at once.
             const auto answer = wanted ? dialogs::ask(*this, question, text + " The name is in the list of wanted notes.", "Create and remove from the list", "Create only", true)
                                          : dialogs::confirm(*this, question, text, "Create") ? std::optional(false) : std::nullopt;
             if (!answer)
                 return;
-            const Id id = store.createNote(source->treeId, source->parentId, target).id;
+            const Id id = store.createNote(source->treeId, source->parentId, name).id;
             if (wanted && *answer)
                 store.removeWanted(wanted->id);
             else if (wanted)

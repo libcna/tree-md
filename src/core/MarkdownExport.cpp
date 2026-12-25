@@ -389,6 +389,19 @@ namespace treemd
                 return value.front() == '"' ? value : "\"" + value + "\"";
             }
 
+            /// "#two-words" for a heading of a note, as GitHub and others name it; empty if the exported text has no such heading.
+            std::string anchorOf(Id id, const std::string& heading)
+            {
+                auto known = headings_.find(id);
+                if (known == headings_.end())
+                {
+                    const auto note = store_.note(id);
+                    known = headings_.emplace(id, note->isEncrypted ? std::vector<md::Heading>() : md::outline(md::parse(note->content))).first;
+                }
+                const auto found = md::findHeading(known->second, heading);
+                return found ? "#" + md::headingAnchors(known->second)[*found] : std::string();
+            }
+
             std::string body(const Note& note, const Place& place)
             {
                 std::string text = note.content;
@@ -404,10 +417,13 @@ namespace treemd
                         ++result_.outside;
                         continue;
                     }
-                    std::string label = each->text();
-                    if (each->byUuid() && (each->label.empty() || each->label == each->target))
-                        label = store_.info(here.front())->title;
-                    text.replace(each->begin, each->end - each->begin, "[" + literal(label) + "](" + address(places_.at(here.front()).file.lexically_relative(place.file.parent_path())) + ")");
+                    const auto [name, heading] = store_.readLink(each->target);
+                    std::string label = each->label;
+                    if (label.empty() || label == each->target)
+                        label = shownTarget(isUuid(name) ? store_.info(here.front())->title : name, heading);
+                    const std::string anchor = heading.empty() ? std::string() : anchorOf(here.front(), heading);
+                    const std::string file = here.front() == note.id && !anchor.empty() ? std::string() : address(places_.at(here.front()).file.lexically_relative(place.file.parent_path()));
+                    text.replace(each->begin, each->end - each->begin, "[" + literal(label) + "](" + file + anchor + ")");
                 }
                 replaceMeant(text, "![[", "", [](const md::Span& span) { return span.kind == md::SpanKind::WikiLink && span.embed; }, [&](std::string& changed, std::size_t at) {
                     const auto close = changed.find("]]", at);
@@ -439,6 +455,7 @@ namespace treemd
             fs::path directory_;
             std::vector<Id> order_; ///< parents before their children
             std::map<Id, Place> places_;
+            std::map<Id, std::vector<md::Heading>> headings_; ///< of the notes that a link to a heading leads to
             MarkdownExport result_;
         };
     }

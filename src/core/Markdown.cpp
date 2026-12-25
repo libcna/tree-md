@@ -10,6 +10,7 @@
 #include <md4c.h>
 
 #include "core/Util.hpp"
+#include "core/WikiLink.hpp"
 
 namespace treemd::md
 {
@@ -855,5 +856,45 @@ namespace treemd::md
         std::size_t last = 0;
         collectHeadings(document, headings, last);
         return headings;
+    }
+
+    std::optional<std::size_t> findHeading(const std::vector<Heading>& headings, std::string_view wanted)
+    {
+        const auto find = [&headings](std::string_view text, std::size_t from) -> std::optional<std::size_t> {
+            const std::string key = foldCase(linkableHeading(text));
+            for (std::size_t i = from; !key.empty() && i < headings.size(); ++i)
+                if (foldCase(linkableHeading(headings[i].text)) == key)
+                    return i;
+            return std::nullopt;
+        };
+        if (const auto whole = find(wanted, 0); whole || wanted.find('#') == std::string_view::npos)
+            return whole;
+        std::optional<std::size_t> found;
+        for (const auto& part : split(wanted, '#'))
+            if (found = find(part, found ? *found + 1 : 0); !found)
+                return std::nullopt;
+        return found;
+    }
+
+    std::vector<std::string> headingAnchors(const std::vector<Heading>& headings)
+    {
+        std::vector<std::string> anchors;
+        std::set<std::string> taken;
+        for (const auto& heading : headings)
+        {
+            std::string name;
+            for (const char c : foldCase(heading.text))
+            {
+                if (c == ' ')
+                    name += '-';
+                else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || static_cast<unsigned char>(c) >= 0x80)
+                    name += c;
+            }
+            std::string unique = name;
+            for (int i = 1; !taken.insert(unique).second; ++i)
+                unique = name + "-" + std::to_string(i);
+            anchors.push_back(unique);
+        }
+        return anchors;
     }
 }

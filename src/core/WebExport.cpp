@@ -299,6 +299,7 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                 }
                 here_ = &page;
                 up_ = up;
+                headingNumber_ = 0;
                 text += "<div class=\"text\">\n" + blocks(md::parse(note->content).children, false) + "</div>\n";
 
                 std::string more;
@@ -362,6 +363,20 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
 
             // --- the text of a note ---------------------------------------------------------------------------------
 
+            /// The headings of a note that is exported, and their places in its page. None of an encrypted one, whose text is not.
+            const std::pair<std::vector<md::Heading>, std::vector<std::string>>& anchorsOf(Id id)
+            {
+                auto known = anchors_.find(id);
+                if (known == anchors_.end())
+                {
+                    const auto note = store_.note(id);
+                    auto headings = note->isEncrypted ? std::vector<md::Heading>() : md::outline(md::parse(note->content));
+                    auto names = md::headingAnchors(headings);
+                    known = anchors_.emplace(id, std::pair(std::move(headings), std::move(names))).first;
+                }
+                return known->second;
+            }
+
             std::string blocks(const std::vector<md::Block>& all, bool tight)
             {
                 std::string text;
@@ -379,7 +394,10 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                 case Kind::Heading:
                 {
                     const std::string tag = "h" + std::to_string(std::clamp(block.level, 1, 6));
-                    return "<" + tag + ">" + spans(block.spans) + "</" + tag + ">\n";
+                    const auto& anchors = anchorsOf(here_->note.id).second;
+                    const std::string place = headingNumber_ < anchors.size() ? " id=\"" + escaped(anchors[headingNumber_]) + "\"" : std::string();
+                    ++headingNumber_;
+                    return "<" + tag + place + ">" + spans(block.spans) + "</" + tag + ">\n";
                 }
                 case Kind::Quote: return "<blockquote>\n" + blocks(block.children, false) + "</blockquote>\n";
                 case Kind::BulletList:
@@ -472,9 +490,16 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                             here.push_back(note.id);
                     // The identifier of a note says nothing to a reader, and the title of one outside is not given away.
                     const bool bare = label.empty() || label == span.target;
-                    const std::string shown = bare && isUuid(span.target) ? (here.size() == 1 ? pages_.at(here.front()).note.title : std::string("…")) : label.empty() ? span.target : label;
+                    const auto [name, heading] = store_.readLink(span.target);
+                    const std::string shown = !bare ? label : shownTarget(!isUuid(name) ? name : here.size() == 1 ? pages_.at(here.front()).note.title : std::string("…"), heading);
                     if (here.size() == 1)
-                        return "<a href=\"" + up_ + pages_.at(here.front()).address + "\">" + escaped(shown) + "</a>";
+                    {
+                        std::string place;
+                        if (!heading.empty())
+                            if (const auto& [headings, anchors] = anchorsOf(here.front()); const auto found = md::findHeading(headings, heading))
+                                place = "#" + anchors[*found];
+                        return "<a href=\"" + (here.front() == here_->note.id && !place.empty() ? std::string() : up_ + pages_.at(here.front()).address) + escaped(place) + "\">" + escaped(shown) + "</a>";
+                    }
                     return "<span class=\"outside\">" + escaped(shown) + "</span>";
                 }
                 }
@@ -502,7 +527,9 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
             std::map<Id, Page> pages_;
             std::map<std::string, std::vector<Id>> byTag_;
             WebExport result_;
+            std::map<Id, std::pair<std::vector<md::Heading>, std::vector<std::string>>> anchors_;
             const Page* here_ = nullptr; ///< whose text is being written
+            std::size_t headingNumber_ = 0; ///< of the next heading in it
             std::string up_;
         };
     }

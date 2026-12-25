@@ -15,6 +15,8 @@ namespace treemd
     ///     [[std::vector|the vector class]]                  the same, shown with another text
     ///     [[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11]]          the note with this UUID, shown with its title
     ///     [[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11|vector]]   the same, shown with this text
+    ///     [[std::vector#Iterators]]                         a heading of this note; also behind a UUID
+    ///     [[#Iterators]]                                    a heading of the note that the link stands in
     ///
     /// "![[diagram.png]]" is no link to a note but an attachment that is shown in place; see md::Span::embed.
     ///
@@ -24,13 +26,31 @@ namespace treemd
     {
         std::size_t begin = 0; ///< of "[[" in the text
         std::size_t end = 0;   ///< behind "]]"
-        std::string target;    ///< a title or a UUID, without blanks around it
+        std::string target;    ///< a title or a UUID, perhaps with a heading, without blanks around it
         std::string label;     ///< the text after "|"; empty when there is none
 
         [[nodiscard]] bool byUuid() const;
         /// What is shown when the note is not looked up: the label, else the target.
         [[nodiscard]] const std::string& text() const { return label.empty() ? target : label; }
     };
+
+    /// What a target can mean: a note, and a heading in it if it names one.
+    struct LinkReading
+    {
+        std::string note;    ///< a name or a UUID; empty for the note that the link stands in
+        std::string heading; ///< empty for the note as a whole
+        friend bool operator==(const LinkReading&, const LinkReading&) = default;
+    };
+    /// All ways to read a target, those with the longest name of a note first, because a title may have a "#" in it. The last
+    /// one is meant if there is no note of any of these names. A "#" begins a heading only without a blank around it, so
+    /// that "Issue #12" and "C#" are just names; a UUID always ends at it.
+    [[nodiscard]] std::vector<LinkReading> linkReadings(std::string_view target);
+    /// The target for a heading of a note; the opposite of a reading.
+    [[nodiscard]] std::string linkTarget(std::string_view note, std::string_view heading);
+    /// The text of a heading as a link can have it: without the signs that a link is made of. Headings are compared so, too.
+    [[nodiscard]] std::string linkableHeading(std::string_view text);
+    /// What a target looks like for a reader: "std::vector › Iterators".
+    [[nodiscard]] std::string shownTarget(std::string_view note, std::string_view heading);
 
     /// Finds the links of a markdown text: exactly those that the preview shows as links, because the same parser
     /// finds them. What stands in code or in HTML comments is no link.
@@ -56,9 +76,9 @@ namespace treemd
     /// "|", without a backslash at its end, and not of the form of a UUID. Other titles are linked by UUID.
     [[nodiscard]] bool isLinkableTitle(std::string_view title);
 
-    /// Gives the links whose target @p meant accepts the new target @p to. Labels stay. Returns the number of links that
-    /// were changed.
-    int retargetWikiLinks(std::string& markdown, const std::function<bool(const std::string& target)>& meant, std::string_view to);
+    /// Gives each link the target that @p change makes of its present one, or leaves it if there is none. Labels stay.
+    /// Returns the number of links that were changed.
+    int retargetWikiLinks(std::string& markdown, const std::function<std::optional<std::string>(const std::string& target)>& change);
     /// The same for the links to the title @p from, compared without regard to case.
     int retargetWikiLinks(std::string& markdown, std::string_view from, std::string_view to);
 }

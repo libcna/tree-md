@@ -196,3 +196,15 @@ TEST(MarkdownOutline, KnowsWhereTheHeadingsAre)
     for (std::size_t i = 0; i < 4; ++i)
         EXPECT_EQ(headings[i].offset, text.find(names[i])) << names[i];
 }
+
+TEST(Headings, AreFoundAsLinksNameThem)
+{
+    const auto headings = outline(parse("# One\n\n## Same\n\n# Two\n\n## Same\n\n## C# `tips` [x]\n"));
+    EXPECT_EQ(findHeading(headings, "one"), 0u);
+    EXPECT_EQ(findHeading(headings, "same"), 1u);
+    EXPECT_EQ(findHeading(headings, "Two#Same"), 3u);
+    EXPECT_EQ(findHeading(headings, "C# tips x"), 4u);
+    EXPECT_EQ(findHeading(headings, "Same#One"), std::nullopt);
+    EXPECT_EQ(findHeading(headings, ""), std::nullopt);
+    EXPECT_EQ(headingAnchors(headings), (std::vector<std::string>{"one", "same", "two", "same-1", "c-tips-x"}));
+}

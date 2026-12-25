@@ -79,3 +79,17 @@ TEST_F(UpkeepTest, ReplacesInTheChosenNotes)
     EXPECT_THROW(applyReplace(store, options, {b, locked}), ModelError);
     EXPECT_EQ(store.note(b)->content, "colour");
 }
+
+TEST_F(UpkeepTest, FindsLinksToHeadingsThatAreNotThere)
+{
+    add("B", "# One\n\n## Two\n\ntext");
+    const Id a = add("A", "# Mine\n\n[[B#one]] [[B#One#Two]] [[#mine]] [[B#Three]] [[B#Three|again]] [[#Yours]] [[B#Two#One]]");
+    const auto report = checkLinks(vault);
+    std::vector<std::string> targets;
+    for (const auto& each : report.broken)
+    {
+        EXPECT_EQ(each.source.id, a);
+        targets.push_back(each.target);
+    }
+    EXPECT_EQ(targets, (std::vector<std::string>{"B › Three", "Yours", "B › Two#One"}));
+}

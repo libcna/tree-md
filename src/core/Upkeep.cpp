@@ -4,6 +4,7 @@
 #include <map>
 #include <set>
 
+#include "core/Markdown.hpp"
 #include "core/Util.hpp"
 
 namespace treemd
@@ -76,6 +77,26 @@ namespace treemd
                 known = isBroken.emplace(target, store.resolveLink(target).empty()).first;
             if (known->second)
                 report.broken.push_back({note->second, target});
+        }
+        // Headings that are not there. An encrypted note, whose headings may not be known, is not looked at.
+        std::map<Id, std::vector<md::Heading>> headings;
+        auto texts = store.database().query("SELECT id, content FROM note WHERE deleted_at IS NULL AND content LIKE '%[[%#%]]%'");
+        while (texts.step())
+        {
+            const Id source = texts.integer(0);
+            std::set<std::string> told;
+            for (const auto& link : scanWikiLinks(texts.text(1)))
+            {
+                const auto [name, heading] = store.readLink(link.target);
+                const auto targets = heading.empty() ? std::vector<NoteInfo>() : store.resolveLink(link.target, source);
+                if (targets.size() != 1 || targets.front().isEncrypted)
+                    continue;
+                auto known = headings.find(targets.front().id);
+                if (known == headings.end())
+                    known = headings.emplace(targets.front().id, md::outline(md::parse(store.note(targets.front().id)->content))).first;
+                if (!md::findHeading(known->second, heading) && told.insert(link.target).second)
+                    report.broken.push_back({notes.at(source), shownTarget(isUuid(name) ? targets.front().title : name, heading)});
+            }
         }
         for (const auto& [id, note] : notes)
             if (!linked.contains(id) && !note.isEncrypted)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -102,4 +103,10 @@ namespace treemd::md
     };
     /// The headings of a document in their order: its outline.
     [[nodiscard]] std::vector<Heading> outline(const Block& document);
+    /// Which heading a link such as [[Note#Heading]] means: the first one of this text, without regard to case and to signs
+    /// that a link cannot have. With "One#Two" also the first "Two" behind the first "One".
+    [[nodiscard]] std::optional<std::size_t> findHeading(const std::vector<Heading>& headings, std::string_view wanted);
+    /// The names that these headings have as places in a page: as GitHub makes them, "Two words" being "two-words", and each
+    /// one different.
+    [[nodiscard]] std::vector<std::string> headingAnchors(const std::vector<Heading>& headings);
 }
