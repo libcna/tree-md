@@ -1,6 +1,6 @@
 # Changes
 
-## 0.5.1 (not released yet)
+## 0.5.1 (2026-12-25)
 
 Tree MD is an application for the desktop, and nothing else. The format of the database is the same as in 0.4.0 and 0.5.0: vaults go to and fro between these versions.
 A vault that was opened with a version built from the sources between 0.5.0 and this one may have format 7, which was never released, and is refused as one of a newer version.
