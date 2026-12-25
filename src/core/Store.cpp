@@ -202,6 +202,16 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
     ORDER BY n.id;
 )sql";
 
+        // The number of a removed row is given again, so other programs know these by something that is not.
+        constexpr const char* SCHEMA_7 = R"sql(
+ALTER TABLE wanted_note ADD COLUMN uuid TEXT NOT NULL DEFAULT '';
+UPDATE wanted_note SET uuid = new_uuid();
+CREATE UNIQUE INDEX wanted_note_uuid ON wanted_note(uuid);
+ALTER TABLE saved_search ADD COLUMN uuid TEXT NOT NULL DEFAULT '';
+UPDATE saved_search SET uuid = new_uuid();
+CREATE UNIQUE INDEX saved_search_uuid ON saved_search(uuid);
+)sql";
+
         const std::string COLUMNS = "n.id, n.uuid, n.tree_id, n.parent_id, n.position, n.title, n.expanded, n.favorite_at, n.deleted_at, n.created_at, n.updated_at, "
                                     "(SELECT count(*) FROM note c WHERE c.parent_id = n.id AND c.deleted_at IS NULL), n.protected, n.secret IS NOT NULL, ifnull(n.secret LIKE 'old:%', 0)";
         constexpr int COLUMN_COUNT = 15;
@@ -440,6 +450,8 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
             database_.execute(SCHEMA_5);
         if (found < 6)
             database_.execute(SCHEMA_6);
+        if (found < 7)
+            database_.execute(SCHEMA_7);
         database_.execute("PRAGMA user_version = " + std::to_string(SCHEMA_VERSION));
         checkFormat();
         transaction.commit();
@@ -454,8 +466,8 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
                                            std::string("SELECT id, uuid, note_id, file_name, size, created_at FROM attachment"), std::string("SELECT source_id, target, target_key, by_uuid FROM link"),
                                            std::string("SELECT key, value FROM setting"), std::string("SELECT id, note_id, title, content, written_at, kept_at, secret FROM note_version"), std::string("SELECT rowid, title, content FROM note_fts"),
                                            std::string("SELECT id, uuid, tree_id, note_id, title, description, group_name, deadline, repeat_days, asap, done_at, last_done_at, created_at FROM task"),
-                                           std::string("SELECT id, uuid, note_id, text, days, due_at, created_at FROM reminder"), std::string("SELECT id, name, query FROM saved_search"),
-                                           std::string("SELECT note_id, name, key, position FROM note_alias"), std::string("SELECT id, tree_id, title, title_key, by_link, created_at FROM wanted_note")})
+                                           std::string("SELECT id, uuid, note_id, text, days, due_at, created_at FROM reminder"), std::string("SELECT id, uuid, name, query FROM saved_search"),
+                                           std::string("SELECT note_id, name, key, position FROM note_alias"), std::string("SELECT id, uuid, tree_id, title, title_key, by_link, created_at FROM wanted_note")})
                 (void)database_.prepare(sql);
         }
         catch (const SqlError& error)
@@ -1541,9 +1553,9 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
     std::vector<SavedSearch> Store::savedSearches()
     {
         std::vector<SavedSearch> result;
-        auto rows = database_.query("SELECT id, name, query FROM saved_search ORDER BY id");
+        auto rows = database_.query("SELECT id, uuid, name, query FROM saved_search ORDER BY id");
         while (rows.step())
-            result.push_back({rows.integer(0), rows.text(1), rows.text(2)});
+            result.push_back({rows.integer(0), rows.text(1), rows.text(2), rows.text(3)});
         return result;
     }
 
@@ -1551,7 +1563,7 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
     {
         if (trim(name).empty() || trim(query).empty())
             throw ModelError("A saved search needs a name and something to search for.");
-        database_.run("INSERT INTO saved_search(name, query) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET query = excluded.query", trim(name), trim(query));
+        database_.run("INSERT INTO saved_search(uuid, name, query) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET query = excluded.query", newUuid(), trim(name), trim(query));
     }
 
     void Store::removeSavedSearch(Id id) { database_.run("DELETE FROM saved_search WHERE id = ?", id); }

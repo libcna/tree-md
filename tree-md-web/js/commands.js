@@ -199,13 +199,13 @@
             if (what === 'attach') return open.chooseFiles(true);
             if (what === 'noteLink') {
                 if (open.mode === 'preview') open.setMode(open.isMobile ? 'source' : 'split');
-                const {selectionStart: from, selectionEnd: to} = open.editor, chosen = open.editor.value.slice(from, to), note = await TM.chooseNote('Link to which note?');
-                if (!note) return;
-                open.editor.setSelectionRange(from, to);
+                const id = open.noteId, note = await TM.chooseNote('Link to which note?');
+                if (!note || !open.shows(id)) return;
+                const {selectionStart: from, selectionEnd: to} = open.editor, chosen = open.editor.value.slice(from, to); // the text may have changed elsewhere
                 return open.insert(chosen && !chosen.includes('\n') ? note.link.replace(/(\|[^\]]*)?\]\]$/, `|${chosen}]]`) : note.link);
             }
             if (what === 'csvFile') {
-                const input = h('input', {type: 'file', accept: '.csv,.tsv,.txt', onchange: async () => { const rows = TM.csv(await input.files[0].text()); if (rows.length) open.insert(TM.tableOf(rows) + '\n'); }});
+                const input = h('input', {type: 'file', accept: '.csv,.tsv,.txt', onchange: async () => { const id = open.noteId, rows = TM.csv(await input.files[0].text()); if (rows.length && open.shows(id)) open.insert(TM.tableOf(rows) + '\n'); }});
                 return input.click();
             }
             open.format(what);

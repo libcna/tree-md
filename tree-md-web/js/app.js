@@ -196,8 +196,9 @@
         pages() { return this.sides.flatMap(side => side.pages); },
         current() { const side = this.sides[this.side]; return side && side.pages[side.active] || null; },
         async saveAll() {
-            const saved = await Promise.all(this.pages().map(page => page.save()));
-            return saved.every(Boolean);
+            do if (!(await Promise.all(this.pages().map(page => page.save()))).every(Boolean)) return false;
+            while (this.pages().some(page => page.isDirty())); // one of them was written in while another one was stored
+            return true;
         },
         async openNote(id, {newTab, side, focus} = {}) {
             return this.attempt(async () => {
@@ -212,8 +213,9 @@
                         return this.shown(each.pages[at], focus);
                     }
                     if (at >= 0) {
-                        if (!await each.pages[at].save()) return undefined;
-                        this.takeOut(each.pages[at], true);
+                        const page = each.pages[at];
+                        if (!await page.save()) return undefined;
+                        if (page.shows(id)) this.takeOut(page, true);
                     }
                 }
                 if (side !== undefined) this.side = Math.min(side, this.sides.length - 1);
@@ -221,8 +223,15 @@
                 let page = here.pages[here.active];
                 if (newTab || !page) {
                     page = await TM.Page.open(id);
+                    if (!this.about) return page.close();
+                    if (this.pages().some(each => each.noteId === id)) { // asked for twice
+                        page.close();
+                        return this.openNote(id, {side, focus});
+                    }
+                    if (!this.sides.includes(here)) this.sides.push(here); // it was closed with its last tab
                     here.pages.splice(here.active + 1, 0, page);
                     here.active++;
+                    this.side = this.sides.indexOf(here);
                 } else if (page === present && !isSaved || !await page.go(id)) return undefined; // what is written stays
                 return this.shown(page, focus);
             });
@@ -252,7 +261,10 @@
             }
         },
         async closePage(page, isGivenUp) {
-            if (!page || !isGivenUp && !await page.save()) return;
+            if (!page) return;
+            const id = page.noteId;
+            page.leaveDetails();
+            if (!isGivenUp && !await page.save() || !page.shows(id)) return; // another note was opened in it meanwhile
             this.takeOut(page);
             if (this.current()) this.selected = this.current().noteId;
             this.remember();

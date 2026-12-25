@@ -2295,6 +2295,74 @@ TEST_F(OtherProgramTest, ATitleThatIsBeingWrittenIsNotLost)
     EXPECT_EQ(field->getText(), "Other editor");
 }
 
+TEST_F(OtherProgramTest, WhatIsBeingTypedInTheDetailsStays)
+{
+    const Id a = add("Shared"), other = add("Other");
+    store().setProperty(a, "colour", "red");
+    show(a);
+    const auto valueOf = [this](const std::string& key) -> std::shared_ptr<TextField> {
+        // The fields of a property stand beside each other.
+        const auto all = page()->lookupAll(".text-field");
+        for (auto each = all.begin(); each != all.end(); ++each)
+            if (const auto found = std::dynamic_pointer_cast<TextField>(*each); found && found->getText() == key)
+                return std::dynamic_pointer_cast<TextField>(*std::next(each));
+        return nullptr;
+    };
+    int count = 0;
+    const auto change = [&] {
+        EXPECT_TRUE(startsWith(ask("PATCH", at(other), R"({"content": "text )" + std::to_string(++count) + R"("})", "*"), "200"));
+        frames(3);
+    };
+    for (const std::string prompt : {"Add a tag", "Add another name", "Key", "Value"})
+    {
+        SCOPED_TRACE(prompt);
+        const auto before = field(page(), prompt);
+        before->requestFocus();
+        type("unfinshed");
+        before->selectRange(5, 5);
+        change();
+        const auto after = field(page(), prompt);
+        ASSERT_NE(after, nullptr);
+        EXPECT_TRUE(after->isFocused());
+        type("i"); // goes on where the caret was
+        EXPECT_EQ(after->getText(), "unfinished");
+        after->clear();
+    }
+    // Also where the focus is no more, all at once.
+    field(page(), "Add a tag")->setText("one, two");
+    field(page(), "Add another name")->setText("half a na");
+    field(page(), "Key")->setText("auth");
+    editor()->requestFocus();
+    change();
+    EXPECT_EQ(field(page(), "Add a tag")->getText(), "one, two");
+    EXPECT_EQ(field(page(), "Add another name")->getText(), "half a na");
+    EXPECT_EQ(field(page(), "Key")->getText(), "auth");
+    EXPECT_TRUE(editor()->isFocused());
+    EXPECT_TRUE(store().tags(a).empty());
+    EXPECT_TRUE(store().aliases(a).empty());
+
+    // A value that is there already: half of it is not stored, and the rest is typed into the same field.
+    valueOf("colour")->requestFocus();
+    valueOf("colour")->selectAll();
+    type("gre");
+    change();
+    EXPECT_EQ(store().properties(a), (std::vector<Property>{{"colour", "red"}}));
+    type("en");
+    EXPECT_EQ(valueOf("colour")->getText(), "green");
+    editor()->requestFocus();
+    frames(3);
+    EXPECT_EQ(store().properties(a), (std::vector<Property>{{"colour", "green"}}));
+    // What is stored counts then, not what was typed before.
+    EXPECT_TRUE(startsWith(ask("PATCH", at(a), R"({"properties": {"colour": "blue"}})", "*"), "200"));
+    frames(3);
+    EXPECT_EQ(valueOf("colour")->getText(), "blue");
+
+    // Nothing of it comes into another note.
+    show(other);
+    EXPECT_EQ(field(page(), "Add a tag")->getText(), "");
+    EXPECT_EQ(field(page(), "Key")->getText(), "");
+}
+
 TEST_F(OtherProgramTest, NothingChangesBelowAnOpenDialog)
 {
     const Id a = add("Shared", "first");

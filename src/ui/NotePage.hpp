@@ -115,7 +115,7 @@ namespace treemd::ui
         /// "120 words, 800 characters".
         [[nodiscard]] std::string countsText() const;
         [[nodiscard]] bool isModified() const { return modified_ || titlePending_; }
-        /// Makes the part at the right anew.
+        /// Makes the part at the right anew. What is being typed there stays, and so does the caret.
         void rebuildDetails();
 
     private:
@@ -227,10 +227,14 @@ namespace treemd::ui
         animation::PauseTransition saveTimer_{util::Duration::millis(900)};
         struct Field
         {
-            std::function<bool()> isTyped; ///< something else stands in it than in the vault
+            std::function<std::string()> name; ///< the same one when the details are made anew
+            std::shared_ptr<TextField> node;
+            bool isNew = false;                ///< it is for something that is not there yet, and empty at first
+            std::function<bool()> isTyped;     ///< something stands in it that take() would write into the vault
             std::function<void()> take;
         };
-        std::vector<Field> fields_; ///< those of the details that take() can take over
+        std::vector<Field> fields_; ///< those of the details
+        std::shared_ptr<int> detailsLife_ = std::make_shared<int>(); ///< ends when the details are made anew
         animation::PauseTransition longestTimer_{util::Duration::seconds(10)}; ///< who types without a pause is saved too
         animation::PauseTransition retryTimer_{util::Duration::seconds(5)};
         animation::PauseTransition previewTimer_{util::Duration::millis(250)};

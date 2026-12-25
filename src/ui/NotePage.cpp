@@ -5,6 +5,7 @@
 #include <cmath>
 #include <fstream>
 #include <iterator>
+#include <utility>
 
 #include <CNAUI/scene/control/skin/TextAreaSkin.hpp>
 
@@ -70,6 +71,7 @@ namespace treemd::ui
     void NotePage::close()
     {
         retire();
+        detailsLife_.reset();
         fields_.clear();
         if (completion_)
             completion_->hide();
@@ -1476,9 +1478,25 @@ namespace treemd::ui
 
     void NotePage::rebuildDetails()
     {
-        commitFields();
-        fields_.clear();
+        // This happens at any time, as when another program changes some other note. Half a word is neither lost nor stored then.
+        const auto before = std::exchange(fields_, {});
+        const auto focused = std::ranges::find_if(before, [](const Field& field) { return field.node->isFocused(); });
+        const Field* const present = focused == before.end() ? nullptr : &*focused;
+        detailsLife_ = std::make_shared<int>(); // the fields of before lose the focus now, which does not mean that the user is done
         details_->getChildren().setAll(std::vector<NodePtr>{contentsPart_, tasksPart(), tagsPart(), aliasesPart(), propertiesPart(), attachmentsPart(), backlinksPart(), infoPart()});
+        for (const auto& old : before)
+        {
+            const auto now = std::ranges::find_if(fields_, [name = old.name()](const Field& field) { return field.name() == name; });
+            if (now == fields_.end())
+                continue;
+            if (old.isNew ? !old.node->getText().empty() : old.isTyped())
+                now->node->setText(old.node->getText());
+            if (&old != present)
+                continue;
+            now->node->requestFocus();
+            const int length = now->node->getLength();
+            now->node->selectRange(std::min(old.node->getAnchor(), length), std::min(old.node->getCaretPosition(), length));
+        }
     }
 
     NodePtr NotePage::tagsPart()
@@ -1521,6 +1539,7 @@ namespace treemd::ui
                     host_.notesChanged();
                 });
         });
+        fields_.push_back({[] { return "tag"; }, add, true, [] { return false; }, [] {}});
         return std::make_shared<VBox>(4.0, heading("Tags"), chips, add);
     }
 
@@ -1580,6 +1599,7 @@ namespace treemd::ui
                 host_.notesChanged();
             });
         });
+        fields_.push_back({[] { return "alias"; }, add, true, [] { return false; }, [] {}});
         return std::make_shared<VBox>(4.0, heading("Aliases"), chips, add);
     }
 
@@ -1627,13 +1647,13 @@ namespace treemd::ui
             };
             if (!note_.isProtected)
             {
-                onCommit(key, lifetime(), [this, takeKey] {
+                onCommit(key, detailsLife_, [this, takeKey] {
                     if (takeKey())
                         later([this] { rebuildDetails(); });
                 });
-                onCommit(value, lifetime(), takeValue);
-                fields_.push_back({[key, name] { return trim(key->getText()) != *name; }, [key, takeKey] { (void)takeKey(); }});
-                fields_.push_back({[value, known] { return value->getText() != *known; }, [value, takeValue] { takeValue(); }});
+                onCommit(value, detailsLife_, takeValue);
+                fields_.push_back({[name] { return "key of " + *name; }, key, false, [key, name] { return trim(key->getText()) != *name; }, [key, takeKey] { (void)takeKey(); }});
+                fields_.push_back({[name] { return "value of " + *name; }, value, false, [value, known] { return value->getText() != *known; }, [value, takeValue] { takeValue(); }});
             }
             auto remove = std::make_shared<Button>("✕");
             remove->getStyleClass().add("chip-remove");
@@ -1669,14 +1689,14 @@ namespace treemd::ui
             return true;
         };
         const auto add = [this, take, key = newKey.get()] {
+            key->requestFocus(); // for the next one, or because it is missing
             if (take())
                 later([this] { rebuildDetails(); });
-            else
-                key->requestFocus();
         };
         // Without Enter it counts when both are there.
         const auto isWhole = [newKey, newValue] { return !trim(newKey->getText()).empty() && !newValue->getText().empty(); };
-        fields_.push_back({isWhole, [isWhole, take] {
+        fields_.push_back({[] { return "new value"; }, newValue, true, [] { return false; }, [] {}});
+        fields_.push_back({[] { return "new key"; }, newKey, true, isWhole, [isWhole, take] {
                                if (isWhole())
                                    (void)take();
                            }});

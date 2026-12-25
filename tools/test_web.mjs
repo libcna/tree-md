@@ -3,9 +3,9 @@
 //   node --experimental-websocket tools/test_web.mjs [directory for pictures]
 //
 // CHROME names the browser, else a Chromium of Playwright or an installed Chrome is taken. TREEMD is the program, else
-// build/tree-md. Needs sqlite3. Nothing of the user is touched: the vault, the configuration and the profile are in a new directory.
+// build/tree-md, and TREEMD_TESTS its tests, else build/treemd_tests. Needs sqlite3. Nothing of the user is touched: the vault, the configuration and the profile are in a new directory.
 import {spawn, execFileSync} from 'node:child_process';
-import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {createServer} from 'node:net';
 import {homedir, tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
@@ -30,8 +30,8 @@ function check(name, found, expected = true) {
 const vault = join(own, 'Garden vault'), port = await freePort();
 mkdirSync(join(own, 'config'), {recursive: true});
 mkdirSync(vault);
-const samples = readdirSync(join(root, 'tests/data')).filter(name => /^vault-[\d.]+\.sqlite3$/.test(name)).sort((a, b) => a.localeCompare(b, 'en', {numeric: true}));
-copyFileSync(join(root, 'tests/data', samples.pop()), join(vault, 'tree-md.sqlite3')); // --serve makes no vault by itself
+// --serve makes no vault by itself, and upgrades none: the tests can write one of this version.
+execFileSync(process.env.TREEMD_TESTS || join(root, 'build/treemd_tests'), ['--gtest_also_run_disabled_tests', '--gtest_filter=*DISABLED_WriteOne'], {env: {...environment, TREEMD_NEW_VAULT: join(vault, 'tree-md.sqlite3')}, stdio: 'ignore'});
 execFileSync('sqlite3', [join(vault, 'tree-md.sqlite3'), 'pragma foreign_keys = on; delete from tree; delete from tag; delete from setting;']);
 const tokenOf = (...rights) => /treemd_\S+/.exec(execFileSync(program, ['--new-token', 'web', ...rights], {env: environment}).toString())[0];
 const token = tokenOf('write'), reader = tokenOf();
@@ -102,7 +102,7 @@ socket.onmessage = ({data}) => {
     else if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') problems.push(message.params.args.map(each => each.description || each.value).join(' '));
     else if (message.method === 'Log.entryAdded' && message.params.entry.source === 'security') problems.push(message.params.entry.text);
 };
-const call = (method, params = {}) => new Promise((done, fail) => { const id = ++last; waiting.set(id, answer => answer.error ? fail(new Error(method + ': ' + answer.error.message)) : done(answer.result)); socket.send(JSON.stringify({id, method, params})); });
+const call = (method, params = {}) => new Promise((done, fail) => { const id = ++last; setTimeout(() => fail(new Error(`${method}: no answer\n in ${params.expression || ''}`)), 15000).unref(); waiting.set(id, answer => answer.error ? fail(new Error(method + ': ' + answer.error.message)) : done(answer.result)); socket.send(JSON.stringify({id, method, params})); });
 async function run(code) {
     const {result, exceptionDetails} = await call('Runtime.evaluate', {expression: `(async () => { ${code.includes('return') ? code : 'return ' + code} })()`, awaitPromise: true, returnByValue: true, userGesture: true});
     if (exceptionDetails) throw new Error((exceptionDetails.exception?.description || exceptionDetails.text) + '\n in ' + code);
@@ -255,7 +255,7 @@ try {
     // The same, and the text is typed while the title is on its way: that is for the user to say.
     await theirs({content: 'their second text'});
     await writes('title', 'Renamed twice');
-    await run(`const saving = ${PAGE}.save(); ${PAGE}.editor.value = 'typed meanwhile'; await saving; ${PAGE}.saveSoon.cancel(); return true`);
+    await run(`const saving = ${PAGE}.saveOnce(); ${PAGE}.editor.value = 'typed meanwhile'; await saving; ${PAGE}.saveSoon.cancel(); return true`);
     check('what is typed while something is stored stays', await run(`${PAGE}.editor.value`), 'typed meanwhile');
     check('and nothing is written over', await now(), ['Renamed twice', 'their second text']);
     await run(`window.kept = ${PAGE}.save(); return true`);
@@ -332,6 +332,126 @@ try {
     for (const id of [await run(`${PAGE}.noteId`), shared, neighbour]) await api('DELETE', '/notes/' + id);
     await loud();
     await until('their tabs are closed', `!TM.app.pages().some(page => ['Wished', 'Neighbour'].includes(page.note.title))`);
+    await run(`await TM.app.openNote('${tomatoes}'); return true`);
+
+    // The server takes its time, and the user goes on: every answer belongs to the note that it was asked for.
+    const slow = await add('Slow'), next = await add('Next'), full = id => api('GET', '/notes/' + id);
+    const hold = (name, part) => run(`const real = TM.api.${name}; window.letGo = null; TM.api.${name} = async function (...values) { const answer = await real.apply(this, values); if (!window.letGo && JSON.stringify(values).includes('${part}')) { TM.api.${name} = real; await new Promise(go => { window.letGo = go; }); } return answer; }; return true`);
+    const held = () => until('the server has it', `!!window.letGo`), letGo = () => run(`window.letGo(); return true`);
+    const into = (selector, text) => run(`const field = ${PAGE}.details.querySelector(${JSON.stringify(selector)}); field.focus(); field.select(); return true`).then(() => type(text));
+    await open(slow);
+    await hold('patch', slow);
+    await into('[placeholder="Add another name"]', 'slow one');
+    await key('Enter');
+    await held();
+    await run(`TM.app.openNote('${next}'); return true`);
+    await until('the next note is there', `${PAGE}.noteId === '${next}'`);
+    await run(`${PAGE}.editor.focus(); return true`);
+    await type('text of the next');
+    await letGo();
+    await eventually('a late answer leaves the text where it was written', async () => [(await full(slow)).content, (await full(next)).content], ['', 'text of the next']);
+    await wait(1100);
+    check('and the page, too', await run(`[${PAGE}.noteId === '${next}', ${PAGE}.title.value, ${PAGE}.editor.value]`), [true, 'Next', 'text of the next']);
+    check('the alias is where it belongs', [(await full(slow)).aliases, (await full(next)).aliases], [['slow one'], []]);
+
+    // The same if somebody else has changed the note, so that the change has to be made anew.
+    await open(slow);
+    await quiet();
+    await api('PATCH', '/notes/' + slow, {properties: {by: 'them'}}, {'If-Match': '*'});
+    await hold('get', '/notes/' + slow);
+    await into('[placeholder="Add another name"]', 'slower one');
+    await key('Enter');
+    await held();
+    await run(`TM.app.openNote('${next}'); return true`);
+    await until('the next note is there again', `${PAGE}.noteId === '${next}'`);
+    await letGo();
+    await eventually('made anew', async () => { const note = await full(slow); return [note.aliases, note.properties, (await full(next)).aliases]; }, [['slow one', 'slower one'], {by: 'them'}, []]);
+    await loud();
+
+    // A tab is closed, and the last words are typed while the first are stored.
+    await open(slow);
+    await run(`${PAGE}.setMode('split'); ${PAGE}.editor.focus(); return true`);
+    await type('first');
+    await hold('patch', slow);
+    await key('w', {alt: true});
+    await held();
+    await type(' second');
+    await letGo();
+    await until('the tab is closed', `!TM.app.pages().some(page => page.noteId === '${slow}')`);
+    check('with all that was written', (await full(slow)).content, 'first second');
+    await open(slow);
+    await run(`${PAGE}.editor.focus(); ${PAGE}.editor.setSelectionRange(99, 99); return true`);
+    await type(' third');
+    await hold('patch', slow);
+    await run(`TM.app.openNote('${next}'); return true`);
+    await held();
+    await type(' fourth');
+    await letGo();
+    await until('another note is shown', `${PAGE}.noteId === '${next}'`);
+    check('the same when another note is opened', [(await full(slow)).content, (await full(next)).content], ['first second third fourth', 'text of the next']);
+
+    // A tab that shows another note by then is not the one that was to be closed.
+    await open(slow);
+    await run(`${PAGE}.editor.focus(); return true`);
+    await type('0 ');
+    await hold('patch', slow);
+    await run(`const page = ${PAGE}; window.kept = Promise.all([TM.app.openNote('${next}'), TM.app.openNote('${soil}')]); return true`);
+    await held();
+    await letGo();
+    await run(`await window.kept; return true`);
+    check('the last note that was asked for is shown', await run(`${PAGE}.noteId`), soil);
+
+    // A file, and text of a web page.
+    await open(slow);
+    await hold('raw', '/attachments');
+    await run(`window.kept = ${PAGE}.attach([new File(['x'], 'late.txt')], true); return true`);
+    await held();
+    await run(`await TM.app.openNote('${next}'); return true`);
+    await letGo();
+    await run(`await window.kept; return true`);
+    check('a file is attached to the note it was meant for', [(await full(slow)).attachments.length, (await full(next)).attachments.length, await run(`${PAGE}.editor.value`)], [1, 0, 'text of the next']);
+    check('and that is said', await run(`document.querySelector('.message-text').textContent.startsWith("late.txt: attached to 'Slow', but not written")`));
+    await open(slow);
+    await hold('post', 'html":');
+    await run(`const data = new DataTransfer(); data.setData('text/html', '<b>bold</b>'); data.setData('text/plain', 'bold'); window.kept = ${PAGE}.paste({clipboardData: data, preventDefault() {}}); return true`);
+    await held();
+    await run(`TM.app.openNote('${next}'); return true`);
+    await until('gone on', `${PAGE}.noteId === '${next}'`);
+    await letGo();
+    await run(`await window.kept; return true`);
+    check('nothing is pasted into another note', await run(`${PAGE}.editor.value`), 'text of the next');
+
+    // What is typed in the details stays there, and belongs to its note.
+    await open(slow);
+    await into('[placeholder="Add a tag"]', 'unfin');
+    await into('[placeholder="Key"][data-draft]', 'auth');
+    await run(`${PAGE}.editor.focus(); return true`);
+    await api('POST', `/notes/${slow}/append`, {text: 'More.'});
+    await until('a change from elsewhere', `${PAGE}.editor.value.endsWith('More.')`);
+    check('what is typed there stays', await run(`['tag', 'key', 'alias'].map(name => ${PAGE}.details.querySelector('[data-draft=' + name + ']').value)`), ['unfin', 'auth', '']);
+    await into('[placeholder="Add a tag"]', 'finished');
+    await run(`await TM.app.openNote('${next}'); return true`);
+    check('another note has its own details', await run(`[${PAGE}.details.querySelector('[data-draft=tag]').value, ${PAGE}.details.querySelector('.uuid').textContent]`), ['', next]);
+    await into('[placeholder="Key"][data-draft]', 'by');
+    await into('[placeholder="Value"][data-draft]', 'me');
+    await key('Enter');
+    await eventually('a property', async () => (await full(next)).properties, {by: 'me'});
+    await until('it is shown', `!!${PAGE}.details.querySelector('[data-key=by]')`);
+    await into('[data-key=by]', 'writer');
+    await key('Tab');
+    await type('you');
+    await run(`TM.app.openNote('${slow}'); return true`);
+    await eventually('its name and its value are changed one after the other', async () => (await full(next)).properties, {writer: 'you'});
+    check('not those of the note that is shown then', (await full(slow)).properties, {by: 'them'});
+
+    // Nothing is lost if the server does not take it.
+    await until('the other note is shown', `${PAGE}.noteId === '${slow}'`);
+    await run(`const {patch} = TM.api; TM.api.patch = async () => { TM.api.patch = patch; throw new TM.ApiError(0, 'away', 'Tree MD does not answer.'); }; return true`);
+    await into('[placeholder="Add a tag"]', 'kept');
+    await key('Enter');
+    await until('the tag stands there again', `${PAGE}.details.querySelector('[data-draft=tag]').value === 'kept'`);
+    for (const id of [slow, next]) await api('DELETE', '/notes/' + id);
+    await until('both are closed', `!TM.app.pages().some(page => ['${slow}', '${next}'].includes(page.noteId))`);
     await run(`await TM.app.openNote('${tomatoes}'); return true`);
 
     // Details.

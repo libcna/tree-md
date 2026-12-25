@@ -97,9 +97,8 @@ curl -H "Authorization: Bearer $TOKEN" $API/trees
 | `GET /changes` | a mark that is another one after every change in the vault, and `today`: ask now and then, and read again what you show when it is different |
 | `POST /help` | writes the help as a tree "Tree MD"; `409` if there is such a tree |
 
-The `id` of notes, trees, files, tasks and reminders is a UUID that never changes; earlier states have a number. The `id` of a
-wanted name or a kept search is a short text such as `7-3f9c0a12be45`; when the name is taken off the list, its `id` never comes to mean another one. (In 0.5.0 it was
-a number, which could.) Lists (`tags`, `aliases`) and `properties` are replaced as a whole. A new title is
+The `id` of notes, trees, files, tasks, reminders, wanted names and kept searches is a UUID that never changes and is never given to another one. (In 0.5.0
+wanted names and kept searches had a number, which could come to mean another one.) Earlier states of a note have a number. Lists (`tags`, `aliases`) and `properties` are replaced as a whole. A new title is
 followed by the links in other notes, as in the window. Times are in UTC.
 
 ```sh

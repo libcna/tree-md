@@ -92,7 +92,8 @@ namespace treemd
     /// The name of a note that is still to be made. It belongs to one tree.
     struct WantedNote
     {
-        Id id = 0;
+        Id id = 0; ///< the next one may get it when this one is removed; the UUID is never given again
+        std::string uuid;
         Id treeId = 0;
         std::string title;
         bool byLink = false; ///< it is there because of a link in a text, and goes with the last such link
@@ -105,7 +106,7 @@ namespace treemd
     struct SavedSearch
     {
         Id id = 0;
-        std::string name, query;
+        std::string uuid, name, query;
         friend bool operator==(const SavedSearch&, const SavedSearch&) = default;
     };
 
@@ -140,7 +141,7 @@ namespace treemd
     public:
         /// The format of the database that this version writes, and the mark of our databases ("TrMd"). Both are in the head of
         /// the file, as user_version and application_id of SQLite.
-        static constexpr int FORMAT = 6;
+        static constexpr int FORMAT = 7;
         static constexpr std::int64_t APPLICATION = 1416777060;
 
         /// Where a note goes among its siblings: at this index, or behind the last one.
@@ -281,6 +282,7 @@ namespace treemd
         /// By their names.
         [[nodiscard]] std::vector<WantedNote> wantedNotes(Id treeId);
         [[nodiscard]] std::optional<WantedNote> wantedNote(Id id);
+        [[nodiscard]] std::optional<WantedNote> wantedByUuid(const std::string& uuid);
         /// False if the name was wanted already; from then on it stays also without a link. Throws ModelError if the name is
         /// empty or a note of the tree has it.
         bool addWanted(Id treeId, const std::string& name);

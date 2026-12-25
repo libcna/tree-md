@@ -3,7 +3,7 @@
 {
     const {h} = TM, app = TM.app;
     const HEADINGS = {search: 'Search', tasks: 'Tasks', favorites: 'Favourites', tags: 'Tags', wanted: 'Wanted notes', more: 'More'};
-    let root, state = {screen: 'notes', at: null}, drawn = '', toast;
+    let root, state = {screen: 'notes', at: null}, drawn = '', toast, steps = 0;
 
     const mobile = TM.mobile = {
         panels: null,
@@ -24,16 +24,20 @@
             const wanted = {screen: 'notes', at: null, ...next};
             if (JSON.stringify(wanted) === JSON.stringify(state)) return this.draw();
             state = wanted;
+            ++steps;
             if (instead) history.replaceState(state, '');
             else history.pushState(state, '');
             this.draw();
         },
         async back(to) {
             this.closeSheet();
-            const page = app.current();
+            const page = app.current(), number = ++steps;
             const isSaved = !page || await page.save(), next = to && to.screen ? to : {screen: 'notes', at: null};
+            if (number !== steps) return; // one more step was taken meanwhile
             if (next.screen === 'note' && page && page.noteId !== next.note) {
-                if (!isSaved || !await app.attempt(() => page.go(next.note))) {
+                const isThere = isSaved && await app.attempt(() => page.go(next.note));
+                if (isThere === null || number !== steps) return;
+                if (!isThere) {
                     history.pushState(state, ''); // what is written there stays, and so does the note
                     return this.draw();
                 }

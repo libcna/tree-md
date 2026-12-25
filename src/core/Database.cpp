@@ -32,6 +32,13 @@ namespace treemd
             const std::string result = Map(std::string_view(reinterpret_cast<const char*>(text), static_cast<std::size_t>(sqlite3_value_bytes(values[0]))));
             sqlite3_result_text(context, result.data(), static_cast<int>(result.size()), SQLITE_TRANSIENT);
         }
+
+        /// SQL function new_uuid(): another one for every row.
+        void giveUuid(sqlite3_context* context, int, sqlite3_value**)
+        {
+            const std::string uuid = newUuid();
+            sqlite3_result_text(context, uuid.data(), static_cast<int>(uuid.size()), SQLITE_TRANSIENT);
+        }
     }
 
     Statement::Statement(sqlite3* database, std::string_view sql) : database_(database)
@@ -106,6 +113,7 @@ namespace treemd
         sqlite3_busy_timeout(handle_, 3000);
         check(handle_, sqlite3_create_function(handle_, "fold", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr, mapText<foldCase>, nullptr, nullptr), "create function");
         check(handle_, sqlite3_create_function(handle_, "skey", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr, mapText<searchKey>, nullptr, nullptr), "create function");
+        check(handle_, sqlite3_create_function(handle_, "new_uuid", 0, SQLITE_UTF8, nullptr, giveUuid, nullptr, nullptr), "create function");
     }
 
     Database::~Database() { sqlite3_close(handle_); }

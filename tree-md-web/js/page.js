@@ -38,6 +38,7 @@
             this.isClosed = false;
             this.lost = '';  // why what is written here has no place any more; see cutOff()
             this.takes = 0;  // how often the note was taken over from the server
+            this.steps = 0;  // how often another note was asked for in this tab
             this.build();
             this.arrange(document.documentElement.classList.contains('mobile'));
             this.take(note, true);
@@ -77,8 +78,8 @@
             this.details = h('div.details');
             this.element = h('div.page');
             this.renderSoon = TM.delayed(150, () => this.render());
-            this.saveSoon = TM.delayed(900, () => this.save());
-            this.saveLater = TM.delayed(5000, () => this.save());
+            this.saveSoon = TM.delayed(900, () => this.saveOnce());
+            this.saveLater = TM.delayed(5000, () => this.saveOnce());
             new ResizeObserver(() => { this.places = null; }).observe(this.body);
         }
 
@@ -157,21 +158,30 @@
         }
         told() { if (TM.app.shell) TM.app.shell.pageChanged(this); }
 
-        /** Shows another note. False if what is written in this one could not be stored; then it stays. */
-        async go(id) {
-            const note = await TM.api.get('/notes/' + id);
-            if (id === this.noteId) { this.take(note); return true; }
-            if (!await this.save()) return false;
-            this.past.splice(this.at + 1, Infinity, id);
-            this.at = this.past.length - 1;
-            this.enter(note);
-            return true;
+        /** Whether the note @p id is still the one that is shown here. To be asked after every wait. */
+        shows(id) { return !this.isClosed && this.noteId === id; }
+        /** Shows another note. False if what is written in this one could not be stored; then it stays. Null if the user wants yet another one by now. */
+        go(id) {
+            return this.leaveFor(id, () => {
+                this.past.splice(this.at + 1, Infinity, id);
+                this.at = this.past.length - 1;
+            });
         }
         /** The same for one that was shown before, or after it. */
-        async travel(by) {
-            const note = await TM.api.get('/notes/' + this.past[this.at + by]);
-            if (!await this.save()) return false;
-            this.at += by;
+        travel(by) {
+            const at = this.at + by;
+            return this.leaveFor(this.past[at], () => { this.at = at; });
+        }
+        /** A property counts as written when its field is left. */
+        leaveDetails() { if (this.details.contains(document.activeElement)) document.activeElement.blur(); }
+        async leaveFor(id, step) {
+            const number = ++this.steps;
+            this.leaveDetails();
+            const note = await TM.api.get('/notes/' + id);
+            const isStored = await this.save();
+            if (this.isClosed || number !== this.steps) return null;
+            if (!isStored) return false;
+            step();
             this.enter(note);
             return true;
         }
@@ -229,8 +239,10 @@
             this.lost = '';
             this.lostBar.hidden = true;
         }
-        bringBack() {
-            return TM.app.act(async () => {
+        async bringBack() {
+            if (this.isComingBack) return;
+            this.isComingBack = true;
+            await TM.app.act(async () => {
                 if (this.lost === 'trashed') {
                     await TM.api.post(`/notes/${this.noteId}/restore`);
                     this.regain();
@@ -238,12 +250,16 @@
                 } else {
                     const {tree, tags, aliases, properties, favorite} = this.note;
                     const made = await TM.api.post(`/trees/${tree}/notes`, {title: this.title.value.trim() || this.note.title, content: this.editor.value, tags, aliases, properties, favorite});
+                    if (this.isClosed) return;
                     this.regain();
                     this.past[this.at] = made.id;
-                    this.take(made, true);
+                    this.note = made; // what was typed since the text was sent belongs to it, too
+                    this.take(made);
+                    if (this.isDirty()) this.saveSoon();
                     if (TM.app.current() === this) TM.app.shown(this);
                 }
             });
+            this.isComingBack = false;
         }
         async giveUp() {
             if (this.lost === 'trashed' || this.lost === 'removed') return TM.app.closePage(this, true);
@@ -262,8 +278,14 @@
             this.saveSoon();
             this.told();
         }
-        /** True if nothing is left to be stored. */
+        /** Stores until nothing is left, also of what is typed while the server takes its time. Only then may the note be left. False if that was not possible. */
         async save() {
+            do if (!await this.saveOnce()) return false;
+            while (this.isDirty());
+            return true;
+        }
+        /** Stores what is there now. Something may have been typed by the time this is true; it is stored a little later. */
+        async saveOnce() {
             this.saveSoon.cancel();
             this.saveLater.cancel();
             while (this.saving) if (!await this.saving && this.failed) return false; // the user was told or asked just now
@@ -349,21 +371,35 @@
                 return this.settle(wanted); // and once more
             }
         }
-        /** Changes tags, aliases and the like. @p change gets the present note and gives what is to be stored. */
-        async change(change) {
-            if (!await this.save()) return;
+        /**
+         * Changes tags, aliases and the like of the note @p id, whatever is shown when the server answers.
+         * @param change gets the note as it is and gives what is to be stored
+         * @returns the note as it is stored, or undefined if it could not be
+         */
+        change(id, change) {
+            // One after the other: the next change is made from what this one leaves.
+            const result = (this.changing || Promise.resolve()).then(() => this.changeOf(id, change));
+            this.changing = result.catch(() => {});
+            return result;
+        }
+        async changeOf(id, change) {
+            if (this.shows(id) && !await this.save()) return undefined;
+            let stored;
             await TM.app.act(async () => {
-                const send = () => TM.api.patch('/notes/' + this.noteId, change(this.note), this.note.revision);
-                let note;
-                try {
-                    note = await send();
-                } catch (error) {
-                    if (!(error instanceof TM.ApiError) || error.status !== 412) throw error;
-                    this.take(await TM.api.get('/notes/' + this.noteId)); // the change is made anew from what is there now
-                    note = await send();
+                let from = this.shows(id) ? this.note : await TM.api.get('/notes/' + id);
+                for (let attempt = 0; ; ++attempt) {
+                    const {takes} = this;
+                    try {
+                        stored = await TM.api.patch('/notes/' + id, change(from), from.revision);
+                        if (this.shows(id) && takes === this.takes) this.take(stored); // else act() reads it anew
+                        return;
+                    } catch (error) {
+                        if (!(error instanceof TM.ApiError) || error.status !== 412 || attempt === 3) throw error;
+                        from = await TM.api.get('/notes/' + id); // the change is made anew from what is there now
+                    }
                 }
-                this.take(note);
             });
+            return stored;
         }
 
         // --- how it is shown --------------------------------------------------------------------------------------
@@ -472,16 +508,19 @@
         }
         async attach(files, isWritten) {
             if (!this.mayWrite() || !files.length) return;
+            const {id, title} = this.note, left = [];
             await this.save();
             await TM.app.act(async () => {
                 for (const file of files) {
                     if (file.size > 64 * 1024 * 1024) throw new Error(`'${file.name}' has more than 64 MB.`);
-                    const response = await TM.api.raw('POST', `/notes/${this.noteId}/attachments?name=${encodeURIComponent(file.name)}`, {body: await file.arrayBuffer()});
+                    const response = await TM.api.raw('POST', `/notes/${id}/attachments?name=${encodeURIComponent(file.name)}`, {body: await file.arrayBuffer()});
                     const made = await response.json();
-                    this.note.attachments.push(made);
+                    if (!this.shows(id)) { left.push(made.name); continue; } // another text is here now
+                    if (!this.note.attachments.some(each => each.id === made.id)) this.note.attachments.push(made);
                     if (isWritten) this.insert(`![[${made.name}]]`);
                 }
             });
+            if (left.length) TM.app.status(`${left.join(', ')}: attached to '${title}'${isWritten ? ', but not written into its text, as you had left it' : ''}.`);
         }
         chooseFiles(isWritten) {
             const input = h('input', {type: 'file', multiple: true, onchange: () => this.attach([...input.files], isWritten)});
@@ -498,8 +537,9 @@
             }
             if (!html || TM.isInCode(this.editor.value, this.editor.selectionStart)) return;
             event.preventDefault();
-            const plain = data.getData('text/plain');
+            const plain = data.getData('text/plain'), id = this.noteId;
             const {text} = await TM.api.post('/markdown', {html}).catch(() => ({text: null}));
+            if (!this.shows(id) || !this.mayWrite()) return TM.app.status('Nothing was pasted, as the note was left before.');
             TM.insert(this.editor, text === null || text === undefined ? plain : text.replace(/\n+$/, ''));
         }
 
@@ -607,32 +647,47 @@
         }
         buildDetails() {
             const {note} = this, may = this.mayWriteDetails();
-            // What is being typed there stays.
-            const typing = this.details.contains(document.activeElement) && document.activeElement.matches('input[type=text]') && (document.activeElement.value || document.activeElement.dataset.key) ? document.activeElement : null;
-            if (typing) return;
+            // What is being typed there stays, as long as it is the same note.
+            const isSame = this.detailsOf === note.id, present = document.activeElement;
+            if (isSame && this.details.contains(present) && present.matches('input[type=text]') && (present.value || present.dataset.key)) return;
+            const drafts = isSame ? [...this.details.querySelectorAll('input[data-draft]')].filter(each => each.value).map(each => [each.dataset.draft, each.value]) : [];
+            this.detailsOf = note.id;
+            const change = what => this.change(note.id, what); // of this note, also when a field tells it after another one is shown
             const heading = (text, ...more) => h('div.side-line', h('span.side-heading', text), more);
             const chip = (text, tip, action, remove) => h('span.tag-chip', h('button.chip-text', {type: 'button', title: tip, onclick: action}, text), may && h('button.chip-remove', {type: 'button', title: 'Remove', onclick: remove}, '✕'));
-            const adder = (placeholder, add) => may && TM.field('', placeholder, {onkeydown: event => {
+            // What was not stored is given back, so that it need not be typed again.
+            const giveBack = values => {
+                if (this.shows(note.id)) for (const [name, value] of Object.entries(values)) {
+                    const field = this.details.querySelector(`input[data-draft="${name}"]`);
+                    if (field && !field.value) field.value = value;
+                }
+            };
+            const adder = (name, placeholder, add) => may && TM.field('', placeholder, {data: {draft: name}, onkeydown: async event => {
                 const text = event.target.value.trim();
                 if (event.key !== 'Enter' || !text) return;
                 event.preventDefault();
                 event.target.value = '';
-                add(text);
+                if (!await add(text)) giveBack({[name]: text});
             }});
             this.contents = h('div');
             this.tasks = h('div');
             const names = Object.entries(note.properties);
-            const setProperty = (key, name, value) => this.change(now => {
-                const all = Object.entries(now.properties).flatMap(([each, text]) => each === key ? (name ? [[name, value]] : []) : [[each, text]]);
-                return {properties: Object.fromEntries(key === null ? [...all, [name, value]] : all)};
-            });
-            const newKey = TM.field('', 'Key'), newValue = TM.field('', 'Value');
-            const addProperty = event => {
+            // Another name, another value (undefined: the one that is there), or neither: then the property goes.
+            const setProperty = (row, name, value) => change(now => ({properties: Object.fromEntries(Object.entries(now.properties).flatMap(([each, text]) => each === row.key ? (name === '' ? [] : [[name ?? each, value ?? text]]) : [[each, text]]))}))
+                .then(stored => { if (stored && name) row.key = name; return stored; }); // the fields may stay, as something is typed in one of them
+            const addNew = (name, value) => change(now => ({properties: {...now.properties, [name]: value}}));
+            const property = ([key, value]) => {
+                const row = {key};
+                return h('div.property', TM.field(key, 'Key', {readOnly: !may, onchange: event => setProperty(row, event.target.value.trim()), data: {key}}),
+                    TM.field(value, 'Value', {readOnly: !may, onchange: event => setProperty(row, undefined, event.target.value), data: {key}}), may && h('button.chip-remove', {type: 'button', title: 'Remove', onclick: () => setProperty(row, '')}, '✕'));
+            };
+            const newKey = TM.field('', 'Key', {data: {draft: 'key'}}), newValue = TM.field('', 'Value', {data: {draft: 'value'}});
+            const addProperty = async event => {
                 if (event.key !== 'Enter' || !newKey.value.trim()) return;
                 event.preventDefault();
                 const [key, value] = [newKey.value.trim(), newValue.value];
                 newKey.value = newValue.value = '';
-                setProperty(key in note.properties ? key : null, key, value);
+                if (!await addNew(key, value)) giveBack({key, value});
             };
             newKey.addEventListener('keydown', addProperty);
             newValue.addEventListener('keydown', addProperty);
@@ -641,14 +696,13 @@
                 heading('Tasks', TM.app.mayWrite() && !note.trashed && [TM.tool('+ Task', 'New task for this note', () => TM.command('newNoteTask', note.id)), TM.tool('+ Reminder', 'Bring this note back to mind after some days (Ctrl+Shift+Y)', () => TM.command('newReminder', note.id))]),
                 this.tasks,
                 heading('Tags'),
-                note.tags.length > 0 && h('div.chips', note.tags.map(tag => chip(tag, 'Show the notes with this tag', () => TM.command('showTag', tag), () => this.change(now => ({tags: now.tags.filter(each => each !== tag)}))))),
-                adder('Add a tag', tag => this.change(now => ({tags: [...now.tags, tag]}))),
+                note.tags.length > 0 && h('div.chips', note.tags.map(tag => chip(tag, 'Show the notes with this tag', () => TM.command('showTag', tag), () => change(now => ({tags: now.tags.filter(each => each !== tag)}))))),
+                adder('tag', 'Add a tag', tag => change(now => ({tags: [...now.tags, tag]}))),
                 heading('Aliases'),
-                note.aliases.length > 0 && h('div.chips', note.aliases.map(alias => chip(alias, `[[${alias}]] leads to this note, too`, () => {}, () => this.change(now => ({aliases: now.aliases.filter(each => each !== alias)}))))),
-                adder('Add another name', async alias => { await this.change(now => ({aliases: [...now.aliases, alias]})); if (this.note.aliases.includes(alias)) TM.app.act(() => TM.app.nameGiven(note.tree, alias)); }),
+                note.aliases.length > 0 && h('div.chips', note.aliases.map(alias => chip(alias, `[[${alias}]] leads to this note, too`, () => {}, () => change(now => ({aliases: now.aliases.filter(each => each !== alias)}))))),
+                adder('alias', 'Add another name', async alias => { const stored = await change(now => ({aliases: [...now.aliases, alias]})); if (stored && stored.aliases.includes(alias)) TM.app.act(() => TM.app.nameGiven(stored.tree, alias)); return stored; }),
                 heading('Properties'),
-                names.map(([key, value]) => h('div.property', TM.field(key, 'Key', {readOnly: !may, onchange: event => setProperty(key, event.target.value.trim(), value), data: {key}}),
-                    TM.field(value, 'Value', {readOnly: !may, onchange: event => setProperty(key, key, event.target.value), data: {key}}), may && h('button.chip-remove', {type: 'button', title: 'Remove', onclick: () => setProperty(key, '', '')}, '✕'))),
+                names.map(property),
                 may && h('div.property', newKey, newValue),
                 heading('Attachments', this.mayWrite() && TM.tool('Attach…', 'Copy files into the vault as attachments of this note', () => this.chooseFiles(false))),
                 note.attachments.length ? note.attachments.map(file => h('div.side-row', h('button.link-button', {type: 'button', title: `${file.name}\n${TM.size(file.size)}`, disabled: note.encrypted, onclick: () => this.openAttachment(file.name)}, file.name),
@@ -659,6 +713,10 @@
                 h('div.dim.small', 'Created ' + TM.time(note.created)), h('div.dim.small', 'Changed ' + TM.time(note.updated)), h('div.dim.small.uuid', {title: 'The identifier of this note; it never changes'}, note.id));
             this.details.ondragover = event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); };
             this.details.ondrop = event => { if (event.dataTransfer.files.length) { event.preventDefault(); this.attach([...event.dataTransfer.files], false); } };
+            for (const [name, value] of drafts) {
+                const field = this.details.querySelector(`input[data-draft="${name}"]`);
+                if (field) field.value = value;
+            }
             this.buildContents();
             this.loadTasks();
         }

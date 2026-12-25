@@ -1073,19 +1073,13 @@ namespace treemd::api
 
             // --- wanted notes, kept searches -----------------------------------------------------
 
-            /// The numbers of these are given again when the last one is removed. So that a program with a list of before does not
-            /// get hold of another one, the id tells also what it stands for.
-            [[nodiscard]] static std::string idOf(Id number, const std::string& what) { return std::to_string(number) + "-" + secrets::fingerprint(what).substr(0, 12); }
-            [[nodiscard]] static std::string idOf(const WantedNote& wanted) { return idOf(wanted.id, std::to_string(wanted.createdAt) + " " + foldCase(wanted.title)); }
-            [[nodiscard]] static std::string idOf(const SavedSearch& search) { return idOf(search.id, search.name); }
-
             [[nodiscard]] json described(const WantedNote& wanted)
             {
-                return {{"id", idOf(wanted)}, {"tree", treeUuid(wanted.treeId)}, {"title", wanted.title}, {"by_link", wanted.byLink}, {"links", wanted.links}, {"exists", wanted.exists}, {"created", isoTime(wanted.createdAt)}};
+                return {{"id", wanted.uuid}, {"tree", treeUuid(wanted.treeId)}, {"title", wanted.title}, {"by_link", wanted.byLink}, {"links", wanted.links}, {"exists", wanted.exists}, {"created", isoTime(wanted.createdAt)}};
             }
             [[nodiscard]] WantedNote wantedOf(const std::string& id)
             {
-                if (const auto wanted = store_.wantedNote(numberOf(id.substr(0, id.find('-')))); wanted && idOf(*wanted) == id)
+                if (const auto wanted = store_.wantedByUuid(id))
                     return *wanted;
                 throw Refusal{404, "not_found", "There is no such wanted note."};
             }
@@ -1136,7 +1130,7 @@ namespace treemd::api
             {
                 json list = json::array();
                 for (const auto& search : store_.savedSearches())
-                    list.push_back({{"id", idOf(search)}, {"name", search.name}, {"query", search.query}});
+                    list.push_back({{"id", search.uuid}, {"name", search.name}, {"query", search.query}});
                 return said({{"searches", list}});
             }
             [[nodiscard]] Response keepSearch()
@@ -1150,7 +1144,7 @@ namespace treemd::api
             [[nodiscard]] Response removeSearch(const std::string& id)
             {
                 const auto kept = store_.savedSearches();
-                const auto found = std::ranges::find_if(kept, [&id](const SavedSearch& search) { return idOf(search) == id; });
+                const auto found = std::ranges::find_if(kept, [uuid = foldCase(id)](const SavedSearch& search) { return search.uuid == uuid; });
                 if (found == kept.end())
                     throw Refusal{404, "not_found", "There is no such search."};
                 store_.removeSavedSearch(found->id);
