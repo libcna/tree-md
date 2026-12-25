@@ -66,9 +66,17 @@ Function LookIntoFolder
         StrCpy $0 0
         Return
     ${EndIf}
+    ${If} ${FileExists} "$INSTDIR\tree-md.exe"
+        StrCpy $0 0
+        Return
+    ${EndIf}
+    ; An installation that has lost its program can be repaired. The registry alone does not tell: the folder may have been
+    ; moved, and another one be in its place. All versions with an installer have these files.
     ReadRegStr $1 HKCU "${KEY}" "InstallLocation"
     ${If} $1 == $INSTDIR
-    ${OrIf} ${FileExists} "$INSTDIR\tree-md.exe"
+    ${AndIf} ${FileExists} "$INSTDIR\SDL3_mixer.dll"
+    ${AndIf} ${FileExists} "$INSTDIR\fonts\NotoEmoji-Regular.ttf"
+    ${AndIf} ${FileExists} "$INSTDIR\dictionaries\cs_CZ.aff"
         StrCpy $0 0
     ${EndIf}
 FunctionEnd
@@ -101,11 +109,11 @@ Section "Tree MD" MAIN
     ${EndIf}
     !insertmacro WaitUntilClosed
     ; What the version that is updated has installed and this one does not have, so that it does not stay for ever. Only if that
-    ; version is known to be in this very folder: files of these names in any other place are those of the user.
+    ; version is known to be in this very folder, which LookIntoFolder has found to be one of Tree MD: files of these names in
+    ; any other place are those of the user.
     ReadRegStr $1 HKCU "${KEY}" "InstallLocation"
     ReadRegStr $2 HKCU "${KEY}" "DisplayVersion"
     ${If} $1 == $INSTDIR
-    ${AndIf} ${FileExists} "$INSTDIR\tree-md.exe"
         !include "${LISTS}\removed.nsh"
     ${EndIf}
     !include "${LISTS}\install.nsh"
