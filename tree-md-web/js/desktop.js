@@ -26,7 +26,7 @@
             message = h('span.message-text.grow.one-line');
             saved = h('span');
             counts = h('span');
-            TM.set(root, menubar, h('div.path-line', back, forward, crumbs, badges), this.reminders.element,
+            TM.set(root, menubar, h('div.path-line', back, forward, crumbs, badges), this.reminders.element, TM.changes.element,
                 h('div.window', left, TM.divider(() => left.offsetWidth, (value, by) => { app.settings.sideWidth = Math.max(170, Math.min(innerWidth * 0.6, value + by)); left.style.width = app.settings.sideWidth + 'px'; }, () => app.saveSettings({})), sides),
                 h('div.status-bar', message, saved, counts));
             this.showPanel(app.panel in NAMES ? app.panel : 'notes');
@@ -137,7 +137,7 @@
         },
         pageChanged(page) {
             if (page !== app.current() || !saved) return;
-            saved.textContent = page.failed || page.changes.some(each => each.why) ? 'Not saved' : page.isUnsaved() ? 'Writing…' : 'Saved';
+            saved.textContent = page.failed || TM.changes.list.some(each => each.why) ? 'Not saved' : page.isDirty() || TM.changes.list.length ? 'Writing…' : 'Saved';
             counts.textContent = page.counts();
         }
     };

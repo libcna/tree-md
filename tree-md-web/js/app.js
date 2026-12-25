@@ -95,15 +95,16 @@
             for (const page of this.pages()) page.leaveDetails();
             if (!why && !await this.saveAll()) return;
             clearInterval(this.polling);
-            const drafts = this.pages().filter(page => page.isUnsaved());
-            if (drafts.length) {
+            const drafts = this.pages().filter(page => page.isDirty()), changes = [...TM.changes.list];
+            if (drafts.length || changes.length) {
                 this.isLeaving = true;
                 await TM.dialog({title: 'Tree MD', header: `${why || ''} What you have written last could not be stored.`, wide: true}, () => [TM.h('p.message', 'Copy what you need; it is gone when you go on.'),
-                    drafts.map(page => [TM.h('div.side-heading', page.title.value), page.isDirty() && TM.h('textarea.editor.whole', {readOnly: true, value: page.editor.value}), page.changes.map(each => TM.h('p.message', `'${each.title}': ${each.name}`))])], [['Go on', true, 'first']]);
+                    drafts.map(page => [TM.h('div.side-heading', page.title.value), TM.h('textarea.editor.whole', {readOnly: true, value: page.editor.value})]), changes.map(each => TM.h('p.message', `'${each.title}': ${each.name}`))], [['Go on', true, 'first']]);
                 this.isLeaving = false;
             }
             TM.closeMenus();
             for (const page of this.pages()) page.close();
+            TM.changes.clear();
             TM.memory.set('token', undefined);
             try { sessionStorage.removeItem('tree-md-web.token'); } catch { /* it was not there */ }
             TM.api.forget();
@@ -197,9 +198,12 @@
 
         pages() { return this.sides.flatMap(side => side.pages); },
         current() { const side = this.sides[this.side]; return side && side.pages[side.active] || null; },
+        isUnsaved() { return TM.changes.list.length > 0 || this.pages().some(page => page.isDirty()); },
         async saveAll() {
-            do if (!(await Promise.all(this.pages().map(page => page.finish()))).every(Boolean)) return false;
-            while (this.pages().some(page => page.isUnsaved())); // one of them was written in while another one was stored
+            do {
+                if (!(await Promise.all(this.pages().map(page => page.save()))).every(Boolean)) return false;
+                if (!await TM.changes.finish()) return false;
+            } while (this.isUnsaved()); // one of them was written in while another one was stored
             return true;
         },
         async openNote(id, {newTab, side, focus} = {}) {
@@ -217,7 +221,7 @@
                     if (at >= 0) {
                         const page = each.pages[at];
                         page.leaveDetails();
-                        if (!await page.finish()) return undefined;
+                        if (!await page.save()) return undefined;
                         if (page.shows(id)) this.takeOut(page, true);
                     }
                 }
@@ -235,18 +239,31 @@
                     here.pages.splice(here.active + 1, 0, page);
                     here.active++;
                     this.side = this.sides.indexOf(here);
-                } else if (page === present && !isSaved || !await page.go(id)) return undefined; // what is written stays
+                } else {
+                    page = (page !== present || isSaved) && await page.go(id);
+                    if (!page) return undefined; // what is written stays
+                }
                 return this.shown(page, focus);
             });
         },
         shown(page, focus) {
-            this.selected = page.noteId;
             this.recent = [page.noteId, ...this.recent.filter(id => id !== page.noteId)].slice(0, 30);
             for (let id = page.note.parent; id && this.byId.has(id); id = this.byId.get(id).parent) this.expanded.add(id);
-            this.remember();
-            this.shell.showNote(page);
+            this.show(page);
             if (focus === 'title') page.focusTitle();
             return page;
+        },
+        show(page) {
+            this.selected = page.noteId;
+            this.remember();
+            this.shell.showNote(page);
+            if (page.focusOn) page[page.focusOn].focus({preventScroll: true}); // it was in the page before
+            page.focusOn = '';
+        },
+        /** Another page takes the place of one in its tab. */
+        replace(page, next) {
+            for (const side of this.sides) side.pages = side.pages.map(each => each === page ? next : each);
+            page.close();
         },
         /** Takes a page away without asking. */
         takeOut(page, isMoved) {
@@ -267,7 +284,7 @@
             if (!page) return;
             const id = page.noteId;
             page.leaveDetails();
-            if (!isGivenUp && !await page.finish() || !page.shows(id)) return; // another note was opened in it meanwhile
+            if (!isGivenUp && !await page.save() || !page.shows(id)) return; // another note was opened in it meanwhile
             this.takeOut(page);
             if (this.current()) this.selected = this.current().noteId;
             this.remember();
@@ -283,9 +300,8 @@
             const page = this.current();
             if (!page || !page.past[page.at + by]) return;
             await this.attempt(async () => {
-                if (!await page.save() || !await page.travel(by)) return;
-                this.selected = page.noteId;
-                this.shell.showNote(page);
+                const next = await page.save() && await page.travel(by);
+                if (next) this.show(next);
             });
         },
 
@@ -319,7 +335,7 @@
     };
 
     addEventListener('beforeunload', event => {
-        if (app.pages().some(page => page.isUnsaved())) {
+        if (app.isUnsaved()) {
             app.saveAll();
             event.preventDefault();
         }

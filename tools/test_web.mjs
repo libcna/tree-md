@@ -449,11 +449,11 @@ try {
     await run(`const {patch} = TM.api; TM.api.patch = async () => { TM.api.patch = patch; throw new TM.ApiError(0, 'away', 'Tree MD does not answer.'); }; return true`);
     await into('[placeholder="Add a tag"]', 'kept');
     await key('Enter');
-    const bar = `${PAGE}.changesBar.textContent`;
-    await until('it is said that the tag is not stored', `${bar}.includes("the tag 'kept'") && !${PAGE}.changesBar.hidden`);
+    const bar = `TM.changes.element.textContent`;
+    await until('it is said that the tag is not stored', `${bar}.includes("the tag 'kept'") && !TM.changes.element.hidden`);
     await wait(5000);
     await eventually('a little later it is', async () => (await full(slow)).tags, ['kept']);
-    await until('and nothing is said any more', `${PAGE}.changesBar.hidden && !${PAGE}.isUnsaved()`);
+    await until('and nothing is said any more', `TM.changes.element.hidden && !TM.app.isUnsaved()`);
 
     // The server refuses a property while the next one is typed: the two are not mixed.
     const refuse = () => run(`const {patch} = TM.api; window.letGo = null; TM.api.patch = async () => { await new Promise(go => { window.letGo = go; }); TM.api.patch = patch; throw new TM.ApiError(503, 'busy', 'Tree MD is busy.'); }; return true`);
@@ -474,7 +474,7 @@ try {
 
     // A name that another property has.
     const properties = async () => Object.fromEntries(Object.entries((await full(slow)).properties).sort()), put = values => api('PATCH', '/notes/' + slow, {properties: values}, {'If-Match': '*'});
-    const value = '.property input:nth-child(2)[data-key=color]', shows = key => until(key + ' is shown', `!!${PAGE}.details.querySelector('[data-key=${key}]') && ${PAGE}.changes.length === 0`);
+    const value = '.property input:nth-child(2)[data-key=color]', shows = key => until(key + ' is shown', `!!${PAGE}.details.querySelector('[data-key=${key}]') && TM.changes.list.length === 0`);
     await run(`${PAGE}.editor.focus(); return true`);
     await put({author: 'Eve', color: 'red'});
     await shows('author');
@@ -490,7 +490,7 @@ try {
     await until('nor if it was made elsewhere', `${bar}.includes("There is a property 'writer' already.")`);
     check('and nothing is lost', await properties(), {author: 'Eve', color: 'red', writer: 'Bob'});
     await click('.lost .button', 'Drop');
-    check('what is dropped is gone', await run(`[${PAGE}.changesBar.hidden, ${PAGE}.isUnsaved()]`), [true, false]);
+    check('what is dropped is gone', await run(`[TM.changes.element.hidden, TM.app.isUnsaved()]`), [true, false]);
     const fresh = async values => { await run(`document.activeElement.blur(); return true`); await put(values); await run(`await TM.app.refresh(); return true`); };
 
     // Two change the same property.
@@ -504,7 +504,8 @@ try {
         check('nothing is written over before', (await properties()).color, 'blue');
         await click('.dialog .button', button);
         await eventually(button, properties, {color: expected, size: '1'});
-        await until('done', `!${PAGE}.isUnsaved()`);
+        await until('done', `!TM.app.isUnsaved()`);
+        await until('the field shows it, too', `${PAGE}.details.querySelector('${value}').value === '${expected}'`);
     }
     await fresh({color: 'red', size: '1'});
     await put({color: 'red', size: '2'});
@@ -519,7 +520,7 @@ try {
         await header("was renamed or removed elsewhere");
         await click('.dialog .button', button);
         await eventually(button, properties, expected);
-        await until('done', `!${PAGE}.isUnsaved()`);
+        await until('done', `!TM.app.isUnsaved()`);
     }
     await fresh({color: 'red'});
     await put({color: 'blue'});
@@ -528,24 +529,35 @@ try {
     await header('was changed elsewhere');
     await key('Escape');
     await until('an answer that is not given keeps the change', `${bar}.includes("the property 'color' = 'green'")`);
-    await run(`window.kept = TM.app.closePage(${PAGE}); return true`);
-    await header('was changed elsewhere');
-    await key('Escape');
-    await run(`await window.kept; return true`);
-    check('and the tab', await run(`${PAGE}.noteId`), slow);
     await click('.lost .button', 'Drop');
+    await until('what was dropped is not in the field any more', `${PAGE}.details.querySelector('${value}').value === 'blue' && !TM.app.isUnsaved()`);
+    await into(value, 'black');
+    await key('Enter');
+    await eventually('and nobody is asked about it again', properties, {color: 'black'});
+    await until('stored', `!TM.app.isUnsaved()`);
     const addColor = async value => { await into('[placeholder="Key"][data-draft]', 'color'); await into('[placeholder="Value"][data-draft]', value); await key('Enter'); };
     await fresh({color: 'red'});
     await addColor('green');
     await eventually('a property that is there gets another value', properties, {color: 'green'});
-    await until('stored', `!${PAGE}.isUnsaved()`);
+    await until('stored', `!TM.app.isUnsaved()`);
     await fresh({});
     await put({color: 'red'});
     await addColor('green');
     await header("There is a property 'color' of 'Slow' already.");
     await click('.dialog .button', 'Leave it as it is');
-    await until('answered', `!${PAGE}.isUnsaved()`);
+    await until('answered', `!TM.app.isUnsaved()`);
     check('but not if somebody else has just made it', await properties(), {color: 'red'});
+    await fresh({});
+    await into('[placeholder="Key"][data-draft]', 'color');
+    await into('[placeholder="Value"][data-draft]', 'green');
+    await put({color: 'red'});
+    await run(`await TM.app.refresh(); return true`); // the page knows it, but the user has not seen it
+    check('what is typed stays there', await run(`${PAGE}.details.querySelector('[data-draft=value]').value`), 'green');
+    await key('Enter');
+    await header("There is a property 'color' of 'Slow' already.");
+    await click('.dialog .button', 'Leave it as it is');
+    await until('answered', `!TM.app.isUnsaved()`);
+    check('nor if the page has heard of it meanwhile', await properties(), {color: 'red'});
 
     // The tab is closed while an alias is on its way.
     await refuse();
@@ -554,17 +566,73 @@ try {
     await held();
     await key('w', {alt: true});
     await letGo();
-    await until('the tab stays if it is not stored', `${PAGE}.noteId === '${slow}' && ${bar}.includes("the alias 'late name'")`);
-    check('nothing is stored', (await full(slow)).aliases.includes('late name'), false);
+    await until('it is kept though the tab is closed', `!TM.app.pages().some(page => page.noteId === '${slow}') && ${bar}.includes("Not saved yet in 'Slow': the alias 'late name'")`);
+    check('nothing is stored yet', (await full(slow)).aliases.includes('late name'), false);
+    await click('.lost .button', 'Try again');
+    await eventually('it is stored without a tab', async () => (await full(slow)).aliases.includes('late name'), true);
+    await until('and nothing is said any more', `TM.changes.element.hidden`);
+
+    // What waits for one note does not go when another one is thrown away.
+    const other = (await api('POST', '/trees/' + (await full(slow)).tree + '/notes', {title: 'Other', content: 'contents B'})).id;
+    await run(`await TM.app.refresh(); return true`);
+    await open(slow);
     await refuse();
-    await key('w', {alt: true});
+    await into('[placeholder="Add another name"]', 'pending');
+    await key('Enter');
     await held();
-    await run(`TM.app.openNote('${next}'); return true`);
-    await until('another note is shown meanwhile', `${PAGE}.noteId === '${next}'`);
     await letGo();
-    await until('and says what is missing in the first one', `${bar}.includes("Not saved yet in 'Slow': the alias 'late name'")`);
-    await run(`await TM.app.closePage(${PAGE}); return true`);
-    check('closed when it is stored', [await run(`TM.app.pages().some(page => page.noteId === '${next}')`), (await full(slow)).aliases.includes('late name')], [false, true]);
+    await until('not stored', `${bar}.includes("the alias 'pending'")`);
+    await open(other);
+    await api('DELETE', '/notes/' + other);
+    await run(`await TM.app.refresh(); return true`);
+    check('the tab of the note in the trash is closed', await run(`[TM.app.pages().some(page => page.noteId === '${other}'), TM.changes.list.length, TM.changes.element.hidden]`), [false, 1, false]);
+    await wait(5000);
+    await eventually('a little later it is stored', async () => (await full(slow)).aliases.includes('pending'), true);
+    await api('POST', `/notes/${other}/restore`);
+    await run(`await TM.app.refresh(); return true`);
+
+    // A note that is made anew does not take over what is shown by then.
+    for (const isTyped of [false, true]) {
+        const tree = (await full(slow)).tree, gone = (await api('POST', `/trees/${tree}/notes`, {title: 'Gone', content: 'original A'})).id;
+        await run(`await TM.app.refresh(); return true`);
+        await open(gone);
+        await refuse();
+        await into('[placeholder="Add another name"]', 'of the lost one');
+        await key('Enter');
+        await held();
+        await letGo();
+        await until('its alias waits', `${bar}.includes("of the lost one")`);
+        await run(`TM.changes.later.cancel(); const {get, patch} = TM.api, isGone = path => path.startsWith('/notes/${gone}');
+            const no = () => { throw new TM.ApiError(404, 'not_found', 'There is no such note.'); };
+            TM.api.get = async (path, ...more) => isGone(path) ? no() : get.call(TM.api, path, ...more);
+            TM.api.patch = async (path, ...more) => isGone(path) ? no() : patch.call(TM.api, path, ...more);
+            window.asBefore = () => { TM.api.get = get; TM.api.patch = patch; }; await ${PAGE}.refresh(); return true`);
+        await until('it was removed', `!${PAGE}.lostBar.hidden`);
+        await hold('post', '/trees/');
+        await click('.lost .button', 'Make a new note of it');
+        await held();
+        if (isTyped) {
+            await run(`${PAGE}.editor.focus(); ${PAGE}.editor.setSelectionRange(99, 99); return true`);
+            await type(' and more');
+            await into('[placeholder="Key"][data-draft]', 'late');
+            await into('[placeholder="Value"][data-draft]', 'yes');
+        } else {
+            await run(`TM.app.openNote('${other}'); return true`);
+            await until('the other one is shown', `${PAGE}.noteId === '${other}'`);
+        }
+        await letGo();
+        const again = async () => (await api('GET', '/trees/' + tree + '/notes')).notes.find(note => note.title === 'Gone' && note.id !== gone);
+        await eventually('there is a new one', async () => Boolean(await again()), true);
+        const made = (await again()).id;
+        await eventually('with its own text and what waited', async () => { const {title, content, aliases, properties} = await full(made); return [title, content, aliases, properties]; }, ['Gone', isTyped ? 'original A and more' : 'original A', ['of the lost one'], isTyped ? {late: 'yes'} : {}]);
+        await until('all is stored', `!TM.app.isUnsaved()`);
+        check(isTyped ? 'it is shown' : 'the other note stays', await run(`[${PAGE}.noteId, ${PAGE}.title.value, ${PAGE}.editor.value]`), isTyped ? [made, 'Gone', 'original A and more'] : [other, 'Other', 'contents B']);
+        check('and as it was', (await full(other)).content, 'contents B');
+        await run(`window.asBefore(); await TM.app.closePage(TM.app.pages().find(page => page.noteId === '${made}'), true); return true`);
+        for (const id of [made, gone]) await api('DELETE', '/notes/' + id);
+        await run(`await TM.app.refresh(); return true`);
+    }
+    await api('DELETE', '/notes/' + other);
     await open(slow);
     await into('[placeholder="Key"][data-draft]', 'without');
     await into('[placeholder="Value"][data-draft]', 'Enter');
@@ -584,7 +652,7 @@ try {
     await until('the tab stays', `!${PAGE}.lostBar.hidden && ${PAGE}.noteId === '${slow}'`);
     await click('.lost .button', 'Restore the note');
     await eventually('the note comes back with it', async () => { const {trashed, aliases} = await full(slow); return [trashed, aliases.includes('of the trash')]; }, [false, true]);
-    await until('all is well', `${PAGE}.lostBar.hidden && ${PAGE}.changesBar.hidden && !${PAGE}.isUnsaved()`);
+    await until('all is well', `${PAGE}.lostBar.hidden && TM.changes.element.hidden && !TM.app.isUnsaved()`);
     await loud();
     await run(`await TM.app.openNote('${next}', {newTab: true}); return true`);
     for (const id of [slow, next]) await api('DELETE', '/notes/' + id);
@@ -643,6 +711,7 @@ try {
     await click('.tasks-list .task-row input');
     await eventually('done', async () => (await api('GET', '/tasks')).tasks.some(task => task.title === 'Sharpen the hoe'), false);
     await click('.side-tools .tool-button', '+ Task');
+    await until('the dialog of a task', `document.activeElement.matches('.dialog input')`);
     await type('Mend the fence');
     await picture('task');
     await key('Enter');

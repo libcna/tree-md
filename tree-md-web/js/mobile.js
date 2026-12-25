@@ -41,7 +41,7 @@
                     history.pushState(state, ''); // what is written there stays, and so does the note
                     return this.draw();
                 }
-                app.selected = page.noteId;
+                app.selected = isThere.noteId;
             }
             state = next;
             if (app.current()) app.current().setMode('preview');
@@ -57,7 +57,7 @@
             if (screen === 'note') {
                 if (isSame && page.element.isConnected) return this.head(page);
                 const head = h('div.mobile-head');
-                TM.set(root, head, this.reminders.element, h('div.screen', page.element));
+                TM.set(root, head, this.reminders.element, TM.changes.element, h('div.screen', page.element));
                 this.noteHead = head;
                 return this.head(page);
             }
@@ -65,7 +65,7 @@
             const panel = this.panels[screen];
             if (isSame && panel) return; // the panel does it itself
             const isMain = ['notes', 'search', 'tasks', 'more'].includes(screen);
-            TM.set(root, screen === 'notes' ? this.treeHead() : h('div.mobile-head', !isMain && this.round('◀', 'Back', () => history.back()), h('div.heading', h('b', HEADINGS[screen]))), this.reminders.element,
+            TM.set(root, screen === 'notes' ? this.treeHead() : h('div.mobile-head', !isMain && this.round('◀', 'Back', () => history.back()), h('div.heading', h('b', HEADINGS[screen]))), this.reminders.element, TM.changes.element,
                 h('div.screen', screen === 'notes' ? this.notes() : screen === 'more' ? this.more() : panel.element), this.nav());
             if (panel && screen !== 'notes') { panel.element.hidden = false; panel.refresh(); }
         },

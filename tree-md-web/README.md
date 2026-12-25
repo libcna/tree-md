@@ -39,6 +39,7 @@ a tunnel such as `ssh -L 8737:127.0.0.1:8737 <computer>` is a safe way, also fro
 | `js/api.js` | the requests |
 | `js/app.js` | what is open, reading again after changes |
 | `js/page.js`, `js/edit.js`, `js/preview.js` | a note: its fields, what the keys do to the text, the preview |
+| `js/changes.js` | tags, aliases and properties on their way to the server; they do not belong to a tab |
 | `js/panels.js`, `js/tasks.js`, `js/dialogs.js`, `js/graph.js` | the panels at the left and the dialogs |
 | `js/commands.js` | menus, keys and what they do |
 | `js/desktop.js`, `js/mobile.js` | the two looks |
