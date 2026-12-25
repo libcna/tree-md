@@ -1,8 +1,11 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
 #include <thread>
 
+#include "RemovedDirectory.hpp"
 #include "core/CodeRun.hpp"
 #include "core/Settings.hpp"
 #include "core/Util.hpp"
@@ -26,13 +29,31 @@ namespace
         return text;
     }
 
-    std::size_t leftBehind()
+    /// A place for temporary files that no other program uses, such as another part of the tests that runs at the same time.
+    class OwnTemporaryFiles
     {
-        std::size_t count = 0;
-        for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::temp_directory_path()))
-            count += entry.path().filename().string().starts_with("tree-md-run-");
-        return count;
-    }
+    public:
+        OwnTemporaryFiles()
+        {
+            std::filesystem::create_directory(root_);
+            set(root_.string());
+        }
+        ~OwnTemporaryFiles() { set(before_); }
+        OwnTemporaryFiles(const OwnTemporaryFiles&) = delete;
+        OwnTemporaryFiles& operator=(const OwnTemporaryFiles&) = delete;
+        [[nodiscard]] auto count() const { return std::distance(std::filesystem::directory_iterator(root_), std::filesystem::directory_iterator()); }
+
+    private:
+#if defined(_WIN32)
+        static constexpr const char* NAME = "TMP";
+        static void set(const std::string& value) { _putenv_s(NAME, value.c_str()); }
+#else
+        static constexpr const char* NAME = "TMPDIR";
+        static void set(const std::string& value) { value.empty() ? unsetenv(NAME) : setenv(NAME, value.c_str(), 1); }
+#endif
+        std::string before_ = std::getenv(NAME) ? std::getenv(NAME) : "";
+        RemovedDirectory root_{std::filesystem::temp_directory_path() / ("treemd-run-tests-" + newUuid())};
+    };
 
 #if defined(_WIN32)
     const code::Runner SCRIPT{"batch", "main.bat", "", "cmd /d /q /c {source}"};
@@ -91,9 +112,10 @@ TEST(CodeRun, OutputBecomesPlainText)
 
 TEST(CodeRun, AProgramAsksAndGetsAnAnswer)
 {
-    const std::size_t before = leftBehind();
+    const OwnTemporaryFiles files;
     {
         code::Run run(SCRIPT, ASK);
+        EXPECT_EQ(files.count(), 1) << "the code is there";
         EXPECT_NE(readUntil(run, "Name?").find("Name?"), std::string::npos) << "the question comes before the answer";
         EXPECT_EQ(run.phase(), code::Run::Phase::Running);
         run.write("Žofie\n");
@@ -102,7 +124,7 @@ TEST(CodeRun, AProgramAsksAndGetsAnAnswer)
         EXPECT_FALSE(run.succeeded());
         EXPECT_EQ(run.state().rfind("Ended with 3 after ", 0), 0u) << run.state();
     }
-    EXPECT_EQ(leftBehind(), before);
+    EXPECT_EQ(files.count(), 0) << "and nothing is left of it";
 }
 
 TEST(CodeRun, StoppingEndsAllOfIt)
