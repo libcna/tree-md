@@ -347,13 +347,13 @@ TEST_F(ApiTest, AnIdOfBeforeNeverMeansAnotherOne)
     const Tree second = store.createTree("Second");
     const auto want = [&](const Tree& in, const std::string& title) { return "/wanted/" + ask("POST", "/trees/" + in.uuid + "/wanted", json{{"title", title}}.dump())["id"].get<std::string>(); };
     const std::string missing = want(tree, "Missing");
-    EXPECT_TRUE(isUuid(missing.substr(8)));
     const auto stamp = store.wantedNotes(tree.id)[0].createdAt;
     const Id number = store.wantedNotes(tree.id)[0].id;
     EXPECT_EQ(code("DELETE", missing), "204");
     // The same name at the same time, and the database gives the number again: it is another one all the same.
-    const std::string another = want(second, "Missing");
+    (void)want(second, "Missing");
     store.database().run("UPDATE wanted_note SET created_at = ?", stamp);
+    const std::string another = "/wanted/" + ask("GET", "/trees/" + second.uuid + "/wanted")["wanted"][0]["id"].get<std::string>();
     ASSERT_EQ(store.wantedNotes(second.id)[0].id, number);
     EXPECT_EQ(code("GET", missing), "404 not_found");
     EXPECT_EQ(code("POST", missing + "/create"), "404 not_found");
@@ -361,21 +361,21 @@ TEST_F(ApiTest, AnIdOfBeforeNeverMeansAnotherOne)
     EXPECT_EQ(code("DELETE", missing), "404 not_found");
     EXPECT_EQ(code("DELETE", "/wanted/" + std::to_string(number)), "404 not_found");
     EXPECT_EQ(ask("GET", another)["tree"], second.uuid);
-    // One that a link has put there has an id of its own, too.
-    add("Links", "[[One]] [[Two]]");
-    std::set<std::string> ids;
-    for (const auto& wanted : store.wantedNotes(tree.id))
-        if (isUuid(wanted.uuid))
-            ids.insert(wanted.uuid);
-    EXPECT_EQ(ids.size(), 2u);
+    // It is the same one as long as it is in the list.
+    EXPECT_EQ("/wanted/" + ask("POST", another + "/keep")["id"].get<std::string>(), another);
 
     const auto keep = [&](const std::string& name, const std::string& query) { return "/searches/" + ask("POST", "/searches", json{{"name", name}, {"query", query}}.dump())["searches"][0]["id"].get<std::string>(); };
     const std::string first = keep("Same", "x");
-    EXPECT_EQ(keep("Same", "y"), first) << "the search has another text now, but it is the same one";
+    EXPECT_EQ(keep("Same", "x"), first);
+    const Id kept = store.savedSearches()[0].id;
     EXPECT_EQ(code("DELETE", first), "204");
     const std::string next = keep("Same", "z");
+    ASSERT_EQ(store.savedSearches()[0].id, kept) << "the database gives the number again";
     EXPECT_EQ(code("DELETE", first), "404 not_found");
-    EXPECT_EQ(code("DELETE", next), "204");
+    EXPECT_EQ(code("DELETE", "/searches/" + std::to_string(kept)), "404 not_found");
+    EXPECT_NE(keep("Same", "another text"), next) << "who has seen the text of before does not remove this one";
+    EXPECT_EQ(code("DELETE", next), "404 not_found");
+    EXPECT_EQ(code("DELETE", keep("Same", "another text")), "204");
 }
 
 TEST_F(ApiTest, TwoPropertiesOfOneNameAreRefused)

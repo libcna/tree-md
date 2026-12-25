@@ -30,14 +30,14 @@ namespace treemd
 
         std::string wantedWhere(const std::string& condition)
         {
-            return "SELECT w.id, w.uuid, w.tree_id, w.title, w.by_link, w.created_at, "
+            return "SELECT w.id, w.tree_id, w.title, w.by_link, w.created_at, "
                    "(SELECT count(DISTINCT n.id) FROM link l JOIN note n ON n.id = l.source_id WHERE l.target_key = w.title_key AND l.by_uuid = 0 AND n.tree_id = w.tree_id AND n.deleted_at IS NULL), "
                  + calledIn("w.tree_id", "w.title_key") + " FROM wanted_note w WHERE " + condition;
         }
         template <typename Row>
         WantedNote wantedIn(Row& row)
         {
-            return {row.integer(0), row.text(1), row.integer(2), row.text(3), row.flag(4), row.integer(5), row.number(6), row.flag(7)};
+            return {row.integer(0), row.integer(1), row.text(2), row.flag(3), row.integer(4), row.number(5), row.flag(6)};
         }
     }
 
@@ -135,12 +135,6 @@ namespace treemd
         return row.step() ? std::optional(wantedIn(row)) : std::nullopt;
     }
 
-    std::optional<WantedNote> Store::wantedByUuid(const std::string& uuid)
-    {
-        auto row = database_.query(wantedWhere("w.uuid = ?"), foldCase(uuid));
-        return row.step() ? std::optional(wantedIn(row)) : std::nullopt;
-    }
-
     bool Store::addWanted(Id treeId, const std::string& name)
     {
         const std::string text = nameOf(name), key = foldCase(text);
@@ -151,7 +145,7 @@ namespace treemd
             throw ModelError("The tree does not exist.");
         if (const auto there = notesNamed(treeId, text); !there.empty())
             throw ModelError("There is a note of this name already: " + pathText(there.front().id));
-        database_.run("INSERT OR IGNORE INTO wanted_note(uuid, tree_id, title, title_key, by_link, created_at) VALUES (?, ?, ?, ?, 0, ?)", newUuid(), treeId, text, key, nowMillis());
+        database_.run("INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at) VALUES (?, ?, ?, 0, ?)", treeId, text, key, nowMillis());
         const bool added = database_.changes() > 0;
         if (!added) // now it is there because the user wants it, whatever becomes of the links
             keepWanted(wantedNamed(treeId, text)->id);
@@ -222,8 +216,8 @@ namespace treemd
     {
         for (const auto& key : keys)
             if (treeId != arrivingTree_ || key != arrivingKey_)
-                database_.run("INSERT OR IGNORE INTO wanted_note(uuid, tree_id, title, title_key, by_link, created_at) "
-                              "SELECT new_uuid(), ?1, l.target, ?2, 1, ?3 FROM link l JOIN note n ON n.id = l.source_id "
+                database_.run("INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at) "
+                              "SELECT ?1, l.target, ?2, 1, ?3 FROM link l JOIN note n ON n.id = l.source_id "
                               "WHERE l.target_key = ?2 AND l.by_uuid = 0 AND n.tree_id = ?1 AND n.deleted_at IS NULL AND NOT " + calledIn("?1", "?2") + " ORDER BY n.id, l.rowid LIMIT 1", treeId, key, nowMillis());
     }
 

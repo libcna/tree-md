@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
-#include <set>
 
 #include "core/Tasks.hpp"
 #include "core/Util.hpp"
@@ -132,14 +131,6 @@ TEST(ReleasedVaults, KeepAllTheirContent)
                 return names;
             };
             const auto upgraded = wantedNow();
-            // Since format 7 each of them has an identifier.
-            std::set<std::string> identifiers;
-            for (const auto& tree : trees)
-                for (const auto& wanted : store.wantedNotes(tree.id))
-                {
-                    EXPECT_TRUE(isUuid(wanted.uuid)) << wanted.uuid;
-                    EXPECT_TRUE(identifiers.insert(wanted.uuid).second);
-                }
             const bool hasNames = released.filename().string() >= "vault-0.4";
             const std::vector<std::string> byUser = hasNames ? std::vector<std::string>{"Práce/Later/0!"} : std::vector<std::string>();
             auto expected = byUser;
@@ -173,7 +164,6 @@ TEST(ReleasedVaults, KeepAllTheirContent)
             {
                 ASSERT_EQ(store.savedSearches().size(), 1u);
                 EXPECT_EQ(store.savedSearches()[0].name + "|" + store.savedSearches()[0].query, "Yellow ones|colour:yellow");
-                EXPECT_TRUE(isUuid(store.savedSearches()[0].uuid));
                 const Id secret = only(store.resolveLink("Secret")), left = only(store.resolveLink("Left behind"));
                 EXPECT_TRUE(store.note(secret)->isLocked);
                 EXPECT_FALSE(store.unlock("the forgotten one"));
@@ -196,4 +186,30 @@ TEST(ReleasedVaults, KeepAllTheirContent)
         }
         std::filesystem::remove_all(directory);
     }
+}
+
+TEST(ReleasedVaults, TheFormatIsStillThatOfTheLastRelease)
+{
+    // Vaults go to and fro between this version and the last one: both have the same format, and opening one changes nothing.
+    const auto directory = std::filesystem::temp_directory_path() / ("treemd-released-" + newUuid());
+    std::filesystem::create_directories(directory);
+    const auto released = directory / "released.sqlite3", made = directory / "made.sqlite3";
+    std::filesystem::copy_file(std::filesystem::path(TREEMD_TEST_DATA) / "vault-0.5.0.sqlite3", released);
+    const auto shape = [](Store& store) {
+        std::vector<std::string> all;
+        auto rows = store.database().query("SELECT type || ' ' || name || ' ' || ifnull(sql, '') FROM sqlite_master ORDER BY type, name");
+        while (rows.step())
+            all.push_back(rows.text(0));
+        auto version = store.database().query("PRAGMA user_version");
+        EXPECT_TRUE(version.step());
+        EXPECT_EQ(version.integer(0), 6);
+        return all;
+    };
+    {
+        Store before(released), now(made);
+        EXPECT_FALSE(before.upgradeBackup().has_value());
+        EXPECT_EQ(shape(now), shape(before));
+    }
+    EXPECT_FALSE(std::filesystem::exists(directory / "released.sqlite3.v6.bak"));
+    std::filesystem::remove_all(directory);
 }
