@@ -12,6 +12,7 @@ into the vault as tree-md.sqlite3. The attachments stay where they are.
 """
 import contextlib
 import filecmp
+import os
 import pathlib
 import shutil
 import sqlite3
@@ -75,6 +76,19 @@ def copy_whole(source, copy):
         raise SystemExit("Another program has changed the database meanwhile. Close it and try again. Nothing was written.")
 
 
+def put(copy, target):
+    """Gives the finished copy its name, all at once, and never the place of a file that somebody made meanwhile."""
+    try:
+        if sys.platform == "win32":
+            copy.rename(target)  # refuses there what exists; elsewhere it would replace it
+        else:
+            os.link(copy, target)
+    except FileExistsError:
+        raise SystemExit(f"{target} has been made by another program meanwhile. It was left as it is.")
+    except OSError as error:
+        raise SystemExit(f"{target} cannot be made there ({error.strerror}). Choose a file on another disk.")
+
+
 def convert_held(source, target):
     # SQLite would write beside a database that it opens, so it gets a copy, with the changes that are still in the log.
     with tempfile.TemporaryDirectory(dir=target.parent, prefix="format-7-to-6-") as directory:
@@ -94,7 +108,7 @@ def convert_held(source, target):
             raise SystemExit("The copy is not the same as the database. Nothing was written.")
         database.execute("PRAGMA journal_mode = DELETE")  # all in one file
         database.close()
-        copy.rename(target)
+        put(copy, target)
     print(f"{target} has format 6, with {len(before['note'])} notes, {len(before['wanted_note'])} wanted notes and {len(before['saved_search'])} kept searches. "
           f"{source} is as it was.")
 

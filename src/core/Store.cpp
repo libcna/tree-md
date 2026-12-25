@@ -1540,10 +1540,13 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
 
     Id Store::freshNumber(const std::string& table)
     {
-        auto last = database_.query("SELECT ifnull(max(id), 0) FROM " + table);
+        // Version 0.5.0 makes rows without keeping their numbers, so the rows that are there count, too.
+        auto last = database_.query("SELECT max(ifnull((SELECT max(id) FROM " + table + "), 0), ifnull((SELECT CAST(value AS INTEGER) FROM setting WHERE key = ?), 0))", LAST_NUMBER);
         last.step();
-        return lastNumber_ = std::max({lastNumber_ + 1, last.integer(0) + 1, static_cast<Id>(nowMillis())});
+        return std::max(last.integer(0) + 1, static_cast<Id>(nowMillis()));
     }
+
+    void Store::keepNumber(Id number) { setSetting(LAST_NUMBER, std::to_string(number)); }
 
     std::vector<SavedSearch> Store::savedSearches()
     {
@@ -1558,7 +1561,11 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
     {
         if (trim(name).empty() || trim(query).empty())
             throw ModelError("A saved search needs a name and something to search for.");
-        database_.run("INSERT INTO saved_search(id, name, query) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET query = excluded.query", freshNumber("saved_search"), trim(name), trim(query));
+        Transaction transaction(database_);
+        const Id number = freshNumber("saved_search");
+        database_.run("INSERT INTO saved_search(id, name, query) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET query = excluded.query", number, trim(name), trim(query));
+        keepNumber(number);
+        transaction.commit();
     }
 
     void Store::removeSavedSearch(Id id) { database_.run("DELETE FROM saved_search WHERE id = ?", id); }

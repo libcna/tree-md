@@ -369,3 +369,47 @@ TEST_F(NameTest, AnEncryptedTextGivesNoNamesAway)
     store.decrypt({diary});
     EXPECT_EQ(wanted(), (Names{"another one"}));
 }
+
+TEST(NumberTest, NoNumberIsGivenTwiceAlsoAfterANewStart)
+{
+    const RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-numbers-" + newUuid())};
+    std::filesystem::create_directories(root);
+    const std::string file = (root / "tree-md.sqlite3").string();
+    // Numbers that are ahead of the clock: many were made at once, or the clock was put back.
+    const Id ahead = nowMillis() + 1'000'000'000;
+    Id tree = 0, note = 0, search = 0, wanted = 0, linked = 0;
+    {
+        Store store(file);
+        tree = store.createTree("C++").id;
+        note = store.createNote(tree, std::nullopt, "Linking").id;
+        store.saveSearch("Before", "x");
+        store.database().run("UPDATE saved_search SET id = ?", ahead);
+        store.saveSearch("Same", "x");
+        search = store.savedSearches().back().id;
+        EXPECT_GT(search, ahead);
+        for (const auto& each : store.savedSearches())
+            store.removeSavedSearch(each.id);
+
+        store.addWanted(tree, "Before");
+        store.database().run("UPDATE wanted_note SET id = ?", ahead + 1000);
+        store.addWanted(tree, "Same");
+        wanted = store.wantedNamed(tree, "Same")->id;
+        EXPECT_GT(wanted, ahead + 1000);
+        store.setContent(note, "[[Linked]]");
+        linked = store.wantedNamed(tree, "Linked")->id;
+        EXPECT_GT(linked, wanted);
+        store.setContent(note, "");
+        for (const auto& each : store.wantedNotes(tree))
+            store.removeWanted(each.id);
+        ASSERT_TRUE(store.savedSearches().empty() && store.wantedNotes(tree).empty());
+    }
+    {
+        Store store(file);
+        store.saveSearch("Same", "x");
+        EXPECT_GT(store.savedSearches().back().id, search);
+        store.setContent(note, "[[Linked]]");
+        EXPECT_GT(store.wantedNamed(tree, "Linked")->id, linked);
+        store.addWanted(tree, "Same");
+        EXPECT_GT(store.wantedNamed(tree, "Same")->id, linked);
+    }
+}

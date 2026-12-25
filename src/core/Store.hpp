@@ -445,9 +445,11 @@ namespace treemd
         int versionCount_ = 100;
         std::string arrivingKey_; ///< the title that a note is about to get: links to it are written already
         /// A number for a new row of @p table that no row had before, also none that was removed. SQLite would give that of the
-        /// last row again. It is the time, so that nothing about it has to be kept in the database.
+        /// last row again. It is the time, or the next one after the last that was given: many rows made at once get ahead of
+        /// the clock, and a clock can be put back. Whoever uses it calls keepNumber() in the same transaction.
         [[nodiscard]] Id freshNumber(const std::string& table);
-        Id lastNumber_ = 0;
+        void keepNumber(Id number);
+        static constexpr const char* LAST_NUMBER = "number.last"; ///< the setting with it
         Id arrivingTree_ = 0;     ///< the tree of that note
         Id historyPausedFor_ = 0; ///< this note keeps no versions while one of them comes back
     };
