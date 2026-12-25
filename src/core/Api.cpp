@@ -560,14 +560,18 @@ namespace treemd::api
                 {
                     const auto wanted = namesOf(body["aliases"], "aliases");
                     for (const auto& alias : store_.aliases(note.id))
-                        if (std::ranges::find(wanted, alias) == wanted.end())
+                        if (std::ranges::none_of(wanted, [&](const std::string& each) { return foldCase(each) == foldCase(alias); })) // or a link to it would count as one to nothing
                             store_.removeAlias(note.id, alias);
                 }
                 if (body.contains("title") && !isNew)
                     store_.setTitle(note.id, nameOf(body["title"], "title"));
                 if (body.contains("aliases"))
-                    for (const auto& alias : namesOf(body["aliases"], "aliases"))
+                {
+                    const auto wanted = namesOf(body["aliases"], "aliases");
+                    for (const auto& alias : wanted)
                         store_.addAlias(note.id, alias);
+                    store_.arrangeAliases(note.id, wanted);
+                }
                 if (body.contains("properties"))
                 {
                     const auto wanted = propertiesOf(body["properties"]);

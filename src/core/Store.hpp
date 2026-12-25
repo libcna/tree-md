@@ -264,7 +264,7 @@ namespace treemd
         bool renameProperty(Id noteId, const std::string& key, const std::string& newKey);
         /// @}
 
-        /// @name Aliases: other names of a note, in the order in which they were added
+        /// @name Aliases: other names of a note, in the order in which they were added, or that arrangeAliases() gave them
         /// A link by an alias leads to the note as one by its title does. Several notes may have the same name.
         /// @{
         [[nodiscard]] std::vector<std::string> aliases(Id noteId);
@@ -272,6 +272,8 @@ namespace treemd
         /// looks like the identifier of a note: a link with it would never mean this one.
         bool addAlias(Id noteId, const std::string& name);
         void removeAlias(Id noteId, const std::string& name);
+        /// Gives the aliases of a note the order and the spelling of these names; those that are not among them come behind.
+        void arrangeAliases(Id noteId, const std::vector<std::string>& names);
         /// The notes of a tree with this title or alias, compared without regard to case.
         [[nodiscard]] std::vector<NoteInfo> notesNamed(Id treeId, const std::string& name);
         /// @}

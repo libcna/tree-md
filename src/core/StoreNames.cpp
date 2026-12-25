@@ -78,6 +78,24 @@ namespace treemd
         transaction.commit();
     }
 
+    void Store::arrangeAliases(Id noteId, const std::vector<std::string>& names)
+    {
+        Transaction transaction(database_);
+        requireWritable(noteId);
+        std::set<std::string> seen;
+        std::int64_t position = 0;
+        const auto put = [&](const std::string& name) {
+            if (const std::string key = foldCase(name); seen.insert(key).second)
+                database_.run("UPDATE note_alias SET name = ?, position = ? WHERE note_id = ? AND key = ?", name, position++, noteId, key);
+        };
+        const auto before = aliases(noteId);
+        for (const auto& name : names)
+            put(nameOf(name));
+        for (const auto& name : before)
+            put(name);
+        transaction.commit();
+    }
+
     std::vector<Store::Called> Store::called(const std::string& key)
     {
         std::vector<Called> names;

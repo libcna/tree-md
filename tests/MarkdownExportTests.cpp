@@ -165,6 +165,20 @@ TEST_F(MarkdownExportTest, OnlyWhatIsALinkToAFileIsReplaced)
                                                       "| ![a.png\\|30](a.png) | [b.txt](b.txt) |\n|---|---|\n| `![[b.txt]]` | ![[none.txt]] |\n\n[x](<./b.txt> \"attachment:b.txt\") [y](./attachment:b.txt)\n\n[r]: ./b.txt\n");
 }
 
+TEST_F(MarkdownExportTest, ALinkLeadsToTheFileOfExactlyThisName)
+{
+    const Id note = add("N");
+    for (const char* name : {"Photo.png", "photo.png", "Only.png", "a b.png"})
+        (void)vault.attachData(note, name, name);
+    if (std::filesystem::exists(vault.attachmentsDirectory() / store.info(note)->uuid / "PHOTO.PNG"))
+        GTEST_SKIP() << "this system does not tell the names apart";
+    store.setContent(note, "![[photo.png]] ![[Photo.png]] ![[PHOTO.png]] ![[only.png]] ![[a%20b.png]]");
+    (void)run(note);
+    EXPECT_TRUE(read("N/N.md").ends_with("\n![photo.png](photo.png) ![Photo.png](Photo.png) ![[PHOTO.png]] ![only.png](Only.png) ![a%20b.png](a%20b.png)\n")) << read("N/N.md");
+    EXPECT_EQ(read("N/photo.png"), "photo.png");
+    EXPECT_EQ(read("N/Photo.png"), "Photo.png");
+}
+
 TEST_F(MarkdownExportTest, ThousandsOfLinksTakeNoTime)
 {
     const Id note = add("N");

@@ -657,3 +657,20 @@ TEST_F(ApiTest, ItTellsWhetherReplacedTextsAreKept)
     (void)ask("PATCH", at(note), R"({"content": "last"})");
     EXPECT_TRUE(ask("GET", at(note, "/versions"))["versions"].empty()) << "the user does not want any to be kept";
 }
+
+TEST_F(ApiTest, AliasesStandInTheOrderOfTheRequest)
+{
+    const Note note = add("N");
+    const auto put = [&](const json& aliases) { return ask("PATCH", at(note), json{{"aliases", aliases}}.dump(), "*")["aliases"]; };
+    EXPECT_EQ(put({"A", "B", "C"}), json({"A", "B", "C"}));
+    const std::string before = last.revision;
+    (void)add("L", "[[B]] [[Wanted]]");
+    EXPECT_EQ(put({"C", "B", "A"}), json({"C", "B", "A"}));
+    EXPECT_NE(last.revision, before);
+    EXPECT_EQ(ask("GET", at(note))["aliases"], json({"C", "B", "A"}));
+    EXPECT_EQ(put({"b", "D", "C"}), json({"b", "D", "C"})) << "another spelling and a new one among them";
+    EXPECT_EQ(store.wantedNotes(tree.id).size(), 1u) << "the link to B leads to the note all the time";
+    EXPECT_EQ(put({"C", "c", "D", "n", "b"}), json({"C", "D", "b"})) << "one of the same twice, and the title";
+    EXPECT_TRUE(store.addAlias(note.id, "E"));
+    EXPECT_EQ(store.aliases(note.id), (Titles{"C", "D", "b", "E"}));
+}

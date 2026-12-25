@@ -212,6 +212,24 @@ namespace treemd
             return extensions.contains(foldCase(fs::path(name).extension().string()));
         }
 
+        /// The attachment that a name in a note means: as in the window the one that is called exactly so, or so without "%20" and
+        /// the like. If there is none, the only one whose name differs in capital letters.
+        const Attachment* attachmentNamed(const std::vector<Attachment>& attachments, const std::string& name)
+        {
+            for (const std::string& exact : {name, percentDecoded(name)})
+                if (const auto found = std::ranges::find(attachments, exact, &Attachment::fileName); found != attachments.end())
+                    return &*found;
+            const Attachment* like = nullptr;
+            for (const auto& each : attachments)
+                if (foldCase(each.fileName) == foldCase(name))
+                {
+                    if (like != nullptr)
+                        return nullptr;
+                    like = &each;
+                }
+            return like;
+        }
+
         class Exporter
         {
         public:
@@ -401,8 +419,8 @@ namespace treemd
                     if (bar != std::string::npos && !name.empty() && name.back() == '\\')
                         name.pop_back(); // so it is written in a table
                     name = trim(name);
-                    const auto found = std::ranges::find_if(place.attachments, [&](const Attachment& attachment) { return foldCase(attachment.fileName) == foldCase(name); });
-                    if (found == place.attachments.end())
+                    const Attachment* const found = attachmentNamed(place.attachments, name);
+                    if (found == nullptr)
                         return;
                     std::string label = bar == std::string::npos ? name : trim(content.substr(bar + 1));
                     if (!label.empty() && label.find_first_not_of("0123456789x") == std::string::npos && label.front() != 'x')
