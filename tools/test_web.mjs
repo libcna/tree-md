@@ -449,7 +449,144 @@ try {
     await run(`const {patch} = TM.api; TM.api.patch = async () => { TM.api.patch = patch; throw new TM.ApiError(0, 'away', 'Tree MD does not answer.'); }; return true`);
     await into('[placeholder="Add a tag"]', 'kept');
     await key('Enter');
-    await until('the tag stands there again', `${PAGE}.details.querySelector('[data-draft=tag]').value === 'kept'`);
+    const bar = `${PAGE}.changesBar.textContent`;
+    await until('it is said that the tag is not stored', `${bar}.includes("the tag 'kept'") && !${PAGE}.changesBar.hidden`);
+    await wait(5000);
+    await eventually('a little later it is', async () => (await full(slow)).tags, ['kept']);
+    await until('and nothing is said any more', `${PAGE}.changesBar.hidden && !${PAGE}.isUnsaved()`);
+
+    // The server refuses a property while the next one is typed: the two are not mixed.
+    const refuse = () => run(`const {patch} = TM.api; window.letGo = null; TM.api.patch = async () => { await new Promise(go => { window.letGo = go; }); TM.api.patch = patch; throw new TM.ApiError(503, 'busy', 'Tree MD is busy.'); }; return true`);
+    await into('[placeholder="Key"][data-draft]', 'city');
+    await into('[placeholder="Value"][data-draft]', 'Prague');
+    await refuse();
+    await key('Enter');
+    await held();
+    await into('[placeholder="Key"][data-draft]', 'country');
+    await letGo();
+    await until('the first one is not stored', `${bar}.includes("the property 'city' = 'Prague'")`);
+    check('the next one is as it was typed', await run(`['key', 'value'].map(name => ${PAGE}.details.querySelector('[data-draft=' + name + ']').value)`), ['country', '']);
+    await picture('not-saved');
+    await into('[placeholder="Value"][data-draft]', 'Bohemia');
+    await key('Enter');
+    await click('.lost .button', 'Try again');
+    await eventually('both are stored as they were meant', async () => Object.fromEntries(Object.entries((await full(slow)).properties).sort()), {by: 'them', city: 'Prague', country: 'Bohemia'});
+
+    // A name that another property has.
+    const properties = async () => Object.fromEntries(Object.entries((await full(slow)).properties).sort()), put = values => api('PATCH', '/notes/' + slow, {properties: values}, {'If-Match': '*'});
+    const value = '.property input:nth-child(2)[data-key=color]', shows = key => until(key + ' is shown', `!!${PAGE}.details.querySelector('[data-key=${key}]') && ${PAGE}.changes.length === 0`);
+    await run(`${PAGE}.editor.focus(); return true`);
+    await put({author: 'Eve', color: 'red'});
+    await shows('author');
+    await into('[data-key=author]', 'color');
+    await key('Enter');
+    await wait(300);
+    check('is not taken', [await properties(), await run(`${PAGE}.details.querySelector('[data-key=author]').value`)], [{author: 'Eve', color: 'red'}, 'author']);
+    await run(`${PAGE}.editor.focus(); return true`);
+    await quiet();
+    await put({author: 'Eve', color: 'red', writer: 'Bob'}); // it is not known here yet
+    await into('[data-key=author]', 'writer');
+    await key('Enter');
+    await until('nor if it was made elsewhere', `${bar}.includes("There is a property 'writer' already.")`);
+    check('and nothing is lost', await properties(), {author: 'Eve', color: 'red', writer: 'Bob'});
+    await click('.lost .button', 'Drop');
+    check('what is dropped is gone', await run(`[${PAGE}.changesBar.hidden, ${PAGE}.isUnsaved()]`), [true, false]);
+    const fresh = async values => { await run(`document.activeElement.blur(); return true`); await put(values); await run(`await TM.app.refresh(); return true`); };
+
+    // Two change the same property.
+    const header = text => until('asked: ' + text, `[...document.querySelectorAll('.dialog-header')].pop()?.textContent.includes(${JSON.stringify(text)})`);
+    for (const [button, expected] of [['The other one', 'blue'], ['Mine', 'green']]) {
+        await fresh({color: 'red', size: '1'});
+        await put({color: 'blue', size: '1'});
+        await into(value, 'green');
+        await key('Enter');
+        await header("The property 'color' of 'Slow' was changed elsewhere.");
+        check('nothing is written over before', (await properties()).color, 'blue');
+        await click('.dialog .button', button);
+        await eventually(button, properties, {color: expected, size: '1'});
+        await until('done', `!${PAGE}.isUnsaved()`);
+    }
+    await fresh({color: 'red', size: '1'});
+    await put({color: 'red', size: '2'});
+    await into(value, 'green');
+    await key('Enter');
+    await eventually('another property does not matter', properties, {color: 'green', size: '2'});
+    for (const [button, expected] of [['Drop my change', {colour: 'red'}], ['Add it again', {color: 'yellow', colour: 'red'}]]) {
+        await fresh({color: 'red'});
+        await put({colour: 'red'});
+        await into(value, 'yellow');
+        await key('Enter');
+        await header("was renamed or removed elsewhere");
+        await click('.dialog .button', button);
+        await eventually(button, properties, expected);
+        await until('done', `!${PAGE}.isUnsaved()`);
+    }
+    await fresh({color: 'red'});
+    await put({color: 'blue'});
+    await into(value, 'green');
+    await key('Enter');
+    await header('was changed elsewhere');
+    await key('Escape');
+    await until('an answer that is not given keeps the change', `${bar}.includes("the property 'color' = 'green'")`);
+    await run(`window.kept = TM.app.closePage(${PAGE}); return true`);
+    await header('was changed elsewhere');
+    await key('Escape');
+    await run(`await window.kept; return true`);
+    check('and the tab', await run(`${PAGE}.noteId`), slow);
+    await click('.lost .button', 'Drop');
+    const addColor = async value => { await into('[placeholder="Key"][data-draft]', 'color'); await into('[placeholder="Value"][data-draft]', value); await key('Enter'); };
+    await fresh({color: 'red'});
+    await addColor('green');
+    await eventually('a property that is there gets another value', properties, {color: 'green'});
+    await until('stored', `!${PAGE}.isUnsaved()`);
+    await fresh({});
+    await put({color: 'red'});
+    await addColor('green');
+    await header("There is a property 'color' of 'Slow' already.");
+    await click('.dialog .button', 'Leave it as it is');
+    await until('answered', `!${PAGE}.isUnsaved()`);
+    check('but not if somebody else has just made it', await properties(), {color: 'red'});
+
+    // The tab is closed while an alias is on its way.
+    await refuse();
+    await into('[placeholder="Add another name"]', 'late name');
+    await key('Enter');
+    await held();
+    await key('w', {alt: true});
+    await letGo();
+    await until('the tab stays if it is not stored', `${PAGE}.noteId === '${slow}' && ${bar}.includes("the alias 'late name'")`);
+    check('nothing is stored', (await full(slow)).aliases.includes('late name'), false);
+    await refuse();
+    await key('w', {alt: true});
+    await held();
+    await run(`TM.app.openNote('${next}'); return true`);
+    await until('another note is shown meanwhile', `${PAGE}.noteId === '${next}'`);
+    await letGo();
+    await until('and says what is missing in the first one', `${bar}.includes("Not saved yet in 'Slow': the alias 'late name'")`);
+    await run(`await TM.app.closePage(${PAGE}); return true`);
+    check('closed when it is stored', [await run(`TM.app.pages().some(page => page.noteId === '${next}')`), (await full(slow)).aliases.includes('late name')], [false, true]);
+    await open(slow);
+    await into('[placeholder="Key"][data-draft]', 'without');
+    await into('[placeholder="Value"][data-draft]', 'Enter');
+    await run(`await TM.app.closePage(${PAGE}); return true`);
+    check('a new property counts when the tab is closed', await properties(), {color: 'red', without: 'Enter'});
+
+    // The note goes into the trash, and a change of it has no place any more.
+    await open(slow);
+    await quiet();
+    await refuse();
+    await into('[placeholder="Add another name"]', 'of the trash');
+    await key('Enter');
+    await held();
+    await api('DELETE', '/notes/' + slow);
+    await letGo();
+    await run(`await TM.app.refresh(); return true`);
+    await until('the tab stays', `!${PAGE}.lostBar.hidden && ${PAGE}.noteId === '${slow}'`);
+    await click('.lost .button', 'Restore the note');
+    await eventually('the note comes back with it', async () => { const {trashed, aliases} = await full(slow); return [trashed, aliases.includes('of the trash')]; }, [false, true]);
+    await until('all is well', `${PAGE}.lostBar.hidden && ${PAGE}.changesBar.hidden && !${PAGE}.isUnsaved()`);
+    await loud();
+    await run(`await TM.app.openNote('${next}', {newTab: true}); return true`);
     for (const id of [slow, next]) await api('DELETE', '/notes/' + id);
     await until('both are closed', `!TM.app.pages().some(page => ['${slow}', '${next}'].includes(page.noteId))`);
     await run(`await TM.app.openNote('${tomatoes}'); return true`);

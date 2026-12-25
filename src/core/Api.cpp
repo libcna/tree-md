@@ -363,7 +363,11 @@ namespace treemd::api
                     throw Refusal{400, "bad_request", "'properties' has to be an object of texts."};
                 std::vector<Property> properties;
                 for (const auto& [key, text] : value.items())
+                {
                     properties.push_back({nameOf(json(key), "properties"), textOf(text, "properties", true)});
+                    if (std::ranges::count(properties, properties.back().key, &Property::key) > 1)
+                        throw Refusal{400, "bad_request", "There are two properties '" + properties.back().key + "'."};
+                }
                 return properties;
             }
             [[nodiscard]] static bool flagOf(const json& value, const std::string& name)

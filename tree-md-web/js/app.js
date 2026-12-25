@@ -91,13 +91,15 @@
             this.polling = setInterval(() => this.poll(), 2000);
         },
         async signOut(why) {
-            if (this.isLeaving || !why && !await this.saveAll()) return;
+            if (this.isLeaving) return;
+            for (const page of this.pages()) page.leaveDetails();
+            if (!why && !await this.saveAll()) return;
             clearInterval(this.polling);
-            const drafts = this.pages().filter(page => page.isDirty());
+            const drafts = this.pages().filter(page => page.isUnsaved());
             if (drafts.length) {
                 this.isLeaving = true;
                 await TM.dialog({title: 'Tree MD', header: `${why || ''} What you have written last could not be stored.`, wide: true}, () => [TM.h('p.message', 'Copy what you need; it is gone when you go on.'),
-                    drafts.map(page => [TM.h('div.side-heading', page.title.value), TM.h('textarea.editor.whole', {readOnly: true, value: page.editor.value})])], [['Go on', true, 'first']]);
+                    drafts.map(page => [TM.h('div.side-heading', page.title.value), page.isDirty() && TM.h('textarea.editor.whole', {readOnly: true, value: page.editor.value}), page.changes.map(each => TM.h('p.message', `'${each.title}': ${each.name}`))])], [['Go on', true, 'first']]);
                 this.isLeaving = false;
             }
             TM.closeMenus();
@@ -196,8 +198,8 @@
         pages() { return this.sides.flatMap(side => side.pages); },
         current() { const side = this.sides[this.side]; return side && side.pages[side.active] || null; },
         async saveAll() {
-            do if (!(await Promise.all(this.pages().map(page => page.save()))).every(Boolean)) return false;
-            while (this.pages().some(page => page.isDirty())); // one of them was written in while another one was stored
+            do if (!(await Promise.all(this.pages().map(page => page.finish()))).every(Boolean)) return false;
+            while (this.pages().some(page => page.isUnsaved())); // one of them was written in while another one was stored
             return true;
         },
         async openNote(id, {newTab, side, focus} = {}) {
@@ -214,7 +216,8 @@
                     }
                     if (at >= 0) {
                         const page = each.pages[at];
-                        if (!await page.save()) return undefined;
+                        page.leaveDetails();
+                        if (!await page.finish()) return undefined;
                         if (page.shows(id)) this.takeOut(page, true);
                     }
                 }
@@ -264,7 +267,7 @@
             if (!page) return;
             const id = page.noteId;
             page.leaveDetails();
-            if (!isGivenUp && !await page.save() || !page.shows(id)) return; // another note was opened in it meanwhile
+            if (!isGivenUp && !await page.finish() || !page.shows(id)) return; // another note was opened in it meanwhile
             this.takeOut(page);
             if (this.current()) this.selected = this.current().noteId;
             this.remember();
@@ -316,7 +319,7 @@
     };
 
     addEventListener('beforeunload', event => {
-        if (app.pages().some(page => page.isDirty())) {
+        if (app.pages().some(page => page.isUnsaved())) {
             app.saveAll();
             event.preventDefault();
         }

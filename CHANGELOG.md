@@ -13,7 +13,10 @@
   - If Tree MD does not answer, storing is tried again by itself. If the token is not valid any more, you can copy what was not stored.
   - If you go to another note while the server is still busy with this one, its answer does not come into the other one: no text, no alias, no file, nothing pasted.
   - What you type while a tab is being closed, or while another note is being opened, is stored, too.
-  - A tag, an alias or a property that is half typed stays when the note changes elsewhere, and comes back if it could not be stored.
+  - A tag, an alias or a property that is half typed stays when the note changes elsewhere.
+  - A tag, an alias or a property that the server did not take is kept: it stands above the text, is tried again, and goes only if you drop it. The tab is not closed before.
+  - When a property was changed, renamed or removed elsewhere while you change it, you are asked which one counts.
+  - A property cannot get the name of another one of the note, whose value would be gone.
   - *Keep it there* keeps a wanted note in the list also when its last link goes.
 - **A title or a property that you are typing in the window** is not lost when a program changes the same note by REST: the program has to wait until you are done.
   A tag, an alias or a property that is half typed, and the place of the caret in it, also stays when anything else changes in the vault.
@@ -24,6 +27,7 @@
   - The revision of a note (`ETag`) changes with *favourite*, too.
   - The `id` of a wanted note and of a kept search is a UUID now, as that of a note, and never comes to mean another one. A program that treated it as a number has to be changed.
   - `POST /wanted/{id}/keep` is new.
+  - Two properties whose names differ only in blanks around them are refused; before, one of them was lost.
   - A note of a template that is refused leaves no copied files behind.
 
 ## 0.5.0 (2026-12-24)

@@ -382,6 +382,14 @@ TEST_F(ApiTest, AnIdOfBeforeNeverMeansAnotherOne)
     EXPECT_EQ(code("DELETE", next), "204");
 }
 
+TEST_F(ApiTest, TwoPropertiesOfOneNameAreRefused)
+{
+    const Note a = add("A");
+    store.setProperty(a.id, "colour", "green");
+    EXPECT_EQ(code("PATCH", at(a), R"({"properties": {"colour": "green", " colour": "Eve"}})", "*"), "400 bad_request");
+    EXPECT_EQ(store.properties(a.id), (std::vector<Property>{{"colour", "green"}}));
+}
+
 TEST_F(ApiTest, AWantedNameCanBeKept)
 {
     const Note a = add("A", "[[Later]] [[Never]]");

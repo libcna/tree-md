@@ -4,7 +4,7 @@
     const {h} = TM;
     const app = TM.app;
     const page = () => app.current();
-    const noteOf = async id => { const open = app.pages().find(each => each.noteId === id); if (open && !await open.save()) return null; return app.attempt(() => TM.api.get('/notes/' + id)); };
+    const noteOf = async id => { const open = app.pages().find(each => each.noteId === id); if (open && !await open.save()) return null; if (open) await open.changing; return app.attempt(() => TM.api.get('/notes/' + id)); };
     const siblingsOf = note => note.tree === app.treeId ? app.children(note.parent) : [];
 
     async function create(reference, child) {
