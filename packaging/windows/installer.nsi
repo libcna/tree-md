@@ -59,6 +59,10 @@ VIAddVersionKey "LegalCopyright" ""
 Section "Tree MD" MAIN
     SectionIn RO
     !insertmacro WaitUntilClosed
+    ; What older versions have installed and this one does not have, so that it does not stay for ever. By name, too.
+    ${If} ${FileExists} "$INSTDIR\uninstall.exe"
+        !include "${LISTS}\removed.nsh"
+    ${EndIf}
     !include "${LISTS}\install.nsh"
     SetOutPath "$INSTDIR"
     WriteUninstaller "$INSTDIR\uninstall.exe"

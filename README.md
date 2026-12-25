@@ -236,15 +236,21 @@ sudo apt install ./tree-md_0.5.0_amd64.deb
 tar -xzf tree-md-0.5.0-linux-x86_64.tar.gz -C ~/.local --strip-components=1
 ```
 
+From 0.5.1 on, an update is followed by this. It removes the files of older versions that are not used any more, by their names, and nothing else:
+
+```sh
+(cd ~/.local/share/doc/tree-md && xargs rm -f < removed-files.txt && find tree-md-web -type d -empty -delete 2> /dev/null)
+```
+
 **Windows 10 (1903) and later**: `tools/package_windows.sh` makes both packages on Linux with MinGW-w64; its head lists what it needs.
 `tree-md-<version>-windows-setup.exe` installs Tree MD for one user, without rights of an administrator, with an entry in the start menu, and
 updates an older version. It is not signed, so Windows may warn before it starts it (*More info, Run anyway*).
-`tree-md-<version>-windows-x86_64.zip` needs no installation: unpack it anywhere and start `tree-md.exe`. Emoji are in one colour on Windows,
+`tree-md-<version>-windows-x86_64.zip` needs no installation: unpack it anywhere, a newer version into a new folder, and start `tree-md.exe`. Emoji are in one colour on Windows,
 because its emoji font has no pictures that the preview can take.
 
 No package touches the notes or the settings, and uninstalling leaves them.
 
-For a new release: set the version in `CMakeLists.txt`, write `CHANGELOG.md`, and add a vault of it to the tests with
+For a new release: set the version in `CMakeLists.txt`, write `CHANGELOG.md`, add to `packaging/removed-files.txt` what the packages no longer have, and add a vault of it to the tests with
 `TREEMD_NEW_VAULT=tests/data/vault-<version>.sqlite3 ./build/treemd_tests --gtest_also_run_disabled_tests --gtest_filter='*WriteOne'`.
 A schema that was released is never changed; changes are a new one after it.
 

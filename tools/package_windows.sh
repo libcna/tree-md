@@ -60,6 +60,14 @@ if [ -n "$nsis" ]; then
     done) > "$lists/install.nsh"
     (cd "$staged" && find . -type f -printf '%P\n' | sort | while IFS= read -r file; do printf 'Delete "$INSTDIR\\%s"\n' "${file//\//\\}"; done
         find . -mindepth 1 -type d -printf '%P\n' | sort -r | while IFS= read -r directory; do printf 'RMDir "$INSTDIR\\%s"\n' "${directory//\//\\}"; done) > "$lists/uninstall.nsh"
+    removed=$root/packaging/removed-files.txt
+    while IFS= read -r file; do
+        if [ -e "$staged/$file" ]; then echo "$file is in the package and in removed-files.txt" >&2; exit 1; fi
+        printf 'Delete "$INSTDIR\\%s"\n' "${file//\//\\}"
+    done < "$removed" > "$lists/removed.nsh"
+    # The directories, those inside others first. RMDir leaves one that has anything in it.
+    while IFS= read -r file; do while [[ $file == */* ]]; do file=${file%/*}; printf '%s\n' "$file"; done; done < "$removed" | sort -ru |
+        while IFS= read -r directory; do printf 'RMDir "$INSTDIR\\%s"\n' "${directory//\//\\}"; done >> "$lists/removed.nsh"
     "$nsis" -V2 -DVERSION="$version" -DLISTS="$lists" -DICON="$root/packaging/windows/tree-md.ico" -DOUTPUT="$root/dist/tree-md-$version-windows-setup.exe" "$root/packaging/windows/installer.nsi"
 else
     echo "makensis is missing, so there is no installer" >&2

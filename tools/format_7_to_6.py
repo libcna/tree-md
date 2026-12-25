@@ -6,9 +6,10 @@ wanted notes and kept searches a UUID, and nothing else. This program takes thes
 
 usage: tools/format_7_to_6.py <vault>/tree-md.sqlite3 <new file>
 
-Close Tree MD first; it cannot open the vault while this runs. The database is only read, and the new file must not be there yet. Then, by hand:
-move tree-md.sqlite3 (and tree-md.sqlite3-wal and -shm, if they are there) out of the vault, keep them, and put the new file
-into the vault as tree-md.sqlite3. The attachments stay where they are.
+Close Tree MD first; it cannot open the vault while this runs. The database is only read. The new file must not be there yet,
+nor one of its name with -wal, -shm or -journal at the end. Then, by hand: move tree-md.sqlite3 out of the vault, and also
+tree-md.sqlite3-wal, -shm and -journal if they are there, or their old content would get into the new database. Keep them, and
+put the new file into the vault as tree-md.sqlite3. The attachments stay where they are.
 """
 import contextlib
 import filecmp
@@ -43,10 +44,16 @@ def one(database, sql):
 def convert(source, target):
     if not source.is_file():
         raise SystemExit(f"{source} is not there.")
-    if target.exists():
-        raise SystemExit(f"{target} is there already. Nothing was written.")
+    refuse_if_there(target)
     with held(source.parent / "tree-md.lock"):
         convert_held(source, target)
+
+
+def refuse_if_there(target):
+    """Also what SQLite keeps beside a database: it would take the log of an old one for that of the new one and write it in."""
+    for end in ("", "-wal", "-shm", "-journal"):
+        if os.path.lexists(there := target.with_name(target.name + end)):
+            raise SystemExit(f"{there} is there already. Choose another new file. Nothing was written.")
 
 
 @contextlib.contextmanager
@@ -67,8 +74,8 @@ def held(lock):
 
 
 def copy_whole(source, copy):
-    """Copies the database and its log. They belong together, so nothing may have changed one of them meanwhile."""
-    files = [(source.with_name(source.name + end), copy.with_name(copy.name + end)) for end in ("", "-wal")]
+    """Copies the database and its logs. They belong together, so nothing may have changed one of them meanwhile."""
+    files = [(source.with_name(source.name + end), copy.with_name(copy.name + end)) for end in ("", "-wal", "-journal")]
     for of, to in files:
         if of.exists():
             shutil.copyfile(of, to)
@@ -78,6 +85,7 @@ def copy_whole(source, copy):
 
 def put(copy, target):
     """Gives the finished copy its name, all at once, and never the place of a file that somebody made meanwhile."""
+    refuse_if_there(target)
     try:
         if sys.platform == "win32":
             copy.rename(target)  # refuses there what exists; elsewhere it would replace it
