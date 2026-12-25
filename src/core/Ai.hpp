@@ -37,6 +37,9 @@ namespace treemd::ai
         std::string apiKey, model = DEFAULT_MODEL, effort = DEFAULT_EFFORT;
         std::string system;  ///< the instructions
         std::string message; ///< what they are about
+        /// A conversation in place of @p message, as the API wants it in JSON, and the tools that Claude can use in it. The
+        /// answer is not looked through for marks then, and may be the wish to use tools.
+        std::string messages, tools;
         std::string url = "https://api.anthropic.com/v1/messages";
     };
     /// Corrects the language of @p text by the instructions @p prompt; those of CORRECTION_PROMPT if it is empty.
@@ -78,6 +81,8 @@ namespace treemd::ai
         std::string text;
         std::string error; ///< what went wrong, for the user; empty if all is well
         Usage usage;       ///< also of an answer that cannot be used
+        std::string content = {}; ///< in a conversation: the whole answer in JSON, as it has to be sent back with the next request
+        bool wantsTools = false;  ///< in a conversation: it goes on with the results of the tools that the content names
         [[nodiscard]] bool ok() const { return error.empty(); }
     };
 
@@ -94,6 +99,7 @@ namespace treemd::ai
     class EventReader
     {
     public:
+        explicit EventReader(bool conversation = false) : conversation_(conversation) {}
         void feed(std::string_view piece);
         /// After the last piece: the result, or why there is none. An answer that is not complete is an error.
         [[nodiscard]] Result finish() const;
@@ -103,6 +109,16 @@ namespace treemd::ai
     private:
         void event(const std::string& data);
         [[nodiscard]] Result outcome() const;
+        [[nodiscard]] Result conversationOutcome() const;
+        [[nodiscard]] std::string content() const;
+        /// A part of the answer: a text, a thought, the use of a tool.
+        struct Part
+        {
+            std::string type, head;                  ///< as it began, in JSON
+            std::string text, thinking, signature, input; ///< what came for it in pieces
+        };
+        std::vector<Part> parts_;
+        bool conversation_;
         [[nodiscard]] Usage usage() const;
         std::string line_, text_, error_, stopReason_;
         Usage::Attempt last_;                  ///< of the model that has given the answer

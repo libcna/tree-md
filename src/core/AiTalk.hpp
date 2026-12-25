@@ -1,0 +1,131 @@
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/Ai.hpp"
+#include "core/Api.hpp"
+
+/// A conversation with Claude about the notes. Claude does not get them all: it is given tools with which it searches and
+/// reads, and each use of one is a request to the internal API that can only read. So the text of an encrypted note never
+/// goes out. If the user wants it, Claude can also propose changes; nothing happens before the user agrees to one.
+namespace treemd::ai
+{
+    /// Does a request to the internal API.
+    using Ask = std::function<api::Response(const api::Request&)>;
+
+    /// A change that Claude proposes. It is described by what it does, so that it still can be made after another change of
+    /// the same note; if what it is about is not there any more, it is refused.
+    struct Proposal
+    {
+        enum class Kind
+        {
+            Tags,  ///< adds and removes tags
+            Title, ///< another title
+            Text,  ///< replaces passages of the text
+            Split, ///< moves passages into notes of their own below the note, with links in their places
+            NewNote
+        };
+        enum class State
+        {
+            Open,
+            Applied,
+            Refused,
+            TakenBack
+        };
+        struct Passage
+        {
+            std::string before; ///< stands in the text exactly once
+            std::string after;  ///< Text: what takes its place; Split: the content of the new note
+            std::string title;  ///< Split: of the new note
+        };
+        Kind kind = Kind::Tags;
+        State state = State::Open;
+        std::string note, noteTitle; ///< the identifier of the note that is changed, or below which the new one is; empty for a root
+        std::string tree;            ///< of a new note
+        std::string reason;          ///< why, in the words of Claude
+        std::vector<std::string> add, remove;
+        std::string title, content;
+        std::vector<Passage> passages;
+
+        /// "Add the tags 'garden' and 'food'": what it does, in a line.
+        [[nodiscard]] std::string summary() const;
+
+        /// @name What was there before, to take the change back
+        /// @{
+        std::string revision, formerTitle, formerContent;
+        std::vector<std::string> formerTags;
+        struct Made
+        {
+            std::string note, revision;
+        };
+        std::vector<Made> made;
+        /// @}
+    };
+    /// The text of the note as it would be with the change, for a preview: before and after. Nothing if it cannot be made any
+    /// more; @p problem says why. Tags and titles are not a part of it.
+    [[nodiscard]] std::optional<std::pair<std::string, std::string>> textsOf(const Proposal& proposal, const Ask& ask, std::string& problem);
+    /// Makes the change as a whole or not at all. Empty, or why it was not possible. @p ask must be allowed to write.
+    [[nodiscard]] std::string apply(Proposal& proposal, const Ask& ask);
+    /// Brings back what was there before, if nothing of it has been changed since. New notes go into the trash.
+    [[nodiscard]] std::string takeBack(Proposal& proposal, const Ask& ask);
+
+    class Talk
+    {
+    public:
+        struct Entry
+        {
+            bool isQuestion = false;
+            std::string text; ///< markdown; links to notes are [[identifier|title]]
+        };
+
+        /// @p ask is only used for reading. With @p tree, the identifier of a tree, Claude sees no other one.
+        Talk(Ask ask, std::string tree, bool proposes);
+
+        /// Asks something, @p about being the note that the user looks at, if it is to be told.
+        void question(const std::string& text, const std::string& about = {});
+        /// After an error: tries the last question once more. False if there is nothing to try.
+        [[nodiscard]] bool again();
+        /// What has to be sent now. The key and the model are to be filled in.
+        [[nodiscard]] Request request() const;
+        /// Takes an answer. True if Claude wants to see something, or was given it: then request() has to be sent again.
+        [[nodiscard]] bool take(const Result& result);
+
+        /// The user does not want to wait for the answer any more. The next question goes on from here.
+        void stop() { error_ = "Stopped."; }
+
+        /// The questions and the answers.
+        [[nodiscard]] const std::vector<Entry>& entries() const { return entries_; }
+        /// What Claude has looked at for the last question: "Searched for 'soup'", "Read 'Garden'".
+        [[nodiscard]] const std::vector<std::string>& steps() const { return steps_; }
+        /// Why there is no answer to the last question; empty if there is one or if the work goes on.
+        [[nodiscard]] const std::string& error() const { return error_; }
+        [[nodiscard]] const Usage& usage() const { return usage_; } ///< of the whole conversation
+        [[nodiscard]] std::vector<Proposal>& proposals() { return proposals_; }
+        [[nodiscard]] bool proposes() const { return proposes_; }
+        [[nodiscard]] const std::string& tree() const { return tree_; }
+
+        static constexpr int MOST_STEPS = 40; ///< requests for one question
+
+    private:
+        struct Conversation;
+        [[nodiscard]] std::string use(const std::string& tool, const std::string& input); ///< throws what Claude has to be told
+        Ask ask_;
+        std::string tree_;
+        bool proposes_;
+        std::vector<Entry> entries_;
+        std::vector<std::string> steps_;
+        std::string error_, tools_, system_;
+        Usage usage_;
+        std::vector<Proposal> proposals_;
+        std::shared_ptr<Conversation> conversation_;
+        int requests_ = 0;
+    };
+
+    /// An answer whose pictures on the web are links: a text in a note could have Claude write an address that tells something
+    /// to somebody as soon as the picture is loaded.
+    [[nodiscard]] std::string withoutWebPictures(const std::string& markdown);
+}

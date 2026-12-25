@@ -5,6 +5,10 @@
 #include <deque>
 #include <fstream>
 
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 #include <CNAUI/detail/UiHost.hpp>
 #include <CNAUI/detail/UiThread.hpp>
 
@@ -77,7 +81,13 @@ namespace treemd::test
             // No test speaks with a server: the answer is prepared, and the request is kept.
             environment.startAi = [this](const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) {
                 aiRequests.push_back(request);
-                application::Platform::runLater([progress, done, result = aiResult] {
+                ai::Result next = aiResult;
+                if (!aiResults.empty())
+                {
+                    next = aiResults.front();
+                    aiResults.pop_front();
+                }
+                application::Platform::runLater([progress, done, result = next] {
                     progress(result.text.substr(0, 3));
                     done(result);
                 });
@@ -275,6 +285,34 @@ namespace treemd::test
             return std::dynamic_pointer_cast<T>(in->lookup(selector));
         }
         /// The field with this prompt.
+        /// Of the environment; an empty value takes the variable away.
+        static void setVariable(const std::string& name, const std::string& value)
+        {
+#if defined(_WIN32)
+            _putenv_s(name.c_str(), value.c_str());
+#else
+            value.empty() ? ::unsetenv(name.c_str()) : ::setenv(name.c_str(), value.c_str(), 1);
+#endif
+        }
+        /// Whether rights of files keep the one who runs the tests from nothing, or a folder has none that would.
+        static bool mayWriteEverywhere()
+        {
+#if defined(_WIN32)
+            return true;
+#else
+            return ::geteuid() == 0;
+#endif
+        }
+        /// The first field of several lines.
+        static std::shared_ptr<TextArea> fieldArea(const NodePtr& in)
+        {
+            if (const auto found = std::dynamic_pointer_cast<TextArea>(in))
+                return found;
+            for (const auto& child : in->childNodes())
+                if (auto found = fieldArea(child))
+                    return found;
+            return nullptr;
+        }
         static std::string textsIn(const NodePtr& in)
         {
             const auto labeled = std::dynamic_pointer_cast<Labeled>(in);
@@ -407,6 +445,7 @@ namespace treemd::test
         Host::Pasted pasted;             ///< what the clipboard has besides text
         std::vector<ai::Request> aiRequests;
         ai::Result aiResult;             ///< what "Claude" answers
+        std::deque<ai::Result> aiResults; ///< the same, one after the other; then comes aiResult
         std::vector<std::function<void(const update::Answer&)>> updateQuestions; ///< that wait for an answer
         std::vector<std::pair<std::string, std::function<void(const web::Loaded&)>>> pictureQuestions;
         std::vector<std::filesystem::path> switched; ///< vaults that were chosen in place of this one

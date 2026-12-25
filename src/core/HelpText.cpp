@@ -133,6 +133,7 @@ For an idea that has no place yet there is the [[Inbox]].
 | `Ctrl+Shift+B` | the note at the other side |
 | `Ctrl+E`, `F4` | source, split, preview; details |
 | `Ctrl+G`, `Ctrl+Shift+G`, `Ctrl+Shift+J` | Claude: new text, correct, own instruction |
+| `F12`, `Shift+F12` | Claude: ask about your notes, propose changes to this note |
 | `Ctrl++`, `Ctrl+-` | larger, smaller letters |
 | `F8`, `F11` | light or dark, full screen |
 | `Ctrl+,` | settings |
@@ -795,7 +796,7 @@ It changes nothing by itself.
 
 {0, "Claude", "✨", R"md(# Claude
 
-With your own key of the Claude API, Claude helps you with writing. Without a key this part sleeps, and nothing is sent anywhere.
+With your own key of the Claude API, Claude helps you with writing, answers questions about your notes and proposes changes to them. Without a key this part sleeps, and nothing is sent anywhere.
 
 Put the key into *Settings, Claude*. The use is billed by Anthropic.
 
@@ -808,6 +809,30 @@ You see the result first and can edit it. Nothing changes before you press *Appl
 **What is sent:** only the selected text and your instruction. For a new text it is the instruction alone, and the language of the code if the caret is in a block of code, unless you tick *Let Claude read this note*.
 
 The model and the effort can be chosen where you write the instruction. They hold until Tree MD ends; after the next start those of the settings are used again.
+
+[[Asking about your notes]] is another thing that Claude can do.
+)md"},
+
+{1, "Asking about your notes", "💬", R"md(# Asking about your notes
+
+`F12` asks Claude a question that your notes can answer: *What did I decide about the roof?* Claude searches the notes, reads those that matter and answers with links to them. A click on a link closes the dialog and opens the note; `F12` brings the conversation back, as long as the vault is open.
+
+You can ask on: Claude knows what was said before. *New conversation* forgets it. A long conversation costs more with every question.
+
+**What is sent:** what Claude finds and reads: titles, paths, tags, properties, texts of notes and your open tasks, and which note is open. *Only the tree* keeps all others from it. The text of an encrypted note is never sent, also while the notes are unlocked; its title and tags can be. Claude can only read here.
+
+## Changes that Claude proposes
+
+Tick *Claude may propose changes*, or press `Shift+F12`. Then Claude can propose
+
+- tags for a note, or another title,
+- changes to its text, such as links to other notes,
+- to split a long note into several,
+- a new note, such as an overview.
+
+*Suggestions* has questions of this kind for the note that is open.
+
+**Nothing changes by itself.** You see each proposal with its reason, look at what it would change, and press *Apply* or *Refuse*. *Take it back* undoes one, as long as the note was not changed since. Text that was replaced is in the [[History]] of the note, too, while that is switched on. Protected and encrypted notes cannot be changed so.
 )md"},
 
 {0, "Taking notes out", "📤", R"md(# Taking notes out

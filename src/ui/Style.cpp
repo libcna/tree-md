@@ -110,6 +110,11 @@ namespace treemd::ui
 .dim { -fx-text-fill: -tm-dim; }
 .notes-side { -fx-border-color: transparent; -fx-border-width: 2 0 0 0; }
 .active-side { -fx-border-color: -tm-link; }
+.talk { -fx-padding: 10 14 14 14; -fx-background-color: -fx-control-inner-background; }
+.talk-text { -fx-padding: 2 0 6 0; }
+.talk-question { -fx-background-color: -tm-tag; -fx-background-radius: 6; -fx-padding: 6 10 6 10; }
+.proposal { -fx-background-color: -tm-side; -fx-background-radius: 6; -fx-border-color: -tm-line; -fx-border-radius: 6; -fx-padding: 8 10 8 10; }
+.proposal-title { -fx-font-weight: bold; }
 .picture-viewer { -fx-background-color: rgba(16, 18, 22, 0.88); }
 .small { -fx-font-size: 11px; }
 

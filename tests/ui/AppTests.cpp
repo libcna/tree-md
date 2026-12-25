@@ -15,8 +15,13 @@ namespace
     protected:
         void SetUp() override
         {
-            ::setenv("XDG_CONFIG_HOME", (directory / "config").c_str(), 1);
-            ::setenv("XDG_DATA_HOME", (directory / "data").c_str(), 1);
+#if defined(_WIN32)
+            setVariable("APPDATA", (directory / "config").string());
+            setVariable("LOCALAPPDATA", (directory / "data").string());
+#else
+            setVariable("XDG_CONFIG_HOME", (directory / "config").string());
+            setVariable("XDG_DATA_HOME", (directory / "data").string());
+#endif
             detail::UiThread::instance().attach();
             stage = std::make_unique<stage::Stage>();
             stage->makePrimary(host);

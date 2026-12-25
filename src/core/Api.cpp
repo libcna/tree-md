@@ -419,7 +419,7 @@ namespace treemd::api
                     result["attachments"].push_back(described(each));
                 result["linked_from"] = json::array();
                 for (const auto& each : store_.backlinks(info.id))
-                    result["linked_from"].push_back({{"id", each.uuid}, {"title", each.title}});
+                    result["linked_from"].push_back({{"id", each.uuid}, {"title", each.title}, {"tree", treeUuid(each.treeId)}});
                 Response response = said(result, status);
                 response.revision = revision(info);
                 return response;

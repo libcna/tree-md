@@ -1,12 +1,14 @@
 # The internal API
 
 Everything in a vault can be read and changed by requests that are made like those of REST: a method, an address, a body in JSON, and an answer with a status.
-They stay inside Tree MD. There is no server, no port is opened, nothing is sent over a network, no token is needed, and no other program can ask.
+They stay inside Tree MD. There is no server, no port is opened, no token is needed, and no other program can ask. Nothing is sent over a network, with one exception that you start yourself:
+when you ask Claude about your notes, what it searches for and reads is sent to Anthropic.
 
 It has two uses:
 
 - **The console**, *File, Internal API…*, where you write requests yourself, one or several in a row. See [The console](#the-console).
-- **Parts of Tree MD** that work with the notes without the window, now or later. See [For the code of Tree MD](#for-the-code-of-tree-md).
+- **Parts of Tree MD** that work with the notes without the window. *AI, Ask about your notes…* is one: Claude searches and reads by requests with the access `Read`, and only a proposal that you apply is
+  a request that writes. See [For the code of Tree MD](#for-the-code-of-tree-md).
 
 ## Requests
 
@@ -19,7 +21,7 @@ It has two uses:
 | `PATCH /trees/{id}` | `name`, `position` |
 | `GET /trees/{id}/notes` | all notes of a tree without their texts, each parent with its children in their order |
 | `POST /trees/{id}/notes` | makes a note: `title`, and if you like `content`, `parent`, `position`, `tags`, `aliases`, `properties`, `favorite`; or `template`, the id of a note that it is made of |
-| `GET /notes` | the notes that were changed last; or those with `?title=` (what a link of this name means; with `&from=` in that note), `?find=` (words in titles), `?tag=` or `?favorite=true`. `&tree=` keeps one tree, `&limit=` says how many (100, at most 1000) |
+| `GET /notes` | the notes that were changed last; or those with `?title=` (what a link of this name means, also with `#` and a heading; with `&from=` in that note), `?find=` (words in titles), `?tag=` or `?favorite=true`. `&tree=` keeps one tree, `&limit=` says how many (100, at most 1000) |
 | `GET /notes/{id}` | the whole note, with its `path`, the notes `above` it, the `link` to it, its files and the notes that it is `linked_from` |
 | `PATCH /notes/{id}` | changes `title`, `content`, `tags`, `aliases`, `properties`, `favorite`; see [Changes meanwhile](#changes-meanwhile) |
 | `POST /notes/{id}/append` | adds `text` in a new line at the end |
@@ -146,6 +148,7 @@ GET /search?q=water tag:cooking
   tests in `tests/ApiTests.cpp` use it so.
 - `access` is `Read` for one that may only look. Every request that would change something is then answered with `403`. `api::isChange(request)` tells the two kinds apart.
 - `MainWindow::request(request, access)` is to be used in its place while a window is open. It takes care of what is being typed, as described above, and shows what has changed.
+- `src/core/AiTalk.hpp` is the conversation with Claude; `ai::Talk` gets a function that does its requests, and `ai::apply()` another one for the proposals.
 - `src/core/ApiScript.hpp` reads and writes requests as a text and does several of them.
 
 ## What is not possible

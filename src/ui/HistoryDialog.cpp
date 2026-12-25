@@ -48,16 +48,10 @@ namespace treemd::ui::dialogs
         }
 
         /// What was removed and added since the version; of the lines that are the same only those around the changes.
-        void showChanges(VBox& into, const Version& version, const Note& now)
+        void showDiff(VBox& into, const std::string& before, const std::string& after, std::vector<NodePtr> nodes = {})
         {
             constexpr std::size_t around = 3, most = 1500;
-            std::vector<NodePtr> nodes;
-            if (version.title != now.title)
-            {
-                nodes.push_back(line("− Title: " + version.title, "diff-removed"));
-                nodes.push_back(line("+ Title: " + now.title, "diff-added"));
-            }
-            const auto lines = diffLines(version.content, now.content);
+            const auto lines = diffLines(before, after);
             std::vector<bool> shown(lines.size(), false);
             for (std::size_t i = 0; i < lines.size(); ++i)
                 if (lines[i].kind != DiffLine::Kind::Same)
@@ -81,10 +75,30 @@ namespace treemd::ui::dialogs
             }
             if (nodes.size() >= most)
                 nodes.push_back(line("… and more", "diff-gap"));
-            if (version.title == now.title && version.content == now.content)
-                nodes = {line("This is the present state.", "diff-gap")};
             into.getChildren().setAll(nodes);
         }
+        void showChanges(VBox& into, const Version& version, const Note& now)
+        {
+            std::vector<NodePtr> titles;
+            if (version.title != now.title)
+                titles = {line("− Title: " + version.title, "diff-removed"), line("+ Title: " + now.title, "diff-added")};
+            else if (version.content == now.content)
+                titles = {line("This is the present state.", "diff-gap")};
+            if (version.content == now.content)
+                into.getChildren().setAll(titles);
+            else
+                showDiff(into, version.content, now.content, titles);
+        }
+    }
+
+    NodePtr diffView(const std::string& before, const std::string& after)
+    {
+        auto changes = std::make_shared<VBox>();
+        changes->getStyleClass().add("diff");
+        showDiff(*changes, before, after);
+        auto scroll = std::make_shared<ScrollPane>(changes);
+        scroll->setFitToWidth(true);
+        return scroll;
     }
 
     std::optional<Id> showHistory(Host& host, const NoteInfo& info)

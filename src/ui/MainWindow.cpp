@@ -253,6 +253,19 @@ namespace treemd::ui
         dialogs::showApiConsole(*this, open ? open->page->noteId() : 0, tree_->treeId(), requestDraft_, [this](const api::Request& each) { return request(each, api::Access::Write); });
     }
 
+    void MainWindow::showTalk(bool proposal)
+    {
+        if (environment_.settings.effectiveAiKey().empty())
+            dialogs::showSettings(*this, "Claude");
+        if (environment_.settings.effectiveAiKey().empty() || !finishPages())
+            return;
+        const auto open = current();
+        const auto link = dialogs::showTalk(*this, talk_, open ? open->page->noteId() : 0, tree_->treeId(), proposal, [this](const api::Request& each) { return request(each, api::Access::Read); },
+                                            [this](const api::Request& each) { return request(each, api::Access::Write); });
+        if (link)
+            followLink(0, link->target, link->newTab);
+    }
+
     bool MainWindow::replaces(const api::Request& request, Id noteId)
     {
         std::vector<std::string> path = split(request.path, '/');
@@ -697,7 +710,8 @@ namespace treemd::ui
                     action(*open->page);
             });
         };
-        auto intelligence = menu("_AI", {claude("Write a new text here…", "Shortcut+G", [](NotePage& page) { page.writeWithClaude(); }), separator(),
+        auto intelligence = menu("_AI", {item("Ask about your notes…", "F12", [this] { later([this] { showTalk(false); }); }), item("Propose changes to this note…", "Shift+F12", [this] { later([this] { showTalk(true); }); }), separator(),
+                                         claude("Write a new text here…", "Shortcut+G", [](NotePage& page) { page.writeWithClaude(); }), separator(),
                                          claude("Correct the selected text", "Shortcut+Shift+G", [](NotePage& page) { page.askClaude(false); }),
                                          claude("Own instruction for the selected text…", "Shortcut+Shift+J", [](NotePage& page) { page.askClaude(true); }), separator(),
                                          item("Settings of Claude…", "", [this] { dialogs::showSettings(*this, "Claude"); })});

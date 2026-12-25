@@ -17,6 +17,8 @@ option(TREEMD_BUILD_TESTS "Build the tests of the core library" ON)
 set(TREEMD_CNAUI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cna-ui" CACHE PATH "CNAUI source checkout")
 set(TREEMD_GOOGLETEST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cna/vendor/googletest" CACHE PATH "googletest source checkout, used when none is installed")
 
+set(TREEMD_TEST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}" CACHE STRING "Where the tests find this directory when they run; . if they are started in it on another computer")
+
 add_library(treemd_flags INTERFACE)
 target_compile_options(treemd_flags INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor -Woverloaded-virtual -g)
 
@@ -53,6 +55,7 @@ add_library(treemd_core STATIC
     src/core/CodeRun.cpp
     src/core/Ai.cpp
     src/core/AiHttp.cpp
+    src/core/AiTalk.cpp
     src/core/Api.cpp
     src/core/ApiScript.cpp
     src/core/Attachments.cpp
@@ -151,7 +154,8 @@ if(TREEMD_BUILD_APP)
         src/ui/VaultChooser.cpp
         src/ui/WebPictures.cpp
         src/ui/SpellMarks.cpp
-        src/ui/Style.cpp)
+        src/ui/Style.cpp
+        src/ui/TalkDialog.cpp)
     target_link_libraries(treemd_ui PUBLIC treemd_core cnaui::controls cnaui::application PRIVATE cnaui_harfbuzz treemd_flags)
     target_compile_definitions(treemd_ui PRIVATE TREEMD_FONTS="${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji")
 
@@ -287,6 +291,7 @@ if(TREEMD_BUILD_TESTS)
         endif()
     endif()
     add_executable(treemd_tests
+        tests/AiTalkTests.cpp
         tests/AiTests.cpp
         tests/ApiTests.cpp
         tests/BackupTests.cpp
@@ -319,7 +324,7 @@ if(TREEMD_BUILD_TESTS)
         tests/WebPictureTests.cpp
         tests/WikiLinkTests.cpp)
     target_link_libraries(treemd_tests PRIVATE treemd_core nlohmann_json::nlohmann_json GTest::gtest_main treemd_flags)
-    target_compile_definitions(treemd_tests PRIVATE TREEMD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data" TREEMD_DICTIONARIES="${CMAKE_CURRENT_SOURCE_DIR}/third_party/dictionaries")
+    target_compile_definitions(treemd_tests PRIVATE TREEMD_TEST_DATA="${TREEMD_TEST_ROOT}/tests/data" TREEMD_DICTIONARIES="${TREEMD_TEST_ROOT}/third_party/dictionaries")
     if(MINGW)
         target_link_options(treemd_tests PRIVATE -static)
         target_link_libraries(treemd_tests PRIVATE ws2_32) # tests/LocalServer.hpp
@@ -329,8 +334,11 @@ if(TREEMD_BUILD_TESTS)
     if(TREEMD_BUILD_APP)
         # The whole window in a host of CNAUI that has no display; the test plays the user.
         add_executable(treemd_ui_tests src/ui/App.cpp tests/ui/AppTests.cpp tests/ui/MainWindowTests.cpp tests/ui/MarkdownViewTests.cpp)
-        target_compile_definitions(treemd_ui_tests PRIVATE TREEMD_DICTIONARIES="${CMAKE_CURRENT_SOURCE_DIR}/third_party/dictionaries" TREEMD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+        target_compile_definitions(treemd_ui_tests PRIVATE TREEMD_DICTIONARIES="${TREEMD_TEST_ROOT}/third_party/dictionaries" TREEMD_TEST_DATA="${TREEMD_TEST_ROOT}/tests/data")
         target_link_libraries(treemd_ui_tests PRIVATE treemd_ui GTest::gtest_main treemd_flags)
+        if(MINGW)
+            target_link_options(treemd_ui_tests PRIVATE -static)
+        endif()
         add_test(NAME treemd_ui_tests COMMAND treemd_ui_tests)
     endif()
 endif()

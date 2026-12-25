@@ -43,7 +43,7 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 - **Encrypted** notes (`Ctrl+Shift+X`), whose text only your password opens. See below.
 - **History.** Earlier titles and texts of a note are kept, by default one every ten minutes of writing and the last hundred. The
   history shows what has changed since and brings a state back. Tags, properties and attachments have no history.
-- **Claude** can write a new text where the caret is, correct the language of a selected text, or do with it what you write. See below.
+- **Claude** can answer questions about your notes, propose changes to them, write a new text where the caret is, correct the language of a selected text, or do with it what you write. See below.
 - **An internal API**: *File, Internal API…* is a console that reads and changes trees, notes, tasks and the rest by requests in the manner of REST, one or
   several in a row. They stay inside Tree MD: there is no server, and other programs cannot use it. [docs/internal-api.md](docs/internal-api.md) has all requests.
 - **Help as notes**: *Help, Make the help tree 'Tree MD'…* writes a manual into the vault, a tree of more than sixty notes about everything that Tree MD can do.
@@ -196,6 +196,13 @@ Model, effort and the instructions for corrections are in the settings. Another 
 all that Claude does until Tree MD ends, or until you choose again. The key is kept in the file of the configuration, not
 encrypted, but readable for your account only.
 
+*Ask about your notes* (`F12`) answers questions from the notes, with links to those that the answer comes from. Claude gets tools with which it searches and reads by itself;
+each use of one is a request to the [internal API](docs/internal-api.md) that can only read. So more is sent here than for the other three: what Claude finds and reads, that is titles, paths, tags,
+properties, texts and open tasks, and which note is open. It can be kept to one tree. The text of an encrypted note is never sent, also while it is unlocked; its title and tags can be.
+
+If you allow it, or with *Propose changes to this note* (`Shift+F12`), Claude can also propose tags, titles, changes to a text, splitting a note, and new notes. Nothing changes by itself: you look at
+each proposal and apply or refuse it, and an applied one can be taken back as long as the note was not changed since.
+
 ## Settings
 
 *File, Settings* (`Ctrl+,`): the look, the sizes of letters, sounds and messages, languages for spelling, the rules of the history, backups,
@@ -223,6 +230,9 @@ ctest --preset default
 
 `treemd_tests` tests the core. `treemd_ui_tests` runs the whole window in a host of CNAUI without a display, plays the keyboard
 and the mouse and answers the dialogs; see `tests/ui/WindowFixture.hpp`.
+
+On GitHub, `.github/workflows/tests.yml` builds everything after each push to `develop` and runs all tests on Linux and on a real Windows, where it also installs, starts and uninstalls the
+program. It uses the commits of the other repositories that `.github/siblings.txt` names; `tools/fetch_siblings.sh` and `tools/fetch_sources.sh` get them and the libraries, also on your computer.
 
 `-DTREEMD_BUILD_APP=OFF` builds only the core library and its tests, without CNAUI. `tools/run_in_window.sh` plays input to the
 program in a private X server and takes pictures.

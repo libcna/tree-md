@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 
+#include "core/AiTalk.hpp"
 #include "core/Api.hpp"
 #include "core/FullBackup.hpp"
 #include "core/Markdown.hpp"
@@ -125,6 +126,24 @@ namespace treemd::ui::dialogs
     };
     /// The console of the internal API, where the user writes requests. @p ask does one and shows what it has changed.
     void showApiConsole(Host& host, Id note, Id tree, RequestDraft& draft, const std::function<api::Response(const api::Request&)>& ask);
+
+    /// The lines that differ between two texts, with some of those around them.
+    [[nodiscard]] NodePtr diffView(const std::string& before, const std::string& after);
+    /// The conversation with Claude, which goes on when the dialog is opened again, as long as the vault is open.
+    struct TalkState
+    {
+        std::unique_ptr<ai::Talk> talk;
+        std::string draft, used;
+        bool onlyTree = false, proposes = false;
+    };
+    struct TalkLink
+    {
+        std::string target;
+        bool newTab = false;
+    };
+    /// Asking Claude about the notes. @p note is the one that is open, or 0; with @p proposal a question for changes of it is
+    /// prepared. The link in an answer that the user has clicked, if any.
+    std::optional<TalkLink> showTalk(Host& host, TalkState& state, Id note, Id tree, bool proposal, const ai::Ask& read, const ai::Ask& write);
 
     /// The notes and their links as a picture; the note that the user has clicked.
     std::optional<Id> showGraph(Host& host, Id note, Id tree);

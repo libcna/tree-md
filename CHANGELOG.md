@@ -7,6 +7,11 @@
 - **Links to headings**: `[[Note#Heading]]`, and `[[#Heading]]` in the same note. The headings are suggested after `#`, a click goes to the heading, and both exports write links that lead there.
   They count as links to the note, follow its new title, and *Check links and attachments* finds those whose heading is not there.
   A note whose title has the `#` itself goes before a heading. A link such as `[[Garden#Trees]]` that was in a vault before now leads to the note *Garden*, if no note is called *Garden#Trees*.
+- **Questions about your notes**: *AI, Ask about your notes…* (`F12`). Claude searches and reads the notes itself and answers with links to them; you can ask on. It can only read, sees no text of an encrypted note,
+  and can be kept to one tree. What it finds and reads is sent to Anthropic.
+- **Changes that Claude proposes**: tags, a title, links and other changes to a text, splitting a long note, a new note. You see what each would change and apply or refuse it; an applied one can be taken back.
+- The prices of Claude count what is read from the cache with the discount of each model.
+- Internal API: `linked_from` of a note says in which `tree` each note is.
 
 ## 0.5.1 (2026-12-25)
 

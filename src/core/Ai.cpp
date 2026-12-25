@@ -11,7 +11,7 @@
 
 namespace treemd::ai
 {
-    using nlohmann::json;
+    using json = nlohmann::ordered_json; // what Claude has said has to go back exactly as it came
 
     const char* const CORRECTION_PROMPT = R"(You are an expert proofreader and editor.
 
@@ -128,7 +128,15 @@ Write the resulting passage, whole and once, between <tree-md-result> and </tree
 
     std::string requestBody(const Request& request)
     {
-        json body{{"model", request.model}, {"max_tokens", 64000}, {"stream", true}, {"system", request.system}, {"messages", json::array({{{"role", "user"}, {"content", request.message}}})}};
+        json body{{"model", request.model}, {"max_tokens", 64000}, {"stream", true}, {"system", request.system}};
+        if (request.messages.empty())
+            body["messages"] = json::array({{{"role", "user"}, {"content", request.message}}});
+        else
+        {
+            body["tools"] = json::parse(request.tools);
+            body["messages"] = json::parse(request.messages);
+            body["cache_control"] = {{"type", "ephemeral"}}; // each request of a conversation begins with what was sent before
+        }
         if (!request.effort.empty())
             body["output_config"] = {{"effort", request.effort}};
         if (hasFallback(request.model))
@@ -201,6 +209,21 @@ Write the resulting passage, whole and once, between <tree-md-result> and </tree
         const auto textOf = [](const json& object, const char* key) { return object.is_object() && object.contains(key) && object[key].is_string() ? object[key].get<std::string>() : std::string(); };
         const std::string type = textOf(event, "type");
         const json delta = event.value("delta", json::object());
+        if (conversation_ && startsWith(type, "content_block_") && event.value("index", json()).is_number_unsigned())
+        {
+            const auto index = event["index"].get<std::size_t>();
+            if (type == "content_block_start" && index == parts_.size() && event.value("content_block", json()).is_object())
+                parts_.push_back({textOf(event["content_block"], "type"), event["content_block"].dump(), textOf(event["content_block"], "text"), textOf(event["content_block"], "thinking"),
+                                  textOf(event["content_block"], "signature"), {}});
+            else if (type == "content_block_delta" && index < parts_.size())
+            {
+                Part& part = parts_[index];
+                part.text += textOf(delta, "text");
+                part.thinking += textOf(delta, "thinking");
+                part.signature += textOf(delta, "signature");
+                part.input += textOf(delta, "partial_json");
+            }
+        }
         if (type == "content_block_delta" && textOf(delta, "type") == "text_delta")
             text_ += textOf(delta, "text");
         else if (type == "message_start" || type == "message_delta")
@@ -264,10 +287,11 @@ Write the resulting passage, whole and once, between <tree-md-result> and </tree
         {
             const char* model;
             double input, output;
+            double cached = 0.1; ///< what is read from the cache costs this part of the price
         };
-        static constexpr Price prices[] = {{"claude-fable-5-2", 8, 40},  {"claude-fable-5-1", 10, 50}, {"claude-fable-5", 10, 50}, {"claude-opus-5-6", 4, 20},   {"claude-opus-5-5", 4, 20},
-                                           {"claude-opus-5", 5, 25},     {"claude-opus-4-8", 5, 25},   {"claude-opus-4-7", 5, 25}, {"claude-opus-4-6", 5, 25},   {"claude-sonnet-5-6", 2, 10},
-                                           {"claude-sonnet-5-5", 2, 10}, {"claude-sonnet-5", 2, 10},   {"claude-sonnet-4-6", 3, 15}, {"claude-haiku-5-5", 0.1, 0.5}, {"claude-haiku-4-5", 1, 5}};
+        static constexpr Price prices[] = {{"claude-fable-5-2", 8, 40, 0.025}, {"claude-fable-5-1", 10, 50, 0.025}, {"claude-fable-5", 10, 50}, {"claude-opus-5-6", 4, 20, 0.05}, {"claude-opus-5-5", 4, 20, 0.05},
+                                           {"claude-opus-5", 5, 25},     {"claude-opus-4-8", 5, 25},   {"claude-opus-4-7", 5, 25}, {"claude-opus-4-6", 5, 25},   {"claude-sonnet-5-6", 2, 10, 0.05},
+                                           {"claude-sonnet-5-5", 2, 10, 0.05}, {"claude-sonnet-5", 2, 10},   {"claude-sonnet-4-6", 3, 15}, {"claude-haiku-5-5", 0.1, 0.5}, {"claude-haiku-4-5", 1, 5}};
         if (attempts.empty())
             return std::nullopt;
         double sum = 0;
@@ -279,7 +303,7 @@ Write the resulting passage, whole and once, between <tree-md-result> and </tree
                 return std::nullopt;
             const auto in = static_cast<double>(attempt.input), written = static_cast<double>(attempt.cacheWritten), read = static_cast<double>(attempt.cacheRead);
             const double factor = startsWith(attempt.model, "claude-haiku-5-5") && in + written + read > 100'000 ? 5 : 1; // long prompts cost more there
-            sum += factor * ((in + written * 1.25 + read * 0.1) * price->input + static_cast<double>(attempt.output) * price->output) / 1e6;
+            sum += factor * ((in + written * 1.25 + read * price->cached) * price->input + static_cast<double>(attempt.output) * price->output) / 1e6;
         }
         return sum;
     }
@@ -319,10 +343,57 @@ Write the resulting passage, whole and once, between <tree-md-result> and </tree
             return {{}, "The answer was too long and was cut off. Ask for less, or select a shorter text.", {}};
         if (!complete_)
             return {{}, "The connection ended before the answer was complete.", {}};
+        if (conversation_)
+            return conversationOutcome();
         const auto result = resultIn(text_);
         if (!result || trim(*result).empty())
             return {{}, "Claude has not given a usable result. Try it again, or choose another model or a higher effort in the settings.", {}};
         return {*result, {}, {}};
+    }
+
+    Result EventReader::conversationOutcome() const
+    {
+        if (stopReason_ == "model_context_window_exceeded")
+            return {{}, "The conversation has become too long. Begin a new one.", {}};
+        const bool wantsTools = stopReason_ == "tool_use";
+        if (!wantsTools && stopReason_ != "end_turn" && stopReason_ != "stop_sequence")
+            return {{}, "Claude has given no usable answer (" + stopReason_ + "). Ask again.", {}};
+        return {text_, {}, {}, content(), wantsTools};
+    }
+
+    std::string EventReader::content() const
+    {
+        // If another model has taken over, the thoughts and the tools of the one before are not a part of the conversation.
+        std::size_t takenOver = 0;
+        for (std::size_t i = 0; i < parts_.size(); ++i)
+            if (parts_[i].type == "fallback")
+                takenOver = i;
+        json content = json::array();
+        for (std::size_t i = 0; i < parts_.size(); ++i)
+        {
+            const Part& part = parts_[i];
+            if (i < takenOver && (part.type == "thinking" || part.type == "redacted_thinking" || part.type == "tool_use"))
+                continue;
+            json block = json::parse(part.head);
+            if (part.type == "text")
+            {
+                if (part.text.empty())
+                    continue; // the API does not take it back
+                block["text"] = part.text;
+            }
+            else if (part.type == "thinking")
+            {
+                block["thinking"] = part.thinking;
+                block["signature"] = part.signature;
+            }
+            else if (part.type == "tool_use" && !part.input.empty())
+            {
+                const json input = json::parse(part.input, nullptr, false);
+                block["input"] = input.is_object() ? input : json{{"INVALID_JSON", part.input}};
+            }
+            content.push_back(std::move(block));
+        }
+        return content.dump(-1, ' ', false, json::error_handler_t::replace);
     }
 
     std::string errorMessage(long status, std::string_view body)

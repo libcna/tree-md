@@ -17,7 +17,8 @@ namespace treemd::ai
         struct Transfer
         {
             CURL* handle = nullptr;
-            EventReader reader;
+            EventReader reader{false};
+            bool conversation = false;
             std::string failure; ///< the body of an answer that is no stream
             const std::function<void(const std::string&)>* progress = nullptr;
             const std::atomic<bool>* cancelled = nullptr;
@@ -38,7 +39,7 @@ namespace treemd::ai
             const std::size_t before = transfer.reader.text().size();
             transfer.reader.feed(piece);
             if (*transfer.progress && transfer.reader.text().size() != before)
-                (*transfer.progress)(partOfResult(transfer.reader.text()));
+                (*transfer.progress)(transfer.conversation ? transfer.reader.text() : partOfResult(transfer.reader.text()));
             return piece.size();
         }
 
@@ -70,6 +71,8 @@ namespace treemd::ai
             transfer.handle = curl_easy_init();
             if (transfer.handle == nullptr)
                 return {{}, "The connection cannot be made.", {}};
+            transfer.conversation = !request.messages.empty();
+            transfer.reader = EventReader(transfer.conversation);
             transfer.progress = &progress;
             transfer.cancelled = &cancelled;
             curl_slist* headers = nullptr;

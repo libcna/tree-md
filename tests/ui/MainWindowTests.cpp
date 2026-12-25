@@ -1209,9 +1209,123 @@ TEST_F(WindowTest, ClaudeChangesNothingWhenItFails)
     EXPECT_EQ(aiRequests.size(), 1u) << "a protected note is not even sent";
 }
 
+TEST_F(WindowTest, ClaudeAnswersQuestionsAboutTheNotes)
+{
+    settings.aiKey = "sk-test";
+    restart();
+    const Id soup = add("Soup", "Water and salt."), a = add("A", "text");
+    const std::string uuid = store().info(soup)->uuid;
+    show(a);
+    const auto wish = [](const std::string& tool, const std::string& input) {
+        ai::Result result;
+        result.wantsTools = true;
+        result.content = R"([{"type":"tool_use","id":"t","name":")" + tool + R"(","input":)" + input + "}]";
+        result.usage = {{{"claude-opus-5-6", 1000, 100, 0, 0}}};
+        return result;
+    };
+    const auto say = [](const std::string& text) {
+        ai::Result result;
+        result.text = text;
+        result.content = R"([{"type":"text","text":"x"}])";
+        return result;
+    };
+    aiResults = {wish("read_note", R"({"note":")" + uuid + "\"}"), say("With salt: [[" + uuid + "|the soup]].")};
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        type("What is in the soup?");
+        key(KeyCode::ENTER);
+        frames(12);
+        EXPECT_NE(find(pane, "What is in the soup?"), nullptr);
+        EXPECT_NE(find(pane, "Read 'Soup'"), nullptr);
+        EXPECT_NE(find(pane, "1000 tokens in, 100 out, about $0.0060 (claude-opus-5-6)"), nullptr);
+        clickText(pane, "the soup");
+    });
+    menu("Ask about your notes…");
+    frames(4);
+    ASSERT_EQ(aiRequests.size(), 2u);
+    EXPECT_EQ(aiRequests[0].apiKey, "sk-test");
+    EXPECT_NE(aiRequests[0].messages.find("'A' (id "), std::string::npos) << "which note is open";
+    EXPECT_EQ(aiRequests[0].messages.find("Water"), std::string::npos);
+    EXPECT_NE(aiRequests[1].messages.find("Water and salt."), std::string::npos);
+    EXPECT_EQ(aiRequests[0].tools.find("propose"), std::string::npos);
+    EXPECT_EQ(page()->noteId(), soup) << "the link leads there";
+
+    // The conversation is still there, and goes on; after an error the same is asked once more.
+    ai::Result broken;
+    broken.error = "No connection.";
+    aiResults = {broken, say("Yes.")};
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "the soup"), nullptr);
+        type("Really?");
+        clickText(pane, "Ask");
+        frames(12);
+        EXPECT_NE(find(pane, "No connection.\nPress Ask to try it once more, or write another question."), nullptr);
+        clickText(pane, "Ask");
+        frames(12);
+        EXPECT_NE(find(pane, "Yes."), nullptr);
+        clickText(pane, "New conversation");
+        frames(3);
+        EXPECT_EQ(find(pane, "Yes."), nullptr);
+        type("a draft");
+        clickText(pane, "Close");
+    });
+    key(KeyCode::F12);
+    frames(4);
+    ASSERT_EQ(aiRequests.size(), 4u);
+    EXPECT_EQ(aiRequests[2].messages, aiRequests[3].messages);
+    EXPECT_NE(aiRequests[2].messages.find("What is in the soup?"), std::string::npos);
+}
+
+TEST_F(WindowTest, ProposalsOfClaudeAreAppliedOneByOne)
+{
+    settings.aiKey = "sk-test";
+    restart();
+    const Id a = add("Garden", "Tomatoes need water.");
+    const std::string uuid = store().info(a)->uuid;
+    show(a);
+    ai::Result wish;
+    wish.wantsTools = true;
+    wish.content = R"([{"type":"tool_use","id":"1","name":"read_note","input":{"note":"ID"}},{"type":"tool_use","id":"2","name":"propose_tags","input":{"note":"ID","add":["plants"],"reason":"It is about plants."}},)"
+                   R"({"type":"tool_use","id":"3","name":"propose_text","input":{"note":"ID","changes":[{"old_text":"Tomatoes","new_text":"[[Tomatoes]]"}],"reason":"A link."}}])";
+    for (auto at = wish.content.find("ID"); at != std::string::npos; at = wish.content.find("ID"))
+        wish.content.replace(at, 2, uuid);
+    ai::Result end;
+    end.text = "Two proposals.";
+    end.content = R"([{"type":"text","text":"Two proposals."}])";
+    aiResults = {wish, end};
+    answer([this, a](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(fieldArea(pane)->getText().find("Propose tags"), std::string::npos) << "a question is there already";
+        clickText(pane, "Ask");
+        frames(12);
+        EXPECT_NE(find(pane, "It is about plants."), nullptr);
+        EXPECT_TRUE(store().tags(a).empty());
+        clickText(pane, "Refuse");
+        frames(3);
+        EXPECT_NE(find(pane, "Refused"), nullptr);
+        EXPECT_NE(find(pane, "Change the text of 'Garden'"), nullptr);
+        clickText(pane, "Apply"); // of the second one
+        frames(3);
+        EXPECT_EQ(editor()->getText(), "[[Tomatoes]] need water.") << "seen in the window at once";
+        clickText(pane, "Take it back");
+        frames(3);
+        EXPECT_EQ(editor()->getText(), "Tomatoes need water.");
+        clickText(pane, "Consider it again");
+        frames(3);
+        EXPECT_EQ(find(pane, "Refused"), nullptr);
+        clickText(pane, "Apply");
+        frames(3);
+        clickText(pane, "Close");
+    });
+    Modifiers shifted;
+    shifted.shift = true;
+    key(KeyCode::F12, shifted);
+    frames(4);
+    EXPECT_NE(aiRequests.at(0).tools.find("propose_split"), std::string::npos);
+    EXPECT_EQ(store().tags(a), (std::vector<std::string>{"plants"}));
+}
+
 TEST_F(WindowTest, ClaudeAsksForItsKey)
 {
-    ::unsetenv("ANTHROPIC_API_KEY");
+    setVariable("ANTHROPIC_API_KEY", "");
     show(add("A", "text"));
     editor()->selectAll();
     aiResult.text = "Text.";
@@ -1804,8 +1918,8 @@ TEST_F(WindowTest, TheDatabaseIsBackedUpWithWhatWasJustWritten)
     frames(4);
     EXPECT_EQ(copies().size(), 2u);
 
-    if (::geteuid() == 0)
-        return; // who may write everywhere
+    if (mayWriteEverywhere())
+        return;
     std::filesystem::permissions(folder, std::filesystem::perms::owner_write, std::filesystem::perm_options::remove);
     answer([this](const std::shared_ptr<scene::Parent>& pane) {
         EXPECT_NE(find(pane, "The database could not be backed up."), nullptr);

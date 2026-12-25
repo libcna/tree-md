@@ -174,6 +174,9 @@ namespace treemd::ui
         /// Whether a request writes over the title, the text or the properties of a note, or throws the note away.
         [[nodiscard]] bool replaces(const api::Request& request, Id noteId);
         void showApiConsole();
+        /// Asks Claude about the notes; with @p proposal for changes of the note that is open.
+        void showTalk(bool proposal);
+        dialogs::TalkState talk_;
         dialogs::RequestDraft requestDraft_;
         /// Looks for a new version; tells the answer if the user has @p asked, else only a new version.
         void lookForUpdate(bool asked);
