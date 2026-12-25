@@ -13,7 +13,9 @@ A vault that was opened with a version built from the sources between 0.5.0 and 
   - `If-Match` is not compulsory for `PATCH` any more. With it, a request is not done if the note has changed since; without it, it still does not write over a text that was being typed.
   - A title and the title of before as an alias can be set in one request.
   - The revision of a note (`ETag`) changes with *favourite*, too.
-  - The `id` of a wanted note and of a kept search never comes to mean another one. It is a text now, such as `12-5f3a9c01d2e4b678`.
+  - The `id` of a wanted note and of a kept search is not given to another one after it was removed. It is a text now, such as `1798204525980-5f3a9c01d2e4b678`.
+  - All requests that change a note compare `If-Match`, also those for its files and reminders and the one that takes it out of the trash. Before, these passed over it.
+  - `{{name.etag}}` in a text of requests is an error if that answer has no revision, as a list. Before, the request was done without comparing.
   - `POST /wanted/{id}/keep` is new: the name stays in the list also when its last link goes.
   - Two properties whose names differ only in blanks around them are refused; before, one of them was lost.
   - A note of a template that is refused leaves no copied files behind.

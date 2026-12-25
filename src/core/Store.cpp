@@ -1538,6 +1538,13 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
         database_.execute("VACUUM; PRAGMA wal_checkpoint(TRUNCATE); PRAGMA secure_delete = OFF;");
     }
 
+    Id Store::freshNumber(const std::string& table)
+    {
+        auto last = database_.query("SELECT ifnull(max(id), 0) FROM " + table);
+        last.step();
+        return lastNumber_ = std::max({lastNumber_ + 1, last.integer(0) + 1, static_cast<Id>(nowMillis())});
+    }
+
     std::vector<SavedSearch> Store::savedSearches()
     {
         std::vector<SavedSearch> result;
@@ -1551,7 +1558,7 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
     {
         if (trim(name).empty() || trim(query).empty())
             throw ModelError("A saved search needs a name and something to search for.");
-        database_.run("INSERT INTO saved_search(name, query) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET query = excluded.query", trim(name), trim(query));
+        database_.run("INSERT INTO saved_search(id, name, query) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET query = excluded.query", freshNumber("saved_search"), trim(name), trim(query));
     }
 
     void Store::removeSavedSearch(Id id) { database_.run("DELETE FROM saved_search WHERE id = ?", id); }

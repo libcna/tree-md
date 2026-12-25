@@ -57,7 +57,7 @@ namespace treemd::api
         std::optional<json> partOf(const Response& response, const std::string& way)
         {
             if (way == "etag")
-                return json(response.revision);
+                return response.revision.empty() ? std::nullopt : std::optional(json(response.revision));
             json at = json::parse(response.body, nullptr, false);
             for (const auto& step : split(way, '.'))
             {
@@ -101,7 +101,11 @@ namespace treemd::api
             request.path = filled(request.path, answers, false);
             for (auto& [name, value] : request.query)
                 value = filled(value, answers, false);
+            // Without a revision nothing would be compared, though it was asked for.
+            const bool isAsked = !trim(request.ifMatch).empty();
             request.ifMatch = filled(request.ifMatch, answers, false);
+            if (isAsked && (trim(request.ifMatch).empty() || trim(request.ifMatch) == "\"\""))
+                throw std::runtime_error("There is no revision for 'If-Match'.");
             request.body = filled(request.body, answers, true);
             return request;
         }
@@ -192,7 +196,11 @@ namespace treemd::api
                 {
                     // Others say nothing here: it is known that the body is JSON.
                     if (foldCase(shown.substr(0, colon)) == "if-match")
+                    {
                         steps.back().request.ifMatch = trim(shown.substr(colon + 1));
+                        if (steps.back().request.ifMatch.empty())
+                            throw std::runtime_error("Line " + std::to_string(number) + ": 'If-Match' needs the revision of a note, or '*'.");
+                    }
                     continue;
                 }
                 if (shown.front() != '{' && shown.front() != '[')

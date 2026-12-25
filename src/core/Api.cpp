@@ -50,8 +50,8 @@ namespace treemd::api
             return text;
         }
 
-        /// The id of something that has only a number in the database. The number of what was removed is given again, so a mark of
-        /// what it stands for is a part of the id: a request with the id of before finds nothing, and never another one.
+        /// The id of something that has only a number in the database. This version gives no number twice, see
+        /// Store::freshNumber(), but 0.5.0 does. So a mark of what it stands for is a part of the id.
         std::string idOf(Id number, const std::vector<std::string>& what)
         {
             std::string all;
@@ -169,6 +169,8 @@ namespace treemd::api
                     response.allow = join(methods, ", ");
                     return response;
                 }
+                if (isChange(request_))
+                    requireSeen(first == "notes" && path.size() > 1 ? std::optional(noteOf(id)) : std::nullopt);
                 return way->second();
             }
 
@@ -295,15 +297,18 @@ namespace treemd::api
                     throw Refusal{403, "encrypted", "The note is encrypted. Its text and its files are not available here."};
             }
             /// Who says which revision was seen does not write over a change that came since. Between reading a note and changing
-            /// it there may be a lot of time: the user goes on writing, or has to agree first.
-            void requireSeen(const NoteInfo& note)
+            /// it there may be a lot of time: the user goes on writing, or has to agree first. This is asked in one place, before
+            /// every change, so that no request passes over it in silence. @p note is the one that the request changes, if any.
+            void requireSeen(const std::optional<NoteInfo>& note)
             {
                 std::string seen = trim(request_.ifMatch);
                 if (seen.empty() || seen == "*")
                     return;
+                if (!note)
+                    throw Refusal{400, "bad_request", "'If-Match' is for requests that change a note, whose address begins with /notes/ and its id."};
                 if (seen.size() >= 2 && seen.front() == '"' && seen.back() == '"')
                     seen = seen.substr(1, seen.size() - 2);
-                if (const std::string now = revision(note); seen != now)
+                if (const std::string now = revision(*note); seen != now)
                     throw Refusal{412, "changed_meanwhile", "The note has changed since. Read it again.", now};
             }
 
@@ -607,7 +612,6 @@ namespace treemd::api
             {
                 const json body = sent({"title", "content", "tags", "aliases", "properties", "favorite"});
                 requireChangeable(note);
-                requireSeen(note);
                 Transaction transaction(store_.database());
                 take(note, body, false);
                 transaction.commit();
@@ -621,7 +625,6 @@ namespace treemd::api
                 const std::string text = textOf(body["text"], "text", false);
                 requireChangeable(note);
                 requireReadable(note);
-                requireSeen(note);
                 const std::string before = store_.note(note.id)->content;
                 store_.setContent(note.id, before + (before.empty() || before.back() == '\n' ? "" : "\n") + text);
                 return done(shown(note));
@@ -630,7 +633,6 @@ namespace treemd::api
             {
                 const json body = sent({"tree", "parent", "position"});
                 requireChangeable(note);
-                requireSeen(note);
                 std::optional<Id> parent = note.parentId;
                 Id tree = note.treeId;
                 if (body.contains("parent"))
@@ -652,7 +654,6 @@ namespace treemd::api
             [[nodiscard]] Response trash(const NoteInfo& note)
             {
                 requireChangeable(note);
-                requireSeen(note);
                 store_.trashNote(note.id);
                 Response response;
                 response.status = 204;
@@ -711,7 +712,6 @@ namespace treemd::api
             {
                 requireChangeable(note);
                 const Version version = versionOf(note, number);
-                requireSeen(note);
                 store_.restoreVersion(version.id);
                 return done(shown(note));
             }
@@ -922,7 +922,7 @@ namespace treemd::api
 
             /// It stays the same as long as the name is in the list.
             [[nodiscard]] std::string idOf(const WantedNote& wanted) { return api::idOf(wanted.id, {treeUuid(wanted.treeId), wanted.title, std::to_string(wanted.createdAt)}); }
-            /// Another one when the search gets another text: it has no time to tell two of one name apart.
+            /// Another one when the search gets another text: who has seen the one of before does not remove this one.
             [[nodiscard]] static std::string idOf(const SavedSearch& search) { return api::idOf(search.id, {search.name, search.query}); }
 
             [[nodiscard]] json described(const WantedNote& wanted)

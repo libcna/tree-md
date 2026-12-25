@@ -78,9 +78,10 @@ It has two uses:
 |---|---|
 | `POST /help` | writes the help as a tree "Tree MD"; `409` if there is such a tree |
 
-The `id` of notes, trees, files, tasks and reminders is a UUID that never changes. That of a wanted name or a kept search, such as `12-5f3a9c01d2e4b678`, is its number in
-the database and a mark of what it stands for, because the database gives the number of a removed one again. So take an `id` from an answer, as it is: one of
-before finds nothing (`404`) and never another one. The `id` of a kept search is another one when its text changes. Earlier states of a note have a number.
+The `id` of notes, trees, files, tasks and reminders is a UUID that never changes. That of a wanted name or a kept search, such as `1798204525980-5f3a9c01d2e4b678`, is its number in
+the database and a mark of what it stands for. Take it from an answer, as it is. The one of something that was removed finds nothing (`404`), also when the same was made
+again, because this version gives no number twice. Version 0.5.0 does: if a vault was changed with it, an `id` of before can mean one that it has made of the very same content.
+The `id` of a kept search is another one when its text changes. Earlier states of a note have a number.
 
 Lists (`tags`, `aliases`) and `properties` are replaced as a whole. A new title is followed by the links in other notes, as in the window. Times are in UTC.
 
@@ -90,7 +91,8 @@ A request is done as a whole or not at all.
 
 Between reading a note and changing it there may be some time, in which the note gets another text. So that this is not written over, an answer with a note has its
 revision (`ETag`), which stands for its title, text, tags, aliases, properties and favourite. A request that sends it back as `If-Match` is done only if the
-note is still the same; otherwise the answer is `412`: read the note again and make the change anew. All requests that change a note take `If-Match`. It is not compulsory;
+note is still the same; otherwise the answer is `412`: read the note again and make the change anew. This holds for every request that changes something and whose
+address begins with `/notes/{id}`, also for its files and reminders. Any other change that sends a revision is refused with `400`, as there is nothing to compare it with. `If-Match` is not compulsory:
 without it, or with `*`, the request holds whatever is there.
 
 What is being typed in the window counts, too:
@@ -131,7 +133,7 @@ GET /search?q=water tag:cooking
 ```
 
 `###` begins a request and may give it a name. `{{soup.id}}` is then the `id` in its answer, `{{found.notes.0.id}}` that of the first note in a list, and
-`{{soup.etag}}` its revision. `Ctrl+Enter` sends.
+`{{soup.etag}}` its revision. If an answer has no such part, as a list has no revision, the request is not done (`400`). `Ctrl+Enter` sends.
 
 ## For the code of Tree MD
 

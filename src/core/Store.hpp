@@ -92,7 +92,7 @@ namespace treemd
     /// The name of a note that is still to be made. It belongs to one tree.
     struct WantedNote
     {
-        Id id = 0; ///< another one may get it after this one was removed
+        Id id = 0; ///< see Store::freshNumber()
         Id treeId = 0;
         std::string title;
         bool byLink = false; ///< it is there because of a link in a text, and goes with the last such link
@@ -104,7 +104,7 @@ namespace treemd
     /// A search that the user has given a name.
     struct SavedSearch
     {
-        Id id = 0; ///< another one may get it after this one was removed
+        Id id = 0; ///< see Store::freshNumber()
         std::string name, query;
         friend bool operator==(const SavedSearch&, const SavedSearch&) = default;
     };
@@ -444,6 +444,10 @@ namespace treemd
         std::int64_t versionInterval_ = 10 * 60 * 1000; ///< milliseconds
         int versionCount_ = 100;
         std::string arrivingKey_; ///< the title that a note is about to get: links to it are written already
+        /// A number for a new row of @p table that no row had before, also none that was removed. SQLite would give that of the
+        /// last row again. It is the time, so that nothing about it has to be kept in the database.
+        [[nodiscard]] Id freshNumber(const std::string& table);
+        Id lastNumber_ = 0;
         Id arrivingTree_ = 0;     ///< the tree of that note
         Id historyPausedFor_ = 0; ///< this note keeps no versions while one of them comes back
     };

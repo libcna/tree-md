@@ -6,10 +6,12 @@ wanted notes and kept searches a UUID, and nothing else. This program takes thes
 
 usage: tools/format_7_to_6.py <vault>/tree-md.sqlite3 <new file>
 
-Close Tree MD first. The database is only read, and the new file must not be there yet. Then, by hand:
+Close Tree MD first; it cannot open the vault while this runs. The database is only read, and the new file must not be there yet. Then, by hand:
 move tree-md.sqlite3 (and tree-md.sqlite3-wal and -shm, if they are there) out of the vault, keep them, and put the new file
 into the vault as tree-md.sqlite3. The attachments stay where they are.
 """
+import contextlib
+import filecmp
 import pathlib
 import shutil
 import sqlite3
@@ -42,20 +44,42 @@ def convert(source, target):
         raise SystemExit(f"{source} is not there.")
     if target.exists():
         raise SystemExit(f"{target} is there already. Nothing was written.")
-    if sys.platform != "win32" and (lock := source.parent / "tree-md.lock").exists():
-        import fcntl
-        with open(lock) as file:
+    with held(source.parent / "tree-md.lock"):
+        convert_held(source, target)
+
+
+@contextlib.contextmanager
+def held(lock):
+    """Keeps Tree MD from opening the vault, as its own lock does, until the copy is whole."""
+    try:
+        file = open(lock, "a")  # Tree MD makes it, too, and leaves it there
+    except PermissionError:
+        raise SystemExit("The vault is open in Tree MD, or its directory cannot be written. Nothing was written.")
+    with file:
+        if sys.platform != "win32":  # there Tree MD cannot open the file as long as it is open here
+            import fcntl
             try:
                 fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise SystemExit("The vault is open in Tree MD. Close it first.")
+        yield
+
+
+def copy_whole(source, copy):
+    """Copies the database and its log. They belong together, so nothing may have changed one of them meanwhile."""
+    files = [(source.with_name(source.name + end), copy.with_name(copy.name + end)) for end in ("", "-wal")]
+    for of, to in files:
+        if of.exists():
+            shutil.copyfile(of, to)
+    if any(of.exists() != to.exists() or (of.exists() and not filecmp.cmp(of, to, shallow=False)) for of, to in files):
+        raise SystemExit("Another program has changed the database meanwhile. Close it and try again. Nothing was written.")
+
+
+def convert_held(source, target):
     # SQLite would write beside a database that it opens, so it gets a copy, with the changes that are still in the log.
     with tempfile.TemporaryDirectory(dir=target.parent, prefix="format-7-to-6-") as directory:
         copy = pathlib.Path(directory) / "copy.sqlite3"
-        shutil.copyfile(source, copy)
-        log = source.with_name(source.name + "-wal")
-        if log.exists():
-            shutil.copyfile(log, copy.with_name(copy.name + "-wal"))
+        copy_whole(source, copy)
         database = sqlite3.connect(copy, isolation_level=None)
         if one(database, "PRAGMA application_id") != APPLICATION or one(database, "PRAGMA user_version") != 7:
             raise SystemExit(f"{source} is not a database of Tree MD of format 7. Nothing was written.")

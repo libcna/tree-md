@@ -344,9 +344,20 @@ TEST_F(ApiTest, AnIdOfBeforeNeverMeansAnotherOne)
     const auto stamp = store.wantedNotes(tree.id)[0].createdAt;
     const Id number = store.wantedNotes(tree.id)[0].id;
     EXPECT_EQ(code("DELETE", missing), "204");
-    // The same name at the same time, and the database gives the number again: it is another one all the same.
-    (void)want(second, "Missing");
+    // The same name in the same tree at the same time.
+    const std::string again = want(tree, "Missing");
     store.database().run("UPDATE wanted_note SET created_at = ?", stamp);
+    EXPECT_NE(store.wantedNotes(tree.id)[0].id, number);
+    EXPECT_EQ(code("DELETE", missing), "404 not_found");
+    ASSERT_EQ(store.wantedNotes(tree.id).size(), 1u);
+    store.removeWanted(store.wantedNotes(tree.id)[0].id);
+    // The same by a link.
+    const Note linking = add("Linking", "[[Missing]]");
+    EXPECT_NE(store.wantedNotes(tree.id)[0].id, number);
+    store.setContent(linking.id, "");
+    // Version 0.5.0 gives the number again. It is another one all the same if it stands for something else.
+    (void)want(second, "Missing");
+    store.database().run("UPDATE wanted_note SET created_at = ?, id = ?", stamp, number);
     const std::string another = "/wanted/" + ask("GET", "/trees/" + second.uuid + "/wanted")["wanted"][0]["id"].get<std::string>();
     ASSERT_EQ(store.wantedNotes(second.id)[0].id, number);
     EXPECT_EQ(code("GET", missing), "404 not_found");
@@ -363,13 +374,50 @@ TEST_F(ApiTest, AnIdOfBeforeNeverMeansAnotherOne)
     EXPECT_EQ(keep("Same", "x"), first);
     const Id kept = store.savedSearches()[0].id;
     EXPECT_EQ(code("DELETE", first), "204");
-    const std::string next = keep("Same", "z");
-    ASSERT_EQ(store.savedSearches()[0].id, kept) << "the database gives the number again";
+    const std::string twin = keep("Same", "x");
+    EXPECT_NE(twin, first) << "another one, though nobody can tell them apart";
+    EXPECT_EQ(code("DELETE", first), "404 not_found");
+    EXPECT_EQ(code("DELETE", twin), "204");
+    (void)keep("Same", "z");
+    store.database().run("UPDATE saved_search SET id = ?", kept); // as 0.5.0 would number it
+    const std::string next = "/searches/" + ask("GET", "/searches")["searches"][0]["id"].get<std::string>();
     EXPECT_EQ(code("DELETE", first), "404 not_found");
     EXPECT_EQ(code("DELETE", "/searches/" + std::to_string(kept)), "404 not_found");
     EXPECT_NE(keep("Same", "another text"), next) << "who has seen the text of before does not remove this one";
     EXPECT_EQ(code("DELETE", next), "404 not_found");
     EXPECT_EQ(code("DELETE", keep("Same", "another text")), "204");
+}
+
+TEST_F(ApiTest, NoRequestLeavesOutWhatWasSeen)
+{
+    const Note a = add("A", "first");
+    ask("GET", at(a));
+    const std::string seen = last.revision;
+    const auto version = [&] { return std::to_string(store.versions(a.id).front().id); };
+    store.setContent(a.id, "second");
+    EXPECT_EQ(code("PATCH", at(a), R"({"content": "x"})", seen), "412 changed_meanwhile");
+    EXPECT_EQ(code("POST", at(a, "/append"), R"({"text": "x"})", seen), "412 changed_meanwhile");
+    EXPECT_EQ(code("POST", at(a, "/move"), R"({"position": 0})", seen), "412 changed_meanwhile");
+    EXPECT_EQ(code("POST", at(a, "/attachments"), "x", seen, {{"name", "x.txt"}}), "412 changed_meanwhile");
+    EXPECT_EQ(code("POST", at(a, "/reminders"), R"({"days": 1})", seen), "412 changed_meanwhile");
+    EXPECT_EQ(code("PATCH", at(a), R"({"content": "third"})"), "200");
+    EXPECT_EQ(code("POST", at(a, "/versions/" + version() + "/restore"), {}, seen), "412 changed_meanwhile");
+    EXPECT_EQ(code("DELETE", at(a), {}, seen), "412 changed_meanwhile");
+    EXPECT_TRUE(store.attachments(a.id).empty());
+    EXPECT_TRUE(Tasks(store).remindersOf(a.id).empty());
+    store.trashNote(a.id);
+    EXPECT_EQ(code("POST", at(a, "/restore"), {}, seen), "412 changed_meanwhile");
+    EXPECT_TRUE(store.info(a.id)->deleted);
+    ask("GET", at(a));
+    const std::string now = last.revision;
+    EXPECT_EQ(code("POST", at(a, "/restore"), {}, now), "200");
+    EXPECT_EQ(code("POST", at(a, "/attachments"), "x", "\"" + now + "\"", {{"name", "x.txt"}}), "201");
+
+    // Where it cannot be compared with anything it is not passed over in silence.
+    EXPECT_EQ(code("PATCH", "/trees/" + tree.uuid, R"({"name": "N"})", seen), "400 bad_request");
+    EXPECT_EQ(code("POST", "/inbox", R"({"text": "x"})", seen), "400 bad_request");
+    EXPECT_EQ(code("PATCH", "/trees/" + tree.uuid, R"({"name": "N"})", "*"), "200");
+    EXPECT_EQ(code("GET", at(a), {}, seen), "200") << "reading does no harm";
 }
 
 TEST_F(ApiTest, TwoPropertiesOfOneNameAreRefused)
@@ -468,6 +516,17 @@ TEST_F(ApiTest, RequestsAsAText)
     EXPECT_EQ(failed[1].response.status, 400);
     EXPECT_NE(failed[1].response.body.find("trees.9.id"), std::string::npos);
     EXPECT_EQ(api::run(api::readRequests("### a\nGET /trees\n###\nGET /trees/{{a.trees.0.id}}"), here).back().response.status, 200);
+
+    // A revision that is asked for and is not there is no leave to write over anything.
+    const Note a = add("A", "text"), empty = add("Empty");
+    for (const std::string match : {"{{list.etag}}", "\"{{list.etag}}\"", "{{note.content}}"})
+    {
+        const auto refused = api::run(api::readRequests("### list\nGET /notes?title=A\n### note\nGET " + at(empty) + "\n### edit\nPATCH /notes/{{list.notes.0.id}}\nIf-Match: " + match + "\n\n{\"content\": \"over it\"}"), here);
+        ASSERT_EQ(refused.size(), 3u);
+        EXPECT_EQ(refused[2].response.status, 400) << match << refused[2].response.body;
+    }
+    EXPECT_EQ(store.note(a.id)->content, "text");
+    EXPECT_THROW((void)api::readRequests("PATCH " + at(a) + "\nIf-Match:\n\n{\"content\": \"over it\"}"), std::runtime_error);
 
     EXPECT_TRUE(api::readRequests(" \n### nothing\n").empty());
     for (const char* text : {"hello", "GET", "FETCH /trees", "PUT /trees", "GET /trees\nnonsense"})

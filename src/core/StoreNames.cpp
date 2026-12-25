@@ -145,7 +145,7 @@ namespace treemd
             throw ModelError("The tree does not exist.");
         if (const auto there = notesNamed(treeId, text); !there.empty())
             throw ModelError("There is a note of this name already: " + pathText(there.front().id));
-        database_.run("INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at) VALUES (?, ?, ?, 0, ?)", treeId, text, key, nowMillis());
+        database_.run("INSERT OR IGNORE INTO wanted_note(id, tree_id, title, title_key, by_link, created_at) VALUES (?, ?, ?, ?, 0, ?)", freshNumber("wanted_note"), treeId, text, key, nowMillis());
         const bool added = database_.changes() > 0;
         if (!added) // now it is there because the user wants it, whatever becomes of the links
             keepWanted(wantedNamed(treeId, text)->id);
@@ -216,9 +216,9 @@ namespace treemd
     {
         for (const auto& key : keys)
             if (treeId != arrivingTree_ || key != arrivingKey_)
-                database_.run("INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at) "
-                              "SELECT ?1, l.target, ?2, 1, ?3 FROM link l JOIN note n ON n.id = l.source_id "
-                              "WHERE l.target_key = ?2 AND l.by_uuid = 0 AND n.tree_id = ?1 AND n.deleted_at IS NULL AND NOT " + calledIn("?1", "?2") + " ORDER BY n.id, l.rowid LIMIT 1", treeId, key, nowMillis());
+                database_.run("INSERT OR IGNORE INTO wanted_note(id, tree_id, title, title_key, by_link, created_at) "
+                              "SELECT ?4, ?1, l.target, ?2, 1, ?3 FROM link l JOIN note n ON n.id = l.source_id "
+                              "WHERE l.target_key = ?2 AND l.by_uuid = 0 AND n.tree_id = ?1 AND n.deleted_at IS NULL AND NOT " + calledIn("?1", "?2") + " ORDER BY n.id, l.rowid LIMIT 1", treeId, key, nowMillis(), freshNumber("wanted_note"));
     }
 
     void Store::forgetUnlinked(Id treeId, const std::set<std::string>& keys)
