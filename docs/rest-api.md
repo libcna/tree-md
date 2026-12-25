@@ -2,7 +2,6 @@
 
 Tree MD can let other programs on the same computer read and change the notes, by HTTP and JSON. This is off until you switch it on.
 The same requests can be made in Tree MD itself without any server, see [Requests in the window](#requests-in-the-window).
-[tree-md-web](../tree-md-web/README.md) is a program that uses this: Tree MD in a browser.
 
 ## Switching it on
 
@@ -158,7 +157,7 @@ If-Match: {{soup.etag}}
 
 ## Pages in a browser
 
-A page in a browser may use the interface if you give it a token; `tree-md-web` does. A browser sends no token by itself, so other pages get nothing but
+A page in a browser may use the interface if you give it a token. A browser sends no token by itself, so other pages get nothing but
 `401`. Give a token only to pages that you trust, as it is as good as your notes.
 
 ## What is not possible

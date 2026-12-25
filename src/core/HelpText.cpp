@@ -816,7 +816,6 @@ The text of an encrypted note is never exported; a remark stands in its place.
 {0, "Other programs", "🔌", R"md(# Other programs
 
 - [[The REST interface]] lets scripts read and change your notes.
-- [[Tree MD in the browser]] shows them in a web browser.
 - [[The command line]]
 )md"},
 
@@ -860,17 +859,6 @@ POST /trees/{{tree.id}}/notes
 `###` begins a request and may give it a name, and `{{tree.id}}` is the `id` in the answer of the one named *tree*.
 
 > A token is as good as your notes. Remove it in the settings when it is not needed any more.
-)md"},
-
-{1, "Tree MD in the browser", "🌐", R"md(# Tree MD in the browser
-
-`tree-md-web` is a small web application that shows the same notes in a browser, and changes them. It has the tree, tabs, the editor with the preview, tasks, the calendar and the graph, and a look of its own for small screens.
-
-1. Switch on [[The REST interface]] and make a token.
-2. Open `tree-md-web/index.html`, which comes with Tree MD: beside the program on Windows, in `/usr/share/doc/tree-md` with the package for Debian and Ubuntu.
-3. Type the host `127.0.0.1`, the port and the token.
-
-Encryption, export, running code and Claude are only in Tree MD itself.
 )md"},
 
 {1, "The command line", "🖥️", R"md(# The command line

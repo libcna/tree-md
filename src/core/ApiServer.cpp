@@ -188,7 +188,7 @@ namespace treemd::api
         http.set_read_timeout(5);
         http.set_write_timeout(5);
         http.set_payload_max_length(MOST_FILE);
-        // Any page may ask, such as tree-md-web, but only one that was given a token is answered: a browser sends none by itself.
+        // Any page may ask, but only one that was given a token is answered: a browser sends none by itself.
         http.set_default_headers({{"Cache-Control", "no-store"}, {"X-Content-Type-Options", "nosniff"}, {"Access-Control-Allow-Origin", "*"}, {"Access-Control-Expose-Headers", "ETag, Location, Content-Disposition"}});
         http.set_pre_routing_handler([impl = impl_.get()](const httplib::Request& request, httplib::Response& response) {
             return impl->isRefused(request, response) ? httplib::Server::HandlerResponse::Handled : httplib::Server::HandlerResponse::Unhandled;

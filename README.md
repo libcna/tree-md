@@ -46,7 +46,6 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 - **Claude** can write a new text where the caret is, correct the language of a selected text, or do with it what you write. See below.
 - **REST**: other programs on the same computer can read and change the notes, tasks and reminders, if you switch it on. See below.
   *File, Requests as over REST…* does the same requests in the window, without a server.
-- **In a browser**: [tree-md-web](tree-md-web/README.md) shows and changes the same notes, and has a look of its own for small screens.
 - **Help as notes**: *Help, Make the help tree 'Tree MD'…* writes a manual into the vault, a tree of more than sixty notes about everything that Tree MD can do.
 - **Export** of a note with all notes below it as web pages (the tree, tags, properties, attachments and links between the notes), or as markdown files whose folders are the
   tree, with aliases, tags and properties as YAML front matter and with links that lead to the files.
