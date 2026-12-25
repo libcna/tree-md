@@ -1619,7 +1619,7 @@ TEST_F(WindowTest, FoldersAreChosenAndMade)
         place->requestFocus();
         place->setText("/no/such/folder");
         key(KeyCode::ENTER);
-        EXPECT_NE(find(pane, "'/no/such/folder' cannot be opened: No such file or directory"), nullptr) << "said here, not in a window of its own";
+        EXPECT_NE(textsIn(pane).find("folder' cannot be opened: "), std::string::npos) << "said here, not in a window of its own; why is said in the words of the system";
         clickText(pane, "Cancel");
     });
     EXPECT_FALSE(dialogs::chooseFolder(*window, "Where?", directory / "start").has_value());

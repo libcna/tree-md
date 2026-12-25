@@ -2,7 +2,9 @@
 # Makes dist/tree-md-<version>-windows-x86_64.zip and, with NSIS, the installer dist/tree-md-<version>-windows-setup.exe
 # on Linux, with MinGW-w64.
 #
-# usage: tools/package_windows.sh
+# usage: tools/package_windows.sh [<options of cmake for the first time>...]
+#
+# tools/fetch_sources.sh windows gets the libraries that are named here. JOBS is how many compilers may run at once (3).
 #
 # The build is in build-probe/, which is kept, so that the next one takes little time. The libraries are built once,
 # into ~/deps/tree-md-mingw, from these sources in ~/deps:
@@ -14,7 +16,7 @@
 # makensis is taken from the system or from ~/deps/nsis, where the packages nsis and nsis-common of Debian are unpacked.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-jobs=${JOBS:-4}
+jobs=${JOBS:-3}
 toolchain=$root/../cna/cmake/toolchains/mingw-w64.cmake
 deps=$HOME/deps
 prefix=$deps/tree-md-mingw
@@ -40,8 +42,8 @@ fi
 
 curl=$deps/curl-mingw-8.22.0/curl-8.22.0_3-win64-mingw
 [ -e "$root/build-probe/build.ninja" ] || cmake -S "$root" -B "$root/build-probe" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$root/cmake/windows.cmake" -DCMAKE_BUILD_TYPE=Release \
-    -DCURL_INCLUDE_DIR="$curl/include" -DCURL_LIBRARY="$curl/lib/libcurl.dll.a" "${launcher[@]}"
-cmake --build "$root/build-probe" --parallel "$jobs" --target tree-md treemd_tests
+    -DCURL_INCLUDE_DIR="$curl/include" -DCURL_LIBRARY="$curl/lib/libcurl.dll.a" "${launcher[@]}" "$@"
+cmake --build "$root/build-probe" --parallel "$jobs" --target tree-md treemd_tests treemd_ui_tests
 (cd "$root/build-probe" && cpack)
 
 # --- the installer ---

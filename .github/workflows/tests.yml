@@ -1,0 +1,177 @@
+# Builds Tree MD and runs all its tests: on Linux, and on a real Windows with the very packages that a release has.
+#
+# Both builds are made in Debian 13, as the releases are. The build for Windows is made there, too, with MinGW-w64; the
+# computer with Windows gets the finished programs.
+name: tests
+
+on:
+  push:
+    branches: [develop, main]
+    paths-ignore: ['**.md', 'web/**']
+  pull_request:
+    paths-ignore: ['**.md', 'web/**']
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CCACHE_MAXSIZE: 1500M
+  DEBIAN_FRONTEND: noninteractive
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 120
+    steps:
+      - name: Install what the build needs
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git xz-utils unzip file \
+            gcc g++ cmake ninja-build ccache pkg-config python3 \
+            libsqlite3-dev libcurl4-openssl-dev nlohmann-json3-dev libfreetype-dev libzstd-dev zlib1g-dev \
+            libgl-dev libegl-dev libgles-dev \
+            libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxfixes-dev libxss-dev libxtst-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev \
+            libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
+            fontconfig fonts-dejavu-core fonts-liberation dpkg-dev
+      - uses: actions/checkout@v4
+        with:
+          path: tree-md
+      - name: Get the repositories and the libraries that it is built with
+        run: |
+          git config --global --add safe.directory '*'
+          tree-md/tools/fetch_siblings.sh
+          tree-md/tools/fetch_sources.sh
+      - name: Say where the cache of the compiler is
+        run: | # the workspace has another path in a container than github.workspace says
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: ccache
+          key: linux-${{ hashFiles('tree-md/.github/siblings.txt') }}-${{ github.sha }}
+          restore-keys: |
+            linux-${{ hashFiles('tree-md/.github/siblings.txt') }}-
+            linux-
+      - name: Configure
+        run: cmake -S tree-md -B tree-md/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Build
+        run: |
+          cmake --build tree-md/build --parallel 4
+          ccache --show-stats
+      # Not as root, whom no rights of files keep from anything: some tests are about them.
+      - name: Test the core
+        run: |
+          useradd -m tester
+          runuser -u tester -- ./tree-md/build/treemd_tests
+      - name: Test the window
+        if: success() || failure()
+        run: runuser -u tester -- ./tree-md/build/treemd_ui_tests
+      - name: Make the packages
+        run: cd tree-md/build && cpack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tree-md-linux
+          path: |
+            tree-md/dist/*.deb
+            tree-md/dist/*.tar.gz
+          retention-days: 14
+
+  windows-build:
+    name: Build for Windows
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 120
+    steps:
+      - name: Install what the build needs
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git xz-utils unzip file \
+            gcc g++ g++-mingw-w64-x86-64-posix cmake ninja-build ccache pkg-config python3 nlohmann-json3-dev nsis
+      - uses: actions/checkout@v4
+        with:
+          path: tree-md
+      - name: Get the repositories and the libraries that it is built with
+        run: |
+          git config --global --add safe.directory '*'
+          tree-md/tools/fetch_siblings.sh
+          tree-md/tools/fetch_sources.sh windows
+      - name: Say where the cache of the compiler is
+        run: | # the workspace has another path in a container than github.workspace says
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: ccache
+          key: windows-${{ hashFiles('tree-md/.github/siblings.txt') }}-${{ github.sha }}
+          restore-keys: |
+            windows-${{ hashFiles('tree-md/.github/siblings.txt') }}-
+            windows-
+      - name: Build the program, its tests, the ZIP archive and the installer
+        run: |
+          # The tests look for their files in the directory where they are started.
+          JOBS=4 tree-md/tools/package_windows.sh -DTREEMD_TEST_ROOT=.
+          ccache --show-stats
+      - name: Collect the tests with the libraries that they need
+        run: |
+          mkdir tests
+          cd tree-md/build-probe
+          cp treemd_tests.exe treemd_ui_tests.exe cna-sdl-prebuilt/install/bin/SDL3.dll cna-sdl-prebuilt/install/bin/SDL3_mixer.dll ../../tests/
+          cp ~/deps/curl-mingw-8.22.0/*/bin/libcurl-x64.dll ../../tests/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tests-windows
+          path: tests
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tree-md-windows
+          path: |
+            tree-md/dist/*.zip
+            tree-md/dist/*-setup.exe
+          retention-days: 14
+
+  windows:
+    name: Windows
+    needs: windows-build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Leave the line ends of the files as they are
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests-windows
+          path: programs
+      - uses: actions/download-artifact@v4
+        with:
+          name: tree-md-windows
+          path: packages
+      - name: Test the core
+        run: ./programs/treemd_tests.exe
+      - name: Test the window
+        if: success() || failure()
+        run: ./programs/treemd_ui_tests.exe
+      - name: Install it, start it, uninstall it
+        if: success() || failure()
+        shell: pwsh
+        run: ./tools/try_on_windows.ps1 -Setup (Get-ChildItem packages/*-setup.exe).FullName -Picture "$env:RUNNER_TEMP/window.png"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-on-windows
+          path: ${{ runner.temp }}/window.png
+          if-no-files-found: ignore
+          retention-days: 14
