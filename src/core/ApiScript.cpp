@@ -18,7 +18,7 @@ namespace treemd::api
 
     namespace
     {
-        const std::set<std::string, std::less<>> METHODS{"GET", "POST", "PATCH", "DELETE", "PUT"};
+        const std::set<std::string, std::less<>> METHODS{"GET", "POST", "PATCH", "DELETE"};
 
         std::string decoded(std::string_view text)
         {
@@ -109,17 +109,9 @@ namespace treemd::api
 
     void setAddress(Request& request, const std::string& address)
     {
-        std::string text = trim(address);
-        if (const auto scheme = text.find("://"); scheme != std::string::npos && scheme < 6)
-        {
-            const auto path = text.find('/', scheme + 3);
-            text = path == std::string::npos ? "/" : text.substr(path);
-        }
+        const std::string text = trim(address);
         const auto question = text.find('?');
         request.path = decoded(text.substr(0, question));
-        const std::string root = ROOT;
-        if (request.path == root || startsWith(request.path, root + "/"))
-            request.path.erase(0, root.size());
         if (!startsWith(request.path, "/"))
             request.path.insert(0, "/");
         request.query.clear();
@@ -179,7 +171,7 @@ namespace treemd::api
                 if (const auto version = address.rfind(" HTTP/"); version != std::string::npos)
                     address = trim(address.substr(0, version));
                 if (!METHODS.contains(method) || address.empty())
-                    throw std::runtime_error("Line " + std::to_string(number) + ": a request begins with a method and an address, such as 'GET /trees'.");
+                    throw std::runtime_error("Line " + std::to_string(number) + ": a request begins with GET, POST, PATCH or DELETE and an address, such as 'GET /trees'.");
                 Step step{name, {}};
                 step.request.method = method;
                 setAddress(step.request, address);
@@ -250,8 +242,8 @@ namespace treemd::api
 
     std::string described(const Response& response)
     {
-        static const std::map<int, std::string> NAMES{{200, "OK"}, {201, "Created"}, {204, "Done, nothing to tell"}, {400, "Bad request"}, {401, "Unauthorized"}, {403, "Forbidden"}, {404, "Not found"}, {405, "Method not allowed"},
-                                                      {409, "Conflict"}, {412, "Changed meanwhile"}, {413, "Too large"}, {428, "If-Match is missing"}, {500, "Failed"}, {503, "Busy"}};
+        static const std::map<int, std::string> NAMES{{200, "OK"}, {201, "Created"}, {204, "Done, nothing to tell"}, {400, "Bad request"}, {403, "Forbidden"}, {404, "Not found"}, {405, "Method not allowed"},
+                                                      {409, "Conflict"}, {412, "Changed meanwhile"}, {413, "Too large"}, {500, "Failed"}, {503, "Busy"}};
         const auto name = NAMES.find(response.status);
         std::string result = std::to_string(response.status) + (name == NAMES.end() ? "" : " " + name->second) + "\n";
         if (!response.revision.empty())

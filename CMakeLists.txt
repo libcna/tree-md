@@ -120,6 +120,7 @@ if(TREEMD_BUILD_APP)
     # Everything but the start of the program, so that the tests can use the window without a display.
     add_library(treemd_ui STATIC
         src/ui/AiDialogs.cpp
+        src/ui/ApiConsole.cpp
         src/ui/Breadcrumbs.cpp
         src/ui/CalendarDialog.cpp
         src/ui/CaptureApp.cpp
@@ -136,7 +137,6 @@ if(TREEMD_BUILD_APP)
         src/ui/PreviewSelection.cpp
         src/ui/NotePage.cpp
         src/ui/NoteTree.cpp
-        src/ui/RequestDialog.cpp
         src/ui/RunPane.cpp
         src/ui/SecretDialogs.cpp
         src/ui/SettingsDialog.cpp

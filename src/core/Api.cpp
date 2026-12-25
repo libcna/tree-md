@@ -9,13 +9,10 @@
 #include <nlohmann/json.hpp>
 
 #include "core/Calendar.hpp"
-#include "core/CodeColors.hpp"
 #include "core/Diff.hpp"
 #include "core/Graph.hpp"
 #include "core/Help.hpp"
-#include "core/HtmlToMarkdown.hpp"
 #include "core/Inbox.hpp"
-#include "core/Markdown.hpp"
 #include "core/Secrets.hpp"
 #include "core/Tasks.hpp"
 #include "core/Templates.hpp"
@@ -28,7 +25,7 @@ namespace treemd::api
 
     // --- requests --------------------------------------------------------------------------------
 
-    bool isChange(std::string_view method, std::string_view path) { return method != "GET" && method != "HEAD" && path != "/markdown"; }
+    bool isChange(const Request& request) { return request.method != "GET"; }
 
     namespace
     {
@@ -71,94 +68,6 @@ namespace treemd::api
                 hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59 || (text[19] != 'Z' && text[19] != '.'))
                 return std::nullopt;
             return ((daysBetween("1970-01-01", text.substr(0, 10)) * std::int64_t{24} + hour) * 60 + minute) * 60'000 + second * std::int64_t{1000};
-        }
-
-        // --- a markdown text as JSON; names are left out where they say nothing -----------------------
-
-        json spansOf(const std::vector<md::Span>& spans)
-        {
-            static constexpr const char* KINDS[] = {"text", "code", "emphasis", "strong", "strike", "link", "image", "note", "break", "softbreak"};
-            json list = json::array();
-            for (const auto& span : spans)
-            {
-                json one{{"kind", KINDS[static_cast<std::size_t>(span.kind)]}};
-                if (!span.text.empty())
-                    one["text"] = span.text;
-                if (!span.target.empty())
-                    one["target"] = span.target;
-                if (!span.title.empty())
-                    one["title"] = span.title;
-                if (span.embed)
-                    one["embed"] = true;
-                if (span.width > 0)
-                    one["width"] = span.width;
-                if (!span.children.empty())
-                    one["spans"] = spansOf(span.children);
-                list.push_back(std::move(one));
-            }
-            return list;
-        }
-        /// Places are told in units of UTF-16, as the strings of a browser count them; @p units has that number for each byte.
-        json blocksOf(const std::vector<md::Block>& blocks, const std::vector<std::uint32_t>& units)
-        {
-            static constexpr const char* KINDS[] = {"document", "paragraph", "heading", "quote", "bullets", "numbers", "item", "code", "rule", "table", "row", "cell"};
-            static constexpr const char* ALIGNS[] = {"", "left", "center", "right"};
-            static constexpr const char* COLOURS[] = {"", "keyword", "type", "string", "number", "comment", "directive", "name", "added", "removed"};
-            json list = json::array();
-            for (const auto& block : blocks)
-            {
-                json one{{"kind", KINDS[static_cast<std::size_t>(block.kind)]}};
-                if (block.place.offset != md::SourcePlace::UNKNOWN)
-                    one["offset"] = units.at(block.place.offset);
-                if (block.kind == md::BlockKind::Heading)
-                    one["level"] = block.level;
-                if (block.kind == md::BlockKind::OrderedList)
-                    one["start"] = block.start;
-                if (block.kind == md::BlockKind::BulletList || block.kind == md::BlockKind::OrderedList)
-                    one["tight"] = block.tight;
-                if (block.task)
-                {
-                    one["checked"] = block.checked;
-                    one["mark"] = units.at(block.taskOffset);
-                }
-                if (block.header)
-                    one["header"] = true;
-                if (block.align != md::Align::Default)
-                    one["align"] = ALIGNS[static_cast<std::size_t>(block.align)];
-                if (block.kind == md::BlockKind::CodeBlock)
-                {
-                    one["language"] = block.info;
-                    one["pieces"] = json::array();
-                    const std::string language = code::languageOf(block.info);
-                    for (const auto& piece : block.text.size() <= 100'000 ? code::colour(block.text, language) : std::vector<code::Piece>{{0, block.text.size(), code::Kind::Plain}})
-                        one["pieces"].push_back({COLOURS[static_cast<std::size_t>(piece.kind)], block.text.substr(piece.begin, piece.end - piece.begin)});
-                }
-                if (!block.spans.empty())
-                    one["spans"] = spansOf(block.spans);
-                if (!block.children.empty())
-                    one["blocks"] = blocksOf(block.children, units);
-                list.push_back(std::move(one));
-            }
-            return list;
-        }
-
-        /// The titles that links to notes name, in the whole text.
-        void collectLinks(const std::vector<md::Span>& spans, std::set<std::string>& into)
-        {
-            for (const auto& span : spans)
-            {
-                if (span.kind == md::SpanKind::WikiLink && !span.embed)
-                    into.insert(span.target);
-                collectLinks(span.children, into);
-            }
-        }
-        void collectLinks(const std::vector<md::Block>& blocks, std::set<std::string>& into)
-        {
-            for (const auto& block : blocks)
-            {
-                collectLinks(block.spans, into);
-                collectLinks(block.children, into);
-            }
         }
 
         /// One request on its way.
@@ -247,14 +156,10 @@ namespace treemd::api
                     ways = {{"POST", [&] { return daily(); }}};
                 else if (first == "help" && path.size() == 1)
                     ways = {{"POST", [&] { return makeHelp(); }}};
-                else if (first == "markdown" && path.size() == 1)
-                    ways = {{"POST", [&] { return markdown(); }}};
-                else if (first == "changes" && path.size() == 1)
-                    ways = {{"GET", [&] { return said({{"change", changeMark()}, {"today", today()}}); }}};
                 else
                     throw Refusal{404, "not_found", "There is nothing at this address."};
 
-                const auto way = ways.find(request_.method == "HEAD" ? "GET" : request_.method);
+                const auto way = ways.find(request_.method);
                 if (way == ways.end())
                 {
                     std::vector<std::string> methods;
@@ -389,24 +294,16 @@ namespace treemd::api
                 if (note.isEncrypted)
                     throw Refusal{403, "encrypted", "The note is encrypted. Its text and its files are not available here."};
             }
-            /// What a program has seen has to be what is there, or it would write over a change that it does not know.
-            void requireSeen(const NoteInfo& note, bool always)
+            /// Who says which revision was seen does not write over a change that came since. Between reading a note and changing
+            /// it there may be a lot of time: the user goes on writing, or has to agree first.
+            void requireSeen(const NoteInfo& note)
             {
-                const std::string now = revision(note);
                 std::string seen = trim(request_.ifMatch);
-                if (seen.empty())
-                {
-                    if (always)
-                        throw Refusal{428, "revision_required", "Send the ETag of the note as If-Match, or If-Match: * to write over whatever is there.", now};
+                if (seen.empty() || seen == "*")
                     return;
-                }
-                if (seen == "*")
-                    return;
-                if (startsWith(seen, "W/"))
-                    seen.erase(0, 2);
                 if (seen.size() >= 2 && seen.front() == '"' && seen.back() == '"')
                     seen = seen.substr(1, seen.size() - 2);
-                if (seen != now)
+                if (const std::string now = revision(note); seen != now)
                     throw Refusal{412, "changed_meanwhile", "The note has changed since. Read it again.", now};
             }
 
@@ -511,7 +408,7 @@ namespace treemd::api
 
             [[nodiscard]] Response about()
             {
-                return said({{"application", "tree-md"}, {"version", appVersion()}, {"api", 1}, {"access", access_ == Access::Write ? "write" : "read"}, {"vault", vault_.directory().filename().string()}, {"notes", store_.noteCount()}});
+                return said({{"application", "tree-md"}, {"version", appVersion()}, {"access", access_ == Access::Write ? "write" : "read"}, {"vault", vault_.directory().filename().string()}, {"notes", store_.noteCount()}});
             }
             [[nodiscard]] Response trees()
             {
@@ -553,31 +450,11 @@ namespace treemd::api
                 json list = json::array();
                 for (const auto& hit : store_.search(text, limit()))
                 {
-                    // The words that were found stand between two signs.
-                    std::string snippet;
-                    json parts = json::array();
-                    bool found = false;
-                    std::string run;
-                    const auto flush = [&] {
-                        if (!run.empty())
-                            parts.push_back({run, found});
-                        snippet += run;
-                        run.clear();
-                    };
-                    for (const char c : hit.snippet)
-                    {
-                        if (c != '\x01' && c != '\x02')
-                        {
-                            run += c;
-                            continue;
-                        }
-                        flush();
-                        found = c == '\x01';
-                    }
-                    flush();
+                    std::string snippet = hit.snippet;
+                    std::erase_if(snippet, [](char c) { return c == '\x01' || c == '\x02'; }); // around the words that were found
                     json note = brief(hit.note);
                     note["path"] = store_.pathText(hit.note.id);
-                    list.push_back({{"note", note}, {"snippet", snippet}, {"parts", parts}});
+                    list.push_back({{"note", note}, {"snippet", snippet}});
                 }
                 return said({{"hits", list}});
             }
@@ -730,7 +607,7 @@ namespace treemd::api
             {
                 const json body = sent({"title", "content", "tags", "aliases", "properties", "favorite"});
                 requireChangeable(note);
-                requireSeen(note, true);
+                requireSeen(note);
                 Transaction transaction(store_.database());
                 take(note, body, false);
                 transaction.commit();
@@ -744,7 +621,7 @@ namespace treemd::api
                 const std::string text = textOf(body["text"], "text", false);
                 requireChangeable(note);
                 requireReadable(note);
-                requireSeen(note, false);
+                requireSeen(note);
                 const std::string before = store_.note(note.id)->content;
                 store_.setContent(note.id, before + (before.empty() || before.back() == '\n' ? "" : "\n") + text);
                 return done(shown(note));
@@ -753,7 +630,7 @@ namespace treemd::api
             {
                 const json body = sent({"tree", "parent", "position"});
                 requireChangeable(note);
-                requireSeen(note, false);
+                requireSeen(note);
                 std::optional<Id> parent = note.parentId;
                 Id tree = note.treeId;
                 if (body.contains("parent"))
@@ -775,7 +652,7 @@ namespace treemd::api
             [[nodiscard]] Response trash(const NoteInfo& note)
             {
                 requireChangeable(note);
-                requireSeen(note, false);
+                requireSeen(note);
                 store_.trashNote(note.id);
                 Response response;
                 response.status = 204;
@@ -834,7 +711,7 @@ namespace treemd::api
             {
                 requireChangeable(note);
                 const Version version = versionOf(note, number);
-                requireSeen(note, false);
+                requireSeen(note);
                 store_.restoreVersion(version.id);
                 return done(shown(note));
             }
@@ -1161,45 +1038,6 @@ namespace treemd::api
                     throw Refusal{409, "exists", std::string("There is a tree '") + HELP_TREE + "' already. Only Tree MD itself can write it anew."};
                 return made(writeHelp(vault_));
             }
-            [[nodiscard]] Response markdown()
-            {
-                const json body = sent({"text", "from", "html"});
-                if (body.contains("html"))
-                {
-                    const auto made = html::toMarkdown(textOf(body["html"], "html", false));
-                    return said({{"text", made ? json(*made) : json(nullptr)}}); // null: the plain text is as good
-                }
-                const std::string text = body.contains("text") ? textOf(body["text"], "text", false) : std::string();
-                const Id from = body.contains("from") ? noteOf(textOf(body["from"], "from", true)).id : 0;
-                std::vector<std::uint32_t> units;
-                units.reserve(text.size() + 1);
-                std::uint32_t count = 0;
-                for (const char c : text)
-                {
-                    units.push_back(count);
-                    const auto byte = static_cast<unsigned char>(c);
-                    count += byte >= 0xF0 ? 2 : (byte & 0xC0) != 0x80 ? 1 : 0;
-                }
-                units.push_back(count);
-                const auto blocks = md::parse(text).children;
-                std::set<std::string> targets;
-                collectLinks(blocks, targets);
-                json notes = json::object();
-                for (const auto& target : targets)
-                {
-                    notes[target] = json::array();
-                    for (const auto& note : store_.resolveLink(target, from))
-                        notes[target].push_back({{"id", note.uuid}, {"title", note.title}, {"path", store_.pathText(note.id)}});
-                }
-                return said({{"blocks", blocksOf(blocks, units)}, {"notes", notes}});
-            }
-            /// Another one after every change, and after every start of the program.
-            [[nodiscard]] std::string changeMark()
-            {
-                static const std::int64_t begun = nowMillis();
-                return std::to_string(begun) + "-" + std::to_string(store_.database().totalChanges());
-            }
-
             Vault& vault_;
             Store& store_;
             Tasks tasks_{store_};
@@ -1221,7 +1059,7 @@ namespace treemd::api
     {
         try
         {
-            if (isChange(request.method, request.path) && access != Access::Write)
+            if (isChange(request) && access != Access::Write)
                 return failure(403, "read_only", "Only reading is allowed here.");
             return Work(vault, request, access).run();
         }

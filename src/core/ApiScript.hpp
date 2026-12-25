@@ -29,7 +29,7 @@ namespace treemd::api
     [[nodiscard]] std::vector<Step> readRequests(const std::string& text);
     /// A request in this format, without the "###".
     [[nodiscard]] std::string written(const Request& request);
-    /// The path and the query of "/notes?find=a%20b", which may also be a whole address of the server.
+    /// The path and the query of "/notes?find=a%20b".
     void setAddress(Request& request, const std::string& address);
     /// The other way round.
     [[nodiscard]] std::string addressOf(const Request& request);

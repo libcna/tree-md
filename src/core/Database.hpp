@@ -101,8 +101,6 @@ namespace treemd
         }
         [[nodiscard]] Id lastInsertId() const;
         [[nodiscard]] int changes() const;
-        /// Rows that were changed since the database was opened: another number means that something is different.
-        [[nodiscard]] std::int64_t totalChanges() const;
         [[nodiscard]] sqlite3* handle() const { return handle_; }
 
     private:

@@ -101,15 +101,15 @@ namespace treemd::ui::dialogs
     /// Asks for the forgotten password of notes that were left behind. True if some can be read again.
     bool recoverNotes(Host& host);
 
-    /// What was written in the window for requests the last time, as long as the program runs.
+    /// What was written in the console the last time, as long as the program runs.
     struct RequestDraft
     {
         std::optional<api::Request> one;
         std::string several;
         bool isSeveral = false;
     };
-    /// Lets the user do by hand what other programs do over REST. @p ask does a request and shows what it has changed.
-    void askApi(Host& host, Id note, Id tree, RequestDraft& draft, const std::function<api::Response(const api::Request&)>& ask);
+    /// The console of the internal API, where the user writes requests. @p ask does one and shows what it has changed.
+    void showApiConsole(Host& host, Id note, Id tree, RequestDraft& draft, const std::function<api::Response(const api::Request&)>& ask);
 
     /// The notes and their links as a picture; the note that the user has clicked.
     std::optional<Id> showGraph(Host& host, Id note, Id tree);

@@ -245,17 +245,15 @@ namespace treemd::ui
         }
     }
 
-    void MainWindow::askApi()
+    void MainWindow::showApiConsole()
     {
         if (!finishPages())
             return;
         const auto open = current();
-        dialogs::askApi(*this, open ? open->page->noteId() : 0, tree_->treeId(), requestDraft_, [this](const api::Request& request) {
-            return this->request(request, api::Access::Write);
-        });
+        dialogs::showApiConsole(*this, open ? open->page->noteId() : 0, tree_->treeId(), requestDraft_, [this](const api::Request& each) { return request(each, api::Access::Write); });
     }
 
-    bool MainWindow::replacesDetails(const api::Request& request, Id noteId)
+    bool MainWindow::replaces(const api::Request& request, Id noteId)
     {
         std::vector<std::string> path = split(request.path, '/');
         std::erase(path, "");
@@ -271,14 +269,21 @@ namespace treemd::ui
 
     api::Response MainWindow::request(const api::Request& request, api::Access access)
     {
-        // What is being typed counts as written before the request, so that a program that has not seen it is refused. Half a title
+        // What is being typed counts as written before the request, and is not written over by one that cannot know it. Half a title
         // is not stored, as links would follow it: the request has to wait until it is whole.
-        for (const auto& open : pages_)
+        const bool changes = access == api::Access::Write && api::isChange(request);
+        const bool saysWhatWasSeen = !trim(request.ifMatch).empty() && trim(request.ifMatch) != "*";
+        for (const auto& open : std::vector(pages_))
         {
+            const bool isTyped = open->page->isModified();
             if (!open->page->save())
-                return api::failure(503, "busy", "The text of '" + open->page->title() + "' could not be saved in Tree MD.");
-            if (open->page->isTypingDetails() && replacesDetails(request, open->page->noteId()))
-                return api::failure(503, "busy", "The title or a property of '" + open->page->title() + "' is being written in Tree MD. Try again later.");
+                return api::failure(503, "busy", "The text of '" + open->page->title() + "' could not be saved.");
+            if (!changes || !replaces(request, open->page->noteId()))
+                continue;
+            if (open->page->isTypingDetails())
+                return api::failure(503, "busy", "The title or a property of '" + open->page->title() + "' is being written. Try again later.");
+            if (isTyped && !saysWhatWasSeen && request.method != "DELETE") // what is thrown away can be taken back as it is
+                return api::failure(412, "changed_meanwhile", "'" + open->page->title() + "' was being written just now. Read it again.");
         }
         auto response = api::answer(*vault_, request, access);
         if (response.changed)
@@ -569,7 +574,7 @@ namespace treemd::ui
                                                 notesChanged();
                                         }),
                                    item("Settings…", "Shortcut+COMMA", [this] { dialogs::showSettings(*this); }),
-                                   item("Requests as over REST…", "", [this] { later([this] { askApi(); }); }),
+                                   item("Internal API…", "", [this] { later([this] { showApiConsole(); }); }),
                                    separator(), item("Quit", "Shortcut+Q",
                                                      [this] {
                                                          if (mayClose())

@@ -131,11 +131,9 @@ TEST_F(ApiTest, NotesAreMadeAndChanged)
     EXPECT_EQ(child["parent"], note.uuid);
     const Note linking = add("Linking", "[[New]]");
 
-    // Only with the revision that is there.
+    // Who says what was seen does not write over anything else.
     (void)ask("GET", at(note));
     const std::string seen = last.revision;
-    EXPECT_EQ(code("PATCH", at(note), R"({"content": "x"})"), "428 revision_required");
-    EXPECT_EQ(last.revision, seen);
     json changed = ask("PATCH", at(note), R"({"title": "Newer", "content": "Second", "tags": ["y"], "aliases": [], "properties": {"a": "3", "c": "4"}, "favorite": false})", "\"" + seen + "\"");
     ASSERT_EQ(last.status, 200) << last.body;
     EXPECT_NE(last.revision, seen);
@@ -148,7 +146,7 @@ TEST_F(ApiTest, NotesAreMadeAndChanged)
     EXPECT_EQ(store.versions(note.id).front().content, "Hello ž") << "it can be brought back";
     EXPECT_EQ(code("PATCH", at(note), R"({"content": "Third"})", "\"" + seen + "\""), "412 changed_meanwhile");
     EXPECT_EQ(store.note(note.id)->content, "Second");
-    EXPECT_EQ(code("PATCH", at(note), R"({"content": "Third"})", "*"), "200");
+    EXPECT_EQ(code("PATCH", at(note), R"({"content": "Third"})"), "200");
     EXPECT_EQ(store.versions(note.id).front().content, "Second") << "also a short while after the version before";
 
     (void)ask("POST", at(note, "/append"), R"({"text": "line"})");
@@ -336,10 +334,6 @@ TEST_F(ApiTest, WantedNotesSearchesAndTheRest)
     EXPECT_EQ(std::ranges::count_if(graph["nodes"], [](const json& node) { return node["note"].is_null(); }), 1) << "the root";
     EXPECT_EQ(code("GET", "/graph"), "400 bad_request");
 
-    const json mark = ask("GET", "/changes")["change"];
-    EXPECT_EQ(ask("GET", "/changes")["change"], mark);
-    store.setContent(a.id, "different");
-    EXPECT_NE(ask("GET", "/changes")["change"], mark);
 }
 
 TEST_F(ApiTest, AnIdOfBeforeNeverMeansAnotherOne)
@@ -439,39 +433,10 @@ TEST_F(ApiTest, ARefusedNoteOfATemplateLeavesNoFiles)
     EXPECT_EQ(directories(), 2);
 }
 
-TEST_F(ApiTest, MarkdownIsTakenApart)
-{
-    const std::string text = "# Žluť 🌱\n\n- [x] **done**\n\n```cpp\nint a;\n```\n\n|a|\n|-:|\n|[[B\\|b]]|\n";
-    const json blocks = ask("POST", "/markdown", json{{"text", text}}.dump(), {}, {}, api::Access::Read)["blocks"];
-    EXPECT_EQ(last.status, 200);
-    EXPECT_FALSE(last.changed);
-    ASSERT_EQ(blocks.size(), 4u) << blocks;
-    EXPECT_EQ(blocks[0]["kind"], "heading");
-    EXPECT_EQ(blocks[0]["level"], 1);
-    const json& item = blocks[1]["blocks"][0];
-    EXPECT_EQ(item["checked"], true);
-    EXPECT_EQ(item["mark"], 14) << "as JavaScript counts: the emoji is two";
-    EXPECT_EQ(blocks[2]["language"], "cpp");
-    EXPECT_EQ(blocks[2]["pieces"][0], json::parse(R"(["type", "int"])"));
-    const json& cell = blocks[3]["blocks"][1]["blocks"][0];
-    EXPECT_EQ(cell["align"], "right");
-    EXPECT_EQ(cell["spans"][0]["kind"], "note");
-    EXPECT_EQ(cell["spans"][0]["target"], "B");
-    const Note b = add("B");
-    EXPECT_EQ(ask("POST", "/markdown", R"({"text": "[[B]] [[None]]"})")["notes"], json({{"B", {{{"id", b.uuid}, {"title", "B"}, {"path", "T / B"}}}}, {"None", json::array()}}));
-    const Note other = add("B");
-    EXPECT_EQ(ask("POST", "/markdown", R"({"text": "[[B]]"})")["notes"]["B"].size(), 2u);
-    const json seen = ask("POST", "/markdown", json{{"text", "[[B]]"}, {"from", b.uuid}}.dump())["notes"]["B"];
-    ASSERT_EQ(seen.size(), 1u) << "another note than its own";
-    EXPECT_EQ(seen[0]["id"], other.uuid);
-    EXPECT_EQ(ask("POST", "/markdown", R"({"html": "<h1>A</h1><p><b>x</b></p>"})")["text"], "# A\n\n**x**");
-    EXPECT_TRUE(ask("POST", "/markdown", R"({"html": "x"})")["text"].is_null());
-}
-
 TEST_F(ApiTest, RequestsAsAText)
 {
     const auto steps = api::readRequests("# a remark\n### tree\nPOST /trees HTTP/1.1\nContent-Type: application/json\n\n{\"name\": \"R \\\"x\\\"\"}\n\n"
-                                         "### note\r\npost http://127.0.0.1:8737/api/v1/trees/{{tree.id}}/notes\r\n{\"title\": \"{{tree.name}}\",\r\n \"content\": \"{{date}} {{other.id}}\"}\r\n\n"
+                                         "### note\r\npost trees/{{tree.id}}/notes\r\n{\"title\": \"{{tree.name}}\",\r\n \"content\": \"{{date}} {{other.id}}\"}\r\n\n"
                                          "###\nPATCH /notes/{{note.id}}\nIf-Match: \"{{note.etag}}\"\n\n{\"content\": \"changed\"}\n###\nGET /search?q=changed%20tag%3Aa+b&limit=3\n");
     ASSERT_EQ(steps.size(), 4u);
     EXPECT_EQ(steps[0].name, "tree");
@@ -505,15 +470,15 @@ TEST_F(ApiTest, RequestsAsAText)
     EXPECT_EQ(api::run(api::readRequests("### a\nGET /trees\n###\nGET /trees/{{a.trees.0.id}}"), here).back().response.status, 200);
 
     EXPECT_TRUE(api::readRequests(" \n### nothing\n").empty());
-    for (const char* text : {"hello", "GET", "FETCH /trees", "GET /trees\nnonsense"})
+    for (const char* text : {"hello", "GET", "FETCH /trees", "PUT /trees", "GET /trees\nnonsense"})
         EXPECT_THROW((void)api::readRequests(text), std::runtime_error) << text;
 }
 
-TEST_F(ApiTest, HitsAndPathsForAWindow)
+TEST_F(ApiTest, HitsAndPaths)
 {
     const Note a = add("A"), b = store.createNote(tree.id, a.id, "B");
     store.setContent(b.id, "some salt here");
-    EXPECT_EQ(ask("GET", "/search", {}, {}, {{"q", "salt"}})["hits"][0]["parts"], json::parse(R"([["some ", false], ["salt", true], [" here", false]])"));
+    EXPECT_EQ(ask("GET", "/search", {}, {}, {{"q", "salt"}})["hits"][0]["snippet"], "some salt here");
     EXPECT_EQ(ask("GET", at(b))["above"], json::array({{{"id", a.uuid}, {"title", "A"}}}));
     EXPECT_EQ(ask("GET", "/")["access"], "write");
 }
@@ -577,6 +542,7 @@ TEST_F(ApiTest, WhatMakesNoSenseIsRefused)
     EXPECT_EQ(code("POST", notes, R"({"title": "a", "parent": "x"})"), "404 not_found");
     EXPECT_EQ(code("PUT", at(a), "{}"), "405 method_not_allowed");
     EXPECT_EQ(store.treeNotes(tree.id).size(), 1u);
+    EXPECT_EQ(code("HEAD", at(a)), "405 method_not_allowed");
     ask("PATCH", at(a), "{}", "*", {}, api::Access::Read);
     EXPECT_EQ(last.status, 403);
     ask("GET", at(a), {}, {}, {}, api::Access::Read);

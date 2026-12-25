@@ -98,7 +98,7 @@ namespace treemd::ui::dialogs
                 parameters_ = std::make_shared<VBox>(3.0);
                 auto more = toolButton("+ Parameter", "One more parameter, which is written behind '?' in the address", [this] { addParameter({}, {}); });
                 match_ = std::make_shared<TextField>();
-                match_->setPromptText("the ETag of the note that you have seen, or *");
+                match_->setPromptText("if you like: the ETag of the note as you have seen it");
                 HBox::setHgrow(match_, Priority::ALWAYS);
                 auto matching = std::make_shared<HBox>(6.0, more, spring(), std::make_shared<Label>("If-Match"), match_);
                 matching->setAlignment(Pos::CENTER_LEFT);
@@ -146,8 +146,6 @@ namespace treemd::ui::dialogs
                 request.method = example.method;
                 api::setAddress(request, put(example.address));
                 request.body = put(example.body);
-                if (request.method == "PATCH" && startsWith(request.path, "/notes/"))
-                    request.ifMatch = "*";
                 show(request);
             }
             void addParameter(const std::string& name, const std::string& value)
@@ -182,12 +180,12 @@ namespace treemd::ui::dialogs
         };
     }
 
-    void askApi(Host& host, Id note, Id tree, RequestDraft& draft, const std::function<api::Response(const api::Request&)>& ask)
+    void showApiConsole(Host& host, Id note, Id tree, RequestDraft& draft, const std::function<api::Response(const api::Request&)>& ask)
     {
         Dialog<ButtonType> dialog;
         dialog.initOwner(owner(host));
-        dialog.setTitle("Requests");
-        dialog.setHeaderText("What other programs can ask over REST, done here without a server");
+        dialog.setTitle("Internal API");
+        dialog.setHeaderText("Read and change the notes with requests like those of REST. They stay in Tree MD: there is no server.");
         dialog.setResizable(true);
         dialog.getDialogPane()->getButtonTypes().add(ButtonType::CLOSE);
 

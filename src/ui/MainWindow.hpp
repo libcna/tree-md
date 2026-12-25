@@ -168,10 +168,9 @@ namespace treemd::ui
         void takeIdeas();
         /// Writes the help as a tree of notes. If there is such a tree, only after the user has agreed that it is overwritten.
         void makeHelpTree();
-        /// Whether a request changes the title or the properties of a note, or throws the note away.
-        [[nodiscard]] bool replacesDetails(const api::Request& request, Id noteId);
-        /// The window in which the user writes such requests; no server is needed for it.
-        void askApi();
+        /// Whether a request writes over the title, the text or the properties of a note, or throws the note away.
+        [[nodiscard]] bool replaces(const api::Request& request, Id noteId);
+        void showApiConsole();
         dialogs::RequestDraft requestDraft_;
         /// Looks for a new version; tells the answer if the user has @p asked, else only a new version.
         void lookForUpdate(bool asked);

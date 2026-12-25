@@ -2215,6 +2215,16 @@ TEST_F(RequestTest, ItsChangesAreShownAndTypedTextIsNotLost)
     EXPECT_EQ(editor()->getText(), "first typed");
     EXPECT_EQ(store().note(a)->content, "first typed");
 
+    // One that does not say what it has seen does not write over it either.
+    for (const std::string match : {"", "*"})
+    {
+        editor()->appendText("!");
+        EXPECT_TRUE(startsWith(ask("PATCH", at(a), R"({"content": "over it"})", match), "412"));
+    }
+    EXPECT_EQ(store().note(a)->content, "first typed!!");
+    EXPECT_EQ(editor()->getText(), "first typed!!");
+    editor()->setText("first typed");
+
     editor()->appendText(" more");
     EXPECT_TRUE(startsWith(ask("POST", at(a) + "/append", R"({"text": "from the script"})"), "200"));
     EXPECT_EQ(editor()->getText(), "first typed more\nfrom the script");
@@ -2374,7 +2384,7 @@ TEST_F(WindowTest, TheHelpIsWrittenAsATree)
     EXPECT_EQ(store().info(page()->noteId())->title, "Start here") << "the tab of the note that is gone is closed";
 }
 
-TEST_F(WindowTest, RequestsAreDoneWithoutAServer)
+TEST_F(WindowTest, TheConsoleOfTheInternalApi)
 {
     const Id a = add("Mine", "first");
     show(a);
@@ -2392,7 +2402,7 @@ TEST_F(WindowTest, RequestsAreDoneWithoutAServer)
         EXPECT_TRUE(startsWith(shown(pane), "### POST /notes/" + store().info(a)->uuid + "/append\n200 OK\n")) << shown(pane);
         clickText(pane, "Close");
     });
-    menu("Requests as over REST…");
+    menu("Internal API…");
     frames(5);
     EXPECT_EQ(store().note(a)->content, "first typed\nOne more line.");
     EXPECT_EQ(editor()->getText(), "first typed\nOne more line.");
@@ -2402,7 +2412,7 @@ TEST_F(WindowTest, RequestsAreDoneWithoutAServer)
         clickText(pane, "Send");
         clickText(pane, "Close");
     });
-    menu("Requests as over REST…");
+    menu("Internal API…");
     frames(5);
     EXPECT_EQ(store().note(a)->content, "first typed\nOne more line.\nOne more line.");
 }

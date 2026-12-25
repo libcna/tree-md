@@ -122,7 +122,6 @@ namespace treemd
     }
 
     Id Database::lastInsertId() const { return sqlite3_last_insert_rowid(handle_); }
-    std::int64_t Database::totalChanges() const { return sqlite3_total_changes(handle_); }
     int Database::changes() const { return sqlite3_changes(handle_); }
 
     Transaction::Transaction(Database& database) : database_(database)
