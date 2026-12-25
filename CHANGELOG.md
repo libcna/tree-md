@@ -27,7 +27,7 @@ A vault that was opened with a version built from the sources between 0.5.0 and 
 - **The installer for Windows does not install into a folder that has other files in it** and offers a new one inside it. Before, files of the same names were replaced, such as the
   `uninstall.exe` of another program, and removed when Tree MD was uninstalled.
   A file called `tree-md.exe` alone does not make a folder one of Tree MD. If Tree MD is installed in two folders, uninstalling one leaves the shortcuts and the entry in Windows of the other.
-- **Pasting in Windows** takes only what was selected. Before, the text around it came, too, if the other program had put its whole page on the clipboard.
+- **Pasting in Windows** takes only what was selected. Before, the text around it came, too, if the other program had put its whole page on the clipboard. A part of a link, of code or of bold text stays one.
 - **Export as markdown files**: properties that look like a date are texts (`"2026-12-24"`), as they are in Tree MD, and `2026-02-31` is no error for other programs. A note with thousands of links to files
   is exported at once; before, the window stood still for many seconds.
 - **Protecting a note with all below it** leaves the files of notes in the trash alone. Those that were locked so before can be written again when their note is taken out of the trash.

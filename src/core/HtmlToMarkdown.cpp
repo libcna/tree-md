@@ -43,6 +43,14 @@ namespace treemd::html
             return std::ranges::any_of(names, [&name](const char* each) { return name == each; });
         }
 
+        bool isBlock(const std::string& name)
+        {
+            static const std::set<std::string> blocks{"p",     "div",    "ul",     "ol",    "li",   "table", "h1",     "h2",   "h3",   "h4",         "h5",      "h6",      "blockquote", "pre",    "hr",  "dl",
+                                                      "dt",    "dd",     "section", "article", "main", "header", "footer", "nav", "aside", "figure", "figcaption", "address", "details", "summary",    "center", "form", "fieldset",
+                                                      "tbody", "thead",  "tfoot",  "tr",    "td",   "th",    "caption", "body", "html", "head",       "#root"};
+            return blocks.contains(name);
+        }
+
         /// The letters that "&amp;" and the like stand for. The parser of markdown knows all of their names.
         std::string withoutEntities(std::string_view text)
         {
@@ -82,8 +90,9 @@ namespace treemd::html
             }
 
             /// The tags that have to stand before the part of the page from @p begin on, so that it means the same alone. These
-            /// are the elements that end in it, and if it has items or rows, the list or the table that they are of. What is
-            /// around all of it says nothing: a word of a heading is a word.
+            /// are the elements that end in it, and if it has items or rows, the list or the table that they are of. Of what is
+            /// around all of it, a link, code and the styles of letters hold for each letter, so they stay. The blocks say
+            /// nothing: a word of a heading is a word.
             std::string tagsBefore(std::size_t begin)
             {
                 const std::string_view whole = page_;
@@ -121,7 +130,7 @@ namespace treemd::html
                         }
                 std::string tags;
                 for (std::size_t i = 0; i < around.size(); ++i)
-                    if (i >= first || around[i]->name == "pre") // whose blanks and line ends count
+                    if (i >= first || !isBlock(around[i]->name) || around[i]->name == "pre") // whose blanks and line ends count
                         tags += around[i]->source;
                 return tags;
             }
@@ -299,13 +308,6 @@ namespace treemd::html
         }
         bool isHidden(const Node& node) { return styleOf(node, "display") == "none" || styleOf(node, "mso-hide") == "all"; }
 
-        bool isBlock(const std::string& name)
-        {
-            static const std::set<std::string> blocks{"p",     "div",    "ul",     "ol",    "li",   "table", "h1",     "h2",   "h3",   "h4",         "h5",      "h6",      "blockquote", "pre",    "hr",  "dl",
-                                                      "dt",    "dd",     "section", "article", "main", "header", "footer", "nav", "aside", "figure", "figcaption", "address", "details", "summary",    "center", "form", "fieldset",
-                                                      "tbody", "thead",  "tfoot",  "tr",    "td",   "th",    "caption", "body", "html", "head",       "#root"};
-            return blocks.contains(name);
-        }
         bool hasBlock(const Node& node)
         {
             return std::ranges::any_of(node.children, [](const auto& child) { return isBlock(child->name) || hasBlock(*child); });

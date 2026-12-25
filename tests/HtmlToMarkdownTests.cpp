@@ -133,6 +133,20 @@ TEST(HtmlToMarkdown, OnlyWhatWasSelectedInWindows)
     EXPECT_EQ(html::pageOfWindows(selectedIn("<p>a</p>||<p>b</p>")), "");
 }
 
+TEST(HtmlToMarkdown, ASelectionKeepsWhatHoldsForItsLetters)
+{
+    EXPECT_EQ(pasted("<body><p>a <b>x |bold| y</b> b</p></body>"), "**bold**");
+    EXPECT_EQ(pasted("<body><p>a <em>x |slanted| y</em> <s>z</s></p></body>"), "*slanted*");
+    EXPECT_EQ(pasted("<body><p>a <span style='font-weight:700'>x |bold| y</span></p></body>"), "**bold**");
+    EXPECT_EQ(pasted("<body><p>a <a href='https://example.com/x'>see |this| page</a> b</p></body>"), "[this](https://example.com/x)");
+    EXPECT_EQ(pasted("<body><p>a <code>f(|a_b|)</code> b</p></body>"), "`a_b`");
+    EXPECT_EQ(pasted("<body><h2><a href='https://example.com/'><i>see |this| page</i></a></h2></body>"), "[*this*](https://example.com/)") << "all of them, but no heading";
+    EXPECT_EQ(pasted("<body><ul><li><b>x |one| y</b></li></ul></body>"), "**one**") << "and no item";
+    EXPECT_EQ(pasted("<body><p>a <b>x |y</b> and z| b</p></body>"), "**y** and z");
+    EXPECT_EQ(pasted("<body><p>a |x <b>y| z</b> b</p></body>"), "x **y**");
+    EXPECT_EQ(pasted("<body><p><b>a</b> <i>b</i> |word| <a href='https://example.com/'>c</a></p></body>"), "(plain)") << "what ends before it does not count";
+}
+
 TEST(HtmlToMarkdown, ASelectionKeepsItsListOrTable)
 {
     EXPECT_EQ(pasted("<body><ul><li>a</li>|<li>b</li><li>c</li>|<li>d</li></ul></body>"), "- b\n- c");
