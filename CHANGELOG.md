@@ -21,6 +21,8 @@ A vault that was opened with a version built from the sources between 0.5.0 and 
   - Two properties whose names differ only in blanks around them are refused; before, one of them was lost.
   - A note of a template that is refused leaves no copied files behind.
   - `POST /markdown`, `GET /changes` and the `parts` of a hit in the search are gone. They were for a program that shows notes.
+- **The installer for Windows does not install into a folder that has other files in it** and offers a new one inside it. Before, files of the same names were replaced, such as the
+  `uninstall.exe` of another program, and removed when Tree MD was uninstalled.
 - **What you are typing at the right stays**: a tag, an alias or a property that is half typed, and the place of the caret in it, also stays when anything else changes in the vault.
 - **A new text by Claude in a block of code**: only the language is told, if it is a known one. Before, everything behind the fence was sent, also when Claude was
   not to read the note. The dialog says what is sent.

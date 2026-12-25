@@ -2,7 +2,9 @@
 ;   -DVERSION=<version> -DLISTS=<directory with the lists of files> -DICON=<file> -DOUTPUT=<file>
 ;
 ; It installs for one user, so it needs no rights of an administrator. Installing a newer version over an older one
-; updates it. The notes are elsewhere (%LOCALAPPDATA%\tree-md) and are never touched, also not when it is uninstalled.
+; updates it. A folder that has other files in it and no Tree MD is refused, as files of the same names would be lost: the
+; user is offered a folder inside it, and a silent installation (/S) ends with 3. It ends with 2 if Tree MD is running.
+; The notes are elsewhere (%LOCALAPPDATA%\tree-md) and are never touched, also not when it is uninstalled.
 Unicode true
 !include MUI2.nsh
 !include FileFunc.nsh
@@ -30,6 +32,7 @@ VIAddVersionKey "LegalCopyright" ""
 !define MUI_FINISHPAGE_RUN "$INSTDIR\tree-md.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Start Tree MD"
 !insertmacro MUI_PAGE_COMPONENTS
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE FolderChosen
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -56,8 +59,46 @@ VIAddVersionKey "LegalCopyright" ""
     ${Loop}
 !macroend
 
+; $0 is 1 if there is something in the folder, but no Tree MD, and 0 otherwise.
+Function LookIntoFolder
+    ${DirState} "$INSTDIR" $0
+    ${If} $0 != 1
+        StrCpy $0 0
+        Return
+    ${EndIf}
+    ReadRegStr $1 HKCU "${KEY}" "InstallLocation"
+    ${If} $1 == $INSTDIR
+    ${OrIf} ${FileExists} "$INSTDIR\tree-md.exe"
+        StrCpy $0 0
+    ${EndIf}
+FunctionEnd
+
+Function FolderChosen
+    Call LookIntoFolder
+    ${DoWhile} $0 == 1
+        ${If} ${Cmd} `MessageBox MB_YESNO|MB_ICONEXCLAMATION "There are other files in$\r$\n$INSTDIR$\r$\n$\r$\nTree MD needs a folder of its own. Install it into this one?$\r$\n$INSTDIR\Tree MD" IDNO`
+            Abort ; back to the choice of the folder
+        ${EndIf}
+        ; The folder is read from the field of the page once more after this function, so it has to stand there, too.
+        StrCpy $INSTDIR "$INSTDIR\Tree MD"
+        FindWindow $1 "#32770" "" $HWNDPARENT
+        GetDlgItem $1 $1 1019
+        SendMessage $1 ${WM_SETTEXT} 0 "STR:$INSTDIR"
+        Call LookIntoFolder
+    ${Loop}
+FunctionEnd
+
 Section "Tree MD" MAIN
     SectionIn RO
+    ; A silent installation has no page to choose the folder. With one it is asked again, before anything is written.
+    Call LookIntoFolder
+    ${If} $0 == 1
+        SetErrorLevel 3
+        ${If} ${Silent}
+            Quit
+        ${EndIf}
+        Abort "There are other files in $INSTDIR. Nothing was installed."
+    ${EndIf}
     !insertmacro WaitUntilClosed
     ; What the version that is updated has installed and this one does not have, so that it does not stay for ever. Only if that
     ; version is known to be in this very folder: files of these names in any other place are those of the user.
