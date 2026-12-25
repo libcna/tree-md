@@ -185,6 +185,29 @@ TEST_F(AppTest, NothingIsOpenedBeforeTheUserSaysWhat)
     EXPECT_EQ(AppConfig().vaults().size(), 2u);
 }
 
+TEST_F(AppTest, AFullBackupIsRestoredBeforeAnyVaultIsOpen)
+{
+    dialogs::workPatience = std::chrono::minutes(1);
+    {
+        Vault vault(directory / "old");
+        vault.store().createNote(vault.store().createTree("T").id, std::nullopt, "Kept");
+        const std::atomic<bool> go = false;
+        ASSERT_TRUE(FullBackup(vault, directory / "all.zip").write({}, go));
+    }
+    launch();
+    answerWithPath(directory / "all.zip");
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_EQ(field(pane, "Name")->getText(), "all");
+        WindowTest::press(pane, "Restore");
+    });
+    press("Restore a backup…");
+    frames(6);
+    ASSERT_NE(app->window(), nullptr);
+    EXPECT_EQ(app->window()->vault().directory(), std::filesystem::canonical(AppConfig::defaultVaultDirectory().parent_path() / "all"));
+    EXPECT_EQ(app->window()->vault().store().quickFind("Kept").size(), 1u);
+    end();
+}
+
 TEST_F(AppTest, TextsAreSavedWhenTheVaultChangesAndAtTheEnd)
 {
     start();

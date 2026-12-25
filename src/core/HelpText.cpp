@@ -765,9 +765,13 @@ Once a day Tree MD copies the database into the folder `backups` of the vault, a
 
 *File, Back up the database* makes a copy at once, next to the database. It stays until you delete it.
 
-The copies have everything but the files of attachments. For a whole backup close Tree MD and copy the folder of the vault.
+These copies have everything but the files of attachments.
 
-**To go back to a copy:**
+*File, Back up the whole vault…* writes **one ZIP archive with the database and the files of all attachments** into a folder that you choose, and checks it. You can go on working with the vault afterwards; while it is written, a window shows how far it is.
+
+*File, Restore a full backup…* makes a new vault of such an archive. Your present vault is not touched. The list of vaults at the start has a button for it, too.
+
+**To go back to a copy of the database:**
 
 1. Close Tree MD.
 2. Move `tree-md.sqlite3` away, and `tree-md.sqlite3-wal` and `tree-md.sqlite3-shm` if they are there.

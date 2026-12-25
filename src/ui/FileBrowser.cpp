@@ -193,8 +193,10 @@ namespace treemd::ui::dialogs
         return chosen.empty() ? std::nullopt : std::optional(chosen.front());
     }
 
-    std::vector<std::filesystem::path> chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start)
+    std::vector<std::filesystem::path> chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start) { return chooseFiles(static_cast<stage::Window&>(host.stage()), title, start); }
+
+    std::vector<std::filesystem::path> chooseFiles(stage::Window& window, const std::string& title, const std::filesystem::path& start)
     {
-        return browse(host.stage(), title, "Choose", start.empty() ? platform::home() : start, true);
+        return browse(window, title, "Choose", start.empty() ? platform::home() : start, true);
     }
 }

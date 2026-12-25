@@ -567,7 +567,8 @@ namespace treemd::ui
                                             if (const auto open = current())
                                                 closePage(open->tab);
                                         }),
-                                   separator(), item("Back up the database", "", [this] { backUp(); }), item("Open another vault…", "", [this] { chooseVault(); }), item("Show the folder of the vault", "", [this] { openExternally(vault_->directory().string()); }),
+                                   separator(), item("Back up the database", "", [this] { backUp(); }), item("Back up the whole vault…", "", [this] { later([this] { backUpFully(); }); }),
+                                   item("Restore a full backup…", "", [this] { later([this] { restoreBackup(); }); }), item("Open another vault…", "", [this] { chooseVault(); }), item("Show the folder of the vault", "", [this] { openExternally(vault_->directory().string()); }),
                                    item("Trash…", "",
                                         [this] {
                                             if (dialogs::showTrash(*this))
@@ -1638,6 +1639,46 @@ namespace treemd::ui
         {
             dialogs::showError(*this, "The database could not be backed up.", failure.what());
         }
+    }
+
+    void MainWindow::backUpFully()
+    {
+        if (!saveAll())
+            return;
+        const std::filesystem::path before = vault_->store().setting("backup.full.folder");
+        std::error_code error;
+        const auto folder = dialogs::chooseFolder(*this, "Where should the backup of the whole vault be put?", std::filesystem::is_directory(before, error) ? before : std::filesystem::path());
+        if (!folder)
+            return;
+        try
+        {
+            vault_->store().setSetting("backup.full.folder", folder->string());
+            FullBackup backup(*vault_, FullBackup::freeFile(*vault_, *folder, nowMillis()));
+            const bool done = dialogs::work(stage_, "The whole vault is being backed up.", [&backup](const WorkProgress& progress, const std::atomic<bool>& cancelled) { return backup.write(progress, cancelled); });
+            if (!done)
+            {
+                showStatus("The backup was cancelled.");
+                return;
+            }
+            showStatus("The whole vault is backed up.");
+            const auto size = std::filesystem::file_size(backup.file(), error);
+            std::string text = backup.file().string() + (error ? std::string() : " (" + formatSize(static_cast<std::int64_t>(size)) + ")") + "\n\nThe database and " + std::to_string(backup.attachments()) +
+                               (backup.attachments() == 1 ? " attached file is" : " attached files are") + " in it, and it was read again to check it. File, Restore a full backup makes a vault of it.";
+            if (backup.missing() > 0)
+                text += "\n\n" + std::to_string(backup.missing()) + (backup.missing() == 1 ? " attachment has" : " attachments have") + " no file in the vault, so the backup has none either. Search, Check the vault shows which.";
+            dialogs::inform(*this, "The whole vault is backed up.", text);
+        }
+        catch (const std::exception& failure)
+        {
+            dialogs::showError(*this, "The vault could not be backed up.", failure.what());
+        }
+    }
+
+    void MainWindow::restoreBackup()
+    {
+        const auto directory = dialogs::restoreVault(stage_);
+        if (directory && dialogs::confirm(*this, "The backup is restored.", "The vault is in " + directory->string() + ". Do you want to open it now?", "Open it") && mayClose())
+            environment_.switchVault(*directory);
     }
 
     void MainWindow::runCommand(Command which, Id id)

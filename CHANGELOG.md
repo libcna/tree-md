@@ -1,5 +1,10 @@
 # Changes
 
+## 0.6.0 (not released yet)
+
+- **A backup of the whole vault**: *File, Back up the whole vault…* writes the database and the files of all attachments into one ZIP archive, while Tree MD is open, and reads it again to
+  check it. *File, Restore a full backup…*, or *Restore a backup…* in the list of vaults, makes a new vault of it. Any program that unpacks ZIP archives makes a vault of it, too.
+
 ## 0.5.1 (2026-12-25)
 
 Tree MD is an application for the desktop, and nothing else. The format of the database is the same as in 0.4.0 and 0.5.0: vaults go to and fro between these versions.

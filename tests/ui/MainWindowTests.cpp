@@ -1767,6 +1767,80 @@ TEST_F(WindowTest, TheDatabaseIsBackedUpWithWhatWasJustWritten)
     EXPECT_EQ(copies().size(), 2u);
 }
 
+TEST_F(WindowTest, TheWholeVaultIsBackedUpAndRestored)
+{
+    const Id note = add("Diary", "before");
+    (void)window->vault().attachData(note, "plan.txt", "the plan");
+    show(note);
+    editor()->setText("just written");
+    std::filesystem::create_directories(directory / "disk");
+    answerWithPath(directory / "disk", "Select this folder");
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "The whole vault is backed up."), nullptr);
+        clickText(pane, "OK");
+    });
+    menu("Back up the whole vault…");
+    frames(4);
+    const std::vector<std::filesystem::directory_entry> files{std::filesystem::directory_iterator(directory / "disk"), {}};
+    ASSERT_EQ(files.size(), 1u);
+    EXPECT_EQ(whyNoFullBackup(files[0]), "");
+
+    answerWithPath(files[0]);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        fieldWith(pane, AppConfig::defaultVaultDirectory().parent_path().string())->setText((directory / "vault").parent_path().string());
+        const auto name = field(pane, "Name");
+        name->setText("vault");
+        clickText(pane, "Restore");
+        EXPECT_NE(find(pane, "There is a vault of this name already."), nullptr);
+        name->setText("restored");
+        clickText(pane, "Restore");
+    });
+    answerWith("Open it");
+    menu("Restore a full backup…");
+    frames(4);
+    ASSERT_EQ(switched, std::vector{directory / "restored"});
+    Vault restored(directory / "restored");
+    EXPECT_EQ(restored.store().note(note)->content, "just written");
+    EXPECT_TRUE(restored.attachmentFile(note, "plan.txt"));
+
+    // Another file is refused before a place is asked for.
+    std::ofstream(directory / "disk" / "x.zip") << "no archive";
+    answerWithPath(directory / "disk" / "x.zip");
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "The backup could not be restored."), nullptr);
+        clickText(pane, "OK");
+    });
+    menu("Restore a full backup…");
+    frames(4);
+}
+
+TEST_F(WindowTest, LongWorkShowsHowFarItIsAndCanBeCancelled)
+{
+    dialogs::workPatience = std::chrono::milliseconds(0);
+    std::atomic<bool> go = false;
+    answer([&](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "Something long"), nullptr);
+        go = true;
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        while (find(pane, "1 kB of 4 kB") == nullptr && std::chrono::steady_clock::now() < end)
+            frame();
+        EXPECT_NE(find(pane, "1 kB of 4 kB"), nullptr);
+        clickText(pane, "Cancel");
+    });
+    EXPECT_FALSE(dialogs::work(*stage, "Something long", [&go](const WorkProgress& progress, const std::atomic<bool>& cancelled) {
+        while (!cancelled)
+        {
+            if (go)
+                progress(1024, 4096);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return false;
+    }));
+    dialogs::workPatience = std::chrono::minutes(1);
+    EXPECT_TRUE(dialogs::work(*stage, "Short", [](const WorkProgress&, const std::atomic<bool>&) { return true; }));
+    EXPECT_THROW(dialogs::work(*stage, "Broken", [](const WorkProgress&, const std::atomic<bool>&) -> bool { throw std::runtime_error("no"); }), std::runtime_error);
+}
+
 TEST_F(WindowTest, TheMenusSayWhetherTheyProtectOrUnprotect)
 {
     const Id a = add("A"), b = add("B");

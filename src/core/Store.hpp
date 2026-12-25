@@ -382,6 +382,8 @@ namespace treemd
         /// The copy that was made because the database has just been upgraded.
         [[nodiscard]] const std::optional<std::filesystem::path>& upgradeBackup() const { return upgradeBackup_; }
 
+        /// Writes a whole copy of the database to @p file, which it replaces, and checks it.
+        void copyTo(const std::filesystem::path& file);
         /// Writes a whole copy of the database to "<directory>/<name>.sqlite3", or "<name>-2.sqlite3" if that exists: it
         /// never replaces a file. The copy has been checked. Attachments are not in it, only their records.
         std::filesystem::path backUpInto(const std::filesystem::path& directory, const std::string& name);
@@ -399,7 +401,6 @@ namespace treemd
         std::optional<secrets::Key> key_;
         void migrate();
         void backUp(int format);
-        void copyTo(const std::filesystem::path& file);
         /// Throws if something of the format is missing, before the user works with a damaged vault.
         void checkFormat();
         /// Tells which targets of links lead to the note and to no other; @p id must not be in the trash.

@@ -37,6 +37,7 @@ namespace treemd::ui
         void openSelected(bool upgrade);
         void openOther();
         void makeNew();
+        void restore();
 
         stage::Window& window_;
         Actions actions_;

@@ -57,6 +57,7 @@ add_library(treemd_core STATIC
     src/core/ApiScript.cpp
     src/core/Attachments.cpp
     src/core/Backup.cpp
+    src/core/FullBackup.cpp
     src/core/Calendar.cpp
     src/core/CodeColors.cpp
     src/core/Database.cpp
@@ -92,7 +93,8 @@ add_library(treemd_core STATIC
     src/core/Vault.cpp
     src/core/WebExport.cpp
     src/core/WebPicture.cpp
-    src/core/WikiLink.cpp)
+    src/core/WikiLink.cpp
+    src/core/Zip.cpp)
 target_include_directories(treemd_core PUBLIC src)
 set_source_files_properties(src/core/Util.cpp PROPERTIES COMPILE_DEFINITIONS "TREEMD_VERSION=\"${PROJECT_VERSION}\"")
 if(WIN32)
@@ -128,6 +130,7 @@ if(TREEMD_BUILD_APP)
         src/ui/Dialogs.cpp
         src/ui/Emoji.cpp
         src/ui/FileBrowser.cpp
+        src/ui/FullBackupDialogs.cpp
         src/ui/GraphDialog.cpp
         src/ui/HistoryDialog.cpp
         src/ui/LookDialog.cpp
@@ -291,6 +294,7 @@ if(TREEMD_BUILD_TESTS)
         tests/CodeColorsTests.cpp
         tests/CodeRunTests.cpp
         tests/DiffTests.cpp
+        tests/FullBackupTests.cpp
         tests/GraphTests.cpp
         tests/HelpTests.cpp
         tests/HtmlToMarkdownTests.cpp

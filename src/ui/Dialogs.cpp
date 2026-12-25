@@ -375,10 +375,12 @@ namespace treemd::ui::dialogs
         (void)wait(alert);
     }
 
-    void showError(Host& host, const std::string& header, const std::string& text)
+    void showError(Host& host, const std::string& header, const std::string& text) { showError(static_cast<stage::Window&>(host.stage()), header, text); }
+
+    void showError(stage::Window& window, const std::string& header, const std::string& text)
     {
         Alert alert(Alert::AlertType::ERROR, text);
-        alert.initOwner(owner(host));
+        alert.initOwner(owner(window));
         alert.setTitle(APP_NAME);
         alert.setHeaderText(header);
         (void)wait(alert);

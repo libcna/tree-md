@@ -63,6 +63,9 @@ namespace treemd::ui
         void installKeys(scene::Scene& scene);
         /// Writes a copy of the database next to it, with the date and the time in its name.
         void backUp();
+        /// A backup with the attachments, in a folder that the user chooses.
+        void backUpFully();
+        void restoreBackup();
         /// Writes a note and all below it as web pages into a new folder and offers to open them.
         /// Looks for a new version if the settings say so and it was not done today.
         void lookForUpdateIfDue();

@@ -101,9 +101,15 @@ Several vaults may use one folder. Each removes only its own copies there; after
 from before stay until you delete them.
 
 *File, Back up the database* writes a checked copy of it next to it, `<vault>/tree-md-<date>-<time>.sqlite3`, without a question, also while you
-work. These copies stay until you delete them. It has everything but the files of attachments. To go back to it, close Tree MD, move `tree-md.sqlite3` and, if they are there,
-`tree-md.sqlite3-wal` and `tree-md.sqlite3-shm` away, and put the copy there as `tree-md.sqlite3`. For a backup with the attachments, close
-Tree MD and copy the whole directory.
+work. These copies stay until you delete them. It has everything but the files of attachments; *Back up the whole vault* (below) takes them too. To go back to it, close Tree MD, move `tree-md.sqlite3` and, if they are there,
+`tree-md.sqlite3-wal` and `tree-md.sqlite3-shm` away, and put the copy there as `tree-md.sqlite3`.
+
+*File, Back up the whole vault…* writes **one ZIP archive with the database, the files of all attachments and the ideas that wait in `inbox`**, also while Tree MD is open. It asks for
+the folder, reads the archive once more to check it, and calls it `tree-md-full-<vault>-<date>-<time>.zip`. The files are not compressed in it, so it is as large as the vault.
+The texts of encrypted notes are as encrypted in it as in the vault; attachments are never encrypted.
+
+*File, Restore a full backup…*, or *Restore a backup…* in the list of vaults at the start, makes a new vault of such an archive, in a folder that must be empty or not there yet. No vault
+is ever replaced by it. Without Tree MD, unpack the archive with any program: the folder with its files is a vault.
 
 *Search, Check the vault* looks whether the database is sound, whether the search has what the notes have, and whether the file of every
 attachment is there with its right size. It changes nothing by itself.

@@ -8,6 +8,7 @@
 #include <CNAUI/detail/UiHost.hpp>
 #include <CNAUI/detail/UiThread.hpp>
 
+#include "ui/Dialogs.hpp"
 #include "ui/MainWindow.hpp"
 
 namespace treemd::test
@@ -30,6 +31,7 @@ namespace treemd::test
 
         void SetUp() override
         {
+            dialogs::workPatience = std::chrono::minutes(1); // what takes a moment comes without a dialog, however busy the computer is
             detail::UiThread::instance().attach();
             stage = std::make_unique<stage::Stage>();
             stage->makePrimary(host);
@@ -273,6 +275,14 @@ namespace treemd::test
             return std::dynamic_pointer_cast<T>(in->lookup(selector));
         }
         /// The field with this prompt.
+        static std::string textsIn(const NodePtr& in)
+        {
+            const auto labeled = std::dynamic_pointer_cast<Labeled>(in);
+            std::string text = labeled && in->isVisible() ? "[" + labeled->getText() + "] " : std::string();
+            for (const auto& child : in->childNodes())
+                text += textsIn(child);
+            return text;
+        }
         static std::shared_ptr<TextField> field(const NodePtr& in, const std::string& prompt)
         {
             if (const auto found = std::dynamic_pointer_cast<TextField>(in); found && found->getPromptText() == prompt)
@@ -348,6 +358,18 @@ namespace treemd::test
         {
             answer([this, button](const std::shared_ptr<scene::Parent>& pane) { clickText(pane, button); });
         }
+        /// Types a path into the dialog that asks for a file or a folder.
+        void answerWithPath(const std::filesystem::path& path, const std::string& button = {})
+        {
+            answer([this, path, button](const std::shared_ptr<scene::Parent>& pane) {
+                const auto place = std::dynamic_pointer_cast<TextField>(pane->lookup(".text-field"));
+                place->requestFocus();
+                place->setText(path.string());
+                key(KeyCode::ENTER); // a file is chosen by it
+                if (!button.empty())
+                    clickText(pane, button);
+            });
+        }
         bool nestedFrame()
         {
             frame();
@@ -356,7 +378,7 @@ namespace treemd::test
             waiting = 0;
             if (answers.empty())
             {
-                ADD_FAILURE() << "a dialog came that the test does not expect";
+                ADD_FAILURE() << "a dialog came that the test does not expect: " << textsIn(host.layers().back()->getScene()->getRoot());
                 return false;
             }
             // Every dialog must belong to the one below it; otherwise they block each other as windows of their own.

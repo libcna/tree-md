@@ -2,7 +2,11 @@
 
 #include <CNAUI/scene/control/ComboBox.hpp>
 
+#include <atomic>
+#include <chrono>
+
 #include "core/Api.hpp"
+#include "core/FullBackup.hpp"
 #include "core/Markdown.hpp"
 #include "core/Tasks.hpp"
 #include "ui/Ui.hpp"
@@ -67,11 +71,22 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<bool> askWithDescendants(Host& host, const std::string& header, const std::string& text, int descendants);
     void inform(Host& host, const std::string& header, const std::string& text);
     void showError(Host& host, const std::string& header, const std::string& text);
+    void showError(stage::Window& window, const std::string& header, const std::string& text);
     void showHelp(Host& host);
     /// Asks for a folder, or for files. @p start is where the user begins to look; empty for the home folder.
     [[nodiscard]] std::optional<std::filesystem::path> chooseFolder(Host& host, const std::string& title, const std::filesystem::path& start = {});
     [[nodiscard]] std::optional<std::filesystem::path> chooseFolder(stage::Window& window, const std::string& title, const std::filesystem::path& start = {});
     [[nodiscard]] std::vector<std::filesystem::path> chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start = {});
+    [[nodiscard]] std::vector<std::filesystem::path> chooseFiles(stage::Window& window, const std::string& title, const std::filesystem::path& start = {});
+    /// Does something that may take long in a thread of its own, behind a dialog that shows how far it is and can cancel it.
+    /// What the task gives; what it throws comes out here.
+    bool work(stage::Window& window, const std::string& header, const std::function<bool(const WorkProgress&, const std::atomic<bool>&)>& task);
+    /// How long work() waits before it shows the dialog, so that a short task does without one.
+    extern std::chrono::milliseconds workPatience;
+    /// Asks for the name and the place of a new vault until they can be used. The folder, which is not made yet.
+    [[nodiscard]] std::optional<std::filesystem::path> askNewVault(stage::Window& window, const std::string& header, const std::string& explanation, const std::string& action, const std::string& name);
+    /// Lets the user choose a full backup and makes a vault of it. Its folder, or nothing if there is no new vault.
+    [[nodiscard]] std::optional<std::filesystem::path> restoreVault(stage::Window& window);
     struct TemplateChoice
     {
         Id templateId = 0;

@@ -22,67 +22,6 @@ namespace treemd::ui
             }
             return "Changed " + formatTime(state.changedAt);
         }
-
-        /// Asks for the name and the place of a new vault until they can be used.
-        std::optional<fs::path> askNewVault(stage::Window& window)
-        {
-            const ButtonType make("Make the vault", ButtonBar::ButtonData::OK_DONE);
-            Dialog<ButtonType> dialog;
-            dialog.initOwner(dialogs::owner(window));
-            dialog.setTitle("New vault");
-            dialog.setHeaderText("New vault");
-            dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{make, ButtonType::CANCEL});
-            const fs::path usual = AppConfig::defaultVaultDirectory();
-            std::error_code error;
-            auto name = std::make_shared<TextField>(fs::exists(usual, error) ? std::string() : usual.filename().string());
-            name->setPromptText("Name");
-            auto place = std::make_shared<TextField>(usual.parent_path().string());
-            place->setPrefColumnCount(34);
-            HBox::setHgrow(place, Priority::ALWAYS);
-            auto choose = std::make_shared<Button>("Choose…");
-            choose->setMinWidth(Region::USE_PREF_SIZE);
-            choose->setOnAction([&window, place] {
-                if (const auto folder = dialogs::chooseFolder(window, "Where should the vault be?", place->getText()))
-                    place->setText(folder->string());
-            });
-            auto wrong = styledLabel("", "error-text");
-            wrong->setWrapText(true);
-            wrong->setPrefWidth(px(460));
-            auto text = std::make_shared<Label>("A folder of this name is made there. It holds the notes in one database, and their attachments.");
-            text->setWrapText(true);
-            text->setPrefWidth(px(460));
-            auto placeLine = std::make_shared<HBox>(6.0, place, choose);
-            placeLine->setAlignment(Pos::CENTER_LEFT);
-            dialog.getDialogPane()->setContent(std::make_shared<VBox>(8.0, text, std::make_shared<Label>("Name"), name, std::make_shared<Label>("Place"), placeLine, wrong));
-            std::optional<fs::path> made;
-            dialog.getDialogPane()->lookupButton(make)->addEventFilter(event::ActionEvent::ACTION, [&](event::ActionEvent& event) {
-                const std::string wanted = trim(name->getText());
-                const fs::path folder = trim(place->getText());
-                std::string problem;
-                std::error_code failure;
-                if (wanted.empty())
-                    problem = "The vault needs a name.";
-                else if (sanitizeFileName(wanted) != wanted)
-                    problem = "A folder cannot have this name.";
-                else if (!folder.is_absolute())
-                    problem = "The place has to be a whole path.";
-                else if (Vault::exists(folder / wanted))
-                    problem = "There is a vault of this name already.";
-                else if (fs::exists(folder / wanted, failure) && !(fs::is_directory(folder / wanted, failure) && fs::is_empty(folder / wanted, failure)))
-                    problem = "There is a folder or a file of this name already, and it is not empty.";
-                if (problem.empty())
-                {
-                    made = folder / wanted;
-                    return;
-                }
-                wrong->setText(problem);
-                name->requestFocus();
-                event.consume();
-            });
-            dialog.setOnShown([name](DialogEvent&) { application::Platform::runLater([name] { name->requestFocus(); }); });
-            (void)dialogs::wait(dialog);
-            return made;
-        }
     }
 
     class VaultChooser::Cell : public ListCell<EntryPtr>
@@ -129,7 +68,7 @@ namespace treemd::ui
         nothing->setWrapText(true);
         nothing->setPadding(Insets(px(20)));
         list_->setPlaceholder(nothing);
-        list_->setPrefSize(px(620), px(300));
+        list_->setPrefSize(px(720), px(300));
         VBox::setVgrow(list_, Priority::ALWAYS);
         for (const auto& directory : known)
             list_->getItems().add(std::make_shared<Entry>(Entry{directory, Vault::look(directory)}));
@@ -137,12 +76,13 @@ namespace treemd::ui
         message_->setWrapText(true);
         message_->managedProperty().bind(message_->visibleProperty());
 
-        auto other = std::make_shared<Button>("Open another folder…");
-        for (const auto& button : {open_, forget_, new_, other})
+        auto other = std::make_shared<Button>("Open another folder…"), backup = std::make_shared<Button>("Restore a backup…");
+        for (const auto& button : {open_, forget_, new_, other, backup})
             button->setMinWidth(Region::USE_PREF_SIZE);
         open_->setOnAction([this] { openSelected(true); });
         other->setOnAction([this] { openOther(); });
         new_->setOnAction([this] { makeNew(); });
+        backup->setOnAction([this] { restore(); });
         forget_->setOnAction([this] {
             if (const auto entry = selected())
             {
@@ -151,7 +91,7 @@ namespace treemd::ui
                 showSelected();
             }
         });
-        auto buttons = std::make_shared<HBox>(8.0, new_, other, forget_, spring(), open_);
+        auto buttons = std::make_shared<HBox>(8.0, new_, other, backup, forget_, spring(), open_);
         buttons->setAlignment(Pos::CENTER_LEFT);
         getChildren().addAll(std::vector<NodePtr>{list_, message_, buttons});
 
@@ -250,7 +190,16 @@ namespace treemd::ui
 
     void VaultChooser::makeNew()
     {
-        if (const auto directory = askNewVault(window_))
+        const fs::path usual = AppConfig::defaultVaultDirectory();
+        std::error_code error;
+        if (const auto directory = dialogs::askNewVault(window_, "New vault", "A folder of this name is made there. It holds the notes in one database, and their attachments.", "Make the vault",
+                                                        fs::exists(usual, error) ? std::string() : usual.filename().string()))
+            actions_.open(*directory);
+    }
+
+    void VaultChooser::restore()
+    {
+        if (const auto directory = dialogs::restoreVault(window_))
             actions_.open(*directory);
     }
 }
