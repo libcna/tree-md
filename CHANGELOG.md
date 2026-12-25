@@ -20,7 +20,7 @@ A vault that was opened with a version built from the sources between 0.5.0 and 
   - `POST /wanted/{id}/keep` is new: the name stays in the list also when its last link goes.
   - Two properties whose names differ only in blanks around them are refused; before, one of them was lost.
   - A note of a template that is refused leaves no copied files behind.
-  - Aliases get the order of the request, also if they were there before.
+  - Aliases and properties get the order of the request, also if they were there before.
   - `POST /daily` and `POST /inbox` with a `tree` other than the one that has "Daily notes" or "Inbox" are refused. Before, the note was put into that other tree without a word.
   - The time of a reminder keeps its thousandths of a second, and one such as `00.xyzZ` is refused.
   - A text that is replaced can be brought back only while the history is on. `GET /` tells whether it is, and the console warns if it is not.

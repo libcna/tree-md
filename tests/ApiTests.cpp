@@ -674,3 +674,20 @@ TEST_F(ApiTest, AliasesStandInTheOrderOfTheRequest)
     EXPECT_TRUE(store.addAlias(note.id, "E"));
     EXPECT_EQ(store.aliases(note.id), (Titles{"C", "D", "b", "E"}));
 }
+
+TEST_F(ApiTest, PropertiesStandInTheOrderOfTheRequest)
+{
+    const Note note = add("N");
+    const auto put = [&](const std::string& properties) {
+        (void)ask("PATCH", at(note), R"({"properties": )" + properties + "}", "*");
+        EXPECT_EQ(last.status, 200);
+        (void)ask("GET", at(note));
+        return nlohmann::ordered_json::parse(last.body)["properties"].dump(); // the other json sorts them
+    };
+    EXPECT_EQ(put(R"({"zeta":"1","alpha":"2"})"), R"({"zeta":"1","alpha":"2"})");
+    const std::string before = last.revision;
+    EXPECT_EQ(put(R"({"alpha":"2","zeta":"1"})"), R"({"alpha":"2","zeta":"1"})");
+    EXPECT_NE(last.revision, before);
+    EXPECT_EQ(put(R"({"new":"3","zeta":"4","alpha":"2"})"), R"({"new":"3","zeta":"4","alpha":"2"})");
+    EXPECT_EQ(put("{}"), "{}");
+}

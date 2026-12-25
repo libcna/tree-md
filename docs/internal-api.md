@@ -86,7 +86,7 @@ the database and a mark of what it stands for. Take it from an answer, as it is.
 again, because this version gives no number twice. Version 0.5.0 does: if a vault was changed with it, an `id` of before can mean one that it has made of the very same content.
 The `id` of a kept search is another one when its text changes. Earlier states of a note have a number.
 
-Lists (`tags`, `aliases`) and `properties` are replaced as a whole. Aliases keep the order of the request; tags and properties are in that of the alphabet. A new title is followed by the links in other notes, as in the window. Times are in UTC.
+Lists (`tags`, `aliases`) and `properties` are replaced as a whole. Aliases and properties get the order of the request; tags have none, and come in that of the alphabet. A new title is followed by the links in other notes, as in the window. Times are in UTC.
 
 A request is done as a whole or not at all.
 

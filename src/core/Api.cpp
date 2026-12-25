@@ -575,9 +575,8 @@ namespace treemd::api
                 if (body.contains("properties"))
                 {
                     const auto wanted = propertiesOf(body["properties"]);
-                    for (const auto& property : store_.properties(note.id))
-                        if (std::ranges::find(wanted, property.key, &Property::key) == wanted.end())
-                            store_.removeProperty(note.id, property.key);
+                    for (const auto& property : store_.properties(note.id)) // all of them: one that stays would keep its place
+                        store_.removeProperty(note.id, property.key);
                     for (const auto& property : wanted)
                         store_.setProperty(note.id, property.key, property.value);
                 }
