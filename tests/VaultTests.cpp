@@ -155,6 +155,27 @@ TEST_F(VaultTest, FilesOfProtectedNotesAreLeftAlone)
     EXPECT_FALSE(fs::exists(directory)) << "nothing is left";
 }
 
+TEST_F(VaultTest, FilesOfNotesInTheTrashAreNotLockedWithTheOthers)
+{
+    Vault vault(root / "vault");
+    Store& store = vault.store();
+    const Id top = store.createNote(store.createTree("T").id, std::nullopt, "Top").id, thrown = store.createNote(store.trees().front().id, top, "Thrown").id, stays = store.createNote(store.trees().front().id, top, "Stays").id;
+    const Attachment first = vault.attach(thrown, file("a.txt", "a")), second = vault.attach(stays, file("b.txt", "b"));
+    const auto writable = [&](const Attachment& each) { return (fs::status(vault.attachmentFile(each)).permissions() & fs::perms::owner_write) != fs::perms::none; };
+    store.trashNote(thrown);
+    vault.setProtected(top, true, true);
+    EXPECT_TRUE(writable(first));
+    EXPECT_FALSE(writable(second));
+    // So 0.5.0 has left it.
+    fs::permissions(vault.attachmentFile(first), fs::perms::owner_write, fs::perm_options::remove);
+    vault.restoreNote(thrown);
+    EXPECT_FALSE(store.info(thrown)->isProtected);
+    EXPECT_TRUE(writable(first));
+    EXPECT_FALSE(writable(second)) << "another note";
+    vault.setProtected(top, false, true);
+    EXPECT_TRUE(writable(second));
+}
+
 TEST_F(VaultTest, NamesOfFilesCanStandInALink)
 {
     Vault vault(root / "vault");

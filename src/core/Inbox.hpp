@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -8,6 +9,8 @@
 /// Ideas that are written down in a hurry become notes below the note "Inbox", the newest first.
 namespace treemd
 {
+    /// The note "Inbox", if it was made already. A vault has one.
+    [[nodiscard]] std::optional<NoteInfo> inboxParent(Store& store);
     /// Makes such a note. Its title is the first line; the text is there too if it is more than that. "Inbox" is made in the
     /// tree @p treeId if the vault does not have it yet; 0 stands for the first tree.
     Id addToInbox(Vault& vault, Id treeId, const std::string& text);

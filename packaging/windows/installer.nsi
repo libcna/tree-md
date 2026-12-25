@@ -9,6 +9,7 @@ Unicode true
 !include MUI2.nsh
 !include FileFunc.nsh
 !include LogicLib.nsh
+!include Win\COM.nsh
 
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Tree MD"
 
@@ -59,6 +60,16 @@ VIAddVersionKey "LegalCopyright" ""
     ${Loop}
 !macroend
 
+; ${RESULT} is 1 if files are in the folder that all versions with an installer have, and hardly anything else has together.
+!macro LookForFiles FOLDER RESULT
+    StrCpy ${RESULT} 0
+    ${If} ${FileExists} "${FOLDER}\SDL3_mixer.dll"
+    ${AndIf} ${FileExists} "${FOLDER}\fonts\NotoEmoji-Regular.ttf"
+    ${AndIf} ${FileExists} "${FOLDER}\dictionaries\cs_CZ.aff"
+        StrCpy ${RESULT} 1
+    ${EndIf}
+!macroend
+
 ; $0 is 1 if there is something in the folder, but no Tree MD, and 0 otherwise.
 Function LookIntoFolder
     ${DirState} "$INSTDIR" $0
@@ -66,18 +77,15 @@ Function LookIntoFolder
         StrCpy $0 0
         Return
     ${EndIf}
-    ${If} ${FileExists} "$INSTDIR\tree-md.exe"
-        StrCpy $0 0
-        Return
-    ${EndIf}
-    ; An installation that has lost its program can be repaired. The registry alone does not tell: the folder may have been
-    ; moved, and another one be in its place. All versions with an installer have these files.
-    ReadRegStr $1 HKCU "${KEY}" "InstallLocation"
-    ${If} $1 == $INSTDIR
-    ${AndIf} ${FileExists} "$INSTDIR\SDL3_mixer.dll"
-    ${AndIf} ${FileExists} "$INSTDIR\fonts\NotoEmoji-Regular.ttf"
-    ${AndIf} ${FileExists} "$INSTDIR\dictionaries\cs_CZ.aff"
-        StrCpy $0 0
+    ; Neither a file called tree-md.exe nor the registry tells alone: the one may be anybody's, and the folder of the other may
+    ; have been moved, and another one be in its place. An installation that has lost its program can be repaired.
+    !insertmacro LookForFiles "$INSTDIR" $1
+    ${If} $1 == 1
+        ReadRegStr $1 HKCU "${KEY}" "InstallLocation"
+        ${If} ${FileExists} "$INSTDIR\tree-md.exe"
+        ${OrIf} $1 == $INSTDIR
+            StrCpy $0 0
+        ${EndIf}
     ${EndIf}
 FunctionEnd
 
@@ -149,14 +157,58 @@ SectionEnd
     !insertmacro MUI_DESCRIPTION_TEXT ${DESKTOP} "Starts Tree MD from the desktop."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
+; Removes the shortcut $0 if it does not start a Tree MD any more. That of another installation stays.
+Function un.RemoveShortcut
+    ${IfNot} ${FileExists} "$0"
+        Return
+    ${EndIf}
+    StrCpy $R2 ""
+    !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} R0 ""
+    ${If} $R0 P<> 0
+        ${IUnknown::QueryInterface} $R0 '("${IID_IPersistFile}",.R1)'
+        ${If} $R1 P<> 0
+            ${IPersistFile::Load} $R1 '("$0",${STGM_READ})'
+            ${IShellLink::GetPath} $R0 '(.R2,${NSIS_MAX_STRLEN},0,0)'
+            ${IUnknown::Release} $R1 ""
+        ${EndIf}
+        ${IUnknown::Release} $R0 ""
+    ${EndIf}
+    ${If} $R2 == ""
+        ; It does not tell what it starts. Then it goes only if there is no other installation.
+        ${If} $1 == 0
+            Delete "$0"
+        ${EndIf}
+    ${Else}
+        ${GetParent} "$R2" $R3
+        !insertmacro LookForFiles "$R3" $R4
+        ${If} $R4 == 0
+        ${OrIfNot} ${FileExists} "$R2"
+            Delete "$0"
+        ${EndIf}
+    ${EndIf}
+FunctionEnd
+
 Section "Uninstall"
     !insertmacro WaitUntilClosed
     ; Only what was installed: the user may have chosen a folder with other files in it.
     !include "${LISTS}\uninstall.nsh"
     Delete "$INSTDIR\uninstall.exe"
     RMDir "$INSTDIR"
-    Delete "$SMPROGRAMS\Tree MD.lnk"
-    Delete "$SMPROGRAMS\Tree MD quick note.lnk"
-    Delete "$DESKTOP\Tree MD.lnk"
-    DeleteRegKey HKCU "${KEY}"
+    ; There may be another installation in another folder, which was made later. The registry and the shortcuts are its own then.
+    ; So they go if they lead nowhere now. This also holds for an installation that was moved after it was made.
+    StrCpy $1 0
+    ReadRegStr $0 HKCU "${KEY}" "InstallLocation"
+    ${If} $0 != ""
+    ${AndIf} ${FileExists} "$0\uninstall.exe"
+        !insertmacro LookForFiles "$0" $1
+    ${EndIf}
+    ${If} $1 == 0
+        DeleteRegKey HKCU "${KEY}"
+    ${EndIf}
+    StrCpy $0 "$SMPROGRAMS\Tree MD.lnk"
+    Call un.RemoveShortcut
+    StrCpy $0 "$SMPROGRAMS\Tree MD quick note.lnk"
+    Call un.RemoveShortcut
+    StrCpy $0 "$DESKTOP\Tree MD.lnk"
+    Call un.RemoveShortcut
 SectionEnd

@@ -752,9 +752,9 @@ The notes lock themselves when Tree MD ends, or when it was not used for ten min
 
 {1, "History", "🕰️", R"md(# History
 
-`Ctrl+Shift+H` shows the earlier states of a note. What was removed since is red, what was added is green. *Restore this version* brings a state back; the present one is kept, too, so nothing is lost.
+`Ctrl+Shift+H` shows the earlier states of a note. What was removed since is red, what was added is green. *Restore this version* brings a state back; the present one is kept, too.
 
-A state is kept every ten minutes while you write, and the last hundred of each note. *Settings, History* changes both.
+A state is kept every ten minutes while you write, and the last hundred of each note. *Settings, History* changes both. With 0 states the history is off: then nothing can be brought back, whatever is replaced.
 
 Titles and texts have a history. Tags, properties and attachments do not.
 )md"},
@@ -841,7 +841,7 @@ POST /trees/{{tree.id}}/notes
 `###` begins a request and may give it a name, and `{{tree.id}}` is the `id` in the answer of the one named *tree*. `Ctrl+Enter` sends.
 
 - Protected notes cannot be changed, and texts of encrypted notes are not shown.
-- Notes can be put into the trash, but not removed for good. A text that is replaced is in the [[History]].
+- Notes can be put into the trash, but not removed for good. A text that is replaced is in the [[History]], unless you have switched it off; then it is lost, and the console says so.
 
 All requests are described in `docs/internal-api.md`, which comes with Tree MD.
 )md"},

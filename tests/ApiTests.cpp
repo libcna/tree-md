@@ -10,6 +10,8 @@
 #include "RemovedDirectory.hpp"
 #include "core/ApiScript.hpp"
 #include "core/Help.hpp"
+#include "core/Templates.hpp"
+#include "core/Inbox.hpp"
 #include "core/Tasks.hpp"
 #include "core/Util.hpp"
 
@@ -244,11 +246,14 @@ TEST_F(ApiTest, TasksAndReminders)
     EXPECT_EQ(reminder["is_due"], false);
     EXPECT_TRUE(ask("GET", "/reminders", {}, {}, {{"due", "true"}})["reminders"].empty());
     reminder = ask("PATCH", reminds, R"({"due": "2026-01-02T03:04:05.678Z"})");
-    EXPECT_EQ(reminder["due"], "2026-01-02T03:04:05.000Z");
+    EXPECT_EQ(reminder["due"], "2026-01-02T03:04:05.678Z");
+    for (const auto& [given, kept] : {std::pair("05Z", "05.000Z"), std::pair("05.7Z", "05.700Z"), std::pair("05.075Z", "05.075Z"), std::pair("05.12300Z", "05.123Z")})
+        EXPECT_EQ(ask("PATCH", reminds, std::string(R"({"due": "2026-01-02T03:04:)") + given + "\"}")["due"], std::string("2026-01-02T03:04:") + kept);
     EXPECT_EQ(reminder["is_due"], true);
     EXPECT_EQ(ask("GET", "/reminders", {}, {}, {{"due", "true"}})["reminders"].size(), 1u);
     EXPECT_EQ(ask("GET", this->at(a, "/reminders"))["reminders"][0]["text"], "look");
-    for (const char* body : {R"({"due": "tomorrow"})", R"({"due": "2026-01-02 03:04:05Z"})", R"({"due": "2026-01-02T25:04:05Z"})", R"({"due": "2026-01-02T03:04:05+01:00"})", "{}"})
+    for (const char* body : {R"({"due": "tomorrow"})", R"({"due": "2026-01-02 03:04:05Z"})", R"({"due": "2026-01-02T25:04:05Z"})", R"({"due": "2026-01-02T03:04:05+01:00"})", R"({"due": "2026-01-02T03:04:00.xyzZ"})", R"({"due": "2026-01-02T03:04:00.Z"})", R"({"due": "2026-01-02T03:04:00.1234Z"})",
+                             R"({"due": "2026-01-02T+3:04:00Z"})", R"({"due": "2026-01-02T 3:04:00Z"})", R"({"due": "2026-01-02T03:04:00ZZ"})", "{}"})
         EXPECT_EQ(code("PATCH", reminds, body), "400 bad_request") << body;
     EXPECT_EQ(code("POST", this->at(a, "/reminders"), R"({"days": 0})"), "400 bad_request");
 
@@ -621,3 +626,34 @@ TEST_F(ApiTest, NoFileIsShownThroughALink)
     EXPECT_EQ(code("GET", "/attachments/" + file.uuid), "404 file_missing");
 }
 #endif
+
+TEST_F(ApiTest, DailyNotesAndTheInboxStayInTheirTree)
+{
+    const Tree other = store.createTree("Other");
+    const std::string here = R"(", "tree": ")" + tree.uuid + "\"}", there = R"(", "tree": ")" + other.uuid + "\"}";
+    for (const auto& [path, body] : {std::pair<std::string, std::string>("/daily", R"({"day": "2026-12-24)"), std::pair<std::string, std::string>("/inbox", R"({"text": "Idea)")})
+    {
+        EXPECT_EQ(ask("POST", path, body + there)["tree"], other.uuid) << path;
+        const int before = store.noteCount();
+        EXPECT_EQ(code("POST", path, body + here), "409 elsewhere") << path;
+        EXPECT_EQ(store.noteCount(), before);
+        EXPECT_EQ(ask("POST", path, body + "\"}")["tree"], other.uuid) << "without a tree it is that one";
+        EXPECT_LT(last.status, 300);
+        EXPECT_EQ(code("POST", path, body + there), path == "/daily" ? "200" : "201");
+        // When the note is gone, a new one can be made anywhere.
+        store.trashNote((path == "/daily" ? dailyNotesParent(store) : inboxParent(store))->id);
+        EXPECT_EQ(ask("POST", path, body + here)["tree"], tree.uuid) << path;
+    }
+}
+
+TEST_F(ApiTest, ItTellsWhetherReplacedTextsAreKept)
+{
+    const Note note = add("N", "before");
+    EXPECT_EQ(ask("GET", "/")["history"], true);
+    (void)ask("PATCH", at(note), R"({"content": "after"})");
+    EXPECT_EQ(ask("GET", at(note, "/versions"))["versions"].size(), 1u);
+    store.setHistoryRules(10, 0);
+    EXPECT_EQ(ask("GET", "/")["history"], false);
+    (void)ask("PATCH", at(note), R"({"content": "last"})");
+    EXPECT_TRUE(ask("GET", at(note, "/versions"))["versions"].empty()) << "the user does not want any to be kept";
+}

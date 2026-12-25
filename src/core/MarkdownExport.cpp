@@ -54,18 +54,31 @@ namespace treemd
             return name;
         }
 
-        /// A string of YAML, which is written in quotes unless it is a whole number or a date.
+        /// A string of YAML, in quotes unless it is a whole number. A date without them would become another kind of value, and
+        /// 2026-02-31 an error.
         std::string scalar(const std::string& text)
         {
-            const auto digits = [&](std::size_t from, std::size_t count) { return from + count <= text.size() && std::all_of(text.begin() + static_cast<std::ptrdiff_t>(from), text.begin() + static_cast<std::ptrdiff_t>(from + count), [](char c) { return c >= '0' && c <= '9'; }); };
-            const bool number = !text.empty() && text.size() <= 15 && digits(0, text.size()) && (text == "0" || text[0] != '0');
-            const bool date = text.size() == 10 && digits(0, 4) && text[4] == '-' && digits(5, 2) && text[7] == '-' && digits(8, 2);
-            if (number || date)
+            if (!text.empty() && text.size() <= 15 && std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; }) && (text == "0" || text[0] != '0'))
                 return text;
             std::string out = "\"";
-            for (const char c : text)
+            for (std::size_t i = 0; i < text.size(); ++i)
             {
-                if (c == '"' || c == '\\')
+                const char c = text[i];
+                // Letters of more bytes that YAML does not take, or takes for the end of a line.
+                static constexpr std::pair<std::string_view, const char*> SPECIAL[] = {{"\xE2\x80\xA8", "\\u2028"}, {"\xE2\x80\xA9", "\\u2029"}, {"\xEF\xBB\xBF", "\\uFEFF"}, {"\xEF\xBF\xBE", "\\uFFFE"}, {"\xEF\xBF\xBF", "\\uFFFF"}};
+                const auto special = std::ranges::find_if(SPECIAL, [&](const auto& each) { return std::string_view(text).substr(i).starts_with(each.first); });
+                if (special != std::end(SPECIAL))
+                {
+                    out += special->second;
+                    i += 2;
+                }
+                else if (c == '\xC2' && i + 1 < text.size() && static_cast<unsigned char>(text[i + 1]) < 0xA0)
+                {
+                    char code[8];
+                    std::snprintf(code, sizeof code, "\\x%02X", static_cast<unsigned>(static_cast<unsigned char>(text[++i])));
+                    out += code;
+                }
+                else if (c == '"' || c == '\\')
                     out += std::string("\\") + c;
                 else if (c == '\n')
                     out += "\\n";
@@ -141,40 +154,56 @@ namespace treemd
 
         constexpr std::string_view SCHEME = "attachment:";
 
-        using Meant = std::function<bool(const md::Span&)>;
-        int count(const std::vector<md::Span>& spans, const Meant& meant)
+        void targetsIn(const std::vector<md::Span>& spans, const std::function<bool(const md::Span&)>& meant, std::vector<std::string>& found)
         {
-            int found = 0;
             for (const auto& span : spans)
-                found += (meant(span) ? 1 : 0) + count(span.children, meant);
-            return found;
+            {
+                if (meant(span))
+                    found.push_back(span.target);
+                targetsIn(span.children, meant, found);
+            }
         }
-        int count(const md::Block& block, const Meant& meant)
+        void targetsIn(const md::Block& block, const std::function<bool(const md::Span&)>& meant, std::vector<std::string>& found)
         {
-            int found = count(block.spans, meant);
+            targetsIn(block.spans, meant, found);
             for (const auto& child : block.children)
-                found += count(child, meant);
-            return found;
+                targetsIn(child, meant, found);
         }
 
-        /// Replaces what begins with @p mark where the parser takes it for one of the spans that are meant, and not where
-        /// it only looks like one, as in code. @p change makes the replacement in a text at a place, or returns false.
-        void replaceMeant(std::string& text, std::string_view mark, const Meant& meant, const std::function<bool(std::string&, std::size_t)>& change)
+        /// Replaces what begins with @p mark where the parser takes it for the beginning of the target of one of the spans that
+        /// are @p meant, and not where it only looks like one, as in code. @p change makes the replacement at a place.
+        /// The parser does not tell places. So each mark gets its number behind it, and those that come back in targets count:
+        /// the text is parsed once, however many there are.
+        void replaceMeant(std::string& text, std::string_view mark, std::string_view inTarget, const std::function<bool(const md::Span&)>& meant, const std::function<void(std::string&, std::size_t)>& change)
         {
-            if (text.find(mark) == std::string::npos)
+            std::vector<std::size_t> places;
+            for (auto at = text.find(mark); at != std::string::npos; at = text.find(mark, at + mark.size()))
+                places.push_back(at);
+            if (places.empty())
                 return;
-            int left = count(md::parse(text), meant);
-            for (auto at = text.rfind(mark); at != std::string::npos && left > 0; at = at == 0 ? std::string::npos : text.rfind(mark, at - 1))
+            std::string sign = "q";
+            while (text.find(sign) != std::string::npos)
+                sign += "zq";
+            std::string numbered;
+            std::size_t done = 0;
+            for (std::size_t i = 0; i < places.size(); ++i)
             {
-                std::string changed = text;
-                if (!change(changed, at))
-                    continue;
-                if (const int now = count(md::parse(changed), meant); now < left)
-                {
-                    left = now;
-                    text = std::move(changed);
-                }
+                const std::size_t end = places[i] + mark.size();
+                numbered.append(text, done, end - done).append(sign).append(std::to_string(i)).append(sign);
+                done = end;
             }
+            numbered.append(text, done);
+
+            std::vector<std::string> targets;
+            targetsIn(md::parse(numbered), meant, targets);
+            const std::string before = std::string(inTarget) + sign;
+            std::set<std::size_t> right;
+            for (const auto& target : targets)
+                if (startsWith(target, before))
+                    if (const auto end = target.find(sign, before.size()); end != std::string::npos)
+                        right.insert(static_cast<std::size_t>(std::stoull(target.substr(before.size(), end - before.size()))));
+            for (auto each = right.rbegin(); each != right.rend(); ++each)
+                change(text, places[*each]);
         }
 
         bool isPicture(const std::string& name)
@@ -362,10 +391,10 @@ namespace treemd
                         label = store_.info(here.front())->title;
                     text.replace(each->begin, each->end - each->begin, "[" + literal(label) + "](" + address(places_.at(here.front()).file.lexically_relative(place.file.parent_path())) + ")");
                 }
-                replaceMeant(text, "![[", [](const md::Span& span) { return span.kind == md::SpanKind::WikiLink && span.embed; }, [&](std::string& changed, std::size_t at) {
+                replaceMeant(text, "![[", "", [](const md::Span& span) { return span.kind == md::SpanKind::WikiLink && span.embed; }, [&](std::string& changed, std::size_t at) {
                     const auto close = changed.find("]]", at);
                     if (close == std::string::npos)
-                        return false;
+                        return;
                     const std::string content = changed.substr(at + 3, close - at - 3);
                     const auto bar = content.find('|');
                     std::string name = content.substr(0, bar);
@@ -374,17 +403,13 @@ namespace treemd
                     name = trim(name);
                     const auto found = std::ranges::find_if(place.attachments, [&](const Attachment& attachment) { return foldCase(attachment.fileName) == foldCase(name); });
                     if (found == place.attachments.end())
-                        return false;
+                        return;
                     std::string label = bar == std::string::npos ? name : trim(content.substr(bar + 1));
                     if (!label.empty() && label.find_first_not_of("0123456789x") == std::string::npos && label.front() != 'x')
                         label = name + "|" + label; // the width alone, as it is written between double brackets
                     changed.replace(at, close + 2 - at, std::string(isPicture(found->fileName) ? "!" : "") + "[" + literal(label) + "](" + address(found->fileName) + ")");
-                    return true;
                 });
-                replaceMeant(text, SCHEME, [](const md::Span& span) { return (span.kind == md::SpanKind::Link || span.kind == md::SpanKind::Image) && startsWith(span.target, SCHEME); }, [](std::string& changed, std::size_t at) {
-                    changed.replace(at, SCHEME.size(), "./");
-                    return true;
-                });
+                replaceMeant(text, SCHEME, SCHEME, [](const md::Span& span) { return span.kind == md::SpanKind::Link || span.kind == md::SpanKind::Image; }, [](std::string& changed, std::size_t at) { changed.replace(at, SCHEME.size(), "./"); });
                 if (!text.empty() && text.back() != '\n')
                     text += '\n';
                 return text;

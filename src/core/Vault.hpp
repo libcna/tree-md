@@ -57,6 +57,8 @@ namespace treemd
 
         /// Removes the directories of notes that are not there any more.
         void removeFiles(const std::vector<std::string>& noteUuids);
+        /// Makes the files of notes read-only if the note is protected, and writable if not. Those of notes in the trash stay.
+        void matchFiles(const std::vector<Id>& notes);
         /// A first tree with a note that explains the application, if the vault is new.
         void createFirstContent();
 
@@ -77,6 +79,8 @@ namespace treemd
         /// Store::setProtected(), which also makes the files of the notes read-only, so that programs that open them do not
         /// change them by accident.
         void setProtected(Id noteId, bool isProtected, bool descendants);
+        /// Store::restoreNote(), and the files of the notes are read-only or not as the notes are protected or not.
+        void restoreNote(Id noteId);
 
         /// @name Removing for good, files included
         /// @{

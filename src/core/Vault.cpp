@@ -192,13 +192,30 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
     void Vault::setProtected(Id noteId, bool isProtected, bool descendants)
     {
         store_->setProtected(noteId, isProtected, descendants);
-        for (const Id id : descendants ? store_->withDescendants(noteId) : std::vector{noteId})
+        matchFiles(descendants ? store_->withDescendants(noteId) : std::vector{noteId});
+    }
+
+    void Vault::restoreNote(Id noteId)
+    {
+        store_->restoreNote(noteId);
+        // Up to 0.5.0 the files of a note in the trash were locked with the notes around it, but not the note.
+        matchFiles(store_->withDescendants(noteId));
+    }
+
+    void Vault::matchFiles(const std::vector<Id>& notes)
+    {
+        for (const Id id : notes)
+        {
+            const auto note = store_->info(id);
+            if (!note || note->deleted)
+                continue; // what is in the trash is not protected with the notes around it
             for (const auto& attachment : store_->attachments(id))
             {
                 using std::filesystem::perm_options;
                 std::error_code error; // a file system without permissions, or a file that is not there
-                std::filesystem::permissions(attachmentFile(attachment), std::filesystem::perms::owner_write, (isProtected ? perm_options::remove : perm_options::add) | perm_options::nofollow, error);
+                std::filesystem::permissions(attachmentFile(attachment), std::filesystem::perms::owner_write, (note->isProtected ? perm_options::remove : perm_options::add) | perm_options::nofollow, error);
             }
+        }
     }
 
     void Vault::purgeNote(Id noteId) { removeFiles(store_->purgeNote(noteId)); }

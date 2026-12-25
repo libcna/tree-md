@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <cstdio>
+
 #include "core/HtmlToMarkdown.hpp"
 #include "core/Markdown.hpp"
 #include "core/TableText.hpp"
@@ -100,6 +102,45 @@ TEST(HtmlToMarkdown, TheClipboardOfWindows)
     EXPECT_EQ(html::pageOfWindows("Version:1.0\r\nStartHTML:-1\r\nEndHTML:-1\r\nStartFragment:0000000089\r\nEndFragment:0000000097\r\n<b>x</b>"), "<b>x</b>");
     EXPECT_EQ(html::pageOfWindows("nothing"), "");
     EXPECT_EQ(html::pageOfWindows(head.substr(0, 40)), "");
+}
+
+namespace
+{
+    /// "HTML Format" of a page in which "|" stands before and behind what was selected.
+    std::string selectedIn(std::string page)
+    {
+        const auto begin = page.find('|');
+        page.erase(begin, 1);
+        const auto end = page.find('|');
+        page.erase(end, 1);
+        char head[200];
+        const auto write = [&](std::size_t length) {
+            return static_cast<std::size_t>(std::snprintf(head, sizeof head, "Version:0.9\r\nStartHTML:%010zu\r\nEndHTML:%010zu\r\nStartFragment:%010zu\r\nEndFragment:%010zu\r\n", length, length + page.size(), length + begin, length + end));
+        };
+        write(write(0));
+        return head + page;
+    }
+    std::string pasted(const std::string& page) { return html::toMarkdown(html::pageOfWindows(selectedIn(page))).value_or("(plain)"); }
+}
+
+TEST(HtmlToMarkdown, OnlyWhatWasSelectedInWindows)
+{
+    EXPECT_EQ(html::pageOfWindows(selectedIn("<html><body><p>a</p>|<p><b>b</b></p>|<p>c</p></body></html>")), "<p><b>b</b></p>");
+    EXPECT_EQ(pasted("<html><body><p>a</p><!--StartFragment-->|<p><b>b</b> x</p>|<!--EndFragment--><p>c</p></body></html>"), "**b** x");
+    EXPECT_EQ(pasted("<html><body><p>a <b>x|y</b></p><p>b</p><p>c|d</p></body></html>"), "**y**\n\nb\n\nc") << "from the middle of one to the middle of another";
+    EXPECT_EQ(pasted("<html><body><h1>a |word| b</h1></body></html>"), "(plain)") << "a word of a heading is no heading";
+    EXPECT_EQ(pasted("<table><tr><td>a |word| b</td></tr></table>"), "(plain)");
+    EXPECT_EQ(html::pageOfWindows(selectedIn("<p>a</p>||<p>b</p>")), "");
+}
+
+TEST(HtmlToMarkdown, ASelectionKeepsItsListOrTable)
+{
+    EXPECT_EQ(pasted("<body><ul><li>a</li>|<li>b</li><li>c</li>|<li>d</li></ul></body>"), "- b\n- c");
+    EXPECT_EQ(pasted("<body><ul><li>a|b</li><li>c</li>|<li>d</li></ul></body>"), "- b\n- c");
+    EXPECT_EQ(pasted("<body><ul><li>o<ul><li>a</li>|<li>b</li>|</ul></li></ul></body>"), "- b") << "the inner one only";
+    EXPECT_EQ(pasted("<table><tbody><tr><td>a</td><td>b</td></tr>|<tr><td>1</td><td>2</td></tr><tr><td>3</td><td>4</td></tr>|</tbody></table>"), html::toMarkdown("<table><tr><td>1</td><td>2</td></tr><tr><td>3</td><td>4</td></tr></table>").value_or(""));
+    EXPECT_EQ(pasted("<table border=0>|<tr><td>1</td><td>2</td></tr>|</table>"), html::toMarkdown("<table><tr><td>1</td><td>2</td></tr></table>").value_or("")) << "as Excel writes it";
+    EXPECT_EQ(html::pageOfWindows(selectedIn("<body><p>x</p><pre class='c'>a\n|b\n  c|\nd</pre></body>")), "<pre class='c'>b\n  c") << "blanks count in it";
 }
 
 TEST(TableText, WhatIsATableInAPlainText)

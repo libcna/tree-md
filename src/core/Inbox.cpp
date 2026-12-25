@@ -87,6 +87,13 @@ namespace treemd
         }
     }
 
+    std::optional<NoteInfo> inboxParent(Store& store)
+    {
+        const std::string known = store.setting("inbox.parent");
+        auto parent = known.empty() ? std::nullopt : store.infoByUuid(known);
+        return parent && !parent->deleted ? parent : std::nullopt;
+    }
+
     Id addToInbox(Vault& vault, Id treeId, const std::string& given)
     {
         Store& store = vault.store();
@@ -104,10 +111,8 @@ namespace treemd
             title = trim(title.substr(0, end)) + "…";
 
         Transaction transaction(store.database());
-        std::optional<NoteInfo> parent;
-        if (const std::string known = store.setting("inbox.parent"); !known.empty())
-            parent = store.infoByUuid(known);
-        if (!parent || parent->deleted)
+        auto parent = inboxParent(store);
+        if (!parent)
         {
             const auto trees = store.trees();
             if (std::ranges::none_of(trees, [&](const Tree& each) { return each.id == treeId; }))

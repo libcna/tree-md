@@ -228,12 +228,14 @@ namespace treemd
         /// Those of an encrypted note have no content while the key is not there.
         [[nodiscard]] std::vector<Version> versions(Id noteId);
         [[nodiscard]] std::optional<Version> version(Id id);
-        /// Keeps the present state in any case, before a change that the user may want to take back as a whole.
+        /// Keeps the present state, also if one was kept a short while ago, before a change that the user may want to take back as a whole.
         void keepVersion(Id noteId);
         /// Gives the note the title and the text of a version. The state before is kept as a version, too.
         void restoreVersion(Id versionId);
         /// At most one version in @p minutes, and the newest @p count of every note.
         void setHistoryRules(int minutes, int count);
+        /// False if the user has switched the history off: then nothing is kept, also not by keepVersion().
+        [[nodiscard]] bool keepsHistory() const { return versionCount_ > 0; }
         /// @}
 
         /// @name Tags

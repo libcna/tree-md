@@ -22,6 +22,7 @@ namespace treemd::html
         {
             std::string name; ///< empty for a text
             std::string text;
+            std::string_view source; ///< the tag as it stands in the page
             std::map<std::string, std::string> attributes;
             std::vector<std::unique_ptr<Node>> children;
             Node* parent = nullptr;
@@ -74,23 +75,79 @@ namespace treemd::html
             explicit Reader(std::string_view page) : page_(page) {}
             std::unique_ptr<Node> read()
             {
-                auto root = std::make_unique<Node>();
-                root->name = "#root";
-                open_ = root.get();
-                while (at_ < page_.size())
-                {
-                    const auto next = page_.find('<', at_);
-                    if (next != at_)
-                        addText(page_.substr(at_, next == std::string_view::npos ? next : next - at_));
-                    if (next == std::string_view::npos)
-                        break;
-                    at_ = next;
-                    readTag();
-                }
+                auto root = begun();
+                while (readOne())
+                    ;
                 return root;
             }
 
+            /// The tags that have to stand before the part of the page from @p begin on, so that it means the same alone. These
+            /// are the elements that end in it, and if it has items or rows, the list or the table that they are of. What is
+            /// around all of it says nothing: a word of a heading is a word.
+            std::string tagsBefore(std::size_t begin)
+            {
+                const std::string_view whole = page_;
+                const auto root = begun();
+                page_ = whole.substr(0, begin);
+                while (readOne())
+                    ;
+                std::vector<const Node*> around; // from the outside; the depth of each is its place and 1
+                for (const Node* node = open_; node->parent != nullptr; node = node->parent)
+                    around.insert(around.begin(), node);
+                const Node* outside = open_; // the innermost one that is not left
+                page_ = whole;
+                at_ = begin;
+                while (readOne())
+                {
+                    const Node* node = open_;
+                    while (node->depth > outside->depth)
+                        node = node->parent;
+                    while (node != outside)
+                    {
+                        if (node->depth == outside->depth)
+                            node = node->parent;
+                        outside = outside->parent;
+                    }
+                }
+                auto first = static_cast<std::size_t>(outside->depth);
+                if (in(outside->name, {"ul", "ol", "dl"}))
+                    --first;
+                else if (in(outside->name, {"table", "tbody", "thead", "tfoot", "tr"}))
+                    for (std::size_t i = first; i > 0; --i)
+                        if (around[i - 1]->name == "table")
+                        {
+                            first = i - 1;
+                            break;
+                        }
+                std::string tags;
+                for (std::size_t i = 0; i < around.size(); ++i)
+                    if (i >= first || around[i]->name == "pre") // whose blanks and line ends count
+                        tags += around[i]->source;
+                return tags;
+            }
+
         private:
+            std::unique_ptr<Node> begun()
+            {
+                auto root = std::make_unique<Node>();
+                root->name = "#root";
+                open_ = root.get();
+                at_ = 0;
+                return root;
+            }
+
+            /// Reads a text or a tag. False at the end.
+            bool readOne()
+            {
+                if (at_ >= page_.size())
+                    return false;
+                if (const auto next = page_.find('<', at_); next != at_)
+                    addText(page_.substr(at_, next == std::string_view::npos ? next : next - at_));
+                else
+                    readTag();
+                return true;
+            }
+
             void addText(std::string_view text)
             {
                 auto node = std::make_unique<Node>();
@@ -152,6 +209,7 @@ namespace treemd::html
                     if (!key.empty())
                         node->attributes.emplace(std::move(key), std::move(value));
                 }
+                node->source = rest.substr(0, i + 1);
                 at_ += std::min(i + 1, rest.size());
                 if (closes)
                     return close(node->name);
@@ -739,20 +797,31 @@ namespace treemd::html
 
     std::string pageOfWindows(std::string_view data)
     {
-        const auto number = [data](std::string_view key) -> std::optional<std::size_t> {
-            const auto at = data.find(key);
+        const std::string_view head = data.substr(0, data.find('<'));
+        const auto number = [head](std::string_view key) -> std::optional<std::size_t> {
+            const auto at = head.find(key);
             if (at == std::string_view::npos)
                 return std::nullopt;
             std::size_t value = 0;
             bool found = false;
-            for (std::size_t i = at + key.size(); i < data.size() && i < at + key.size() + 12 && isDigit(data[i]); ++i, found = true)
-                value = value * 10 + static_cast<std::size_t>(data[i] - '0');
+            for (std::size_t i = at + key.size(); i < head.size() && i < at + key.size() + 12 && isDigit(head[i]); ++i, found = true)
+                value = value * 10 + static_cast<std::size_t>(head[i] - '0');
             return found ? std::optional(value) : std::nullopt; // "-1" if there is only a fragment
         };
-        for (const auto& [from, to] : {std::pair("StartHTML:", "EndHTML:"), std::pair("StartFragment:", "EndFragment:")})
-            if (const auto begin = number(from), end = number(to); begin && end && *begin < *end && *begin < data.size())
-                return std::string(data.substr(*begin, *end - *begin));
-        return {};
+        const auto part = [&](std::string_view from, std::string_view to) -> std::optional<std::pair<std::size_t, std::size_t>> {
+            const auto begin = number(from), end = number(to);
+            return begin && end && *begin <= *end && *begin < data.size() ? std::optional(std::pair(*begin, std::min(*end, data.size()))) : std::nullopt;
+        };
+        const auto page = part("StartHTML:", "EndHTML:"), selected = part("StartFragment:", "EndFragment:");
+        // The page may have more than what was selected.
+        if (selected)
+        {
+            const std::string_view fragment = data.substr(selected->first, selected->second - selected->first);
+            if (fragment.empty() || fragment.size() > LONGEST || !page || page->first > selected->first || selected->first - page->first > LONGEST)
+                return std::string(fragment);
+            return Reader(data.substr(page->first, selected->second - page->first)).tagsBefore(selected->first - page->first) + std::string(fragment);
+        }
+        return page ? std::string(data.substr(page->first, page->second - page->first)) : std::string();
     }
 
     std::string literal(std::string_view text, bool lineStart, bool inTable)

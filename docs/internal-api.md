@@ -12,7 +12,7 @@ It has two uses:
 
 | Request | What it does |
 |---|---|
-| `GET /` | the version, the name of the vault, how many notes there are, and whether the one who asks may only `read`, or `write` |
+| `GET /` | the version, the name of the vault, how many notes there are, whether the one who asks may only `read`, or `write`, and whether replaced texts are kept (`history`) |
 | `GET /trees` | all trees |
 | `POST /trees` | makes a tree: `name` |
 | `GET /trees/{id}` | one tree |
@@ -32,8 +32,11 @@ It has two uses:
 | `GET /notes/{id}/attachments` | the files of a note |
 | `POST /notes/{id}/attachments?name=plan.pdf` | attaches a file, whose content is the body |
 | `GET /attachments/{id}` | where the file is |
-| `POST /daily` | the note of today, or of `day`, in the first `tree` or another one; it is made if it is not there |
-| `POST /inbox` | makes a note of `text` below "Inbox", in the first `tree` or another one |
+| `POST /daily` | the note of today, or of `day`, below "Daily notes"; it is made if it is not there |
+| `POST /inbox` | makes a note of `text` below "Inbox" |
+
+A vault has one note "Daily notes" and one "Inbox". The first request makes it, in the `tree` that is named or else in the first one. From then on it is where it is: a request that names
+another `tree` is refused (`409 elsewhere`), and one without it always works.
 
 **Tasks and reminders**
 
@@ -50,7 +53,7 @@ It has two uses:
 | `GET /notes/{id}/reminders` | those of a note |
 | `POST /notes/{id}/reminders` | brings the note back to mind after `days`, with a `text` if you like |
 | `GET /reminders/{id}` | one reminder |
-| `PATCH /reminders/{id}` | puts it off until `due` (`"2027-01-31T08:00:00Z"`) |
+| `PATCH /reminders/{id}` | puts it off until `due` (`"2027-01-31T08:00:00Z"`, or with up to thousandths of a second: `"2027-01-31T08:00:00.250Z"`) |
 | `DELETE /reminders/{id}` | it is settled, and removed for good |
 | `GET /calendar?from=2027-01-01&to=2027-01-31` | the daily notes, deadlines and reminders of each day; at most a year |
 
@@ -60,7 +63,7 @@ It has two uses:
 |---|---|
 | `GET /notes/{id}/versions` | the earlier states of a note, the newest first |
 | `GET /notes/{id}/versions/{number}` | the text of one, and `since`: the lines that were added and removed after it |
-| `POST /notes/{id}/versions/{number}/restore` | brings it back; the present text goes into the history |
+| `POST /notes/{id}/versions/{number}/restore` | brings it back; the present text goes into the history, if that is on |
 | `GET /trees/{id}/wanted` | the names of notes that are wanted in a tree |
 | `POST /trees/{id}/wanted` | adds a name: `title` |
 | `GET /wanted/{id}` | one of them, and the notes that link to it |
@@ -102,7 +105,9 @@ What is being typed in the window counts, too:
 - A title or a property is not stored before it is finished, because links in other notes follow a title. Until then, `PATCH`, `DELETE` and bringing back an earlier state are
   answered with `503` for this note. When the console opens, everything is finished first.
 
-What a request has changed is seen in the window at once. A text that `PATCH` replaces is always kept in the history of the note, so you can bring it back there.
+What a request has changed is seen in the window at once. A text that `PATCH` replaces is kept in the history of the note, also if one was kept a moment
+ago, so you can bring it back there. This is so **only while the history is on**: with *Settings, History* at 0 earlier states nothing is kept, and what a request replaces is lost. `GET /` tells it as
+`history`, and the console warns. As many states are kept as the settings say, so many changes of one note in a row can push out the oldest.
 
 ## The console
 
@@ -161,7 +166,7 @@ GET /search?q=water tag:cooking
 | 403 | `read_only`, `protected`, `encrypted` |
 | 404 | `not_found`, `file_missing` |
 | 405 | `method_not_allowed`; `Allow` names the methods that there are |
-| 409 | `in_trash`, `not_in_trash`, `done_already`, `exists`, `not_possible`: a rule of the notes forbids it, and the message says which |
+| 409 | `in_trash`, `not_in_trash`, `done_already`, `exists`, `elsewhere`, `not_possible`: a rule of the notes forbids it, and the message says which |
 | 412 | `changed_meanwhile` |
 | 413 | `too_large`: more than 16 MB of JSON |
 | 500 | `failed`: such as a disk that is full |

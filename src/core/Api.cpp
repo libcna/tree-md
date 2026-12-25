@@ -63,11 +63,27 @@ namespace treemd::api
         /// The time of "2026-12-24T18:05:00Z", also with parts of a second.
         std::optional<std::int64_t> timeOf(const std::string& text)
         {
-            int hour = 0, minute = 0, second = 0, end = 0;
-            if (text.size() < 20 || text[10] != 'T' || text.back() != 'Z' || !isDate(text.substr(0, 10)) || std::sscanf(text.c_str() + 11, "%2d:%2d:%2d%n", &hour, &minute, &second, &end) != 3 || end != 8 ||
-                hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59 || (text[19] != 'Z' && text[19] != '.'))
+            constexpr std::string_view FORM = "Thh:mm:ss";
+            if (text.size() < 20 || text.back() != 'Z' || !isDate(text.substr(0, 10)))
                 return std::nullopt;
-            return ((daysBetween("1970-01-01", text.substr(0, 10)) * std::int64_t{24} + hour) * 60 + minute) * 60'000 + second * std::int64_t{1000};
+            const auto isDigit = [](char c) { return c >= '0' && c <= '9'; };
+            for (std::size_t i = 0; i < FORM.size(); ++i)
+                if (FORM[i] == 'T' || FORM[i] == ':' ? text[10 + i] != FORM[i] : !isDigit(text[10 + i]))
+                    return std::nullopt;
+            const auto two = [&text](std::size_t at) { return (text[at] - '0') * 10 + text[at + 1] - '0'; };
+            const int hour = two(11), minute = two(14), second = two(17);
+            if (hour > 23 || minute > 59 || second > 59)
+                return std::nullopt;
+            int millis = 0;
+            if (const std::string rest = text.substr(19, text.size() - 20); !rest.empty())
+            {
+                // What is finer than a thousandth could not be kept.
+                if (rest.size() < 2 || rest[0] != '.' || !std::all_of(rest.begin() + 1, rest.end(), isDigit) || rest.find_first_not_of('0', 4) != std::string::npos)
+                    return std::nullopt;
+                for (std::size_t i = 1; i < 4; ++i)
+                    millis = millis * 10 + (i < rest.size() ? rest[i] - '0' : 0);
+            }
+            return ((daysBetween("1970-01-01", text.substr(0, 10)) * std::int64_t{24} + hour) * 60 + minute) * 60'000 + second * std::int64_t{1000} + millis;
         }
 
         /// One request on its way.
@@ -413,7 +429,7 @@ namespace treemd::api
 
             [[nodiscard]] Response about()
             {
-                return said({{"application", "tree-md"}, {"version", appVersion()}, {"access", access_ == Access::Write ? "write" : "read"}, {"vault", vault_.directory().filename().string()}, {"notes", store_.noteCount()}});
+                return said({{"application", "tree-md"}, {"version", appVersion()}, {"access", access_ == Access::Write ? "write" : "read"}, {"vault", vault_.directory().filename().string()}, {"notes", store_.noteCount()}, {"history", store_.keepsHistory()}});
             }
             [[nodiscard]] Response trees()
             {
@@ -528,7 +544,7 @@ namespace treemd::api
                     const std::string content = textOf(body["content"], "content", false);
                     requireReadable(note);
                     if (!isNew && store_.note(note.id)->content != content)
-                        store_.keepVersion(note.id); // the user can bring it back, whatever was written over it
+                        store_.keepVersion(note.id); // the user can bring it back, unless they have switched the history off
                     store_.setContent(note.id, content);
                 }
                 if (body.contains("tags"))
@@ -663,7 +679,7 @@ namespace treemd::api
             {
                 if (!note.deleted)
                     throw Refusal{409, "not_in_trash", "The note is not in the trash."};
-                store_.restoreNote(note.id);
+                vault_.restoreNote(note.id);
                 return done(shown(note));
             }
             [[nodiscard]] Response attach(const NoteInfo& note)
@@ -866,7 +882,7 @@ namespace treemd::api
                 const json body = sent({"due"});
                 const auto due = body.contains("due") ? timeOf(textOf(body["due"], "due", true)) : std::nullopt;
                 if (!due)
-                    throw Refusal{400, "bad_request", "'due' has to be a time in UTC such as 2026-12-24T18:05:00Z."};
+                    throw Refusal{400, "bad_request", "'due' has to be a time in UTC such as 2026-12-24T18:05:00Z, or 2026-12-24T18:05:00.250Z with at most thousandths."};
                 tasks_.snooze(reminder.id, *due);
                 return done(said(described(*tasks_.reminder(reminder.id))));
             }
@@ -1012,13 +1028,24 @@ namespace treemd::api
                 response.location = "/notes/" + note.uuid;
                 return done(response);
             }
+            /// The tree in which "Inbox" or "Daily notes" is made if it is not there yet. A vault has one of each, so once it is
+            /// there, another tree cannot be had, and the note is not put where nobody has asked for it.
+            [[nodiscard]] Id treeFor(const json& body, const std::optional<NoteInfo>& parent, Id otherwise)
+            {
+                if (!body.contains("tree"))
+                    return otherwise;
+                const Tree tree = treeOf(textOf(body["tree"], "tree", true));
+                if (parent && parent->treeId != tree.id)
+                    throw Refusal{409, "elsewhere", "The note '" + parent->title + "' of this vault is in the tree '" + store_.tree(parent->treeId)->name + "'. Leave 'tree' out, or move it first."};
+                return tree.id;
+            }
             [[nodiscard]] Response toInbox()
             {
                 const json body = sent({"text", "tree"});
                 const std::string text = body.contains("text") ? textOf(body["text"], "text", false) : std::string();
                 if (trim(text).empty())
                     throw Refusal{400, "bad_request", "'text' is what the note is to say."};
-                return made(addToInbox(vault_, body.contains("tree") ? treeOf(textOf(body["tree"], "tree", true)).id : 0, text));
+                return made(addToInbox(vault_, treeFor(body, inboxParent(store_), 0), text));
             }
             [[nodiscard]] Response daily()
             {
@@ -1029,7 +1056,7 @@ namespace treemd::api
                 const auto trees = store_.trees();
                 if (trees.empty())
                     throw Refusal{409, "not_possible", "The vault has no tree yet."};
-                const CreatedNote note = dailyNote(vault_, body.contains("tree") ? treeOf(textOf(body["tree"], "tree", true)).id : trees.front().id, Moment::ofDay(day));
+                const CreatedNote note = dailyNote(vault_, treeFor(body, dailyNotesParent(store_), trees.front().id), Moment::ofDay(day));
                 return note.existed ? shown(*store_.info(note.id)) : made(note.id);
             }
             [[nodiscard]] Response makeHelp()

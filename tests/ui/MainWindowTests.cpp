@@ -2417,6 +2417,24 @@ TEST_F(WindowTest, TheConsoleOfTheInternalApi)
     EXPECT_EQ(store().note(a)->content, "first typed\nOne more line.\nOne more line.");
 }
 
+TEST_F(WindowTest, TheConsoleWarnsIfTheHistoryIsOff)
+{
+    const auto warns = [this] {
+        bool found = false;
+        answer([&found, this](const std::shared_ptr<scene::Parent>& pane) {
+            found = find(pane, "The history is switched off (Settings, History). A text that a request replaces cannot be brought back.") != nullptr;
+            clickText(pane, "Close");
+        });
+        menu("Internal API…");
+        frames(5);
+        return found;
+    };
+    EXPECT_FALSE(warns());
+    settings.historyCount = 0;
+    restart();
+    EXPECT_TRUE(warns());
+}
+
 TEST_F(RequestTest, ATaskOfItIsShown)
 {
     const Id a = add("Shared", "first");

@@ -20,9 +20,17 @@ A vault that was opened with a version built from the sources between 0.5.0 and 
   - `POST /wanted/{id}/keep` is new: the name stays in the list also when its last link goes.
   - Two properties whose names differ only in blanks around them are refused; before, one of them was lost.
   - A note of a template that is refused leaves no copied files behind.
+  - `POST /daily` and `POST /inbox` with a `tree` other than the one that has "Daily notes" or "Inbox" are refused. Before, the note was put into that other tree without a word.
+  - The time of a reminder keeps its thousandths of a second, and one such as `00.xyzZ` is refused.
+  - A text that is replaced can be brought back only while the history is on. `GET /` tells whether it is, and the console warns if it is not.
   - `POST /markdown`, `GET /changes` and the `parts` of a hit in the search are gone. They were for a program that shows notes.
 - **The installer for Windows does not install into a folder that has other files in it** and offers a new one inside it. Before, files of the same names were replaced, such as the
   `uninstall.exe` of another program, and removed when Tree MD was uninstalled.
+  A file called `tree-md.exe` alone does not make a folder one of Tree MD. If Tree MD is installed in two folders, uninstalling one leaves the shortcuts and the entry in Windows of the other.
+- **Pasting in Windows** takes only what was selected. Before, the text around it came, too, if the other program had put its whole page on the clipboard.
+- **Export as markdown files**: properties that look like a date are texts (`"2026-12-24"`), as they are in Tree MD, and `2026-02-31` is no error for other programs. A note with thousands of links to files
+  is exported at once; before, the window stood still for many seconds.
+- **Protecting a note with all below it** leaves the files of notes in the trash alone. Those that were locked so before can be written again when their note is taken out of the trash.
 - **What you are typing at the right stays**: a tag, an alias or a property that is half typed, and the place of the caret in it, also stays when anything else changes in the vault.
 - **A new text by Claude in a block of code**: only the language is told, if it is a known one. Before, everything behind the fence was sent, also when Claude was
   not to read the note. The dialog says what is sent.

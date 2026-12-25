@@ -286,7 +286,7 @@ namespace treemd::ui::dialogs
         auto restore = std::make_shared<Button>("Restore");
         restore->setOnAction([&host, act, selected] {
             if (const Id id = selected())
-                act([&] { host.vault().store().restoreNote(id); });
+                act([&] { host.vault().restoreNote(id); });
         });
         auto remove = std::make_shared<Button>("Delete for good");
         remove->setOnAction([&host, act, selected] {

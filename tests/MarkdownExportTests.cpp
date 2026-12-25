@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -94,6 +95,8 @@ TEST_F(MarkdownExportTest, TagsAndPropertiesStandAtTheBeginning)
     store.addTag(note, "work");
     store.setProperty(note, "status", "to: do #1");
     store.setProperty(note, "due", "2026-12-24");
+    store.setProperty(note, "never", "2026-02-31");
+    store.setProperty(note, "odd", "a\u2028b\u0085c\uFEFF");
     store.setProperty(note, "pages", "12");
     store.setProperty(note, "version", "1.10");
     store.setProperty(note, "Title", "other");
@@ -103,7 +106,7 @@ TEST_F(MarkdownExportTest, TagsAndPropertiesStandAtTheBeginning)
     EXPECT_EQ(made(), (Files{"The -one-.md"})) << "one file is enough";
     const std::string text = read("The -one-.md");
     EXPECT_TRUE(startsWith(text, "---\ntitle: \"The \\\"one\\\"\"\ntags:\n")) << text;
-    for (const char* line : {"  - \"stl & co\"\n", "  - \"work\"\n", "\nstatus: \"to: do #1\"\n", "\ndue: 2026-12-24\n", "\npages: 12\n", "\nversion: \"1.10\"\n", "\nproperty-Title: \"other\"\n", "\n\"my key\": \"x\"\n", "\n\"no\": \"x\"\n"})
+    for (const char* line : {"  - \"stl & co\"\n", "  - \"work\"\n", "\nstatus: \"to: do #1\"\n", "\ndue: \"2026-12-24\"\n", "\nnever: \"2026-02-31\"\n", "\nodd: \"a\\u2028b\\x85c\\uFEFF\"\n", "\npages: 12\n", "\nversion: \"1.10\"\n", "\nproperty-Title: \"other\"\n", "\n\"my key\": \"x\"\n", "\n\"no\": \"x\"\n"})
         EXPECT_NE(text.find(line), std::string::npos) << line << text;
     EXPECT_TRUE(text.ends_with("\n---\n\ntext\n"));
     EXPECT_EQ(result.path, result.note);
@@ -147,6 +150,33 @@ TEST_F(MarkdownExportTest, EqualNamesAndTablesWork)
     EXPECT_EQ(body("Top/Top.md"), "| x |\n| - |\n| [a](Same.md) [Same](Same%20%282%29.md) |\n\n[[Same]]\n");
     EXPECT_EQ(result.outside, 1) << "it could be either";
     EXPECT_THROW((void)exportMarkdown(vault, top, root / "nowhere"), ModelError);
+}
+
+TEST_F(MarkdownExportTest, OnlyWhatIsALinkToAFileIsReplaced)
+{
+    const Id note = add("N");
+    (void)vault.attachData(note, "a.png", "x");
+    (void)vault.attachData(note, "b.txt", "x");
+    store.setContent(note, "![p](attachment:a.png) `![p](attachment:a.png)` attachment:a.png [q][r] [q][r]\n\n    [c](attachment:b.txt)\n\n"
+                           "| ![[a.png\\|30]] | ![[b.txt]] |\n|---|---|\n| `![[b.txt]]` | ![[none.txt]] |\n\n[x](<attachment:b.txt> \"attachment:b.txt\") [y](attachment:attachment:b.txt)\n\n[r]: attachment:b.txt\n");
+    (void)run(note);
+    const std::string text = read("N/N.md");
+    EXPECT_EQ(text.substr(text.find("\n---\n\n") + 6), "![p](./a.png) `![p](attachment:a.png)` attachment:a.png [q][r] [q][r]\n\n    [c](attachment:b.txt)\n\n"
+                                                      "| ![a.png\\|30](a.png) | [b.txt](b.txt) |\n|---|---|\n| `![[b.txt]]` | ![[none.txt]] |\n\n[x](<./b.txt> \"attachment:b.txt\") [y](./attachment:b.txt)\n\n[r]: ./b.txt\n");
+}
+
+TEST_F(MarkdownExportTest, ThousandsOfLinksTakeNoTime)
+{
+    const Id note = add("N");
+    (void)vault.attachData(note, "a.png", "x");
+    std::string text, wanted;
+    for (int i = 0; i < 4000; ++i)
+        text += "See ![p](attachment:a.png) and ![[a.png]].\n\n", wanted += "See ![p](./a.png) and ![a.png](a.png).\n\n";
+    store.setContent(note, text);
+    const auto begin = std::chrono::steady_clock::now();
+    (void)run(note);
+    EXPECT_LT(std::chrono::steady_clock::now() - begin, std::chrono::seconds(3)) << "it took minutes when the text was parsed for each of them";
+    EXPECT_TRUE(read("N/N.md").ends_with(wanted));
 }
 
 TEST_F(MarkdownExportTest, NothingIsMixedUpWhereNamesAreTaken)

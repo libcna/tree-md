@@ -244,7 +244,7 @@ After an update from 0.5.0, this removes the files that only that version had, a
 
 **Windows 10 (1903) and later**: `tools/package_windows.sh` makes both packages on Linux with MinGW-w64; its head lists what it needs.
 `tree-md-<version>-windows-setup.exe` installs Tree MD for one user, without rights of an administrator, with an entry in the start menu, and
-updates an older version. It takes a folder of its own: one with other files in it is refused. It is not signed, so Windows may warn before it starts it (*More info, Run anyway*).
+updates an older version. It takes a folder of its own: one with other files in it is refused. If it is installed in two folders, uninstalling one leaves the other. It is not signed, so Windows may warn before it starts it (*More info, Run anyway*).
 `tree-md-<version>-windows-x86_64.zip` needs no installation: unpack it anywhere, a newer version into a new folder, and start `tree-md.exe`. Emoji are in one colour on Windows,
 because its emoji font has no pictures that the preview can take.
 

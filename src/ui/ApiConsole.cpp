@@ -244,6 +244,12 @@ namespace treemd::ui::dialogs
                                           }));
         bar->setAlignment(Pos::CENTER_LEFT);
         auto content = std::make_shared<VBox>(6.0, pages, bar, answer);
+        if (!host.vault().store().keepsHistory())
+        {
+            auto warning = styledLabel("The history is switched off (Settings, History). A text that a request replaces cannot be brought back.", "overdue");
+            warning->setWrapText(true);
+            content->getChildren().add(1, warning);
+        }
         content->addEventFilter(KeyEvent::KEY_PRESSED, [send](KeyEvent& event) {
             if (event.getCode() != KeyCode::ENTER || !event.isShortcutDown())
                 return;
