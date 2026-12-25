@@ -27,7 +27,7 @@ Tree MD keeps **markdown notes in trees**. This tree is its manual. You can read
 7. [[Keeping notes safe]]: protection, encryption, history, backups
 8. [[Claude]]: help with writing, if you want it
 9. [[Taking notes out]]: web pages and markdown files
-10. [[Other programs]]: scripts, the browser and the command line
+10. [[Behind the window]]: the internal API and the command line
 11. [[Vaults and settings]]: where everything is kept
 )md"},
 
@@ -813,33 +813,15 @@ The notes are yours. A note and all notes below it can be exported at any time.
 The text of an encrypted note is never exported; a remark stands in its place.
 )md"},
 
-{0, "Other programs", "🔌", R"md(# Other programs
+{0, "Behind the window", "🔌", R"md(# Behind the window
 
-- [[The REST interface]] lets scripts read and change your notes.
+- [[The internal API]] reads and changes notes by requests that you write.
 - [[The command line]]
 )md"},
 
-{1, "The REST interface", "🛰️", R"md(# The REST interface
+{1, "The internal API", "🛰️", R"md(# The internal API
 
-Programs on the same computer can read and change your notes by HTTP and JSON. It is off until you switch it on:
-
-1. *Settings, REST*: make a token. It may only read, or read and change. Copy it at once: it is shown only once.
-2. Tick *Let other programs on this computer use the notes*.
-
-```sh
-curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8737/api/v1/tasks"
-```
-
-- Other computers cannot connect.
-- A program cannot write over what you are typing.
-- Protected notes cannot be changed, and texts of encrypted notes are not given away.
-- Notes can be put into the trash, but not removed for good.
-
-All requests are described in `docs/rest-api.md`, which comes with Tree MD.
-
-## Without a server
-
-*File, Requests as over REST…* does the same requests in the window. No server runs, no port is opened and no token is needed.
+*File, Internal API…* opens a console for those who like it technical: it reads and changes trees, notes, tags, tasks and all the rest by requests in the manner of REST. They stay inside Tree MD. There is no server, and other programs cannot use it.
 
 - **One request**: choose the method, write the address, its parameters and the body in JSON. *Examples* fills them in.
 - **Several requests** are written as a text and done one after the other, up to the first that fails:
@@ -856,9 +838,12 @@ POST /trees/{{tree.id}}/notes
 {"title": "Soup"}
 ```
 
-`###` begins a request and may give it a name, and `{{tree.id}}` is the `id` in the answer of the one named *tree*.
+`###` begins a request and may give it a name, and `{{tree.id}}` is the `id` in the answer of the one named *tree*. `Ctrl+Enter` sends.
 
-> A token is as good as your notes. Remove it in the settings when it is not needed any more.
+- Protected notes cannot be changed, and texts of encrypted notes are not shown.
+- Notes can be put into the trash, but not removed for good. A text that is replaced is in the [[History]].
+
+All requests are described in `docs/internal-api.md`, which comes with Tree MD.
 )md"},
 
 {1, "The command line", "🖥️", R"md(# The command line
@@ -868,8 +853,6 @@ POST /trees/{{tree.id}}/notes
 | `tree-md` | asks which vault to open |
 | `tree-md <directory>` | opens or makes the vault there |
 | `tree-md --capture [words]` | an idea for the Inbox |
-| `tree-md --serve <directory> [port]` | REST without a window |
-| `tree-md --new-token <name> [write]` | a token for REST |
 | `tree-md --version` | the version |
 
 A vault can be open in one program at a time.
@@ -911,7 +894,6 @@ You may have several vaults, for example for work and for home. To move one, clo
 - **Backups**: how often, how many, where
 - **Encryption**: after how many minutes the notes are locked
 - **Code**: the commands that run code
-- **REST**: other programs
 - **Claude**: the key, the model, your own instructions
 )md"},
 

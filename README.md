@@ -44,8 +44,8 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 - **History.** Earlier titles and texts of a note are kept, by default one every ten minutes of writing and the last hundred. The
   history shows what has changed since and brings a state back. Tags, properties and attachments have no history.
 - **Claude** can write a new text where the caret is, correct the language of a selected text, or do with it what you write. See below.
-- **REST**: other programs on the same computer can read and change the notes, tasks and reminders, if you switch it on. See below.
-  *File, Requests as over REST…* does the same requests in the window, without a server.
+- **An internal API**: *File, Internal API…* is a console that reads and changes trees, notes, tasks and the rest by requests in the manner of REST, one or
+  several in a row. They stay inside Tree MD: there is no server, and other programs cannot use it. [docs/internal-api.md](docs/internal-api.md) has all requests.
 - **Help as notes**: *Help, Make the help tree 'Tree MD'…* writes a manual into the vault, a tree of more than sixty notes about everything that Tree MD can do.
 - **Export** of a note with all notes below it as web pages (the tree, tags, properties, attachments and links between the notes), or as markdown files whose folders are the
   tree, with aliases, tags and properties as YAML front matter and with links that lead to the files.
@@ -189,26 +189,10 @@ Model, effort and the instructions for corrections are in the settings. Another 
 all that Claude does until Tree MD ends, or until you choose again. The key is kept in the file of the configuration, not
 encrypted, but readable for your account only.
 
-## The notes for other programs
-
-*Settings, REST* lets programs and scripts on the same computer use the notes by HTTP and JSON. It is off at first. Each program gets a token, which may
-only read, or read and change:
-
-```sh
-curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8737/api/v1/search?q=copy+on+write"
-```
-
-- Other computers cannot connect. The notes are those of the vault that is open, and only as long as Tree MD runs.
-- A program cannot write over what has changed since it has read the note, also not over what you are typing.
-- Protected notes stay as they are, the texts of encrypted ones are not given away, and nothing is removed for good.
-- `tree-md --serve <directory of a vault>` does the same without a window.
-
-[docs/rest-api.md](docs/rest-api.md) has all requests.
-
 ## Settings
 
 *File, Settings* (`Ctrl+,`): the look, the sizes of letters, sounds and messages, languages for spelling, the rules of the history, backups,
-encryption, the commands that run code, REST, and Claude. They hold for all vaults and are kept in `~/.config/tree-md/config`.
+encryption, the commands that run code, and Claude. They hold for all vaults and are kept in `~/.config/tree-md/config`.
 
 *Help, Look for a new version* asks GitHub for the newest release. *Settings, Appearance* can do it once a day; this is off at first. Nothing
 about you, your computer or your notes is sent, and nothing is downloaded: you get the page of the release.
@@ -272,7 +256,7 @@ directories of the parts. The Czech dictionary is a separate file under the GPL 
 ## The code
 
 - `src/core` has no user interface: `Store` (the database), `Tasks` (tasks and reminders in it), `Vault` (the directory with attachments), `WikiLink`, `Markdown` (a
-  text as a tree of blocks), `MarkdownEdit` (what the tool bar does to a text).
+  text as a tree of blocks), `MarkdownEdit` (what the tool bar does to a text), `Api` (the internal API: requests and answers in JSON).
 - `src/ui` is the window. `Host` in `Ui.hpp` is what its parts ask of `MainWindow`.
 - `web` is the web site: one page with its pictures and fonts, without scripts and without anything from other servers. Open `web/index.html`,
   or put the directory on any web server. The fonts are Red Hat Display, Text and Mono under the SIL Open Font License 1.1.
@@ -280,7 +264,6 @@ directories of the parts. The Czech dictionary is a separate file under the GPL 
 - `third_party/hunspell` is [Hunspell](https://hunspell.github.io) 1.7.2, under the MPL 1.1 (or GPL 2, LGPL 2.1), and `third_party/dictionaries` has the
   dictionaries of LibreOffice for Czech (by Pavel Janík, under the GPL 2) and for American English. See the files with them.
 - `third_party/monocypher` is [Monocypher](https://monocypher.org) 4.0.2 by Loup Vaillant, under the BSD license or CC-0.
-- `third_party/cpp-httplib` is [cpp-httplib](https://github.com/yhirose/cpp-httplib) 0.72.0 by Yuji Hirose, under the MIT license.
 - `third_party/libwebp` is the part of [libwebp](https://chromium.googlesource.com/webm/libwebp) 1.6.0 by Google that reads pictures, under the BSD license.
 - `third_party/lunasvg` is [LunaSVG](https://github.com/sammycage/lunasvg) 3.5.0 with PlutoVG by Samuel Ugochukwu, under the MIT license; PlutoVG has a part of
   FreeType, under the FreeType License. Tree MD has added limits for time and size, and files that an SVG names are not read.

@@ -2,36 +2,25 @@
 
 ## 0.5.1 (not released yet)
 
-**The database gets a new format (7).** It is changed by itself when the vault is opened for the first time, and a copy of the vault as it was is written beside it before
-(`tree-md.sqlite3.v6.bak`). All notes stay as they are. Versions before 0.5.1 cannot open the vault afterwards, but they can open the copy.
-`tree-md --serve` upgrades no vault: open it in the window once before.
+Tree MD is an application for the desktop, and nothing else. The format of the database is the same as in 0.4.0 and 0.5.0: vaults go to and fro between these versions.
+A vault that was opened with a version built from the sources between 0.5.0 and this one may have format 7, which was never released, and is refused as one of a newer version.
+`tools/format_7_to_6.py` makes a database of format 6 of it, with everything that is in it; its head tells how.
 
-- **Tree MD in a browser does not write over what others change, and does not lose what you write:**
-  - When you change the title and somebody else the text, both stay. Before, the text that the page had read earlier was written back.
-  - If you close the question which of two texts shall stay, the note stays open with your text, also when you were about to go to another note or back.
-  - If the note is moved to the trash, removed, protected or encrypted elsewhere while you write, its tab stays. You can restore the note, copy your text or drop it.
-  - If Tree MD does not answer, storing is tried again by itself. If the token is not valid any more, you can copy what was not stored.
-  - If you go to another note while the server is still busy with this one, its answer does not come into the other one: no text, no alias, no file, nothing pasted.
-  - What you type while a tab is being closed, or while another note is being opened, is stored, too.
-  - A tag, an alias or a property that is half typed stays when the note changes elsewhere.
-  - A tag, an alias or a property that the server did not take is kept: it stands above the note, is tried again, and goes only if you drop it, also when its tab is closed or shows another note.
-    What you wrote after it counts: an older value never takes the place of a newer one, also when you write the one of before again. What you drop is not sent once more.
-  - Ctrl+S stores also the property in whose field the caret is, and *Saved* is not said before. What is written in the details while another note is being opened is stored, too.
-  - When a property was changed, renamed or removed elsewhere while you change it, you are asked which one counts, and the field shows it then.
-  - A note that was removed elsewhere and is made anew never gets the text of another note that was opened meanwhile.
-  - A property cannot get the name of another one of the note, whose value would be gone.
-  - *Keep it there* keeps a wanted note in the list also when its last link goes.
-- **A title or a property that you are typing in the window** is not lost when a program changes the same note by REST: the program has to wait until you are done.
-  A tag, an alias or a property that is half typed, and the place of the caret in it, also stays when anything else changes in the vault.
-- **A new text by Claude in a block of code**: only the language is told, if it is a known one. Before, everything behind the fence was sent, also when Claude was
-  not to read the note. The dialog says what is sent.
-- REST:
+- **The REST server is gone**, and with it *Settings, REST*, the tokens, `tree-md --serve` and `tree-md --new-token`. Tree MD opens no port, and other programs cannot use the notes
+  through it any more. What 0.5.0 has kept about it in the configuration, also the tokens, is taken out at the first start. Scripts that used it have to stay with 0.5.0.
+- **Tree MD in a browser (`tree-md-web`) is gone**, as it needed that server.
+- **The internal API stays**: the requests in the window, without a server, are at *File, Internal API…* now. `docs/internal-api.md` describes them.
+  - `If-Match` is not compulsory for `PATCH` any more. With it, a request is not done if the note has changed since; without it, it still does not write over a text that was being typed.
   - A title and the title of before as an alias can be set in one request.
   - The revision of a note (`ETag`) changes with *favourite*, too.
-  - The `id` of a wanted note and of a kept search is a UUID now, as that of a note, and never comes to mean another one. A program that treated it as a number has to be changed.
-  - `POST /wanted/{id}/keep` is new.
+  - The `id` of a wanted note and of a kept search never comes to mean another one. It is a text now, such as `12-5f3a9c01d2e4b678`.
+  - `POST /wanted/{id}/keep` is new: the name stays in the list also when its last link goes.
   - Two properties whose names differ only in blanks around them are refused; before, one of them was lost.
   - A note of a template that is refused leaves no copied files behind.
+  - `POST /markdown`, `GET /changes` and the `parts` of a hit in the search are gone. They were for a program that shows notes.
+- **What you are typing at the right stays**: a tag, an alias or a property that is half typed, and the place of the caret in it, also stays when anything else changes in the vault.
+- **A new text by Claude in a block of code**: only the language is told, if it is a known one. Before, everything behind the fence was sent, also when Claude was
+  not to read the note. The dialog says what is sent.
 
 ## 0.5.0 (2026-12-24)
 

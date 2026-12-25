@@ -1,0 +1,166 @@
+# The internal API
+
+Everything in a vault can be read and changed by requests that are made like those of REST: a method, an address, a body in JSON, and an answer with a status.
+They stay inside Tree MD. There is no server, no port is opened, nothing is sent over a network, no token is needed, and no other program can ask.
+
+It has two uses:
+
+- **The console**, *File, Internal API…*, where you write requests yourself, one or several in a row. See [The console](#the-console).
+- **Parts of Tree MD** that work with the notes without the window, now or later. See [For the code of Tree MD](#for-the-code-of-tree-md).
+
+## Requests
+
+| Request | What it does |
+|---|---|
+| `GET /` | the version, the name of the vault, how many notes there are, and whether the one who asks may only `read`, or `write` |
+| `GET /trees` | all trees |
+| `POST /trees` | makes a tree: `name` |
+| `GET /trees/{id}` | one tree |
+| `PATCH /trees/{id}` | `name`, `position` |
+| `GET /trees/{id}/notes` | all notes of a tree without their texts, each parent with its children in their order |
+| `POST /trees/{id}/notes` | makes a note: `title`, and if you like `content`, `parent`, `position`, `tags`, `aliases`, `properties`, `favorite`; or `template`, the id of a note that it is made of |
+| `GET /notes` | the notes that were changed last; or those with `?title=` (what a link of this name means; with `&from=` in that note), `?find=` (words in titles), `?tag=` or `?favorite=true`. `&tree=` keeps one tree, `&limit=` says how many (100, at most 1000) |
+| `GET /notes/{id}` | the whole note, with its `path`, the notes `above` it, the `link` to it, its files and the notes that it is `linked_from` |
+| `PATCH /notes/{id}` | changes `title`, `content`, `tags`, `aliases`, `properties`, `favorite`; see [Changes meanwhile](#changes-meanwhile) |
+| `POST /notes/{id}/append` | adds `text` in a new line at the end |
+| `POST /notes/{id}/move` | `parent` (`null`: to the roots), `tree`, `position` among its siblings |
+| `DELETE /notes/{id}` | puts the note and all below it into the trash |
+| `POST /notes/{id}/restore` | takes it out again |
+| `GET /trash` | what is in the trash |
+| `GET /search?q=` | the full-text search, with all its conditions such as `tag:work changed:7d` |
+| `GET /tags` | all tags and how many notes have them |
+| `GET /notes/{id}/attachments` | the files of a note |
+| `POST /notes/{id}/attachments?name=plan.pdf` | attaches a file, whose content is the body |
+| `GET /attachments/{id}` | where the file is |
+| `POST /daily` | the note of today, or of `day`, in the first `tree` or another one; it is made if it is not there |
+| `POST /inbox` | makes a note of `text` below "Inbox", in the first `tree` or another one |
+
+**Tasks and reminders**
+
+| Request | What it does |
+|---|---|
+| `GET /tasks` | the open tasks, those with the nearest deadline first, and the names of all `groups`. `?done=true` adds those that are done; `?tree=`, `?note=`, `?group=` and `?overdue=true` keep some |
+| `POST /tasks` | makes a task: `title`, and `tree` or `note`; if you like `description`, `group`, `deadline` (`"2027-01-31"` or `null`), `repeat_days` (0: never), `asap` |
+| `GET /tasks/{id}` | one task |
+| `PATCH /tasks/{id}` | changes any of these |
+| `POST /tasks/{id}/complete` | it is done; one that repeats comes again with a later deadline |
+| `POST /tasks/{id}/reopen` | it is not done after all |
+| `DELETE /tasks/{id}` | removes it at once and for good |
+| `GET /reminders` | all reminders; `?due=true`: those whose time has come; `?tree=` |
+| `GET /notes/{id}/reminders` | those of a note |
+| `POST /notes/{id}/reminders` | brings the note back to mind after `days`, with a `text` if you like |
+| `GET /reminders/{id}` | one reminder |
+| `PATCH /reminders/{id}` | puts it off until `due` (`"2027-01-31T08:00:00Z"`) |
+| `DELETE /reminders/{id}` | it is settled, and removed for good |
+| `GET /calendar?from=2027-01-01&to=2027-01-31` | the daily notes, deadlines and reminders of each day; at most a year |
+
+**The history, wanted notes, kept searches, the graph**
+
+| Request | What it does |
+|---|---|
+| `GET /notes/{id}/versions` | the earlier states of a note, the newest first |
+| `GET /notes/{id}/versions/{number}` | the text of one, and `since`: the lines that were added and removed after it |
+| `POST /notes/{id}/versions/{number}/restore` | brings it back; the present text goes into the history |
+| `GET /trees/{id}/wanted` | the names of notes that are wanted in a tree |
+| `POST /trees/{id}/wanted` | adds a name: `title` |
+| `GET /wanted/{id}` | one of them, and the notes that link to it |
+| `POST /wanted/{id}/keep` | the name stays in the list until it is taken off, also when no link leads to it any more |
+| `POST /wanted/{id}/create` | makes the note, below `parent` if you like, and takes the name off the list |
+| `DELETE /wanted/{id}` | takes the name off the list |
+| `GET /searches` | the searches that were kept |
+| `POST /searches` | keeps one: `name`, `query` |
+| `DELETE /searches/{id}` | forgets one |
+| `GET /graph?scope=tree&tree=` | the notes of a tree and the links between them; `scope=all`, or `scope=around&note=`. `&parents=true` adds the lines from parents to children |
+
+**The help**
+
+| Request | What it does |
+|---|---|
+| `POST /help` | writes the help as a tree "Tree MD"; `409` if there is such a tree |
+
+The `id` of notes, trees, files, tasks and reminders is a UUID that never changes. That of a wanted name or a kept search, such as `12-5f3a9c01d2e4b678`, is its number in
+the database and a mark of what it stands for, because the database gives the number of a removed one again. So take an `id` from an answer, as it is: one of
+before finds nothing (`404`) and never another one. The `id` of a kept search is another one when its text changes. Earlier states of a note have a number.
+
+Lists (`tags`, `aliases`) and `properties` are replaced as a whole. A new title is followed by the links in other notes, as in the window. Times are in UTC.
+
+A request is done as a whole or not at all.
+
+## Changes meanwhile
+
+Between reading a note and changing it there may be some time, in which the note gets another text. So that this is not written over, an answer with a note has its
+revision (`ETag`), which stands for its title, text, tags, aliases, properties and favourite. A request that sends it back as `If-Match` is done only if the
+note is still the same; otherwise the answer is `412`: read the note again and make the change anew. All requests that change a note take `If-Match`. It is not compulsory;
+without it, or with `*`, the request holds whatever is there.
+
+What is being typed in the window counts, too:
+
+- The text is stored before a request is done. If a `PATCH`, or bringing back an earlier state, would write over a text that was not stored until then and has no `If-Match`, the answer
+  is `412`: it cannot know of that text.
+- A title or a property is not stored before it is finished, because links in other notes follow a title. Until then, `PATCH`, `DELETE` and bringing back an earlier state are
+  answered with `503` for this note. When the console opens, everything is finished first.
+
+What a request has changed is seen in the window at once. A text that `PATCH` replaces is always kept in the history of the note, so you can bring it back there.
+
+## The console
+
+*File, Internal API…*
+
+- *One request*: the method, the address, its parameters, `If-Match` if you like, and the body. *Examples* fills them in, with the note and the tree that are shown.
+- *Several requests*: a text in the format of the `.http` files that many editors know. They are done one after the other, up to the first that fails; what was done before it stays.
+
+```http
+### tree
+POST /trees
+
+{"name": "Recipes"}
+
+### soup
+POST /trees/{{tree.id}}/notes
+
+{"title": "Soup", "content": "Water and salt."}
+
+###
+PATCH /notes/{{soup.id}}
+If-Match: {{soup.etag}}
+
+{"tags": ["cooking"]}
+
+###
+GET /search?q=water tag:cooking
+```
+
+`###` begins a request and may give it a name. `{{soup.id}}` is then the `id` in its answer, `{{found.notes.0.id}}` that of the first note in a list, and
+`{{soup.etag}}` its revision. `Ctrl+Enter` sends.
+
+## For the code of Tree MD
+
+- `api::answer(vault, request, access)` in `src/core/Api.hpp` does a request and gives the answer. It is a plain call in the same thread, throws nothing, and needs no window; the
+  tests in `tests/ApiTests.cpp` use it so.
+- `access` is `Read` for one that may only look. Every request that would change something is then answered with `403`. `api::isChange(request)` tells the two kinds apart.
+- `MainWindow::request(request, access)` is to be used in its place while a window is open. It takes care of what is being typed, as described above, and shows what has changed.
+- `src/core/ApiScript.hpp` reads and writes requests as a text and does several of them.
+
+## What is not possible
+
+- Changing or moving a **protected** note, or putting it into the trash.
+- Reading or changing the text of an **encrypted** note, or its files, also while it is unlocked in the window. Its title, tags and properties can be read.
+- Removing a note, a tree or a file for good: notes go into the trash, and trees and files cannot be removed. Tasks, reminders, wanted names and kept searches have no trash and are gone at once.
+
+## Errors
+
+```json
+{ "error": { "code": "changed_meanwhile", "message": "The note has changed since. Read it again." } }
+```
+
+| Status | Codes |
+|---|---|
+| 400 | `bad_request`: something is missing, unknown or of the wrong kind |
+| 403 | `read_only`, `protected`, `encrypted` |
+| 404 | `not_found`, `file_missing` |
+| 405 | `method_not_allowed`; `Allow` names the methods that there are |
+| 409 | `in_trash`, `not_in_trash`, `done_already`, `exists`, `not_possible`: a rule of the notes forbids it, and the message says which |
+| 412 | `changed_meanwhile` |
+| 413 | `too_large`: more than 16 MB of JSON |
+| 500 | `failed`: such as a disk that is full |
+| 503 | `busy`: a title or a property of the note is being written in the window, or what is typed there could not be stored |

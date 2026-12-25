@@ -48,7 +48,7 @@
         <li><a href="#run">Run code</a></li>
         <li><a href="#protect">Protect</a></li>
         <li><a href="#own">Own your notes</a></li>
-        <li><a href="#scripts">Scripts</a></li>
+        <li><a href="#console">Console</a></li>
         <li><a href="#claude">Ask Claude</a></li>
         <li><a href="#keys">Keys</a></li>
     </ul>
@@ -186,22 +186,18 @@
     <ul class="notes">
         <li><h3>Export as web pages</h3><p>A note with all notes below it, with the tree, links, tags and pictures. The pages need no server and no scripts.</p></li>
         <li><h3>Export as markdown</h3><p>Folders are the tree, aliases, tags and properties are YAML front matter, and links lead to the files.</p></li>
-        <li><h3>Your notes stay with you</h3><p>Tree MD goes to the network only when you ask Claude, look for a new version, or open a note with a picture from the web, which can be switched off. Other programs on your computer can use the notes only if you give them a token. The daily look for versions is off until you switch it on.</p></li>
+        <li><h3>Your notes stay with you</h3><p>Tree MD goes to the network only when you ask Claude, look for a new version, or open a note with a picture from the web, which can be switched off. No other program gets at your notes through it. The daily look for versions is off until you switch it on.</p></li>
         <li><h3>Uninstalling keeps them</h3><p>No package touches your notes or settings.</p></li>
     </ul>
 </section>
 
-<section id="scripts">
-    <h2>Notes for your scripts</h2>
-    <p>Programs on your computer can read the notes, and change them if you allow it: notes, tasks, reminders, tags, the search, attachments, the history. It is plain HTTP and JSON. It is off until you switch it on, and a script can never write over what you are typing.</p>
-    <pre><code>curl -H "Authorization: Bearer $TOKEN" -d '{"text": "- one more line"}' \
-     http://127.0.0.1:8737/api/v1/notes/$NOTE/append</code></pre>
-    <a class="shot" href="images/requests.webp"><img loading="lazy" src="images/requests.webp" width="1920" height="1200" alt="The window Requests with the method, the address and the body of a request, and its answer in JSON below"></a>
+<section id="console">
+    <h2>A console for the curious</h2>
+    <p><em>File, Internal API…</em> reads and changes trees, notes, tags, tasks and the search by requests in the manner of REST, with JSON as the answer. They stay inside Tree MD: there is no server, and no other program can ask.</p>
+    <a class="shot" href="images/requests.webp"><img loading="lazy" src="images/requests.webp" width="1920" height="1200" alt="The console with the method and the address of a request, and its answer in JSON below"></a>
     <ul class="notes">
-        <li><h3>Without a server, too</h3><p><em>File, Requests as over REST…</em> does the same requests in the window. Nothing listens then, and no token is needed.</p></li>
         <li><h3>Several at once</h3><p>Write requests as a text, one below the other. Later ones can use the answers of earlier ones.</p></li>
-        <li><h3>Tokens for each program</h3><p>One may only read, another may change. Take a token away and that program is out.</p></li>
-        <li><h3>Without a window</h3><p><code>tree-md --serve</code> gives the notes to your programs on a computer where nobody sits.</p></li>
+        <li><h3>Nothing gets lost</h3><p>Notes go to the trash and never away for good, a text that is replaced is in the history, and what you are typing is not written over.</p></li>
     </ul>
 </section>
 
