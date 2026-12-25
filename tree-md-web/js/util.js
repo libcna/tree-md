@@ -34,6 +34,12 @@ TM.set = function (element, ...children) {
     return TM.fill(element, children);
 };
 
+/**
+ * What the vault compares names of tags and aliases by, as foldCase() in Util.cpp: only the case does not matter, 'rada' and 'řada'
+ * are two names. For what is the same name; TM.key() is for finding.
+ */
+TM.fold = text => text.replace(/[A-Z\u00C0-\u00DE\u0100-\u012F\u0132-\u017E\u0391-\u03A9\u0400-\u042F]/g, letter => letter.toLowerCase());
+
 /** For comparing without regard to case and accents. */
 TM.key = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 

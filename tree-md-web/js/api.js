@@ -25,7 +25,8 @@ TM.api = {
         return `${(scheme || 'http').toLowerCase()}://${bare}${port ? ':' + Number(port) : ''}`;
     },
 
-    async raw(method, path, {body, json, match, signal} = {}) {
+    /** @param options goesOn: asked before each further attempt, whether what is sent is still wanted. */
+    async raw(method, path, {body, json, match, signal, goesOn} = {}) {
         const headers = {Authorization: 'Bearer ' + this.token};
         if (json !== undefined) {
             body = JSON.stringify(json);
@@ -43,10 +44,11 @@ TM.api = {
             }
             if (response.status !== 503 || attempt === 2) break;
             await new Promise(done => setTimeout(done, 400 * (attempt + 1)));
+            if (goesOn && !goesOn()) break;
         }
         if (response.ok) return response;
         let error = {};
-        try { error = (await response.json()).error; } catch { /* no answer of Tree MD */ }
+        try { error = (await response.json()).error || {}; } catch { /* no answer of Tree MD */ }
         throw new TM.ApiError(response.status, error.code || 'failed', error.message || `The server answered ${response.status}.`, this.revisionOf(response));
     },
     revisionOf: response => (response.headers.get('ETag') || '').replace(/^"|"$/g, ''),
@@ -65,7 +67,7 @@ TM.api = {
         return this.ask('GET', path + (text ? '?' + text : ''));
     },
     post(path, json, match) { return this.ask('POST', path, {json: json === undefined ? {} : json, match}); },
-    patch(path, json, match) { return this.ask('PATCH', path, {json, match}); },
+    patch(path, json, match, goesOn) { return this.ask('PATCH', path, {json, match, goesOn}); },
     remove(path) { return this.ask('DELETE', path); },
 
     /** The file of an attachment as an address that this page can show. Kept, so that it is loaded once only. */

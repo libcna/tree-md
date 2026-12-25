@@ -3,6 +3,7 @@
    closed, or show another note, before the server has answered. Each one is kept until it is stored or the user drops it. */
 {
     const {h} = TM;
+    const isOfProperty = change => change.what === 'value' || change.what === 'name';
 
     const changes = TM.changes = {
         list: [],
@@ -15,13 +16,13 @@
         /**
          * Makes a change, after those that wait already.
          * @param change {id, title: of the note; name: what the user reads;
-         *     what: 'tag', 'alias', or the 'value' or the 'name' of a property; row: {key}, which one; isRemoval: of it;
+         *     what: 'tag', 'alias', or the 'value' or the 'name' of a property; row: {key}, which one, as the vault tells them apart; isRemoval: of it;
          *     make: gets the note as it is and gives what is to be stored, or null if there is nothing (any more);
          *     stored: before the page shows the note as it is stored; done: gets that note, after it; undone: the change does not count any more}
          */
         add(change) {
             const same = this.list.findLast(each => this.replaces(change, each));
-            if (same && same.name === change.name) return this.retry(each => each === same);
+            if (same && same.name === change.name && !same.isDropped) return this.retry(each => each === same);
             this.list = this.list.filter(each => each.isRunning || !this.replaces(change, each));
             this.list.push({...change, why: ''});
             return this.retry(() => false);
@@ -31,9 +32,13 @@
          * place of what the user wrote last. The keys are compared as they are now: a property may have got another name since.
          */
         replaces(newer, older) {
-            const isOfProperty = each => each.what === 'value' || each.what === 'name';
             return newer.id === older.id && newer.row.key === older.row.key
                 && (newer.what === older.what || isOfProperty(newer) && isOfProperty(older) && Boolean(newer.isRemoval || older.isRemoval));
+        },
+        /** Whether it is still to be stored: neither dropped nor replaced. To be asked before everything that is sent. */
+        isWanted(change) {
+            const at = this.list.indexOf(change);
+            return at >= 0 && !change.isDropped && !this.list.some((each, place) => place > at && this.replaces(each, change));
         },
         /** One that the server has already is only not tried again. */
         drop(which) {
@@ -91,8 +96,7 @@
                         if (error instanceof TM.ApiError && error.status === 401 && this.list.includes(change)) TM.app.signOut('The token is not known any more.');
                     }
                     change.isRunning = false;
-                    const at = this.list.indexOf(change);
-                    if (at >= 0 && (change.isDropped || this.list.some((each, place) => place > at && this.replaces(each, change)))) this.list.splice(at, 1); // it failed, and is not wanted any more
+                    if (!this.isWanted(change)) this.list = this.list.filter(each => each !== change); // it failed, and nobody misses it
                     this.show();
                 }
                 if (isTold) await TM.app.attempt(() => TM.app.refresh());
@@ -106,10 +110,11 @@
             const {id} = change, open = TM.app.pages().find(page => page.shows(id));
             let from = open ? open.note : await TM.api.get('/notes/' + id);
             for (let attempt = 0; ; ++attempt) {
+                if (!this.isWanted(change)) return null;
                 const takes = open && open.takes, wanted = await change.make(from);
-                if (!wanted || !this.list.includes(change)) return null; // the user has left the vault meanwhile
+                if (!wanted || !this.isWanted(change)) return null; // or the user has left the vault meanwhile
                 try {
-                    const note = await TM.api.patch('/notes/' + id, wanted, from.revision);
+                    const note = await TM.api.patch('/notes/' + id, wanted, from.revision, () => this.isWanted(change));
                     if (change.stored) change.stored();
                     if (open && open.shows(id) && takes === open.takes) open.take(note); // else it is read anew
                     return note;
@@ -142,19 +147,19 @@
             return answer;
         };
         /** What the field shows if the change does not count, unless something else was typed there since. */
-        const undone = (field, written) => () => { if (field.value.trim() === written.trim()) field.value = field.clean; };
+        const undone = (field, written) => () => { if (!field.isTouched && field.value.trim() === written.trim()) field.value = field.clean; };
         const knows = (row, change) => {
             Object.assign(row, change);
             if (row.keyField) for (const [what, field] of [['key', row.keyField], ['value', row.valueField]]) {
                 Object.assign(field.dataset, {key: row.key, field: `${what} of ${row.key}`});
-                if (field.value === field.clean && field.clean !== row[what]) field.value = row[what];
+                if (!field.isTouched && field.value === field.clean && field.clean !== row[what]) field.value = row[what]; // the user may have written the one of before again
                 field.clean = row[what];
             }
         };
         /** What is stored is known to everything that is about this property: changes that wait, and fields that were made meanwhile. */
         const follow = (row, change) => {
             const {key} = row, shown = TM.app.pages().filter(page => page.shows(note.id)).flatMap(page => page.rows);
-            for (const each of new Set([row, ...shown, ...changes.of(note.id).map(other => other.row)])) {
+            for (const each of new Set([row, ...shown, ...changes.of(note.id).filter(isOfProperty).map(other => other.row)])) {
                 if (each.key === key && !(each.isNew && 'key' in change)) knows(each, change); // a new one has the name that the user gave it
             }
         };

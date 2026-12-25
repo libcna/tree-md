@@ -677,25 +677,115 @@ try {
     await again();
     check('and stays', (await full(slow)).tags, ['kept']);
 
+    /** Ctrl+S; what it says is not what was said before. */
+    const store = async () => { await run(`document.querySelector('.message-text').textContent = ''; return true`); await key('s', {ctrl: true}); };
+
+    // Two names are the same if they are for the vault: the accents matter, the case does not.
+    const away = () => run(`const {patch} = TM.api; window.asBefore = () => { TM.api.patch = patch; }; TM.api.patch = async () => { throw new TM.ApiError(503, 'busy', 'Tree MD is busy.'); }; return true`);
+    const waiting = () => run(`TM.changes.list.map(each => each.name)`), back = () => run(`window.asBefore(); await TM.changes.retry(); return true`);
+    const letters = Array.from({length: 0x530 - 0xA1}, (_, at) => String.fromCodePoint(0xA1 + at)).concat([...'AZaz']).map(letter => `x${letter}x`);
+    const some = (await api('POST', '/trees/' + tree.id + '/notes', {title: 'Letters', tags: letters})).id, kept = new Set((await full(some)).tags);
+    check('as the vault does it', await run(`const seen = new Set(); return ${JSON.stringify(letters)}.filter(each => !seen.has(TM.fold(each)) && seen.add(TM.fold(each))).sort()`), [...kept].sort());
+    await api('DELETE', '/notes/' + some);
+    await run(`${PAGE}.editor.focus(); await TM.app.refresh(); return true`);
+    await away();
+    for (const [place, names] of [['Add another name', ['rada', 'řada', 'Řada']], ['Add a tag', ['byt', 'být']]]) for (const name of names) {
+        await into(`[placeholder="${place}"]`, name);
+        await key('Enter');
+        await until(name + ' waits', `!TM.changes.running && ${bar}.includes("'${name}'")`);
+    }
+    check('each of them', await waiting(), ["the alias 'rada'", "the alias 'Řada'", "the tag 'byt'", "the tag 'být'"]);
+    await back();
+    const names = async () => { const {aliases, tags} = await full(slow); return [aliases.filter(each => /ada$/.test(each)).sort(), tags.filter(each => /^b/.test(each)).sort()]; };
+    check('and all are stored', await names(), [['rada', 'Řada'], ['byt', 'být']]);
+
+    // A property that gets another name has nothing to do with an alias.
+    await fresh({color: 'red'});
+    await away();
+    await into('[placeholder="Add another name"]', 'color');
+    await key('Enter');
+    await until('the alias waits', `!TM.changes.running && ${bar}.includes("the alias 'color'")`);
+    await run(`window.asBefore(); TM.changes.later.cancel(); return true`);
+    await into('[data-key=color]', 'shade');
+    await key('Enter');
+    await eventually('the property has another name', properties, {shade: 'red'});
+    await into('[placeholder="Add another name"]', 'shade');
+    await key('Enter');
+    await until('one alias is stored', `!TM.changes.running && ${PAGE}.note.aliases.includes('shade')`);
+    check('the other one waits still', await waiting(), ["the alias 'color'"]);
+    await again();
+    check('and is stored', (await full(slow)).aliases.filter(each => ['color', 'shade'].includes(each)).sort(), ['color', 'shade']);
+
+    // The value of before is written again while another one is on its way, or is stored.
+    for (const isLate of [true, false]) {
+        await fresh({color: 'red'});
+        await into(value, 'green');
+        if (isLate) await hold('patch', slow);
+        await (isLate ? key('Enter') : store());
+        if (isLate) await held();
+        else await until('stored', `document.querySelector('.message-text').textContent === 'Saved.'`);
+        await into(value, 'red');
+        await run(`${PAGE}.buildDetails(); return true`);
+        if (isLate) await letGo();
+        await eventually('the first one is stored', properties, {color: 'green'});
+        await until('and known', `!TM.changes.running && ${PAGE}.note.properties.color === 'green'`);
+        check('what is typed stays', [await field(), await run(`TM.app.isUnsaved()`)], ['red', true]);
+        if (isLate) await key('s', {ctrl: true});
+        else await run(`${PAGE}.editor.focus(); return true`);
+        await eventually('and is stored', properties, {color: 'red'});
+        await settled('nothing waits');
+        check('the field shows it', await field(), 'red');
+    }
+
+    // What the user has dropped is not sent once more, whatever the server says.
+    for (const status of [412, 503]) {
+        await open(slow);
+        await fresh({color: 'red'});
+        if (status === 412) await api('PATCH', '/notes/' + slow, {favorite: !(await full(slow)).favorite}, {'If-Match': '*'});
+        await run(`const real = window.fetch; window.letGo = null; window.sent = 0; window.asBefore = () => { window.fetch = real; };
+            window.fetch = async (address, options) => {
+                if (options.method !== 'PATCH') return real(address, options);
+                if (++window.sent > 1) return real(address, options);
+                const answer = ${status} === 503 ? new Response('{}', {status: 503}) : await real(address, options);
+                window.answered = answer.status;
+                await new Promise(go => { window.letGo = go; });
+                return answer;
+            }; return true`);
+        await into(value, 'green');
+        await key('Enter');
+        await held();
+        await api('DELETE', '/notes/' + slow);
+        await run(`await TM.app.refresh(); return true`);
+        await click('.lost .button', 'Close without saving');
+        await until('it is closed', `!TM.app.pages().some(page => page.noteId === '${slow}')`);
+        await api('POST', `/notes/${slow}/restore`);
+        await letGo();
+        await settled('it is forgotten');
+        await wait(1000);
+        check('it was sent once', [await run(`[window.answered, window.sent]`), await properties()], [[status, 1], {color: 'red'}]);
+        await run(`window.asBefore(); return true`);
+    }
+    await open(slow);
+    await api('PATCH', '/notes/' + slow, {aliases: [], tags: ['kept']}, {'If-Match': '*'});
+
     // Ctrl+S stores the field in which the caret is, too.
     const state = () => run(`document.querySelector('.status-bar').children[1].textContent`), said = text => until(text, `document.querySelector('.message-text').textContent === ${JSON.stringify(text)}`);
     await fresh({color: 'red', size: '1'});
     await into(value, 'orange');
     check('it is not called saved before', [await state(), await run(`TM.app.isUnsaved()`)], ['Writing…', true]);
-    await key('s', {ctrl: true});
+    await store();
     await said('Saved.');
     check('it is stored', [await properties(), await state()], [{color: 'orange', size: '1'}, 'Saved']);
     check('and the caret stays there', await run(`document.activeElement.matches('${value}')`));
-    await run(`document.querySelector('.message-text').textContent = ''; return true`);
     await into('[data-key=color]', 'size');
-    await key('s', {ctrl: true});
+    await store();
     await said("There is a property 'size' already.");
     check('a name that is refused changes nothing', await properties(), {color: 'orange', size: '1'});
     await into('[placeholder="Key"][data-draft]', 'new');
-    await key('s', {ctrl: true});
+    await store();
     await said('Saved. What is only begun in the details counts with Enter.');
     await into('[placeholder="Value"][data-draft]', 'one');
-    await key('s', {ctrl: true});
+    await store();
     await said('Saved.');
     check('a new property is stored', await properties(), {color: 'orange', new: 'one', size: '1'});
 

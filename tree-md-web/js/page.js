@@ -339,13 +339,13 @@
             }
         }
         async store() {
-            const wanted = {};
+            const wanted = {}, goesOn = () => !this.isClosed; // it was signed out, and the text dropped
             if (this.isTitleDirty()) wanted.title = this.title.value.trim();
             if (this.isTextDirty()) wanted.content = this.editor.value;
             try {
                 let note;
                 try {
-                    note = await TM.api.patch('/notes/' + this.noteId, wanted, this.note.revision);
+                    note = await TM.api.patch('/notes/' + this.noteId, wanted, this.note.revision, goesOn);
                 } catch (error) {
                     if (!(error instanceof TM.ApiError) || error.status !== 412) throw error;
                     note = await this.settle(wanted);
@@ -366,6 +366,7 @@
                 }
                 return true;
             } catch (error) {
+                if (!goesOn()) return false;
                 const lost = error instanceof TM.ApiError && {in_trash: 'trashed', protected: 'protected', encrypted: 'encrypted', not_found: 'removed'}[error.code];
                 const isAway = error instanceof TM.ApiError && (error.status === 0 || error.status === 503);
                 this.failed = lost ? 'lost' : isAway ? 'away' : 'refused';
@@ -378,6 +379,7 @@
         /** The note has changed elsewhere since it was read. Gives the note as it is stored then, or null if the user wants it otherwise. */
         async settle(wanted) {
             const there = await TM.api.get('/notes/' + this.noteId);
+            if (this.isClosed) return null;
             const lost = this.lossIn(there);
             if (lost) {
                 this.failed = 'lost';
@@ -389,11 +391,12 @@
             if (both.length) {
                 const mine = await TM.dialog({title: 'Tree MD', header: `'${this.note.title}' was changed elsewhere while you were writing.`}, () =>
                     h('p.message', `Which ${both.includes('content') ? 'text' : 'title'} shall stay? If it is yours, the other one is kept in the history of the note.`), [['Mine', true, 'first'], ['The other one', false]]);
+                if (this.isClosed) return null;
                 if (mine === null) { this.failed = 'open'; return null; }
                 if (!mine) { this.take(there, both); return null; }
             }
             try {
-                return await TM.api.patch('/notes/' + this.noteId, wanted, there.revision);
+                return await TM.api.patch('/notes/' + this.noteId, wanted, there.revision, () => !this.isClosed);
             } catch (error) {
                 if (!(error instanceof TM.ApiError) || error.status !== 412) throw error;
                 return this.settle(wanted); // and once more
@@ -647,9 +650,10 @@
             const {note} = this, may = this.mayWriteDetails();
             // What is being typed there stays: nothing is made anew below the hands of the user.
             const present = this.details.contains(document.activeElement) && document.activeElement.dataset.field ? document.activeElement : null;
-            if (present && present.value !== present.clean || this.lost && this.isTyped()) return;
+            if (present && (present.isTouched || present.value !== present.clean) || this.lost && this.isTyped()) return;
             const drafts = [...this.details.querySelectorAll('input[data-draft]')].filter(each => each.value).map(each => [each.dataset.draft, each.value]);
-            const change = (what, key, name, make, done) => TM.changes.add({id: note.id, title: note.title, what, row: {key: TM.key(key)}, name, make, done});
+            const isSame = (one, other) => TM.fold(one) === TM.fold(other), bare = tag => tag.replace(/^#+/, '').trim();
+            const change = (what, key, name, make, done) => TM.changes.add({id: note.id, title: note.title, what, row: {key: TM.fold(key)}, name, make, done});
             const entry = (field, value, placeholder, properties) => Object.assign(TM.field(value, placeholder, {...properties, data: {...properties.data, field}}), {clean: value});
             const heading = (text, ...more) => h('div.side-line', h('span.side-heading', text), more);
             const chip = (text, tip, action, remove) => h('span.tag-chip', h('button.chip-text', {type: 'button', title: tip, onclick: action}, text), may && h('button.chip-remove', {type: 'button', title: 'Remove', onclick: remove}, '✕'));
@@ -680,8 +684,10 @@
                 row.takeValue = () => { row.valueField.isTouched = false; properties.setValue(row, row.valueField.value); return true; };
                 // A page that is closed has taken everything already, and one whose note is gone waits for what the user decides.
                 const left = take => () => this.isClosed || this.lost || take(), oninput = event => { event.target.isTouched = true; };
-                row.keyField = entry('key of ' + key, key, 'Key', {readOnly: !may, oninput, onchange: left(row.takeName), data: {key}});
-                row.valueField = entry('value of ' + key, value, 'Value', {readOnly: !may, oninput, onchange: left(row.takeValue), data: {key}});
+                // Nothing changes for the browser if what was there when the field got the focus is written again, also when something else was stored since.
+                const onblur = take => event => event.target.isTouched && left(take)();
+                row.keyField = entry('key of ' + key, key, 'Key', {readOnly: !may, oninput, onchange: left(row.takeName), onblur: onblur(row.takeName), data: {key}});
+                row.valueField = entry('value of ' + key, value, 'Value', {readOnly: !may, oninput, onchange: left(row.takeValue), onblur: onblur(row.takeValue), data: {key}});
                 return h('div.property', row.keyField, row.valueField, may && h('button.chip-remove', {type: 'button', title: 'Remove', onclick: () => properties.remove(row)}, '✕'));
             };
             const newKey = entry('key', '', 'Key', {data: {draft: 'key'}}), newValue = entry('value', '', 'Value', {data: {draft: 'value'}});
@@ -710,10 +716,10 @@
                 heading('Tasks', TM.app.mayWrite() && !note.trashed && [TM.tool('+ Task', 'New task for this note', () => TM.command('newNoteTask', note.id)), TM.tool('+ Reminder', 'Bring this note back to mind after some days (Ctrl+Shift+Y)', () => TM.command('newReminder', note.id))]),
                 this.tasks,
                 heading('Tags'),
-                note.tags.length > 0 && h('div.chips', note.tags.map(tag => chip(tag, 'Show the notes with this tag', () => TM.command('showTag', tag), () => change('tag', tag, `the tag '${tag}' is to be removed`, now => ({tags: now.tags.filter(each => each !== tag)}))))),
-                adder('tag', 'Add a tag', tag => change('tag', tag, `the tag '${tag}'`, now => now.tags.includes(tag) ? null : ({tags: [...now.tags, tag]}))),
+                note.tags.length > 0 && h('div.chips', note.tags.map(tag => chip(tag, 'Show the notes with this tag', () => TM.command('showTag', tag), () => change('tag', tag, `the tag '${tag}' is to be removed`, now => ({tags: now.tags.filter(each => !isSame(each, tag))}))))),
+                adder('tag', 'Add a tag', tag => change('tag', bare(tag), `the tag '${tag}'`, now => now.tags.includes(tag) ? null : ({tags: [...now.tags, tag]}))),
                 heading('Aliases'),
-                note.aliases.length > 0 && h('div.chips', note.aliases.map(alias => chip(alias, `[[${alias}]] leads to this note, too`, () => {}, () => change('alias', alias, `the alias '${alias}' is to be removed`, now => ({aliases: now.aliases.filter(each => each !== alias)}))))),
+                note.aliases.length > 0 && h('div.chips', note.aliases.map(alias => chip(alias, `[[${alias}]] leads to this note, too`, () => {}, () => change('alias', alias, `the alias '${alias}' is to be removed`, now => ({aliases: now.aliases.filter(each => !isSame(each, alias))}))))),
                 adder('alias', 'Add another name', alias => change('alias', alias, `the alias '${alias}'`, now => now.aliases.includes(alias) ? null : ({aliases: [...now.aliases, alias]}), stored => stored.aliases.includes(alias) && TM.app.nameGiven(stored.tree, alias))),
                 heading('Properties'),
                 names.map(property),
