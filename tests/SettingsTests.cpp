@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <fstream>
+
 #include "core/EmojiText.hpp"
 #include "core/Settings.hpp"
 #include "core/Util.hpp"
@@ -31,6 +33,29 @@ TEST(Settings, AreKeptInTheConfiguration)
     EXPECT_EQ(Settings::read(config).headingColors[1], Settings::DEFAULT_HEADING_COLORS[1]);
     EXPECT_EQ(Settings::read(config).previewFontSize, 40);
     EXPECT_EQ(Settings::read(config).editorFontSize, 13);
+    std::filesystem::remove(file);
+}
+
+TEST(Settings, TheServerOfBeforeIsForgotten)
+{
+    const auto file = std::filesystem::temp_directory_path() / ("treemd-config-" + newUuid());
+    {
+        AppConfig config(file); // as version 0.5.0 has written it
+        config.set("api", "on");
+        config.set("api.port", "9000");
+        config.set("api.token.1", "write|1|0000000000000000000000000000000000000000000000000000000000000000|script");
+        config.set("api.token.20", "");
+        config.set("look", "dark");
+        ASSERT_TRUE(config.save());
+    }
+    {
+        AppConfig config(file);
+        Settings::forgetServer(config);
+        ASSERT_TRUE(config.save());
+    }
+    std::ifstream in(file);
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(in), {}), "look=dark\n");
+    in.close();
     std::filesystem::remove(file);
 }
 

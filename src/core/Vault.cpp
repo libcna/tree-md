@@ -335,6 +335,12 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
         changes_[key] = value;
     }
 
+    void AppConfig::remove(const std::string& key)
+    {
+        if (values_.erase(key) > 0)
+            changes_[key] = std::nullopt;
+    }
+
     bool AppConfig::save()
     {
         std::error_code error;

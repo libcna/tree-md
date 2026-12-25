@@ -109,6 +109,7 @@ namespace treemd::ui
         // Also what is not in the file yet: another Tree MD may set it before this one writes.
         Settings::read(config_).write(config_);
         config_.takeAsKnown();
+        Settings::forgetServer(config_);
         const auto& arguments = getParameters().getUnnamed();
         const auto screen = stage::Screen::getPrimary().getVisualBounds();
         const double width = std::clamp(number(config_.get("window.width"), 1240), 480.0, std::max(480.0, screen.getWidth()));

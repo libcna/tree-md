@@ -198,7 +198,7 @@ namespace treemd::api
                 }
                 if (shown.front() != '{' && shown.front() != '[' && colon != std::string::npos)
                 {
-                    // The others are for a server; here it is known who asks, and that the body is JSON.
+                    // Others say nothing here: it is known that the body is JSON.
                     if (foldCase(shown.substr(0, colon)) == "if-match")
                         steps.back().request.ifMatch = trim(shown.substr(colon + 1));
                     continue;

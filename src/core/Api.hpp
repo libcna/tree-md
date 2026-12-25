@@ -11,8 +11,8 @@
 
 #include "core/Vault.hpp"
 
-/// The notes for other programs, as requests and answers in JSON. This part knows nothing of the network; see api::Server.
-/// docs/rest-api.md describes it for those who use it.
+/// The notes for other programs, as requests and answers in JSON. Nothing here knows of a network or of the window.
+/// docs/rest-api.md describes the requests.
 namespace treemd::api
 {
     enum class Access
@@ -20,23 +20,6 @@ namespace treemd::api
         Read,
         Write ///< and read
     };
-
-    /// What a program shows to be let in. Only a fingerprint of the secret is kept.
-    struct Token
-    {
-        std::string name; ///< for the user
-        Access access = Access::Read;
-        std::string fingerprint;
-        std::int64_t createdAt = 0;
-        friend bool operator==(const Token&, const Token&) = default;
-    };
-    /// A new token and its secret, which cannot be found out again.
-    [[nodiscard]] std::pair<Token, std::string> newToken(const std::string& name, Access access);
-    /// The one with this secret, or null.
-    [[nodiscard]] const Token* tokenOf(const std::vector<Token>& tokens, std::string_view secret);
-    /// A token as a line of the settings, and back; nothing if the line makes no sense.
-    [[nodiscard]] std::string written(const Token& token);
-    [[nodiscard]] std::optional<Token> readToken(const std::string& line);
 
     inline constexpr const char* ROOT = "/api/v1"; ///< all addresses begin so
     inline constexpr std::size_t MOST_JSON = 16 * 1024 * 1024, MOST_FILE = 64 * 1024 * 1024; ///< bytes of a request

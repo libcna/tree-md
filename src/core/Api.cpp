@@ -16,7 +16,6 @@
 #include "core/HtmlToMarkdown.hpp"
 #include "core/Inbox.hpp"
 #include "core/Markdown.hpp"
-#include "core/Platform.hpp"
 #include "core/Secrets.hpp"
 #include "core/Tasks.hpp"
 #include "core/Templates.hpp"
@@ -26,49 +25,6 @@ namespace treemd::api
 {
     // Keeps the order of the names, so that the answers can be read by people and properties stay as they are.
     using json = nlohmann::ordered_json;
-
-    // --- tokens ----------------------------------------------------------------------------------
-
-    namespace
-    {
-        constexpr std::string_view SECRET_PREFIX = "treemd_"; // so that it can be recognized where it should not be
-    }
-
-    std::pair<Token, std::string> newToken(const std::string& name, Access access)
-    {
-        std::uint8_t random[32];
-        platform::randomBytes(random, sizeof random);
-        std::string secret(SECRET_PREFIX);
-        for (const std::uint8_t byte : random)
-            for (const int half : {byte >> 4, byte & 15})
-                secret += "0123456789abcdef"[half];
-        std::string label = trim(name);
-        std::ranges::replace_if(label, [](char c) { return static_cast<unsigned char>(c) < 32; }, ' ');
-        return {{label.empty() ? "Token" : label, access, secrets::fingerprint(secret), nowMillis()}, secret};
-    }
-
-    const Token* tokenOf(const std::vector<Token>& tokens, std::string_view secret)
-    {
-        // The secret has 256 bits of chance, so a plain fingerprint is enough, and how long the comparison takes tells nothing
-        // about the secret itself.
-        const std::string print = secrets::fingerprint(secret);
-        const auto found = std::ranges::find(tokens, print, &Token::fingerprint);
-        return secret.empty() || found == tokens.end() ? nullptr : &*found;
-    }
-
-    std::string written(const Token& token) { return std::string(token.access == Access::Write ? "write" : "read") + "|" + std::to_string(token.createdAt) + "|" + token.fingerprint + "|" + token.name; }
-
-    std::optional<Token> readToken(const std::string& line)
-    {
-        const auto parts = split(line, '|');
-        if (parts.size() < 4 || (parts[0] != "read" && parts[0] != "write") || parts[2].size() != 64 || parts[2].find_first_not_of("0123456789abcdef") != std::string::npos)
-            return std::nullopt;
-        Token token{join({parts.begin() + 3, parts.end()}, "|"), parts[0] == "write" ? Access::Write : Access::Read, parts[2], 0};
-        if (parts[1].empty() || parts[1].size() > 15 || parts[1].find_first_not_of("0123456789") != std::string::npos)
-            return std::nullopt;
-        token.createdAt = std::stoll(parts[1]);
-        return token;
-    }
 
     // --- requests --------------------------------------------------------------------------------
 
@@ -1251,7 +1207,7 @@ namespace treemd::api
         try
         {
             if (isChange(request.method, request.path) && access != Access::Write)
-                return failure(403, "read_only", "This token may only read.");
+                return failure(403, "read_only", "Only reading is allowed here.");
             return Work(vault, request, access).run();
         }
         catch (const Refusal& refusal)

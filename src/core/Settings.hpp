@@ -4,7 +4,6 @@
 #include <string>
 #include <vector>
 
-#include "core/Api.hpp"
 #include "core/CodeRun.hpp"
 
 namespace treemd
@@ -45,14 +44,6 @@ namespace treemd
         /// Languages whose words are right, such as "cs_CZ"; without one nothing is underlined. See Spelling.
         std::vector<std::string> spelling{"cs_CZ", "en_US"};
 
-        /// @name The notes for other programs; see api::Server
-        /// @{
-        bool apiOn = false;
-        int apiPort = 8737;
-        static constexpr int MOST_TOKENS = 20;
-        std::vector<api::Token> apiTokens;
-        /// @}
-
         /// @name Claude; see ai::Request
         /// @{
         std::string aiKey; ///< without one, that of the environment variable ANTHROPIC_API_KEY is used, if it is set
@@ -70,6 +61,8 @@ namespace treemd
         /// Values that are missing or make no sense in the file are those above.
         [[nodiscard]] static Settings read(const AppConfig& config);
         void write(AppConfig& config) const;
+        /// Takes out what is left of version 0.5.0, which had a server for other programs: whether it is on, and its tokens.
+        static void forgetServer(AppConfig& config);
         friend bool operator==(const Settings&, const Settings&) = default;
 
     private:

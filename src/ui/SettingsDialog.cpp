@@ -130,69 +130,6 @@ namespace treemd::ui::dialogs
             fill(cpp == runners.end() ? 0 : static_cast<int>(cpp - runners.begin()));
             return page;
         }
-
-        /// The tokens of other programs. What is made or removed goes into @p tokens at once.
-        NodePtr tokensPart(std::vector<api::Token>& tokens)
-        {
-            auto list = std::make_shared<ListView<std::string>>();
-            list->setPrefSize(px(520), px(105));
-            const auto fill = [&tokens, list = list.get()](int index) {
-                std::vector<std::string> lines;
-                for (const auto& each : tokens)
-                    lines.push_back(each.name + (each.access == api::Access::Write ? "  (reads and changes, " : "  (reads only, ") + formatTime(each.createdAt) + ")");
-                list->getItems().setAll(lines);
-                if (!lines.empty())
-                    list->getSelectionModel()->select(std::clamp(index, 0, static_cast<int>(lines.size()) - 1));
-            };
-            auto name = std::make_shared<TextField>();
-            name->setPromptText("What is the token for?");
-            name->setPrefWidth(px(190));
-            auto access = std::make_shared<ComboBox<std::string>>();
-            access->getItems().addAll(std::vector<std::string>{"Reads only", "Reads and changes"});
-            access->getSelectionModel()->select(0);
-            auto make = std::make_shared<Button>("New token"), remove = std::make_shared<Button>("Remove");
-
-            auto secret = std::make_shared<TextField>();
-            secret->setEditable(false);
-            HBox::setHgrow(secret, Priority::ALWAYS);
-            auto copy = std::make_shared<Button>("Copy");
-            copy->setOnAction([secret = secret.get()] {
-                scene::input::ClipboardContent content;
-                content.putString(secret->getText());
-                scene::input::Clipboard::getSystemClipboard().setContent(content);
-            });
-            auto shown = std::make_shared<VBox>(4.0, std::make_shared<Label>("Copy the new token now. It is shown only this once, and it works after OK."), std::make_shared<HBox>(6.0, secret, copy));
-            shown->setVisible(false);
-            shown->setManaged(false);
-
-            make->setOnAction([&tokens, fill, name = name.get(), access = access.get(), secret = secret.get(), shown = shown.get(), make = make.get()] {
-                if (tokens.size() >= static_cast<std::size_t>(Settings::MOST_TOKENS))
-                    return;
-                auto [token, text] = api::newToken(name->getText(), access->getSelectionModel()->getSelectedIndex() == 1 ? api::Access::Write : api::Access::Read);
-                tokens.push_back(std::move(token));
-                name->clear();
-                secret->setText(text);
-                shown->setVisible(true);
-                shown->setManaged(true);
-                fill(static_cast<int>(tokens.size()) - 1);
-                make->setDisable(tokens.size() >= static_cast<std::size_t>(Settings::MOST_TOKENS));
-            });
-            remove->setOnAction([&tokens, fill, list = list.get(), shown = shown.get(), make = make.get()] {
-                const int index = list->getSelectionModel()->getSelectedIndex();
-                if (index < 0 || index >= static_cast<int>(tokens.size()))
-                    return;
-                if (index == static_cast<int>(tokens.size()) - 1) // the one that is shown, if any
-                {
-                    shown->setVisible(false);
-                    shown->setManaged(false);
-                }
-                tokens.erase(tokens.begin() + index);
-                fill(index);
-                make->setDisable(false);
-            });
-            fill(0);
-            return std::make_shared<VBox>(8.0, list, std::make_shared<HBox>(6.0, name, access, make, spring(), remove), shown);
-        }
     }
 
     void showSettings(Host& host, const std::string& page)
@@ -335,23 +272,6 @@ namespace treemd::ui::dialogs
         backupNote->setPrefWidth(px(520));
         backups->add(backupNote, 0, 4, 2, 1);
 
-        // --- the notes for other programs
-        auto rest = std::make_shared<VBox>(10.0);
-        rest->setPadding(Insets(14));
-        auto apiOn = std::make_shared<CheckBox>("Let other programs on this computer use the notes (REST)");
-        apiOn->setSelected(before.apiOn);
-        auto apiPort = std::make_shared<Spinner<int>>(1024, 65535, before.apiPort);
-        apiPort->setEditable(true);
-        apiPort->setPrefWidth(px(100));
-        auto portLine = std::make_shared<HBox>(8.0, std::make_shared<Label>("Port"), apiPort, styledLabel(host.apiState(), "dim small"));
-        portLine->setAlignment(Pos::CENTER_LEFT);
-        std::vector<api::Token> apiTokens = before.apiTokens;
-        auto restNote = styledLabel("A program needs one of these tokens and gets the notes of the vault that is open, while Tree MD runs. Protected notes cannot be changed, and the texts of encrypted ones are not "
-                                    "given away. Nothing is removed for good. Other computers cannot connect. docs/rest-api.md tells how to use it.", "dim small");
-        restNote->setWrapText(true);
-        restNote->setPrefWidth(px(520));
-        rest->getChildren().addAll(apiOn, portLine, tokensPart(apiTokens), restNote);
-
         // --- Claude
         auto claude = form();
         auto key = std::make_shared<PasswordField>();
@@ -382,7 +302,7 @@ namespace treemd::ui::dialogs
         claude->add(note, 0, 5, 2, 1);
 
         auto claudeTab = std::make_shared<Tab>("Claude", claude);
-        auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Appearance", look), std::make_shared<Tab>("Spelling", languages), std::make_shared<Tab>("History", history), std::make_shared<Tab>("Backups", backups), std::make_shared<Tab>("Encryption", encryption), std::make_shared<Tab>("Code", running), std::make_shared<Tab>("REST", rest), claudeTab);
+        auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Appearance", look), std::make_shared<Tab>("Spelling", languages), std::make_shared<Tab>("History", history), std::make_shared<Tab>("Backups", backups), std::make_shared<Tab>("Encryption", encryption), std::make_shared<Tab>("Code", running), claudeTab);
         if (page == "Claude")
             pages->getSelectionModel()->select(claudeTab);
         pages->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
@@ -410,9 +330,6 @@ namespace treemd::ui::dialogs
         after.historyCount = count->getValue();
         after.lockMinutes = lockMinutes->getValue();
         after.runners = runners;
-        after.apiOn = apiOn->isSelected();
-        after.apiPort = apiPort->getValue();
-        after.apiTokens = apiTokens;
         after.spelling.clear();
         for (const auto& [language, box] : languageBoxes)
             if (box->isSelected())

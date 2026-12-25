@@ -109,6 +109,7 @@ namespace treemd
         explicit AppConfig(std::filesystem::path file = defaultFile());
         [[nodiscard]] std::string get(const std::string& key, const std::string& fallback = {}) const;
         void set(const std::string& key, const std::string& value);
+        void remove(const std::string& key);
         /// Says that the values are what this program goes by, and not changes of it: save() does not write them over those of
         /// another program. For values that are not in the file because they are the usual ones.
         void takeAsKnown() { changes_.clear(); }
