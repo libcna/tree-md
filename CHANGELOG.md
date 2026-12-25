@@ -8,7 +8,7 @@ A vault that was opened with a version built from the sources between 0.5.0 and 
 
 - **The REST server is gone**, and with it *Settings, REST*, the tokens, `tree-md --serve` and `tree-md --new-token`. Tree MD opens no port, and other programs cannot use the notes
   through it any more. What 0.5.0 has kept about it in the configuration, also the tokens, is taken out at the first start. Scripts that used it have to stay with 0.5.0.
-- **Tree MD in a browser (`tree-md-web`) is gone**, as it needed that server. The installer for Windows and the package for Debian take its files away. Who updates with the `tar.gz`
+- **Tree MD in a browser (`tree-md-web`) is gone**, as it needed that server. The installer for Windows and the package for Debian take its files away at the update. Who updates with the `tar.gz`
   does it with one more command, see *Releases* in `README.md`.
 - **The internal API stays**: the requests in the window, without a server, are at *File, Internal API…* now. `docs/internal-api.md` describes them.
   - `If-Match` is not compulsory for `PATCH` any more. With it, a request is not done if the note has changed since; without it, it still does not write over a text that was being typed.

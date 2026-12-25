@@ -236,10 +236,10 @@ sudo apt install ./tree-md_0.5.0_amd64.deb
 tar -xzf tree-md-0.5.0-linux-x86_64.tar.gz -C ~/.local --strip-components=1
 ```
 
-From 0.5.1 on, an update is followed by this. It removes the files of older versions that are not used any more, by their names, and nothing else:
+After an update from 0.5.0, this removes the files that only that version had, and the folders of them that are empty then:
 
 ```sh
-(cd ~/.local/share/doc/tree-md && xargs rm -f < removed-files.txt && find tree-md-web -type d -empty -delete 2> /dev/null)
+(cd ~/.local/share/doc/tree-md && xargs rm -f < removed-since-0.5.0.txt && { rmdir tree-md-web/css tree-md-web/js tree-md-web 2> /dev/null || true; })
 ```
 
 **Windows 10 (1903) and later**: `tools/package_windows.sh` makes both packages on Linux with MinGW-w64; its head lists what it needs.
@@ -250,7 +250,7 @@ because its emoji font has no pictures that the preview can take.
 
 No package touches the notes or the settings, and uninstalling leaves them.
 
-For a new release: set the version in `CMakeLists.txt`, write `CHANGELOG.md`, add to `packaging/removed-files.txt` what the packages no longer have, and add a vault of it to the tests with
+For a new release: set the version in `CMakeLists.txt`, write `CHANGELOG.md`, set the version in the commands above and in `web/index.html`, write what the packages no longer have to `packaging/removed-since-<last version>.txt`, and add a vault of it to the tests with
 `TREEMD_NEW_VAULT=tests/data/vault-<version>.sqlite3 ./build/treemd_tests --gtest_also_run_disabled_tests --gtest_filter='*WriteOne'`.
 A schema that was released is never changed; changes are a new one after it.
 
