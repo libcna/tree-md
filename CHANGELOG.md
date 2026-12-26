@@ -1,6 +1,6 @@
 # Changes
 
-## 0.6.0 (not released yet)
+## 0.6.0 (2026-12-26)
 
 - **A backup of the whole vault**: *File, Back up the whole vault…* writes the database and the files of all attachments into one ZIP archive, while Tree MD is open, and reads it again to
   check it. *File, Restore a full backup…*, or *Restore a backup…* in the list of vaults, makes a new vault of it. Any program that unpacks ZIP archives makes a vault of it, too.
@@ -26,6 +26,7 @@
 - **Claude through Claude Code**: *Settings, Claude, Claude is asked by* can be the program Claude Code on this computer instead of the API with a key. What Claude does then takes from the limits of your plan,
   without a bill for each request, or is billed if you have signed in to Claude Code with a key. It works for everything in the menu *AI*. Claude Code gets no tools but those that read your notes.
 - Links in the preview can be clicked again where the text behind them is broken into lines, which was so most of all beside the source, and a text beside a link that is broken is no part of it any more.
+- On Windows a message tells why Tree MD cannot start, for example without OpenGL 3.3. Before, it ended without a word.
 - The graph of notes remembers whether *Parents and children* is ticked.
 - The prices of Claude count what is read from the cache with the discount of each model, and the number of these tokens is shown.
 - Internal API: `linked_from` of a note says in which `tree` each note is, `GET /search` can be kept to one `tree`, and `POST /together` changes several notes or none,
