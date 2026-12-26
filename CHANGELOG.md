@@ -7,6 +7,8 @@
 - **Links to headings**: `[[Note#Heading]]`, and `[[#Heading]]` in the same note. The headings are suggested after `#`, a click goes to the heading, and both exports write links that lead there.
   They count as links to the note, follow its new title, and *Check links and attachments* finds those whose heading is not there.
   A note whose title has the `#` itself goes before a heading. A link such as `[[Garden#Trees]]` that was in a vault before now leads to the note *Garden*, if no note is called *Garden#Trees*.
+- **Raw links** for names with signs that a link is made of: `[[[[||]]]]` leads to the note *||*, and `[[[[std::map::operator[]]]]]` to *std::map::operator[]*. All between the four brackets is the name, as in a raw
+  string of C++. The suggestions, *Copy link* and a new title write them where the identifier had to be used until now.
 - **Sources**: a note can refer to one or more sources, such as a book, an article or a page of the web, each with a page, a chapter and a remark. They are at the right of the note, and all sources with the notes
   that refer to them at *Note, Sources…* (`Shift+F9`). The search knows `source:hobbit`, both exports write them, and a new note of a template gets those of the template.
 - **The database has format 8**, because of the sources. A vault is upgraded when it is opened, after a copy `tree-md.sqlite3.v6.bak` was put beside it; nothing in it is lost, but 0.5.1 and older versions cannot

@@ -160,6 +160,22 @@ TEST(Markdown, LinksInTables)
     EXPECT_EQ(parse("[[" + std::string(101, 'x') + "]]").children.at(0).spans.at(0).kind, SpanKind::Text);
 }
 
+TEST(Markdown, RawLinks)
+{
+    const Block document = parse("| A | B |\n| --- | --- |\n| [[[[||]]]] | `[[[[||]]]]` |\n\nSee *[[[[[]]]]]* and [[[[x\n\n    [[[[code]]]]\n");
+    const auto& row = document.children.at(0).children.at(1);
+    ASSERT_EQ(row.children.size(), 2u) << "the bars of the name part no cells";
+    const auto& link = row.children[0].spans.at(0);
+    EXPECT_EQ(link.kind, SpanKind::WikiLink);
+    EXPECT_EQ(link.target, "[[||]]");
+    EXPECT_EQ(plainText(link.children), "||");
+    const auto& inItalics = document.children.at(1).spans.at(1).children.at(0);
+    EXPECT_EQ(inItalics.kind, SpanKind::WikiLink);
+    EXPECT_EQ(plainText(inItalics.children), "[]");
+    EXPECT_EQ(plainText(document.children.at(1).spans), "See [] and [[[[x");
+    EXPECT_EQ(document.children.at(2).text, "[[[[code]]]]");
+}
+
 TEST(Markdown, Outline)
 {
     const auto headings = outline(parse("# One\ntext\n## Two *b*\n> ### Three\n"));

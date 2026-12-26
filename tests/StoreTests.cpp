@@ -313,7 +313,7 @@ TEST_F(StoreTest, RenamingANoteRewritesLinksToIt)
     // A title that cannot stand in a link is linked by UUID.
     EXPECT_EQ(store.setTitle(vector, "a|b").changed, 1);
     const std::string uuid = store.info(vector)->uuid;
-    EXPECT_EQ(store.note(a)->content, "See [[" + uuid + "]] and [[" + uuid + "|the class]].");
+    EXPECT_EQ(store.note(a)->content, "See [[[[a|b]]]] and [[" + uuid + "|the class]].");
     EXPECT_EQ(titles(store.backlinks(vector)), (Titles{"A"}));
 
     // Links to a title that several notes share are left alone.
@@ -507,6 +507,25 @@ TEST_F(StoreTest, TagsWithBlanksCanBeSearched)
     EXPECT_EQ(titles(store.search("tag:\"two words\"")), (Titles{"A"}));
     EXPECT_EQ(titles(store.search("common TAG:\"Two Words\"")), (Titles{"A"}));
     EXPECT_NO_THROW((void)store.search("tag:\"open"));
+}
+
+TEST_F(StoreTest, NamesWithSignsOfALinkHaveRawLinks)
+{
+    const Id brackets = add(cpp, std::nullopt, "[]"), index = add(cpp, std::nullopt, "std::map::operator[]"), plain = add(cpp, std::nullopt, "or");
+    EXPECT_EQ(store.linkTo(brackets), "[[[[[]]]]]");
+    EXPECT_EQ(store.linkTo(index), "[[[[std::map::operator[]]]]]");
+    EXPECT_EQ(store.linkTo(index, "the index"), "[[" + store.info(index)->uuid + "|the index]]") << "a raw link has no other text";
+    const Id source = add(cpp, std::nullopt, "Source", store.linkTo(brackets) + " " + store.linkTo(index) + " [[or]] [[or|either]] [[[[missing | one]]]]");
+    ASSERT_EQ(store.backlinks(brackets).size(), 1u);
+    ASSERT_EQ(store.backlinks(index).size(), 1u);
+    ASSERT_EQ(store.resolveLink("[[[]]]", source).size(), 1u);
+    ASSERT_EQ(store.wantedNotes(cpp.id).size(), 1u);
+    EXPECT_EQ(store.wantedNotes(cpp.id)[0].title, "missing | one");
+    // New titles are followed to and fro.
+    store.setTitle(plain, "||");
+    store.setTitle(brackets, "brackets");
+    EXPECT_EQ(store.note(source)->content, "[[brackets]] [[[[std::map::operator[]]]]] [[[[||]]]] [[" + store.info(plain)->uuid + "|either]] [[[[missing | one]]]]");
+    EXPECT_EQ(store.backlinks(plain).size(), 1u);
 }
 
 TEST_F(StoreTest, LongTitlesAreLinkedByUuid)

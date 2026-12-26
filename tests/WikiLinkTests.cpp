@@ -104,3 +104,51 @@ TEST(WikiLinks, MayNameAHeading)
     EXPECT_EQ(linkTarget("a", "b"), "a#b");
     EXPECT_EQ(linkTarget("a", ""), "a");
 }
+
+TEST(RawLinks, HaveNothingButAName)
+{
+    const auto names = [](const std::string& text) {
+        std::vector<std::string> result;
+        for (const auto& link : scanWikiLinks(text))
+            result.push_back(isRawTarget(link.target) ? nameInRaw(link.target) : "plain " + link.target);
+        return result;
+    };
+    using Names = std::vector<std::string>;
+    EXPECT_EQ(names("[[[[[]]]]] [[[[||]]]] [[[[|]]]] [[[[std::map::operator[]]]]]"), (Names{"[]", "||", "|", "std::map::operator[]"}));
+    EXPECT_EQ(names("[[[[ a|b#c ]]]], [[plain]]"), (Names{"a|b#c", "plain plain"}));
+    EXPECT_EQ(names("[[[[[[x]]]]]]"), (Names{"[[x]]"}));
+    EXPECT_EQ(names("[[[[ open [[[[||]]]]"), (Names{"||"}));
+    EXPECT_EQ(names("`[[[[||]]]]` and\n\n```\n[[[[||]]]]\n```\n"), Names());
+    EXPECT_EQ(names("[[[[]]]] [[[[ ]]]] [[[[a\nb]]]]"), Names());
+    EXPECT_EQ(names("[[[[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11]]]]"), (Names{"plain 0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11"})) << "no identifier in a raw link";
+    EXPECT_EQ(names("[[[[" + std::string(96, 'x') + "]]]]").size(), 1u);
+    EXPECT_EQ(names("[[[[" + std::string(97, 'x') + "]]]]"), (Names{"plain " + std::string(97, 'x')}));
+    const std::string text = "Žluť [[[[[]]]]].";
+    const auto link = scanWikiLinks(text).at(0);
+    EXPECT_EQ(text.substr(link.begin, link.end - link.begin), "[[[[[]]]]]");
+    EXPECT_EQ(link.text(), "[]");
+    EXPECT_FALSE(link.byUuid());
+    EXPECT_EQ(linkReadings(link.target), (std::vector<LinkReading>{{"[]", ""}}));
+    EXPECT_EQ(linkReadings(rawTarget("a#b")), (std::vector<LinkReading>{{"a#b", ""}})) << "and no heading";
+}
+
+TEST(RawLinks, AreWrittenOnlyWhereTheyAreNeeded)
+{
+    for (const std::string name : {"std::vector", "#include", "# (stringizing operator)", "*", "&", "~", "'", "C#", "<iostream>", "<=>", "{}", "a \\ b"})
+        EXPECT_EQ(targetOfName(name), name);
+    for (const std::string name : {"[]", "|", "||", "[", "]", "std::map::operator[]", "a\\"})
+    {
+        EXPECT_EQ(targetOfName(name), rawTarget(name));
+        const auto links = scanWikiLinks("| x | " + formatWikiLink(targetOfName(name)) + " |");
+        ASSERT_EQ(links.size(), 1u) << name;
+        EXPECT_EQ(nameInRaw(links[0].target), name);
+    }
+    EXPECT_EQ(targetOfName("0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11"), "");
+    EXPECT_EQ(targetOfName("a]]]]b"), "");
+    EXPECT_EQ(targetOfName(""), "");
+    std::string text = "[[Or]], `[[Or]]`";
+    EXPECT_EQ(retargetWikiLinks(text, "or", rawTarget("||")), 1);
+    EXPECT_EQ(text, "[[[[||]]]], `[[Or]]`");
+    EXPECT_EQ(retargetWikiLinks(text, rawTarget("||"), "Or"), 1);
+    EXPECT_EQ(text, "[[Or]], `[[Or]]`");
+}

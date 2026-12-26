@@ -74,7 +74,8 @@ namespace treemd::md
         class Builder
         {
         public:
-            explicit Builder(std::string_view source) : source_(source) { blocks_.push_back(&document_); }
+            /// @p source is what the parser reads, and @p written what stands there: the two differ inside of raw links.
+            Builder(std::string_view source, std::string_view written) : source_(source), written_(written) { blocks_.push_back(&document_); }
 
             Block finish() { return std::move(document_); }
 
@@ -194,9 +195,14 @@ namespace treemd::md
                     span.title = attribute(static_cast<MD_SPAN_IMG_DETAIL*>(detail)->title);
                     break;
                 case MD_SPAN_WIKILINK:
+                {
                     span.kind = SpanKind::WikiLink;
-                    span.target = attribute(static_cast<MD_SPAN_WIKILINK_DETAIL*>(detail)->target);
+                    const MD_ATTRIBUTE& target = static_cast<MD_SPAN_WIKILINK_DETAIL*>(detail)->target;
+                    span.target = attribute(target);
+                    if (const std::string there(asWritten(std::string_view(target.text, target.size))); there != span.target)
+                        span.target = rawTarget(nameInRaw(there));
                     break;
+                }
                 default: span.kind = SpanKind::Emphasis; break; // spans of extensions that are not switched on
                 }
                 open(std::move(span), {});
@@ -208,7 +214,9 @@ namespace treemd::md
                 while (!open_.empty() && !tags_.back().empty())
                     closeSpan();
                 // In a table the bar is written as "\|", which md4c takes for a part of the target.
-                if (!open_.empty() && open_.back()->kind == SpanKind::WikiLink)
+                if (!open_.empty() && open_.back()->kind == SpanKind::WikiLink && isRawTarget(open_.back()->target))
+                    open_.back()->children = {{SpanKind::Text, nameInRaw(open_.back()->target), {}, {}, false, {}}};
+                else if (!open_.empty() && open_.back()->kind == SpanKind::WikiLink)
                     if (const auto bar = open_.back()->target.find('|'); bar != std::string::npos)
                     {
                         Span& link = *open_.back();
@@ -221,8 +229,7 @@ namespace treemd::md
             void text(MD_TEXTTYPE type, std::string_view value)
             {
                 // md4c hands over pieces of the source, but for line ends and the like.
-                const std::less_equal<const char*> ordered;
-                if (ordered(source_.data(), value.data()) && ordered(value.data() + value.size(), source_.data() + source_.size()))
+                if (isOfSource(value))
                 {
                     const auto begins = [offset = static_cast<std::size_t>(value.data() - source_.data())](SourcePlace& place) { place.offset = std::min(place.offset, offset); };
                     if (inHtml_)
@@ -230,6 +237,7 @@ namespace treemd::md
                     else
                         for (std::size_t i = 1; i < blocks_.size(); ++i)
                             begins(blocks_[i]->place);
+                    value = asWritten(value);
                 }
                 if (inHtml_)
                 {
@@ -257,8 +265,15 @@ namespace treemd::md
             }
 
         private:
-            std::string_view source_;
+            std::string_view source_, written_;
             SourcePlace htmlPlace_;
+
+            [[nodiscard]] bool isOfSource(std::string_view piece) const
+            {
+                const std::less_equal<const char*> ordered;
+                return ordered(source_.data(), piece.data()) && ordered(piece.data() + piece.size(), source_.data() + source_.size());
+            }
+            [[nodiscard]] std::string_view asWritten(std::string_view piece) const { return isOfSource(piece) ? written_.substr(static_cast<std::size_t>(piece.data() - source_.data()), piece.size()) : piece; }
 
             void open(Block block)
             {
@@ -813,7 +828,9 @@ namespace treemd::md
 
     Block parse(std::string_view markdown)
     {
-        Builder builder(markdown);
+        const auto plain = withoutRawLinks(markdown);
+        const std::string_view source = plain ? std::string_view(*plain) : markdown;
+        Builder builder(source, markdown);
         MD_PARSER parser{};
         parser.flags = MD_DIALECT_GITHUB | MD_FLAG_WIKILINKS;
         parser.enter_block = [](MD_BLOCKTYPE type, void* detail, void* user) {
@@ -836,7 +853,7 @@ namespace treemd::md
             static_cast<Builder*>(user)->text(type, std::string_view(text, size));
             return 0;
         };
-        md_parse(markdown.data(), static_cast<MD_SIZE>(markdown.size()), &parser, &builder);
+        md_parse(source.data(), static_cast<MD_SIZE>(source.size()), &parser, &builder);
         Block document = builder.finish();
         findEmbeds(document);
         findWidths(document);

@@ -760,7 +760,10 @@ namespace treemd::ai
             if (proposal.kind == Proposal::Kind::Text)
                 return std::pair(content, replaced(content, proposal.passages, [&](std::size_t i) { return proposal.passages[i].after; }));
             if (proposal.kind == Proposal::Kind::Split)
-                return std::pair(content, replaced(content, proposal.passages, [&](std::size_t i) { return linkLine(proposal.passages[i].before, formatWikiLink(proposal.passages[i].title)); }));
+                return std::pair(content, replaced(content, proposal.passages, [&](std::size_t i) {
+                    const std::string title = proposal.passages[i].title, target = targetOfName(title);
+                    return linkLine(proposal.passages[i].before, formatWikiLink(target.empty() ? title : target));
+                }));
             if (proposal.kind == Proposal::Kind::Trash)
                 return std::pair(content, std::string());
             return std::pair(content, content);

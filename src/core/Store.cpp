@@ -801,7 +801,7 @@ CREATE INDEX note_source_source ON note_source(source_id);
         if (updateLinks && (oldKey != newKey || othersCalled(oldKey)))
         {
             const bool taken = othersCalled(newKey);
-            const std::string target = isLinkableTitle(name) && !taken ? name : before.uuid;
+            const std::string byName = taken ? std::string() : targetOfName(name), target = byName.empty() ? before.uuid : byName;
             const auto meant = meansOnly(id, oldKey);
             // With a heading, the whole can be the name of a note: "Yard#Tools". This note is called by its old title no more.
             const auto meansAnother = [&](const std::string& wished) {
@@ -824,10 +824,12 @@ CREATE INDEX note_source_source ON note_source(source_id);
                 if (!row.step())
                     continue;
                 std::string content = row.text(0);
-                const auto follow = [&](const std::string& each) -> std::optional<std::string> {
-                    const auto [called, heading] = readLink(each);
+                const auto follow = [&](const WikiLink& each) -> std::optional<std::string> {
+                    const auto [called, heading] = readLink(each.target);
                     if (!meant(source, called))
                         return std::nullopt;
+                    if (isRawTarget(target) && (!heading.empty() || !each.label.empty())) // which have no place in a raw link
+                        return linkTarget(before.uuid, linkTarget(before.uuid, heading).size() <= MAX_LINK_TARGET ? heading : std::string());
                     if (heading.empty())
                         return target;
                     const std::string wished = linkTarget(target, heading), byUuid = linkTarget(before.uuid, heading);
@@ -1404,8 +1406,13 @@ CREATE INDEX note_source_source ON note_source(source_id);
         for (char& c : shown)
             if (c == '[' || c == ']' || c == '|' || c == '\n' || c == '\r')
                 c = ' ';
-        if (isLinkableTitle(target.title) && std::ranges::none_of(notesCalled(foldCase(target.title)), [noteId](Id each) { return each != noteId; }))
-            return formatWikiLink(target.title, trim(shown));
+        if (const std::string name = targetOfName(target.title); !name.empty() && std::ranges::none_of(notesCalled(foldCase(target.title)), [noteId](Id each) { return each != noteId; }))
+        {
+            if (!isRawTarget(name))
+                return formatWikiLink(name, trim(shown));
+            if (label.empty() || label == target.title) // a raw link shows nothing else
+                return formatWikiLink(name);
+        }
         return formatWikiLink(target.uuid, trim(shown));
     }
 

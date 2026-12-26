@@ -65,6 +65,7 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 | `[[std::vector#Iterators]]` | the heading *Iterators* of this note; `[[#Iterators]]` is the one of the note itself. The headings are suggested after `#` |
 | `[[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11]]` | the note with this identifier, shown with its title |
 | `[[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11\|vector]]` | the same, shown with this text |
+| `[[[[std::map::operator[]]]]]` | a raw link, like a raw string of C++: all between `[[[[` and `]]]]` is the name of a note, also `[]`, `\|` and `#`. It has no heading, no other text and no identifier |
 | `![[picture.png]]` | an attachment of the note; pictures are shown in place |
 | `![name](https://…/picture.png)` | a picture on the web, shown in place |
 | `![[picture.png\|300]]`, `![name\|300](https://…)` | the same, 300 points wide |
@@ -72,7 +73,8 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 *Copy link* and *Link to a note* write the title if only one note has it, else the identifier. When a note gets another title,
 the links to its old title are changed in all notes but the protected ones, unless several notes had that title. Aliases stay as they are.
 
-A title may have any characters, such as `( { ; . -`. Links to a title with `[`, `]` or `|` are written with the identifier, because these signs end a link.
+A title may have any characters, such as `( { ; . -`. Links to a title with `[`, `]` or `|`, which have a meaning in a link, are written as raw links: `[[[[||]]]]`.
+Only a title of more than 100 bytes (96 in a raw link), one with a `` ` `` beside such signs, and one that looks like an identifier are linked by the identifier.
 
 ## The vault
 

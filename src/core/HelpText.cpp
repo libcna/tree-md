@@ -479,9 +479,11 @@ Type `[[` and a part of the title. Tree MD suggests notes; `Enter` takes the cho
 | `[[Tomatoes#Watering]]` | the heading *Watering* of this note |
 | `[[#Watering]]` | a heading of the same note |
 | `[[0b9f6c1e-5a52-…]]` | the note with this identifier |
+| `[[[[a[0]]]]]` | the note *a[0]* |
 
 - After `#` Tree MD suggests the headings of the note. A heading that gets another text is not followed by its links; *Search, Check links and attachments…* finds those that lead nowhere then.
 - A title may have a `#` itself, such as *C#*. If a note has the whole name, the link leads to it, and not to a heading.
+- Four brackets make a **raw link**: all between them is the name of a note, also signs such as `[`, `]` and `|`. Nothing else can stand in it, neither a heading nor another text. *Copy link* writes one where it is needed.
 - If several notes have the title, Tree MD asks which one you mean. The note in which the link stands is not counted.
 - If no note has it, the link has another colour, and a click offers to make the note.
 - *Copy link* (`Ctrl+Shift+L`) copies a link to the note that is shown. It uses the **identifier** when the title is not unique. The identifier never changes.

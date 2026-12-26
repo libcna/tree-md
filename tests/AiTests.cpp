@@ -42,6 +42,7 @@ TEST(Ai, TheRequestHasTheTextAndTheSettings)
     wanted.apiKey = "sk-test";
     wanted.effort = "high";
     const std::string body = ai::requestBody(wanted);
+    EXPECT_EQ(body.find("cache_control"), std::string::npos) << "nothing would read it again, and to write it costs more";
     EXPECT_NE(body.find(R"("model":"claude-opus-5-6")"), std::string::npos);
     EXPECT_NE(body.find(R"("output_config":{"effort":"high"})"), std::string::npos);
     EXPECT_NE(body.find(R"("stream":true)"), std::string::npos);

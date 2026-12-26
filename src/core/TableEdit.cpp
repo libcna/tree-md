@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "core/Util.hpp"
+#include "core/WikiLink.hpp"
 
 namespace treemd::edit
 {
@@ -66,9 +67,11 @@ namespace treemd::edit
             return startsWith(line, "```") || startsWith(line, "~~~") || (level >= 1 && level <= 6 && (level == line.size() || line[level] == ' ' || line[level] == '\t'));
         }
 
-        /// The places of the "|" that part cells: those behind a backslash do not.
-        std::vector<std::size_t> bars(std::string_view line)
+        /// The places of the "|" that part cells: those behind a backslash or in a raw link do not.
+        std::vector<std::size_t> bars(std::string_view written)
         {
+            const auto plain = withoutRawLinks(written);
+            const std::string_view line = plain ? std::string_view(*plain) : written;
             std::vector<std::size_t> places;
             for (std::size_t i = 0; i < line.size(); ++i)
                 if (line[i] == '\\')

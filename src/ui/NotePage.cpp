@@ -1067,7 +1067,8 @@ namespace treemd::ui
         }
         else
         {
-            addHeadings(typed->query, choices);
+            if (!typed->raw)
+                addHeadings(typed->query, choices);
             for (const auto& note : store().quickFind(typed->query, 8 - static_cast<int>(choices.size())))
             {
                 const std::string link = store().linkTo(note.id, note.alias);
@@ -1077,8 +1078,8 @@ namespace treemd::ui
             }
             if (!trim(typed->query).empty())
                 for (const auto& wanted : store().wantedNotes(note_.treeId))
-                    if (choices.size() < 8 && isLinkableTitle(wanted.title) && searchKey(wanted.title).find(searchKey(trim(typed->query))) != std::string::npos)
-                        choices.push_back({wanted.title, "wanted note", wanted.title});
+                    if (const std::string target = targetOfName(wanted.title); choices.size() < 8 && !target.empty() && searchKey(wanted.title).find(searchKey(trim(typed->query))) != std::string::npos)
+                        choices.push_back({wanted.title, "wanted note", target});
         }
         // Below the beginning of the link, so that the list stands still while the user types.
         const auto letter = skin->getCharacterBounds(static_cast<int>(typed->begin) - 1);
@@ -1128,7 +1129,9 @@ namespace treemd::ui
         if (!typed || refuseChange())
             return;
         const bool closed = text.compare(caret, 2, "]]") == 0;
-        editor_->replaceText(static_cast<int>(typed->begin), static_cast<int>(caret), choice.insertion + (closed ? "" : "]]"));
+        // The choice has the inner brackets of a raw link itself.
+        const std::size_t end = typed->raw && text.compare(caret, 4, "]]]]") == 0 ? caret + 2 : caret;
+        editor_->replaceText(static_cast<int>(typed->begin), static_cast<int>(end), choice.insertion + (closed ? "" : "]]"));
         editor_->positionCaret(static_cast<int>(typed->begin + choice.insertion.size() + 2));
         editor_->requestFocus();
     }
@@ -1385,14 +1388,10 @@ namespace treemd::ui
             focusEditor();
             return;
         }
-        const std::string link = store().linkTo(*chosen);
-        modify([&link](const std::string& t, int s, int e) {
+        modify([this, &chosen](const std::string& t, int s, int e) {
             // A selected text becomes what the link shows.
             const std::string selected = trim(t.substr(static_cast<std::size_t>(s), static_cast<std::size_t>(e - s)));
-            const auto parsed = scanWikiLinks(link);
-            if (selected.empty() || selected.find_first_of("[]|\n") != std::string::npos || parsed.empty())
-                return edit::insertText(t, s, e, link);
-            return edit::insertText(t, s, e, formatWikiLink(parsed.front().target, selected));
+            return edit::insertText(t, s, e, store().linkTo(*chosen, selected.find_first_of("[]|\n") == std::string::npos ? selected : std::string()));
         });
     }
 

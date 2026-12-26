@@ -104,7 +104,7 @@ TEST(WikiLinks, AreRecognizedWhileTheyAreTyped)
         std::string text = marked;
         text.erase(at, 1);
         const auto link = linkBeingTyped(text, at);
-        return link ? (link->embed ? "!" : "") + link->query : std::string("-");
+        return link ? (link->embed ? "!" : link->raw ? "=" : "") + link->query : std::string("-");
     };
     EXPECT_EQ(typed("see [[vec^"), "vec");
     EXPECT_EQ(typed("see [[^ and more"), "");
@@ -116,4 +116,9 @@ TEST(WikiLinks, AreRecognizedWhileTheyAreTyped)
     EXPECT_EQ(typed("```cpp\n[[nodis^\n```"), "-") << "an attribute of C++";
     EXPECT_EQ(typed("`a[[^`"), "-");
     EXPECT_EQ(typed("| [[a^ | b |\n"), "a");
+    EXPECT_EQ(typed("see [[[[^"), "=");
+    EXPECT_EQ(typed("see [[[[|^"), "=|");
+    EXPECT_EQ(typed("see [[[[std::map::operator[]^]]]]"), "=std::map::operator[]");
+    EXPECT_EQ(typed("[[[[||]]]] [[vec^"), "vec");
+    EXPECT_EQ(typed("`[[[[|^`"), "-");
 }
