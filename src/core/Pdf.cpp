@@ -11,6 +11,7 @@
 #include <set>
 #include <stdexcept>
 #include <string_view>
+#include <tuple>
 
 #include "core/Util.hpp"
 
@@ -563,7 +564,14 @@ namespace treemd::pdf
         mutable std::map<int, Value> objects;
         mutable std::map<int, Pack> packs;
         mutable std::set<int> beingRead;
-        mutable bool isIncomplete = false; ///< something of the pages that were picked could not be read
+        // About the pages that are picked.
+        mutable bool isIncomplete = false;                                       ///< something of them could not be read
+        mutable bool isUnsure = false;                                           ///< it cannot be told what belongs to them
+        mutable bool areAll = false;                                             ///< there are no others
+        mutable std::map<std::string, std::set<std::string>> shown;              ///< signs of fonts of type 3; see signsOf()
+        mutable std::set<std::tuple<const Value*, const Value*, const Value*>> gone; ///< contents that goThrough() knows, with their resources and the font
+        mutable std::set<std::tuple<const Value*, const Value*, std::size_t>> codes;
+        [[nodiscard]] bool keepsAll() const { return isUnsure && areAll; }
 
         // --- objects ----------------------------------------------------------------------------------------------------------
 
@@ -1031,59 +1039,86 @@ namespace treemd::pdf
                     if (const auto length = lengthOfPicture(picture, content.substr(begin), resources))
                         least = begin + *length;
             }
-            const std::size_t end = least ? guessedEnd(content, *least) : std::string_view::npos;
-            return end != std::string_view::npos ? std::optional(end) : std::nullopt;
+            return onlyEnd(content, least.value_or(at));
         }
-        /// Where a picture may end that does not tell it. Its data may look like anything, also like the "EI" after them.
-        [[nodiscard]] static std::size_t guessedEnd(std::string_view content, std::size_t at)
+        /// The end of a picture that does not tell it: the place that looks like one, if there is no other. Its data may look like anything,
+        /// also like the "EI" after them, and what is read from a wrong place on may name things of other pages.
+        [[nodiscard]] static std::optional<std::size_t> onlyEnd(std::string_view content, std::size_t at)
         {
-            for (std::size_t end = content.find("EI", at); end != std::string_view::npos; end = content.find("EI", end + 1))
+            const auto next = [content](std::size_t from) {
+                std::size_t end = content.find("EI", from);
+                while (end != std::string_view::npos && end + 2 < content.size() && isRegular(content[end + 2]))
+                    end = content.find("EI", end + 1);
+                return end;
+            };
+            for (std::size_t end = next(at); end != std::string_view::npos; end = next(end + 2))
             {
                 const std::string_view after = content.substr(end + 2, 16);
                 const std::size_t text = std::min(after.find_first_of("(<"), after.size()); // a text may have any bytes again
-                if ((after.empty() || !isRegular(after[0])) && std::ranges::all_of(after.substr(0, text), [](char c) { return isSpace(c) ? c != '\0' : c > ' ' && c < 127; }))
-                    return end + 2;
+                if (!std::ranges::all_of(after.substr(0, text), [](char c) { return isSpace(c) ? c != '\0' : c > ' ' && c < 127; }))
+                    continue;
+                const std::size_t other = next(end + 2);
+                for (std::size_t begin = content.find("BI", end + 2); other != std::string_view::npos && begin < other; begin = content.find("BI", begin + 1))
+                    if (!isRegular(content[begin - 1]) && pictureAt(content, begin + 2)) // the other one is that of the next picture
+                        return end + 2;
+                return other == std::string_view::npos ? std::optional(end + 2) : std::nullopt;
             }
-            return std::string_view::npos;
+            return std::nullopt;
         }
-        /// Reads a content as who draws it does: what stands in a text, a remark or a picture is no name and no operator.
-        void addUses(Uses& uses, std::string_view content, const Value& resources) const
+        /// What is said about a picture within a content, and the place after the "ID" that follows it.
+        [[nodiscard]] static std::optional<std::pair<Value, std::size_t>> pictureAt(std::string_view content, std::size_t at)
         {
-            std::vector<std::pair<std::string, std::string>> found;
-            std::string_view name;           // what comes last before an operator, but for numbers
-            std::optional<std::size_t> sure; // how many were found when the end of a picture was guessed
-            constexpr int MOST_GUESSES = 200; // a damaged content shall not take forever
-            int guesses = 0;
-            bool hasEnds = true;
+            constexpr std::size_t LONGEST = 8192;
+            try
+            {
+                Parser parser(content.substr(0, std::min(content.size(), at + LONGEST)), at);
+                Value picture;
+                picture.kind = Value::Kind::Dictionary;
+                while (!parser.word("ID"))
+                {
+                    const Value key = parser.value();
+                    if (key.kind != Value::Kind::Name)
+                        return std::nullopt;
+                    picture.entries.emplace_back(key.text, parser.value());
+                }
+                return std::pair(std::move(picture), parser.at());
+            }
+            catch (const Bad&)
+            {
+                return std::nullopt;
+            }
+        }
+        /// Reads a content as who draws it does: what stands in a text, a remark or a picture is no name and no operator. Calls
+        /// @p on(operator, name, texts) for each operator, with the name that comes last before it, but for numbers, and with the texts;
+        /// and with no operator for the colors of a picture. Stops if it cannot tell where a picture ends.
+        template <class On>
+        void read(std::string_view content, const Value& resources, const On& on) const
+        {
+            std::string_view name;
+            std::vector<std::string_view> texts;
             for (std::size_t at = 0; at < content.size();)
             {
                 const char c = content[at];
+                const std::size_t begin = at;
                 if (c == '%')
                     at = std::min(content.find_first_of("\r\n", at), content.size());
-                else if (c == '(')
+                else if (c == '(' || (c == '<' && !content.substr(at).starts_with("<<")))
                 {
-                    const std::size_t begin = at;
                     int depth = 0;
-                    do
-                    {
-                        if (content[at] == '\\')
+                    if (c == '<')
+                        at = std::min(content.find('>', at), content.size() - 1) + 1;
+                    else
+                        do
+                        {
+                            if (content[at] == '\\')
+                                ++at;
+                            else if (content[at] == '(')
+                                ++depth;
+                            else if (content[at] == ')')
+                                --depth;
                             ++at;
-                        else if (content[at] == '(')
-                            ++depth;
-                        else if (content[at] == ')')
-                            --depth;
-                        ++at;
-                    } while (depth > 0 && at < content.size());
-                    if (depth > 0 && sure && guesses < MOST_GUESSES) // a part of a picture whose end was guessed, and no text
-                    {
-                        ++guesses;
-                        at = begin + 1;
-                    }
-                    name = {};
-                }
-                else if (c == '<' && !content.substr(at).starts_with("<<"))
-                {
-                    at = std::min(content.find('>', at), content.size() - 1) + 1;
+                        } while (depth > 0 && at < content.size());
+                    texts.push_back(content.substr(begin, at - begin));
                     name = {};
                 }
                 else if (!isRegular(c) && c != '/')
@@ -1094,67 +1129,44 @@ namespace treemd::pdf
                 }
                 else
                 {
-                    const std::size_t begin = c == '/' ? at + 1 : at;
-                    for (at = begin; at < content.size() && isRegular(content[at]);)
+                    for (at += c == '/' ? 1 : 0; at < content.size() && isRegular(content[at]);)
                         ++at;
                     const std::string_view word = content.substr(begin, at - begin);
                     if (c == '/')
+                        name = word.substr(1);
+                    else if (word == "BI")
                     {
-                        name = word;
-                        continue;
+                        const auto picture = pictureAt(content, at);
+                        const auto end = picture ? endOfPicture(picture->first, content, picture->second, resources) : std::nullopt;
+                        if (!end)
+                        {
+                            isUnsure = true;
+                            return;
+                        }
+                        at = *end;
+                        for (const char* key : {"CS", "ColorSpace"})
+                            if (const Value* colors = picture->first.find(key))
+                                for (const Value* each : {colors, colors->items.size() > 1 ? &colors->items[1] : colors}) // also those from which some are taken
+                                    if (each->kind == Value::Kind::Name)
+                                        on(std::string_view(), std::string_view(each->text), std::vector<std::string_view>());
+                        name = {};
+                        texts.clear();
                     }
-                    if (word.find_first_not_of("+-.0123456789") == std::string_view::npos)
-                        continue; // a number, such as the size of a font
-                    const auto guess = [&] {
-                        ++guesses;
-                        sure = found.size();
-                        if (const std::size_t end = hasEnds ? guessedEnd(content, at) : std::string_view::npos; end != std::string_view::npos)
-                            at = end;
-                        else
-                            hasEnds = false;
-                    };
-                    if (word == "BI" && guesses < MOST_GUESSES)
-                        try
-                        {
-                            constexpr std::size_t LONGEST = 8192; // of what is said about a picture
-                            Parser parser(content.substr(0, std::min(content.size(), at + LONGEST)), at);
-                            Value picture;
-                            picture.kind = Value::Kind::Dictionary;
-                            while (!parser.word("ID"))
-                            {
-                                const Value key = parser.value();
-                                if (key.kind != Value::Kind::Name)
-                                    throw Bad();
-                                picture.entries.emplace_back(key.text, parser.value());
-                            }
-                            at = parser.at();
-                            for (const char* key : {"CS", "ColorSpace"})
-                                if (const Value* colors = picture.find(key))
-                                    for (const Value* each : {colors, colors->items.size() > 1 ? &colors->items[1] : colors}) // also those from which some are taken
-                                        if (each->kind == Value::Kind::Name)
-                                            found.emplace_back(plainName(each->text), "");
-                            if (const auto end = endOfPicture(picture, content, at, resources))
-                            {
-                                at = *end;
-                                sure.reset();
-                            }
-                            else
-                                guess();
-                        }
-                        catch (const Bad&)
-                        {
-                            ++guesses;
-                        }
-                    else if (word == "ID") // of a picture that cannot be read
-                        guess();
-                    else if (word == "EI" && sure) // this is the end of the picture, and what was found since the guess was a part of it
-                        found.resize(*sure);
-                    else if (!name.empty())
-                        found.emplace_back(plainName(name), word);
-                    name = {};
+                    else if (word.find_first_not_of("+-.0123456789") != std::string_view::npos) // no number, such as the size of a font
+                    {
+                        on(word, name, texts);
+                        name = {};
+                        texts.clear();
+                    }
                 }
             }
-            uses.insert(found.begin(), found.end());
+        }
+        void addUses(Uses& uses, std::string_view content, const Value& resources) const
+        {
+            read(content, resources, [&uses](std::string_view word, std::string_view name, const auto&) {
+                if (!name.empty())
+                    uses.emplace(plainName(name), word);
+            });
         }
         void addUsesOf(Uses& uses, const Value& stream, const Value& resources) const
         {
@@ -1188,8 +1200,214 @@ namespace treemd::pdf
         }
         void addGlyphs(Uses& uses, const Value& font, const Value& resources) const
         {
-            for (const auto& [name, glyph] : look(font, "CharProcs").entries)
+            for (const auto& [name, glyph] : shownGlyphs(font).entries)
                 addUsesOf(uses, look(glyph), resources);
+        }
+
+        // --- which signs of a font are shown -----------------------------------------------------------------------------------------
+
+        // The signs of a font of type 3 are contents like that of a page. The pages of a book may have one such font together, and what
+        // only another page shows must not come along. So the pages are gone through as if they were drawn.
+
+        /// Two fonts with the same signs are one.
+        [[nodiscard]] std::string signsOf(const Value& font) const
+        {
+            std::string key;
+            for (const auto& [name, glyph] : look(font, "CharProcs").entries)
+                key += name + ' ' + std::to_string(glyph.number) + ' ';
+            return key;
+        }
+        /// The signs of a font that the chosen pages show.
+        [[nodiscard]] Value shownGlyphs(const Value& font) const
+        {
+            Value result = look(font, "CharProcs");
+            const auto found = shown.find(signsOf(font));
+            if (!keepsAll())
+                std::erase_if(result.entries, [&](const auto& entry) { return found == shown.end() || !found->second.contains(plainName(entry.first)); });
+            return result;
+        }
+        /// The bytes of a text as it is written in a content.
+        [[nodiscard]] static std::string bytesOf(std::string_view text)
+        {
+            if (text.starts_with('<'))
+                return fromHex(text.substr(1));
+            std::string bytes;
+            for (std::size_t at = 1; at + 1 < text.size(); ++at)
+            {
+                if (text[at] != '\\')
+                {
+                    bytes += text[at];
+                    continue;
+                }
+                const char c = text[++at];
+                if (c >= '0' && c <= '7')
+                {
+                    int value = 0;
+                    for (int i = 0; i < 3 && at < text.size() && text[at] >= '0' && text[at] <= '7'; ++i)
+                        value = value * 8 + (text[at++] - '0');
+                    --at;
+                    bytes += static_cast<char>(value);
+                }
+                else if (c == '\r' || c == '\n') // the line goes on
+                    at += c == '\r' && text.substr(at + 1).starts_with('\n') ? 1 : 0;
+                else
+                    bytes += c == 'n' ? '\n' : c == 'r' ? '\r' : c == 't' ? '\t' : c == 'b' ? '\b' : c == 'f' ? '\f' : c;
+            }
+            return bytes;
+        }
+        /// The names that a sign may have in a font of type 3.
+        [[nodiscard]] std::vector<std::string> namesOf(const Value& font, std::size_t code) const
+        {
+            const Value& encoding = look(font, "Encoding");
+            std::string name;
+            std::set<std::string> own;
+            std::size_t at = 0;
+            for (const auto& each : look(encoding, "Differences").items)
+                if (const Value& item = look(each); item.kind == Value::Kind::Name)
+                {
+                    own.insert(plainName(item.text));
+                    if (at++ == code)
+                        name = plainName(item.text);
+                }
+                else
+                    at = item.size().value_or(at);
+            if (!name.empty())
+                return {name};
+            // The usual names, for a font that has no others.
+            static const std::map<std::size_t, std::vector<std::string>> USUAL = [] {
+                std::map<std::size_t, std::vector<std::string>> names;
+                const auto add = [&names](std::size_t first, const std::string& words) {
+                    for (const auto& word : split(words, ' '))
+                        names[first++].push_back(word);
+                };
+                add(32, "space exclam quotedbl numbersign dollar percent ampersand quotesingle parenleft parenright asterisk plus comma hyphen period slash zero one two three four five six seven eight nine colon semicolon less equal greater question at");
+                for (char c = 'A'; c <= 'Z'; ++c)
+                {
+                    add(static_cast<std::size_t>(c), std::string(1, c));
+                    add(static_cast<std::size_t>(c - 'A' + 'a'), std::string(1, static_cast<char>(c - 'A' + 'a')));
+                }
+                add(91, "bracketleft backslash bracketright asciicircum underscore grave");
+                add(123, "braceleft bar braceright asciitilde");
+                add(39, "quoteright");
+                add(45, "minus");
+                add(96, "quoteleft");
+                return names;
+            }();
+            if (const auto usual = USUAL.find(code); usual != USUAL.end())
+                return usual->second;
+            // Which one it is depends on tables that are not here. Mostly there is none.
+            if (code > 126 && (encoding.kind == Value::Kind::Name || encoding.find("BaseEncoding") != nullptr))
+                for (const auto& [glyph, value] : look(font, "CharProcs").entries)
+                    if (const std::string plain = plainName(glyph); !own.contains(plain) && std::ranges::none_of(USUAL, [&](const auto& each) { return std::ranges::contains(each.second, plain); }))
+                        isUnsure = true;
+            return {};
+        }
+        /// An entry of the resources by the name that a content gives it.
+        [[nodiscard]] const Value& resource(const Value& resources, std::string_view kind, std::string_view name) const
+        {
+            static const Value NONE;
+            const std::string plain = plainName(name);
+            for (const auto& [key, value] : look(resources, kind).entries)
+                if (plainName(key) == plain)
+                    return look(value);
+            return NONE;
+        }
+        /// @p font: the one that is used when this content begins, if it is of type 3.
+        void goThrough(const Value& stream, const Value& resources, const Value* font, int depth = 0) const
+        {
+            if (!stream.stream || depth > DEEPEST)
+                return;
+            const Value& own = stream.find("Resources") != nullptr ? look(stream, "Resources") : resources;
+            if (!gone.emplace(&stream, &own, font).second)
+                return;
+            try
+            {
+                goThrough(unpacked(stream), own, font, depth);
+            }
+            catch (const Bad&)
+            {
+                isIncomplete = true;
+            }
+        }
+        void goThrough(const std::string& content, const Value& resources, const Value* font, int depth = 0) const
+        {
+            const auto wanted = [this](const Value& each) { return look(each, "Subtype").isName("Type3") ? &each : nullptr; };
+            std::vector<const Value*> kept;
+            read(content, resources, [&](std::string_view word, std::string_view name, const std::vector<std::string_view>& texts) {
+                if (word == "q")
+                    kept.push_back(font);
+                else if (word == "Q" && !kept.empty())
+                {
+                    font = kept.back();
+                    kept.pop_back();
+                }
+                else if (word == "Tf")
+                    font = wanted(resource(resources, "Font", name));
+                else if (word == "gs")
+                {
+                    const Value& state = resource(resources, "ExtGState", name);
+                    if (const Value& other = look(state, "Font"); !other.items.empty())
+                        font = wanted(look(other.items[0]));
+                    goThrough(look(look(state, "SMask"), "G"), resources, font, depth + 1);
+                }
+                else if (word == "Do")
+                {
+                    if (const Value& drawn = resource(resources, "XObject", name); !look(drawn, "Subtype").isName("Image"))
+                        goThrough(drawn, resources, font, depth + 1);
+                }
+                else if ((word == "scn" || word == "SCN") && !name.empty())
+                    goThrough(resource(resources, "Pattern", name), resources, font, depth + 1);
+                else if (font != nullptr && (word == "Tj" || word == "TJ" || word == "'" || word == "\""))
+                    for (const auto& text : texts)
+                        for (const char c : bytesOf(text))
+                            show(*font, static_cast<unsigned char>(c), resources, depth);
+            });
+        }
+        void show(const Value& font, std::size_t code, const Value& resources, int depth) const
+        {
+            if (!codes.emplace(&font, &resources, code).second)
+                return;
+            for (const auto& name : namesOf(font, code))
+            {
+                shown[signsOf(font)].insert(name);
+                goThrough(resource(font, "CharProcs", name), font.find("Resources") != nullptr ? look(font, "Resources") : resources, &font, depth + 1);
+            }
+        }
+        /// All that is on a page.
+        void goThrough(const Page& page) const
+        {
+            static const Value NONE;
+            const Value& own = object(page.number);
+            const auto resources = std::ranges::find(page.inherited, "Resources", [](const auto& entry) { return entry.first; });
+            goThrough(contentOf(own), resources != page.inherited.end() ? look(resources->second) : NONE, nullptr);
+            for (const auto& each : look(own, "Annots").items)
+                if (const Value& note = look(each); isShown(note))
+                {
+                    const Value seen = shownNote(note);
+                    if (const Value& normal = look(look(seen, "AP"), "N"); normal.stream)
+                        goThrough(normal, NONE, nullptr);
+                    else
+                        for (const auto& [state, one] : normal.entries)
+                            goThrough(look(one), NONE, nullptr);
+                }
+        }
+        /// The content of a page, which may be in some parts: a name and its operator may be in two of them.
+        [[nodiscard]] std::string contentOf(const Value& page) const
+        {
+            std::string all;
+            const Value& contents = look(page, "Contents");
+            const std::vector<Value> one{contents};
+            for (const auto& part : contents.kind == Value::Kind::List ? contents.items : one)
+                try
+                {
+                    if (const Value& stream = look(part); stream.stream)
+                        all += unpacked(stream) + "\n";
+                }
+                catch (const Bad&)
+                {
+                    isIncomplete = true;
+                }
+            return all;
         }
 
         /// Those of the resources that are used. Some programs give all pages, and all that is drawn on them, the resources of the whole
@@ -1209,7 +1427,7 @@ namespace treemd::pdf
                     for (std::size_t i = 0; i < entries.size(); ++i)
                     {
                         const std::string name = plainName(entries[i].first);
-                        bool isUsed = kind == "ColorSpace" && startsWith(name, "Default"); // for all colors
+                        bool isUsed = keepsAll() || (kind == "ColorSpace" && startsWith(name, "Default")); // for all colors
                         for (auto use = uses.lower_bound({name, ""}); use != uses.end() && use->first == name && !isUsed; ++use)
                             isUsed = operators.contains(use->second);
                         if (!isUsed || !kept[kind].insert(i).second)
@@ -1236,11 +1454,33 @@ namespace treemd::pdf
             return result;
         }
 
+        /// Whether something of a picture, a form or a font is what the standard knows. Programs add their own, which may lead anywhere.
+        [[nodiscard]] static bool isKnown(const Value& part, const std::string& key)
+        {
+            using Keys = std::set<std::string>;
+            static const Keys FORM{"Type", "Subtype", "FormType", "BBox", "Matrix", "Resources", "Group", "OC", "Name", "Filter", "DecodeParms"},
+                IMAGE{"Type", "Subtype", "Width", "Height", "ColorSpace", "BitsPerComponent", "Intent", "ImageMask", "Mask", "Decode", "Interpolate", "SMask", "SMaskInData", "Matte", "Name", "OC", "Filter", "DecodeParms"},
+                FONT{"Type", "Subtype", "Name", "BaseFont", "FontBBox", "FontMatrix", "CharProcs", "Encoding", "FirstChar", "LastChar", "Widths", "FontDescriptor", "Resources", "ToUnicode"};
+            const Value* kind = part.find("Subtype");
+            const Keys* known = kind == nullptr ? nullptr : part.stream && kind->isName("Form") ? &FORM : part.stream && kind->isName("Image") ? &IMAGE : kind->isName("Type3") ? &FONT : nullptr;
+            return known == nullptr || known->contains(key);
+        }
+
         /// Whether a note is seen on its page.
         [[nodiscard]] bool isShown(const Value& note) const
         {
             constexpr int HIDDEN = 2;
             const Value &kind = look(note, "Subtype"), &flags = look(note, "F");
+            if (kind.isName("Widget"))
+            {
+                // Dots are seen, but what they are drawn with may have the password itself.
+                constexpr int PASSWORD = 1 << 13;
+                const Value* field = &note;
+                for (int depth = 0; depth < DEEPEST && field->kind == Value::Kind::Dictionary && field->find("Ff") == nullptr; ++depth)
+                    field = &look(*field, "Parent");
+                if ((std::atoi(look(*field, "Ff").text.c_str()) & PASSWORD) != 0)
+                    return false;
+            }
             return kind.kind == Value::Kind::Name && !kind.isName("Link") && !kind.isName("Popup") && (flags.kind != Value::Kind::Plain || (std::atoi(flags.text.c_str()) & HIDDEN) == 0);
         }
         /// A note, a stamp or a field of a form as it is seen: without what happens when it is clicked, without the file, the sound or
@@ -1280,11 +1520,10 @@ namespace treemd::pdf
                     if (const Value* value = above->find(key); value != nullptr && note.find(key) == nullptr)
                         note.entries.emplace_back(key, *value);
             std::erase_if(note.entries, [](const auto& entry) { return entry.first == "Parent"; });
-            // What is written in a field, if nothing else shows it: no password, not who has signed, and not what else could be chosen.
-            constexpr int PASSWORD = 1 << 13;
+            // What is written in a field, if nothing else shows it: not who has signed, and not what else could be chosen.
             if (hasLook)
                 std::erase_if(note.entries, [](const auto& entry) { return std::set<std::string>{"V", "Opt", "DA", "DS", "RC", "TI", "I", "MK", "MaxLen"}.contains(entry.first); });
-            else if (look(note, "FT").isName("Sig") || (look(note, "Ff").kind == Value::Kind::Plain && (std::atoi(look(note, "Ff").text.c_str()) & PASSWORD) != 0))
+            else if (look(note, "FT").isName("Sig"))
                 std::erase_if(note.entries, [](const auto& entry) { return entry.first == "V" || entry.first == "RC"; });
             return note;
         }
@@ -1412,7 +1651,14 @@ namespace treemd::pdf
     {
         const File& file = *file_;
         Writer writer;
-        file.isIncomplete = false;
+        file.isIncomplete = file.isUnsure = false;
+        file.areAll = std::set(numbers.begin(), numbers.end()).size() == file.pages.size();
+        file.shown.clear();
+        file.gone.clear();
+        file.codes.clear();
+        for (const std::size_t each : numbers)
+            if (each >= 1 && each <= file.pages.size())
+                file.goThrough(file.pages[each - 1]);
         const auto get = [&](int number) -> const Value& {
             Value reference;
             reference.kind = Value::Kind::Reference;
@@ -1446,8 +1692,12 @@ namespace treemd::pdf
                     // Files that belong to a picture or a form, and other pictures in its place.
                     if (value.stream && (key == "AF" || key == "Alternates" || key == "OPI" || key == "Ref"))
                         continue;
+                    if (!File::isKnown(value, key))
+                        continue;
                     out += '/' + key + ' ';
-                    if (key == "Resources")
+                    if (const Value* kind = value.find("Subtype"); key == "CharProcs" && kind != nullptr && file.look(*kind).isName("Type3"))
+                        write(file.shownGlyphs(value));
+                    else if (key == "Resources")
                     {
                         File::Uses uses;
                         file.addUsesOf(uses, value, file.look(each));
@@ -1511,23 +1761,7 @@ namespace treemd::pdf
                 else
                 {
                     File::Uses uses;
-                    if (const Value& contents = file.look(own, "Contents"); contents.kind == Value::Kind::List)
-                    {
-                        std::string all; // a name and its operator may be in two of them
-                        for (const auto& part : contents.items)
-                            try
-                            {
-                                if (const Value& stream = file.look(part); stream.stream)
-                                    all += file.unpacked(stream) + "\n";
-                            }
-                            catch (const Bad&)
-                            {
-                                file.isIncomplete = true;
-                            }
-                        file.addUses(uses, all, file.look(value));
-                    }
-                    else
-                        file.addUsesOf(uses, contents, file.look(value));
+                    file.addUses(uses, file.contentOf(own), file.look(value));
                     copy.entries.emplace_back(key, file.needed(value, std::move(uses)));
                 }
             Value seen;
@@ -1615,8 +1849,10 @@ namespace treemd::pdf
             }
             catch (const Bad&)
             {
-                return writer.finish();
+                file.isIncomplete = true; // so it stays as it is
             }
+        if (file.isUnsure && !file.areAll)
+            throw std::runtime_error("It cannot be told for sure what belongs to these pages and what to others, so nothing was taken out of the PDF. All of its pages together can be chosen.");
         return writer.finish();
     }
 

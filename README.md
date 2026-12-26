@@ -235,6 +235,9 @@ from there stands beside the price.
 about them, or say: *work through these pages and propose changes that bring what they teach into my notes* (one of the *Suggestions*). A conversation can have 100 pages. A page costs roughly 1,500 to 4,600
 tokens, once at the full price and then, as it goes with each further step, at that of the cache. An encrypted PDF has to be saved without its protection first.
 
+What other pages show does not come along, nor do files and hidden notes of a page or fields for a password. If a damaged file does not tell for sure what belongs to a page, nothing is taken out, and the dialog says so.
+What stays is what the chosen pages themselves have, also where it is not seen, such as the text behind a scanned page, and fonts, which may have letters that only other pages use.
+
 Claude can also propose changes, if you ask for them. *Suggestions* has some for the note that is open. It can propose
 
 - tags, a title, properties and changes to a text,

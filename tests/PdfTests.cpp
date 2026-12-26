@@ -57,7 +57,7 @@ namespace
             "<</Type /Page /Contents 7 0 R /Annots [18 0 R]>>",
             "<</XObject <</One 8 0 R /Inner 9 0 R /Two 10 0 R /Own 11 0 R>> /Pattern <</P1 12 0 R /P2 13 0 R>> /ExtGState <</G1 <</SMask <</S /Alpha /G 14 0 R>>>> /G2 <</SMask <</G 10 0 R>>>>>>"
             " /Properties <</L1 20 0 R /L2 21 0 R /T2 <</ActualText (text of page 2)>>>> /Font <</T 19 0 R>> /Other (of page 2)>>",
-            stream("/One Do /Own%x\nDo /Pattern cs /P1 scn /G1 gs /T 1 Tf /OC /L1 BDC (/Two /P2 /G2 /T2) Tj"),
+            stream("/One Do /Own%x\nDo /Pattern cs /P1 scn /G1 gs /T 1 Tf /OC /L1 BDC (a /Two /P2 /G2 /T2) Tj"),
             stream("/Two Do /P2 scn /G2 gs /T2 BDC"),
             form("(one) Tj /Inner Do"),
             form("(inner) Tj /One Do"),
@@ -229,7 +229,7 @@ TEST(Pdf, PicturesInAContentEndWhereTheirDataEnd)
     const std::string jpeg = std::string("\xFF\xD8\xFF\xFE\x00\x3E", 6) + data + std::string("\xFF\xDA\x00\x03\x01", 5) + data + std::string("\xFF\x00\xFF\xD3\x05\xFF\xD9", 7);
     const std::vector<std::pair<std::string, std::string>> pictures{
         {"/W 60 /H 1 /CS /G /BPC 8", data}, {"/W 5 /H 4 /CS /RGB /BPC 8", data}, {"/Width 5 /Height 3 /ColorSpace /DeviceCMYK /BitsPerComponent 8", data}, {"/W 60 /H 1 /CS /C1 /BPC 8", data}, {"/W 20 /H 1 /CS /C3 /BPC 8", data},
-        {"/W 12 /H 1 /CS /C5 /BPC 8", data}, {"/W 60 /H 1 /CS [/Indexed /RGB 1 <000000FFFFFF>] /BPC 8", data}, {"/W 47 /H 10 /IM true", data}, {"/W 9 /H 9 /L 60 /CS /Nowhere", data}, {"/W 9 /H 9 /BPC 8 /CS /Nowhere", data},
+        {"/W 12 /H 1 /CS /C5 /BPC 8", data}, {"/W 60 /H 1 /CS [/Indexed /RGB 1 <000000FFFFFF>] /BPC 8", data}, {"/W 47 /H 10 /IM true", data}, {"/W 9 /H 9 /L 60 /CS /Nowhere", data},
         {"/F /Fl", stored}, {"/F [/FlateDecode]", stored}, {"/F /RL", std::string(1, '\x3B') + data + '\x80'}, {"/F /DCT", jpeg}, {"/F /A85", "9jq EI /F2 Do q Q q Q q Q ~>"},
         {"/F /CCF /DP <</K -1 /Columns 9>>", data + std::string("\x00\x10\x01", 3)}, {"/F /CCF", data + std::string("\x00\x10\x01\x00\x10\x01\x00\x10\x01", 9)}, {"/F /CCF /DP [<</K 4>>]", data + std::string("\x00\x18\x00\x80", 4)}};
     for (const auto& [about, bytes] : pictures)
@@ -240,9 +240,76 @@ TEST(Pdf, PicturesInAContentEndWhereTheirDataEnd)
             EXPECT_FALSE(has(page, "(other)")) << about;
         }
     EXPECT_TRUE(has(picked("BI /W 60 /H 1 /CS /C1 /BPC 8 ID " + data + " EI"), "(colors)"));
-    // What is damaged does not take away what comes after it.
+    // What is damaged does not take away what comes after it, if there are no other pages.
     for (const std::string& damaged : std::vector<std::string>{"/W 99 /H 99 /CS /G /BPC 8 ID \x01\x02", "/F /Fl ID \x01\x02", "/F /DCT ID \xFF\xD8\xFF\xFE", "/F /CCF ID \x01\x02", "(what) /W ID \x01", "/W 9"})
         EXPECT_TRUE(has(picked("BI " + damaged + "\nEI Q /F1 Do Q BI /W 1 /H 1 /CS /Nowhere /BPC 8 ID \x01\nEI /F2 Do"), "(shown)")) << damaged;
+}
+
+TEST(Pdf, NothingIsPickedIfItIsNotSureWhatBelongsToAPage)
+{
+    const auto book = [](const std::string& content) {
+        return pdf::Document(file({"<</Type /Catalog /Pages 2 0 R>>", "<</Kids [3 0 R 7 0 R] /Resources <</XObject <</F1 5 0 R /F2 6 0 R>>>>>>", "<</Type /Page /Contents 4 0 R>>", stream(content), stream("(shown)"), stream("(other)"), "<</Type /Page /Contents 8 0 R>>", stream("/F2 Do")}));
+    };
+    const std::string start = "BI /W 9 /H 9 /BPC 8 /CS /Nowhere ID ";
+    for (const std::string& unsure : std::vector<std::string>{start + "\x01 EI /F2 Do q Q q Q q Q \x02\nEI /F1 Do", start + "\x01 EI /F2 Do q Q q Q q Q (\x02\nEI /F1 Do", start + "\x01 /F1 Do", "BI /W (9 ID \x01\nEI /F1 Do", "BI /F /Fl ID \x01 EI /F2 Do q Q q Q q Q\nEI /F1 Do"})
+    {
+        const pdf::Document document = book(unsure);
+        EXPECT_THROW((void)document.pick({1}), std::runtime_error) << unsure;
+        EXPECT_FALSE(has(document.pick({2}), "(shown)")) << "the other page is good";
+        const std::string all = document.pick({1, 2});
+        EXPECT_TRUE(has(all, "(shown)") && has(all, "(other)")) << unsure;
+    }
+    // Only one place looks like the end.
+    for (const std::string& sure : std::vector<std::string>{start + "\x01\x02\nEI /F1 Do", start + "\x01\nEI Q q BI /W 1 /H 1 /IM true ID \x01\nEI /F1 Do Q"})
+    {
+        const std::string page = book(sure).pick({1});
+        EXPECT_TRUE(has(page, "(shown)") && !has(page, "(other)")) << sure;
+    }
+}
+
+TEST(Pdf, OnlyTheSignsThatAreShownComeAlong)
+{
+    // Two pages have a font together, whose signs are contents.
+    const std::string font = "/Type /Font /Subtype /Type3 /FontMatrix [1 0 0 1 0 0] /Own 13 0 R ", names = "/Encoding <</Differences [65 /A /B 200 /C 10 /D /E]>> ";
+    const auto picked = [&](const std::string& content, const std::string& encoding, std::size_t page = 1) {
+        const auto form = [](const std::string& text, const std::string& more = "") { return "<</Subtype /Form " + more + "/Length " + std::to_string(text.size()) + ">>\nstream\n" + text + "\nendstream"; };
+        return pdf::Document(file({"<</Type /Catalog /Pages 2 0 R>>", "<</Kids [3 0 R 4 0 R] /Resources 5 0 R>>", "<</Type /Page /Contents 6 0 R>>", "<</Type /Page /Contents 7 0 R>>",
+                                   "<</Font <</T 8 0 R /Direct <<" + font + encoding + "/CharProcs 14 0 R>> /H <</Subtype /Type1 /Name (plain)>>>> /XObject <</F 15 0 R /P 16 0 R /N 17 0 R>> /ExtGState <</G <</Font [8 0 R 9]>>>>>>", stream(content), stream("/T 1 Tf (B) Tj"),
+                                   "<<" + font + encoding + "/CharProcs <</A 9 0 R /B 10 0 R /C 11 0 R /D 12 0 R /E 18 0 R>>>>", stream("(sign A)"), stream("(sign B)"), stream("(sign C)"), stream("(sign D)"), stream("(private)"), "<</A 9 0 R /B 10 0 R>>", form("(A) Tj"), form("/U 1 Tf (\\101) Tj", "/Resources <</Font <</U 8 0 R>>>> "),
+                                   form("/None 1 Tf (B) Tj", "/Next 13 0 R "), stream("/T 1 Tf (A) Tj (sign E)")}))
+            .pick({page});
+    };
+    const auto signs = [](const std::string& page) {
+        std::string found;
+        for (const char c : std::string("ABCDE"))
+            if (has(page, std::string("(sign ") + c + ")"))
+                found += c;
+        return found;
+    };
+    const std::vector<std::pair<std::string, std::string>> contents{{"/T 1 Tf (A) Tj", "A"}, {"/T 1 Tf (AB) Tj", "AB"}, {"/T 1 Tf [(A) -5 <C8>] TJ", "AC"}, {"/T 1 Tf <41 4> Tj", "A"}, {"/T 1 Tf (\\101\\310\\012) Tj", "ACD"}, {"/T 1 Tf (\\n) '", "D"},
+                                                                    {"/T 1 Tf 1 2 (\\\nA) \"", "A"}, {"/T 1 Tf (A) Tj /H 1 Tf (B) Tj", "A"}, {"/T 1 Tf q /H 1 Tf (B) Tj Q (A) Tj", "A"}, {"/Direct 1 Tf (A) Tj", "A"}, {"/T 1 Tf /F Do", "A"}, {"/P Do", "A"}, {"/T 1 Tf /N Do", ""},
+                                                                    {"/G gs (A) Tj", "A"}, {"/H 1 Tf (B) Tj", ""}, {"/T 1 Tf (\\013) Tj", "AE"}, {"(B) Tj /T 1 Tf", ""}, {"/T 1 Tf (\\", ""}, {"/T 1 Tf (\\1", ""}, {"/T 1 Tf (\\\r", ""}};
+    for (const auto& [content, wanted] : contents)
+    {
+        const std::string page = picked(content, names);
+        EXPECT_EQ(signs(page), wanted) << content;
+        EXPECT_FALSE(has(page, "(private)")) << content;
+    }
+    EXPECT_EQ(signs(picked("/T 1 Tf (A) Tj", names, 2)), "B");
+    // Usual names, and those that are in tables only.
+    EXPECT_EQ(signs(picked("/T 1 Tf (AC) Tj", "/Encoding /WinAnsiEncoding ")), "AC");
+    EXPECT_EQ(signs(picked("/T 1 Tf (A\\240) Tj", "/Encoding /WinAnsiEncoding ")), "A") << "there is no other sign";
+}
+
+TEST(Pdf, NoPasswordComesAlong)
+{
+    const std::string look = "/Tx BMC /Span <</ActualText (secret)>> BDC (***) Tj EMC EMC";
+    for (const char* field : {"/Ff 8192 /V (secret)", "/Parent 7 0 R"})
+    {
+        const std::string page = pdf::Document(file({"<</Type /Catalog /Pages 2 0 R>>", "<</Kids [3 0 R]>>", "<</Type /Page /Contents 4 0 R /Annots [5 0 R]>>", stream("(text)"), std::string("<</Subtype /Widget /FT /Tx /Rect [0 0 9 9] /AP <</N 6 0 R>> ") + field + ">>", stream(look), "<</Ff 12288 /V (secret)>>"}))
+                                     .pick({1});
+        EXPECT_TRUE(has(page, "(text)") && !has(page, "secret")) << page;
+    }
 }
 
 TEST(Pdf, OnlyThePresentLookOfAFieldComesAlong)
@@ -263,7 +330,7 @@ TEST(Pdf, OnlyThePresentLookOfAFieldComesAlong)
     isOnly("/AP <</N 9 0 R>> /AS /Other", "");
     isOnly("/AP <</N 6 0 R /D 7 0 R>>", "(look 1)");
     isOnly("", "(value)");
-    isOnly("/Ff 8192", ""); // a password
+    isOnly("/Ff 8192", ""); // a password; the field is not there at all
 }
 
 TEST(Pdf, FilesOfNotesStayAtHome)

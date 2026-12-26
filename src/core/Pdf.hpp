@@ -29,7 +29,8 @@ namespace treemd::pdf
         Document& operator=(Document&&) noexcept;
 
         [[nodiscard]] std::size_t pages() const;
-        /// A PDF with only these pages, counted from 1.
+        /// A PDF with only these pages, counted from 1. Throws std::runtime_error if it cannot be told for sure what belongs to them, unless
+        /// they are all there are.
         [[nodiscard]] std::string pick(const std::vector<std::size_t>& numbers) const;
 
     private:
