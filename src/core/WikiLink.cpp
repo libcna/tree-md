@@ -18,6 +18,38 @@ namespace treemd
             bool waiting = false;            ///< inside of a link whose first letters have not come yet
             std::vector<std::size_t> places; ///< of a letter inside of each link
         };
+
+        std::vector<std::size_t> placesInLinks(std::string_view text)
+        {
+            Finder finder{text, false, {}};
+            MD_PARSER parser{};
+            parser.flags = MD_DIALECT_GITHUB | MD_FLAG_WIKILINKS; // those of md::parse()
+            parser.enter_block = [](MD_BLOCKTYPE, void*, void*) { return 0; };
+            parser.leave_block = [](MD_BLOCKTYPE, void*, void*) { return 0; };
+            parser.enter_span = [](MD_SPANTYPE type, void*, void* user) {
+                if (type == MD_SPAN_WIKILINK)
+                    static_cast<Finder*>(user)->waiting = true;
+                return 0;
+            };
+            parser.leave_span = [](MD_SPANTYPE type, void*, void* user) {
+                if (type == MD_SPAN_WIKILINK)
+                    static_cast<Finder*>(user)->waiting = false;
+                return 0;
+            };
+            parser.text = [](MD_TEXTTYPE, const MD_CHAR* letters, MD_SIZE, void* user) {
+                // The parser hands out pieces of the text itself, so their address tells where they stand.
+                auto& found = *static_cast<Finder*>(user);
+                const auto address = reinterpret_cast<std::uintptr_t>(letters), begin = reinterpret_cast<std::uintptr_t>(found.text.data());
+                if (found.waiting && address >= begin && address < begin + found.text.size())
+                {
+                    found.places.push_back(address - begin);
+                    found.waiting = false;
+                }
+                return 0;
+            };
+            md_parse(text.data(), static_cast<MD_SIZE>(text.size()), &parser, &finder);
+            return std::move(finder.places);
+        }
     }
 
     std::string WikiLink::text() const { return !label.empty() ? label : isRawTarget(target) ? nameInRaw(target) : target; }
@@ -29,7 +61,7 @@ namespace treemd
     std::optional<std::string> withoutRawLinks(std::string_view text)
     {
         constexpr std::string_view OPEN = "[[[[", CLOSE = "]]]]";
-        std::optional<std::string> plain;
+        std::vector<std::pair<std::size_t, std::size_t>> names; // where what is to be hidden begins and ends
         for (std::size_t open = text.find(OPEN); open != std::string_view::npos;)
         {
             const auto lineEnd = std::min(text.find('\n', open), text.size());
@@ -50,14 +82,25 @@ namespace treemd
             const std::string_view name = text.substr(inside, end - CLOSE.size() - inside);
             // The parser has to take what is left for the target of a link. A code span may begin or end at a "`".
             if (!trim(name).empty() && name.size() + 4 <= MAX_LINK_TARGET && name.find_first_of("`\r") == std::string_view::npos && !isUuid(trim(name)))
-            {
-                if (!plain)
-                    plain = std::string(text);
-                std::fill(plain->begin() + static_cast<std::ptrdiff_t>(open + 2), plain->begin() + static_cast<std::ptrdiff_t>(end - 2), 'x');
-            }
+                names.emplace_back(open + 2, end - 2);
             open = text.find(OPEN, end);
         }
-        return plain;
+        // Only the parser knows whether it is a link there, or a part of an address or of code, which has to stay as it is.
+        while (!names.empty())
+        {
+            std::string plain(text);
+            for (const auto& [begin, end] : names)
+                std::fill(plain.begin() + static_cast<std::ptrdiff_t>(begin), plain.begin() + static_cast<std::ptrdiff_t>(end), 'x');
+            auto places = placesInLinks(plain);
+            std::ranges::sort(places);
+            const auto isNone = [&places](const auto& name) {
+                const auto place = std::ranges::lower_bound(places, name.first);
+                return place == places.end() || *place >= name.second;
+            };
+            if (std::erase_if(names, isNone) == 0)
+                return plain;
+        }
+        return std::nullopt;
     }
 
     bool WikiLink::byUuid() const { return isUuid(linkReadings(target).front().note); }
@@ -101,36 +144,8 @@ namespace treemd
     {
         const auto plain = withoutRawLinks(markdown);
         const std::string_view text = plain ? std::string_view(*plain) : markdown;
-        Finder finder{text, false, {}};
-        MD_PARSER parser{};
-        parser.flags = MD_DIALECT_GITHUB | MD_FLAG_WIKILINKS; // those of md::parse()
-        parser.enter_block = [](MD_BLOCKTYPE, void*, void*) { return 0; };
-        parser.leave_block = [](MD_BLOCKTYPE, void*, void*) { return 0; };
-        parser.enter_span = [](MD_SPANTYPE type, void*, void* user) {
-            if (type == MD_SPAN_WIKILINK)
-                static_cast<Finder*>(user)->waiting = true;
-            return 0;
-        };
-        parser.leave_span = [](MD_SPANTYPE type, void*, void* user) {
-            if (type == MD_SPAN_WIKILINK)
-                static_cast<Finder*>(user)->waiting = false;
-            return 0;
-        };
-        parser.text = [](MD_TEXTTYPE, const MD_CHAR* letters, MD_SIZE, void* user) {
-            // The parser hands out pieces of the text itself, so their address tells where they stand.
-            auto& found = *static_cast<Finder*>(user);
-            const auto address = reinterpret_cast<std::uintptr_t>(letters), begin = reinterpret_cast<std::uintptr_t>(found.text.data());
-            if (found.waiting && address >= begin && address < begin + found.text.size())
-            {
-                found.places.push_back(address - begin);
-                found.waiting = false;
-            }
-            return 0;
-        };
-        md_parse(text.data(), static_cast<MD_SIZE>(text.size()), &parser, &finder);
-
         std::vector<WikiLink> links;
-        for (const std::size_t place : finder.places)
+        for (const std::size_t place : placesInLinks(text))
         {
             const auto begin = text.rfind("[[", place);
             const auto end = text.find("]]", place);

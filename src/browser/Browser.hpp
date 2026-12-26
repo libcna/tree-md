@@ -11,11 +11,15 @@
 // packaging/browser/page.html keeps a copy of them in the storage of the browser.
 namespace treemd::browser
 {
-    /// Asks the user for files of their computer and waits. They are put into a folder of their own; empty if none was chosen.
-    [[nodiscard]] std::vector<std::filesystem::path> upload();
-    /// Lets the user save a file, or a folder as an archive.
+    /// Asks the user for files of their computer and waits. They are put into a folder of their own, which is empty if none was
+    /// chosen. Who asks removes it: all files of the page are in its memory.
+    [[nodiscard]] std::filesystem::path upload();
+    /// The folders that hold nothing but the copies of these files, for those that were dropped or pasted. The clipboard forgets
+    /// the ones that were pasted.
+    [[nodiscard]] std::vector<std::filesystem::path> copiesOf(const std::vector<std::filesystem::path>& files);
+    /// Lets the user save a file, or a folder as an archive. The page needs neither of them afterwards.
     void download(const std::filesystem::path& path);
-    /// An empty folder for something that is downloaded afterwards.
+    /// An empty folder for something that is downloaded afterwards. Who asks removes it.
     [[nodiscard]] std::filesystem::path folderToDownload();
     /// Tells the page that the program has ended.
     void ended();

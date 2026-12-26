@@ -84,6 +84,8 @@ namespace treemd::ui
         void renderAgain();
         /// Asks again where the links lead, which files are there and what stands in the place of code, and makes anew what has changed.
         void refreshLinks();
+        /// The same for what replaceCode() gives, which is all that a text elsewhere can change.
+        void refreshCode();
         /// Forgets the text. The next one may be that of another note, whose files are others although they have the
         /// same names.
         void reset();

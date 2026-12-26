@@ -322,7 +322,7 @@ namespace treemd::ui
         });
         setOnDragDropped([this](DragEvent& event) {
             const auto files = event.getDragboard().getFiles();
-            attachFiles({files.begin(), files.end()});
+            attachFiles(dialogs::given({files.begin(), files.end()}));
             event.setDropCompleted(true);
             event.consume();
         });
@@ -637,8 +637,17 @@ namespace treemd::ui
         }
         setCenter(center);
         if (mode_ != Mode::Edit)
+        {
             updatePreview();
+            preview_->refreshCode(); // it may have been out of sight when a text was stored
+        }
         askToAlign();
+    }
+
+    void NotePage::refreshTables()
+    {
+        if (mode_ != Mode::Edit)
+            preview_->refreshCode();
     }
 
     void NotePage::textChanged()
@@ -876,13 +885,13 @@ namespace treemd::ui
             const auto isPicture = [](const std::filesystem::path& file) { return picture::hasPictureName(file.filename().string()); };
             if (pasted.files.empty() || !std::ranges::all_of(pasted.files, isPicture))
                 return false;
-            attachFiles(pasted.files);
+            attachFiles(dialogs::given(pasted.files));
             return true;
         }
         const auto pasted = host_.clipboard();
         if (!pasted.files.empty())
         {
-            attachFiles(pasted.files);
+            attachFiles(dialogs::given(pasted.files));
             return true;
         }
         if (pasted.picture.empty())
@@ -1468,7 +1477,7 @@ namespace treemd::ui
         editor_->selectRange(static_cast<int>(at), static_cast<int>(at + wanted.size()));
     }
 
-    void NotePage::attachFiles(const std::vector<std::filesystem::path>& files)
+    void NotePage::attachFiles(const dialogs::Given& files)
     {
         if (refuseChange())
             return;

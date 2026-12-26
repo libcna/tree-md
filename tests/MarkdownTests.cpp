@@ -176,6 +176,18 @@ TEST(Markdown, RawLinks)
     EXPECT_EQ(document.children.at(2).text, "[[[[code]]]]");
 }
 
+TEST(Markdown, BracketsInAddressesAreNoRawLinks)
+{
+    const auto spans = parse("[a](https://example.org/[[[[value]]]]/b \"[[[[t]]]]\") ![p](</[[[[v|w]]]].png>) <https://example.org/[[[[c]]]]> [[[[||]]]] [r]\n\n[r]: /[[[[ref]]]]\n").children.at(0).spans;
+    std::vector<std::string> targets;
+    for (const auto& span : spans)
+        if (span.kind != SpanKind::Text)
+            targets.push_back(span.target + span.title);
+    EXPECT_EQ(targets, (std::vector<std::string>{"https://example.org/[[[[value]]]]/b[[[[t]]]]", "/[[[[v|w]]]].png", "https://example.org/[[[[c]]]]", "[[||]]", "/[[[[ref]]]]"}));
+    EXPECT_EQ(parse("```[[[[lang]]]]\nx\n```\n").children.at(0).info, "[[[[lang]]]]");
+    EXPECT_EQ(parse("<a href=\"/[[[[v]]]]\">x</a>").children.at(0).spans.at(0).target, "/[[[[v]]]]");
+}
+
 TEST(Markdown, Outline)
 {
     const auto headings = outline(parse("# One\ntext\n## Two *b*\n> ### Three\n"));

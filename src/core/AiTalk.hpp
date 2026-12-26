@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -74,6 +75,7 @@ namespace treemd::ai
             std::string note, revision;
         };
         std::vector<Version> merged; ///< Merge: the note itself and the others, with the fingerprints of their texts
+        std::set<std::string> scope; ///< Trash, Merge, TagName: what else is concerned, such as the notes below; the user agrees to no more than this
 
         /// "Add the tags 'garden' and 'food'": what it does, in a line.
         [[nodiscard]] std::string summary() const;

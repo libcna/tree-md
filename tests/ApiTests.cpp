@@ -610,6 +610,21 @@ TEST_F(ApiTest, NotesAreMovedAndRestoredTogether)
     EXPECT_EQ(code("POST", "/together", together({part("POST", at(a, "/attachments"))})), "400 bad_request") << "files cannot be brought back";
 }
 
+TEST_F(ApiTest, FilesFollowOnlyWhatIsDone)
+{
+    const Note a = add("A"), b = add("B");
+    const auto file = vault->attachmentFile(vault->attachData(a.id, "plan.txt", "a plan"));
+    const auto isWritable = [&file] { return (std::filesystem::status(file).permissions() & std::filesystem::perms::owner_write) != std::filesystem::perms::none; };
+    store.trashNote(a.id);
+    std::filesystem::permissions(file, std::filesystem::perms::owner_write, std::filesystem::perm_options::remove);
+    const auto together = [&](const std::string& way) { return json{{"requests", {{{"method", "POST"}, {"path", at(a, "/restore")}}, {{"method", "POST"}, {"path", at(b, "/move")}, {"body", {{"parent", way}}}}}}}.dump(); };
+    EXPECT_EQ(code("POST", "/together", together(b.uuid)), "409 not_possible");
+    EXPECT_TRUE(store.info(a.id)->deleted);
+    EXPECT_FALSE(isWritable()) << "the file has changed, although nothing was done";
+    EXPECT_EQ(code("POST", "/together", together(a.uuid)), "200");
+    EXPECT_TRUE(isWritable());
+}
+
 TEST_F(ApiTest, WhatIsInUseCanBeListed)
 {
     const Tree other = store.createTree("Other");

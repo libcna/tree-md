@@ -204,6 +204,10 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
 
     void Vault::matchFiles(const std::vector<Id>& notes)
     {
+        store_->database().afterCommit([this, notes] { matchFilesNow(notes); });
+    }
+    void Vault::matchFilesNow(const std::vector<Id>& notes)
+    {
         for (const Id id : notes)
         {
             const auto note = store_->info(id);

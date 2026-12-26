@@ -66,6 +66,7 @@ namespace treemd::ai
         {
             std::vector<std::string> notes;       ///< their identifiers
             std::vector<std::string> isProtected; ///< the titles of those that cannot be changed
+            std::size_t all = 0;                  ///< how many have it, also if they are too many to be listed
         };
         Tagged notesWith(const Ask& ask, const std::string& tag, const std::string& tree)
         {
@@ -73,8 +74,14 @@ namespace treemd::ai
             if (!tree.empty())
                 query["tree"] = tree;
             Tagged result;
-            const json all = get(ask, "/notes", query).at("notes");
-            for (const auto& each : all)
+            const json list = get(ask, "/notes", query).at("notes");
+            query.erase("tag");
+            query.erase("limit");
+            const json tags = get(ask, "/tags", query).at("tags");
+            for (const auto& each : tags)
+                if (foldCase(textOf(each, "name")) == foldCase(tag))
+                    result.all += each.at("notes").get<std::size_t>();
+            for (const auto& each : list)
                 if (each.at("protected").get<bool>())
                     result.isProtected.push_back(textOf(each, "title"));
                 else
@@ -86,9 +93,14 @@ namespace treemd::ai
         {
             std::vector<api::Request> requests;
             std::vector<std::vector<std::string>> before;
-            for (const auto& id : notesWith(ask, proposal.former, proposal.tree).notes)
+            const Tagged tagged = notesWith(ask, proposal.former, proposal.tree);
+            if (tagged.all > tagged.notes.size() + tagged.isProtected.size())
+                throw Problem("More notes have the tag '" + proposal.former + "' than can be changed at once.");
+            for (const auto& id : tagged.notes)
             {
                 const auto [note, revision] = getNote(ask, id);
+                if (!proposal.scope.contains(id))
+                    throw Problem("'" + textOf(note, "title") + "' has the tag, too, since this was proposed. Ask Claude to look again.");
                 before.push_back(note.at("tags").get<std::vector<std::string>>());
                 std::vector<std::string> tags;
                 std::set<std::string> present;
@@ -112,6 +124,16 @@ namespace treemd::ai
             for (const auto& each : proposal.merged)
                 if (const json note = getNote(ask, each.note).note; note.at("trashed").get<bool>() || secrets::fingerprint(contentOf(note)) != each.revision)
                     throw Problem("'" + textOf(note, "title") + "' was changed since Claude has read it.");
+        }
+
+        /// What cannot go over to another note stays where it is.
+        void requireNothingOfItsOwn(const Ask& ask, const json& note)
+        {
+            const std::string id = textOf(note, "id"), title = textOf(note, "title");
+            if (!note.at("attachments").empty())
+                throw Problem("'" + title + "' has attachments, which belong to it. It cannot be merged into another note.");
+            if (!get(ask, "/tasks", {{"note", id}, {"done", "true"}}).at("tasks").empty() || !get(ask, "/notes/" + id + "/reminders").at("reminders").empty())
+                throw Problem("'" + title + "' has tasks or reminders, which belong to it. It cannot be merged into another note.");
         }
 
         void proposeMerge(Proposal& proposal, const json& input, const Sight& sight, const Reads& read)
@@ -141,23 +163,22 @@ namespace treemd::ai
             std::string all = contentOf(notes[0]);
             std::string content = trim(all);
             std::vector<std::string> titles, byId;
-            std::size_t links = 0;
+            std::size_t links = 0, requests = notes.size(); // one for each note
             for (std::size_t i = 1; i < notes.size(); ++i)
             {
                 const json& note = notes[i];
                 const std::string id = textOf(note, "id"), title = textOf(note, "title");
                 titles.push_back(title);
-                // What cannot go over to another note stays where it is.
-                if (!note.at("attachments").empty())
-                    throw Problem("'" + title + "' has attachments, which belong to it. It cannot be merged into another note.");
-                if (!get(sight.ask, "/tasks", {{"note", id}, {"done", "true"}}).at("tasks").empty() || !get(sight.ask, "/notes/" + id + "/reminders").at("reminders").empty())
-                    throw Problem("'" + title + "' has tasks or reminders, which belong to it. It cannot be merged into another note.");
+                requireNothingOfItsOwn(sight.ask, note);
+                requests += note.at("sources").size();
                 for (const auto& each : notesBelow(sight.ask, note))
                 {
                     if (known.contains(textOf(each, "id")))
                         throw Problem("'" + textOf(each, "title") + "' is below '" + title + "'. Only the first note may have others of them below it.");
                     if (parentOf(each) == id && each.at("protected").get<bool>())
                         throw Problem("'" + textOf(each, "title") + "', which is below '" + title + "', is protected and cannot be moved.");
+                    if (parentOf(each) == id)
+                        proposal.scope.insert(textOf(each, "id"));
                 }
                 for (const auto& each : note.at("linked_from"))
                 {
@@ -173,6 +194,8 @@ namespace treemd::ai
                 if (const std::string part = trim(asNote(own, title)); !part.empty())
                     content += (content.empty() ? "" : "\n\n") + ("## " + title) + "\n\n" + part;
             }
+            if (requests + proposal.scope.size() > api::MOST_TOGETHER)
+                throw Problem("There are too many notes below them, or too many sources, to do this at once.");
             if (isThere(input, "content"))
             {
                 for (const json& note : notes)
@@ -186,6 +209,8 @@ namespace treemd::ai
             proposal.remark = titles.size() == 1 ? "'" + titles[0] + "' goes into the trash; its name becomes another name of the note that stays"
                                                  : "The other notes go into the trash; their names become other names of the one that stays";
             proposal.remark += links == 0 ? std::string(".") : ", so that links by the name lead there.";
+            if (const std::size_t below = proposal.scope.size(); below > 0)
+                proposal.remark += below == 1 ? std::string(" The note below comes along.") : " The " + std::to_string(below) + " notes below come along.";
             if (!byId.empty())
                 proposal.remark += " Links by the identifier do not follow; they are in " + quotedList(byId) + ".";
         }
@@ -206,18 +231,20 @@ namespace treemd::ai
                     names.push_back(name);
             };
             const auto placeOf = [](const json& source) { return dump({source.at("source"), source.at("page"), source.at("chapter")}); };
-            std::set<std::string> places;
+            std::set<std::string> places, moved;
             for (const auto& each : target.at("sources"))
                 places.insert(placeOf(each));
             for (std::size_t i = 1; i < proposal.merged.size(); ++i)
             {
                 const auto [note, its] = getNote(ask, proposal.merged[i].note);
                 requireChangeable(note);
+                requireNothingOfItsOwn(ask, note);
                 const std::string id = textOf(note, "id");
                 std::size_t position = 0;
                 for (const auto& each : notesBelow(ask, note))
                     if (parentOf(each) == id)
                     {
+                        moved.insert(textOf(each, "id"));
                         moves.push_back(requestOf("POST", "/notes/" + textOf(each, "id") + "/move", {{"parent", proposal.note}}));
                         back.push_back(requestOf("POST", "/notes/" + textOf(each, "id") + "/move", {{"tree", note.at("tree")}, {"parent", id}, {"position", position++}}));
                     }
@@ -237,6 +264,8 @@ namespace treemd::ai
                     if (places.insert(placeOf(each)).second)
                         sources.push_back(requestOf("POST", at + "/sources", {{"source", each.at("source")}, {"page", each.at("page")}, {"chapter", each.at("chapter")}, {"remark", each.at("remark")}}));
             }
+            if (moved != proposal.scope)
+                throw Problem("There are other notes below them than when this was proposed. Ask Claude to look again.");
             std::vector<api::Request> requests = moves;
             requests.insert(requests.end(), removals.begin(), removals.end());
             requests.push_back(requestOf("PATCH", at, {{"title", title}, {"content", proposal.content}, {"tags", tags}, {"aliases", aliases}, {"properties", objectOf(properties)}}, revision));
@@ -254,6 +283,33 @@ namespace treemd::ai
             proposal.undo.front().ifMatch = getNote(ask, proposal.note).revision;
         }
 
+        // --- into the trash --------------------------------------------------------------------------
+
+        struct Inside
+        {
+            std::set<std::string> scope; ///< everything by its identifier
+            std::size_t reminders = 0;
+        };
+        /// What goes into the trash with a note, or is silent then.
+        Inside insideOf(const Ask& ask, const json& note, const std::vector<json>& below)
+        {
+            Inside result;
+            std::set<std::string> notes{textOf(note, "id")};
+            for (const auto& each : below)
+                notes.insert(textOf(each, "id"));
+            const json all = get(ask, "/reminders", {{"tree", textOf(note, "tree")}}).at("reminders");
+            for (const auto& each : all)
+                if (notes.contains(textOf(each, "note")))
+                {
+                    ++result.reminders;
+                    result.scope.insert(textOf(each, "id"));
+                }
+            for (const auto& each : note.at("attachments"))
+                result.scope.insert(textOf(each, "id"));
+            result.scope.merge(notes);
+            return result;
+        }
+
         // --- tasks and reminders ---------------------------------------------------------------------
 
         constexpr std::array<const char*, 6> TASK_FIELDS{"title", "description", "group", "deadline", "repeat_days", "asap"};
@@ -264,8 +320,15 @@ namespace treemd::ai
                 result[key] = task.at(key);
             return result;
         }
+        /// All that ticking it off may change.
+        json formerOf(const json& task)
+        {
+            json result = fieldsOf(task);
+            result["last_done_at"] = task.at("last_done_at");
+            return result;
+        }
         /// What must not have changed if a task is to be brought back to what it was.
-        std::string markOf(const json& task) { return dump(fieldsOf(task)) + dump(task.at("done")) + dump(task.at("note")) + dump(task.at("tree")); }
+        std::string markOf(const json& task) { return dump(formerOf(task)) + dump(task.at("done")) + dump(task.at("note")) + dump(task.at("tree")); }
         std::string markOfReminder(const json& reminder) { return dump(reminder.at("text")) + dump(reminder.at("due")); }
 
         void proposeTask(Proposal& proposal, const json& input, const Sight& sight)
@@ -365,7 +428,7 @@ namespace treemd::ai
             if (markOf(before) != proposal.mark)
                 throw Problem("The task was changed since Claude has seen it.");
             const json after = proposal.body.empty() ? change(ask, "POST", at + "/complete", nullptr).note : change(ask, "PATCH", at, json::parse(proposal.body)).note;
-            proposal.former = dump(fieldsOf(before));
+            proposal.former = dump(formerOf(before));
             proposal.made = {{proposal.task, markOf(after)}};
         }
         void takeBackTask(Proposal& proposal, const Ask& ask)
@@ -521,6 +584,9 @@ namespace treemd::ai
             if (proposal.title.empty() || foldCase(proposal.title) == foldCase(proposal.former))
                 throw Problem("The new name has to be another one. Capital and small letters make no difference.");
             const Tagged tagged = notesWith(sight.ask, proposal.former, proposal.tree);
+            if (tagged.all > tagged.notes.size() + tagged.isProtected.size())
+                throw Problem(std::to_string(tagged.all) + " notes have the tag '" + proposal.former + "', and at most " + std::to_string(api::MOST_TOGETHER) + " can be changed at once. Nothing was proposed.");
+            proposal.scope = {tagged.notes.begin(), tagged.notes.end()};
             if (tagged.notes.empty())
                 throw Problem(tagged.isProtected.empty() ? "No note has the tag '" + proposal.former + "'." : "Only protected notes have the tag '" + proposal.former + "'.");
             proposal.words = "Rename the tag '" + proposal.former + "' to '" + proposal.title + "' in " + countOf(tagged.notes.size(), "note");
@@ -640,6 +706,8 @@ namespace treemd::ai
                     if (each.at("protected").get<bool>() || each.at("encrypted").get<bool>())
                         throw Problem("'" + each.at("title").get<std::string>() + "', which is below it, is " + (each.at("protected").get<bool>() ? "protected" : "encrypted") + ". It cannot be thrown away with it.");
                 proposal.below = inside.size();
+                const auto [scope, reminders] = insideOf(sight.ask, note, inside);
+                proposal.scope = scope;
                 std::vector<std::string> titles;
                 std::size_t links = 0;
                 for (const auto& each : note.at("linked_from"))
@@ -649,6 +717,8 @@ namespace treemd::ai
                     proposal.remark = "It is linked in " + quotedList(titles) + (links > 5 ? " and " + std::to_string(links - 5) + " more" : "") + ".";
                 if (const auto files = note.at("attachments").size(); files > 0)
                     proposal.remark += (proposal.remark.empty() ? "" : " ") + (files == 1 ? std::string("It has an attachment.") : "It has " + std::to_string(files) + " attachments.");
+                if (reminders > 0)
+                    proposal.remark += (proposal.remark.empty() ? "" : " ") + countOf(reminders, "reminder") + (reminders == 1 ? " is" : " are") + " silent as long as it is in the trash.";
             }
             else if (tool == "propose_text")
             {
@@ -814,8 +884,11 @@ namespace treemd::ai
             {
                 if (content != proposal.content)
                     throw Problem("The text was changed since Claude has read it.");
-                if (const auto inside = notesBelow(ask, note); inside.size() != proposal.below || std::ranges::any_of(inside, [](const json& each) { return each.at("encrypted").get<bool>(); }))
-                    throw Problem("There are other notes below it than before.");
+                const auto inside = notesBelow(ask, note);
+                if (std::ranges::any_of(inside, [](const json& each) { return each.at("encrypted").get<bool>(); }))
+                    throw Problem("A note below it is encrypted now.");
+                if (insideOf(ask, note, inside).scope != proposal.scope)
+                    throw Problem("Other notes, files or reminders would go with it than when this was proposed. Ask Claude to look again.");
                 (void)change(ask, "DELETE", "/notes/" + proposal.note, nullptr, revision);
                 proposal.state = Proposal::State::Applied;
                 return {};

@@ -67,7 +67,7 @@ another `tree` is refused (`409 elsewhere`), and one without it always works.
 | `GET /tasks` | the open tasks, those with the nearest deadline first, and the names of all `groups`. `?done=true` adds those that are done; `?tree=`, `?note=`, `?group=` and `?overdue=true` keep some |
 | `POST /tasks` | makes a task: `title`, and `tree` or `note`; if you like `description`, `group`, `deadline` (`"2027-01-31"` or `null`), `repeat_days` (0: never), `asap` |
 | `GET /tasks/{id}` | one task |
-| `PATCH /tasks/{id}` | changes any of these |
+| `PATCH /tasks/{id}` | changes any of these, and `last_done_at` of a task that repeats (a time in UTC, or `null`), to take back that it was ticked off |
 | `POST /tasks/{id}/complete` | it is done; one that repeats comes again with a later deadline |
 | `POST /tasks/{id}/reopen` | it is not done after all |
 | `DELETE /tasks/{id}` | removes it at once and for good |

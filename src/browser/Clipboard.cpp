@@ -17,6 +17,7 @@
 namespace
 {
     std::map<std::string, std::string> parts, coming; ///< by their types
+    std::vector<std::filesystem::path> pasted;        ///< folders with copies of files
     bool isOurs = false;                             ///< the change comes from the system and does not go back there
 
     const void* provide(void*, const char* type, std::size_t* size)
@@ -26,8 +27,18 @@ namespace
         return found != parts.end() ? found->second.data() : nullptr;
     }
 
+    void removePasted()
+    {
+        std::error_code error;
+        for (const auto& folder : pasted)
+            std::filesystem::remove_all(folder, error);
+        pasted.clear();
+    }
+
     bool SDLCALL watch(void*, SDL_Event* event)
     {
+        if (event->type == SDL_EVENT_CLIPBOARD_UPDATE && !isOurs)
+            removePasted(); // something else was copied
         if (event->type != SDL_EVENT_CLIPBOARD_UPDATE || isOurs || !SDL_HasClipboardText())
             return true;
         char* const text = SDL_GetClipboardText();
@@ -39,7 +50,11 @@ namespace
 
 extern "C"
 {
-    EMSCRIPTEN_KEEPALIVE void treemd_paste_begin() { coming.clear(); }
+    EMSCRIPTEN_KEEPALIVE void treemd_paste_begin()
+    {
+        coming.clear();
+        removePasted();
+    }
     EMSCRIPTEN_KEEPALIVE void treemd_paste_part(const char* type, const char* name, const char* bytes, int size)
     {
         const std::string content(bytes, static_cast<std::size_t>(size));
@@ -52,6 +67,7 @@ extern "C"
         // Another file is attached, so it needs a place.
         const auto folder = std::filesystem::path("/tmp/upload") / treemd::newUuid();
         std::filesystem::create_directories(folder);
+        pasted.push_back(folder);
         const auto file = folder / treemd::sanitizeFileName(name);
         std::ofstream(file, std::ios::binary) << content;
         std::string address = "file://";
@@ -83,4 +99,14 @@ extern "C"
 namespace treemd::browser
 {
     void shareClipboard() { SDL_AddEventWatch(watch, nullptr); }
+    void forgetPasted()
+    {
+        if (pasted.empty())
+            return;
+        isOurs = true;
+        SDL_ClearClipboardData();
+        parts.clear();
+        isOurs = false;
+        pasted.clear();
+    }
 }

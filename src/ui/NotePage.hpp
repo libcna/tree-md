@@ -9,6 +9,11 @@
 #include "ui/SpellMarks.hpp"
 #include "ui/Ui.hpp"
 
+namespace treemd::ui::dialogs
+{
+    class Given;
+}
+
 namespace treemd::ui
 {
     /// What a tab shows: one note with its title, the tool bar for markdown, the editor, the preview, and at the
@@ -77,6 +82,8 @@ namespace treemd::ui
         /// Reads again what other parts of the window may have changed: the title, the star, tags and the rest.
         /// The text of the editor is kept if it has unsaved changes.
         void refresh();
+        /// Another text was stored, which tables of notes in the preview may show.
+        void refreshTables();
 
         /// Shows the note anew after its text was locked, unlocked, encrypted or made readable. The text must be saved.
         void reload() { load(note_.id); }
@@ -114,7 +121,7 @@ namespace treemd::ui
         /// Goes to the next word that is spelled wrong.
         void nextMistake();
         /// Copies files into the vault as attachments of the note and writes them into the text at the caret.
-        void attachFiles(const std::vector<std::filesystem::path>& files);
+        void attachFiles(const dialogs::Given& files);
         void chooseAttachments();
         /// "120 words, 800 characters".
         [[nodiscard]] std::string countsText() const;

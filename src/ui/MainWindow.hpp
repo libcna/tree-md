@@ -228,6 +228,7 @@ namespace treemd::ui
         NotePage::Mode mode_ = NotePage::Mode::Split; ///< of new pages: that of the page used last
         bool details_ = true;
         bool restoring_ = false;
+        bool tablesWait_ = false; ///< for the next frame, to be made anew
         bool refreshing_ = false; ///< a refresh of all parts is waiting for the next frame
         std::vector<util::ScopedSubscription> tabSelection_;
         std::vector<util::ScopedSubscription> keys_;

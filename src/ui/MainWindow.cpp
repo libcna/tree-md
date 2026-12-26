@@ -1393,6 +1393,15 @@ namespace treemd::ui
         if (side_->getSelectionModel()->getSelectedItem() == searchTab_)
             search_->refresh();
         wanted_->refresh(); // a link may want a note
+        if (tablesWait_ || restoring_)
+            return;
+        // In the next frame: a link in the preview, which is made anew, may be what has led to this.
+        tablesWait_ = true;
+        later([this] {
+            tablesWait_ = false;
+            for (const auto& open : visiblePages())
+                open->page->refreshTables();
+        });
     }
 
     void MainWindow::pageChanged()
@@ -1683,13 +1692,13 @@ namespace treemd::ui
         const std::filesystem::path before = vault_->store().setting("backup.full.folder");
         std::error_code error;
         const auto folder = dialogs::chooseTarget(*this, "Where should the backup of the whole vault be put?", std::filesystem::is_directory(before, error) ? before : std::filesystem::path());
-        if (!folder)
+        if (folder.empty())
             return;
         try
         {
             if (!platform::IN_BROWSER)
-                vault_->store().setSetting("backup.full.folder", folder->string());
-            FullBackup backup(*vault_, FullBackup::freeFile(*vault_, *folder, nowMillis()));
+                vault_->store().setSetting("backup.full.folder", folder.front().string());
+            FullBackup backup(*vault_, FullBackup::freeFile(*vault_, folder.front(), nowMillis()));
             const bool done = dialogs::work(stage_, "The whole vault is being backed up.", [&backup](const WorkProgress& progress, const std::atomic<bool>& cancelled) { return backup.write(progress, cancelled); });
             if (!done)
             {
@@ -2016,8 +2025,8 @@ namespace treemd::ui
             if (!finishPages())
                 return;
             const auto directory = dialogs::chooseTarget(*this, which == Command::ExportWeb ? "Where should the folder with the web pages go?" : "Where should the markdown files go?");
-            if (directory)
-                exportTo(id, *directory, which == Command::ExportWeb);
+            if (!directory.empty())
+                exportTo(id, directory.front(), which == Command::ExportWeb);
             return;
         }
         case Command::History:

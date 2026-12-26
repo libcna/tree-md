@@ -72,6 +72,8 @@ namespace treemd
         /// it takes to come after @p day. Returns that deadline; empty if the task is over.
         std::string complete(Id id, const std::string& day);
         void reopen(Id id);
+        /// When a task that repeats was done last; 0: never. To take back that it was ticked off.
+        void setLastDone(Id id, std::int64_t time);
 
         Id remind(Id noteId, int days, const std::string& text, std::int64_t now);
         [[nodiscard]] std::optional<Reminder> reminder(Id id);

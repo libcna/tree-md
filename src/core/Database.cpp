@@ -1,5 +1,8 @@
 #include "core/Database.hpp"
 
+#include <algorithm>
+#include <utility>
+
 #include <sqlite3.h>
 
 #include "core/Query.hpp"
@@ -142,7 +145,15 @@ namespace treemd
     Id Database::lastInsertId() const { return sqlite3_last_insert_rowid(handle_); }
     int Database::changes() const { return sqlite3_changes(handle_); }
 
-    Transaction::Transaction(Database& database) : database_(database)
+    void Database::afterCommit(std::function<void()> action)
+    {
+        if (depth_ == 0)
+            action();
+        else
+            waiting_.push_back(std::move(action));
+    }
+
+    Transaction::Transaction(Database& database) : database_(database), waiting_(database.waiting_.size())
     {
         database_.execute(database_.depth_ == 0 ? "BEGIN IMMEDIATE" : "SAVEPOINT nested" + std::to_string(database_.depth_));
         ++database_.depth_;
@@ -153,6 +164,7 @@ namespace treemd
         if (done_)
             return;
         --database_.depth_;
+        database_.waiting_.resize(std::min(waiting_, database_.waiting_.size()));
         try
         {
             if (database_.depth_ == 0)
@@ -177,6 +189,7 @@ namespace treemd
             database_.execute("RELEASE nested" + std::to_string(database_.depth_));
             return;
         }
+        const auto actions = std::exchange(database_.waiting_, {});
         try
         {
             database_.execute("COMMIT");
@@ -193,5 +206,7 @@ namespace treemd
             }
             throw;
         }
+        for (const auto& action : actions)
+            action();
     }
 }

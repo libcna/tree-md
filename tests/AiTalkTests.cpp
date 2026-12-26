@@ -625,6 +625,96 @@ TEST_F(AiTalkTest, NotesAreMerged)
     }
 }
 
+TEST_F(AiTalkTest, NothingMoreIsDoneThanWasAgreedTo)
+{
+    const Id old = add("Old", "x"), one = add("One", "", old), soup = add("Soup", "a"), broth = add("Broth", "b"), child = add("Child", "", broth);
+    Tasks tasks(store);
+    tasks.remind(one, 2, "", nowMillis());
+    ai::Talk talk(reads, {});
+    talk.question("?");
+    use(talk, "read_notes", {{"notes", {uuid(old), uuid(soup), uuid(broth)}}});
+
+    // As many notes as before, but another one. And what else goes with them.
+    use(talk, "propose_trash", {{"note", uuid(old)}, {"reason", "r"}});
+    ASSERT_FALSE(failed);
+    ai::Proposal trash = last(talk);
+    EXPECT_EQ(trash.remark, "1 reminder is silent as long as it is in the trash.");
+    const auto isRefused = [&](ai::Proposal& proposal, Id note) {
+        EXPECT_NE(ai::apply(proposal, writes), "");
+        EXPECT_FALSE(store.info(note)->deleted);
+    };
+    store.moveNote(one, tree, std::nullopt);
+    const Id other = add("Other", "", old);
+    isRefused(trash, old);
+    store.moveNote(other, tree, std::nullopt);
+    store.moveNote(one, tree, old);
+    const Id reminder = tasks.remind(old, 3, "", nowMillis());
+    isRefused(trash, old);
+    tasks.removeReminder(reminder);
+    const auto file = vault->attachData(old, "a.txt", "a");
+    isRefused(trash, old);
+    vault->removeAttachment(file.id);
+    EXPECT_EQ(ai::apply(trash, writes), "") << "it is as it was";
+    EXPECT_TRUE(store.info(one)->deleted);
+
+    use(talk, "propose_merge", {{"notes", {uuid(soup), uuid(broth)}}, {"reason", "r"}});
+    ASSERT_FALSE(failed);
+    ai::Proposal merge = last(talk);
+    EXPECT_TRUE(has(merge.remark, "The note below comes along.")) << merge.remark;
+    const Id late = add("Late", "", broth);
+    isRefused(merge, broth);
+    EXPECT_EQ(store.info(late)->parentId, broth);
+    store.moveNote(late, tree, std::nullopt);
+    const Id second = tasks.remind(broth, 2, "", nowMillis());
+    isRefused(merge, broth);
+    EXPECT_EQ(tasks.reminders().size(), 1u);
+    tasks.removeReminder(second);
+    const auto paper = vault->attachData(broth, "a.txt", "a");
+    isRefused(merge, broth);
+    vault->removeAttachment(paper.id);
+    EXPECT_EQ(ai::apply(merge, writes), "");
+    EXPECT_EQ(store.info(child)->parentId, soup);
+
+    store.addTag(soup, "todo");
+    store.addTag(late, "todo");
+    use(talk, "propose_tag_name", {{"tag", "todo"}, {"name", "later"}, {"reason", "r"}});
+    store.addTag(other, "todo");
+    EXPECT_NE(ai::apply(last(talk), writes), "");
+    EXPECT_EQ(store.tags(soup), std::vector<std::string>{"todo"});
+    store.removeTag(other, "todo");
+    store.removeTag(late, "todo");
+    EXPECT_EQ(ai::apply(last(talk), writes), "") << "one less is no harm";
+    EXPECT_EQ(store.tags(soup), std::vector<std::string>{"later"});
+}
+
+TEST_F(AiTalkTest, ATagIsRenamedInAllNotesOrInNone)
+{
+    std::vector<Id> notes;
+    {
+        Transaction transaction(store.database());
+        for (std::size_t i = 0; i <= api::MOST_TOGETHER; ++i)
+        {
+            notes.push_back(store.createNote(tree, std::nullopt, "N" + std::to_string(i)).id);
+            store.addTag(notes.back(), "todo");
+        }
+        transaction.commit();
+    }
+    ai::Talk talk(reads, {});
+    talk.question("?");
+    const json wish{{"tag", "todo"}, {"name", "later"}, {"reason", "r"}};
+    EXPECT_TRUE(has(use(talk, "propose_tag_name", wish), "1001 notes have the tag 'todo', and at most 1000"));
+    EXPECT_TRUE(failed);
+    store.removeTag(notes[5], "todo");
+    use(talk, "propose_tag_name", wish);
+    ASSERT_FALSE(failed);
+    store.addTag(notes[5], "todo");
+    EXPECT_NE(ai::apply(last(talk), writes), "");
+    store.removeTag(notes[5], "todo");
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_TRUE(store.notesWithTag("todo").empty());
+    EXPECT_EQ(store.notesWithTag("later").size(), api::MOST_TOGETHER);
+}
+
 TEST_F(AiTalkTest, TasksAndRemindersAreProposed)
 {
     const Id garden = add("Garden");
@@ -665,8 +755,19 @@ TEST_F(AiTalkTest, TasksAndRemindersAreProposed)
     use(talk, "propose_task", {{"action", "complete"}, {"task", dig.uuid}, {"reason", "r"}});
     EXPECT_EQ(ai::apply(last(talk), writes), "");
     EXPECT_NE(tasks.task(dig.id)->deadline, "2099-01-31");
+    EXPECT_NE(tasks.task(dig.id)->lastDoneAt, 0);
     EXPECT_EQ(ai::takeBack(last(talk), writes), "");
     EXPECT_EQ(tasks.task(dig.id)->deadline, "2099-01-31");
+    EXPECT_EQ(tasks.task(dig.id)->lastDoneAt, 0) << "it was never done";
+    tasks.setLastDone(dig.id, 1797858449123);
+    use(talk, "propose_task", {{"action", "complete"}, {"task", dig.uuid}, {"reason", "r"}});
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_NE(tasks.task(dig.id)->lastDoneAt, 1797858449123);
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_EQ(tasks.task(dig.id)->lastDoneAt, 1797858449123);
+    api::Request wrongTime{"PATCH", "/tasks/" + dig.uuid, {}, R"({"title":"other","last_done_at":"yesterday"})", {}};
+    EXPECT_EQ(writes(wrongTime).status, 400);
+    EXPECT_EQ(tasks.task(dig.id)->title, "Dig") << "all of it or nothing";
 
     for (const json& wrong : std::vector<json>{{{"action", "add"}, {"title", "x"}, {"reason", "r"}}, {{"action", "add"}, {"note", uuid(garden)}, {"reason", "r"}}, {{"action", "add"}, {"note", uuid(garden)}, {"title", "x"}, {"deadline", "soon"}, {"reason", "r"}},
              {{"action", "change"}, {"task", dig.uuid}, {"title", "Dig"}, {"reason", "r"}}, {{"action", "complete"}, {"task", newUuid()}, {"reason", "r"}}, {{"action", "remove"}, {"task", dig.uuid}, {"reason", "r"}}})

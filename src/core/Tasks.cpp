@@ -177,6 +177,8 @@ namespace treemd
 
     void Tasks::reopen(Id id) { store_.database().run("UPDATE task SET done_at = 0 WHERE id = ?", id); }
 
+    void Tasks::setLastDone(Id id, std::int64_t time) { store_.database().run("UPDATE task SET last_done_at = ? WHERE id = ?", time, id); }
+
     Id Tasks::remind(Id noteId, int days, const std::string& text, std::int64_t now)
     {
         const auto note = store_.info(noteId);

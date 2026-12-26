@@ -196,18 +196,44 @@ namespace treemd::ui::dialogs
         return chosen.empty() ? std::nullopt : std::optional(chosen.front());
     }
 
-    std::vector<std::filesystem::path> chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start) { return chooseFiles(static_cast<stage::Window&>(host.stage()), title, start); }
+    Given::~Given()
+    {
+        std::error_code error;
+        for (const auto& folder : folders_)
+            std::filesystem::remove_all(folder, error);
+    }
+
+    Given chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start) { return chooseFiles(static_cast<stage::Window&>(host.stage()), title, start); }
 
 #if defined(__EMSCRIPTEN__)
-    std::vector<std::filesystem::path> chooseFiles(stage::Window&, const std::string&, const std::filesystem::path&) { return browser::upload(); }
-    std::optional<std::filesystem::path> chooseTarget(Host&, const std::string&, const std::filesystem::path&) { return browser::folderToDownload(); }
+    Given chooseFiles(stage::Window&, const std::string&, const std::filesystem::path&)
+    {
+        const auto folder = browser::upload();
+        std::vector<std::filesystem::path> files;
+        for (const auto& file : std::filesystem::directory_iterator(folder))
+            files.push_back(file.path());
+        std::ranges::sort(files);
+        return Given(std::move(files), {folder});
+    }
+    Given chooseTarget(Host&, const std::string&, const std::filesystem::path&)
+    {
+        const auto folder = browser::folderToDownload();
+        return Given({folder}, {folder});
+    }
+    Given given(std::vector<std::filesystem::path> files)
+    {
+        auto folders = browser::copiesOf(files);
+        return Given(std::move(files), std::move(folders));
+    }
     void handOver(const std::filesystem::path& path) { browser::download(path); }
 #else
-    std::vector<std::filesystem::path> chooseFiles(stage::Window& window, const std::string& title, const std::filesystem::path& start)
+    Given chooseFiles(stage::Window& window, const std::string& title, const std::filesystem::path& start) { return Given(browse(window, title, "Choose", start.empty() ? platform::home() : start, true)); }
+    Given chooseTarget(Host& host, const std::string& title, const std::filesystem::path& start)
     {
-        return browse(window, title, "Choose", start.empty() ? platform::home() : start, true);
+        const auto folder = chooseFolder(host, title, start);
+        return folder ? Given({*folder}) : Given();
     }
-    std::optional<std::filesystem::path> chooseTarget(Host& host, const std::string& title, const std::filesystem::path& start) { return chooseFolder(host, title, start); }
+    Given given(std::vector<std::filesystem::path> files) { return Given(std::move(files)); }
     void handOver(const std::filesystem::path&) {}
 #endif
 }

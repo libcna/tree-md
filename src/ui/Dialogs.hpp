@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <utility>
 
 #include "core/AiTalk.hpp"
 #include "core/Api.hpp"
@@ -79,13 +80,36 @@ namespace treemd::ui::dialogs
     /// Asks for a folder, or for files. @p start is where the user begins to look; empty for the home folder.
     [[nodiscard]] std::optional<std::filesystem::path> chooseFolder(Host& host, const std::string& title, const std::filesystem::path& start = {});
     [[nodiscard]] std::optional<std::filesystem::path> chooseFolder(stage::Window& window, const std::string& title, const std::filesystem::path& start = {});
-    /// The folder that something is written into for the user. In a browser it is one that only Tree MD sees, whose content the
-    /// user gets by handOver().
-    [[nodiscard]] std::optional<std::filesystem::path> chooseTarget(Host& host, const std::string& title, const std::filesystem::path& start = {});
+    /// Files that the user has given, or the folder that something is written into for them. In a browser these are copies in the
+    /// memory of the page, which are removed with this. So it has to live as long as they are used.
+    class Given
+    {
+    public:
+        Given() = default;
+        /// @p folders are removed, with all that is in them.
+        explicit Given(std::vector<std::filesystem::path> paths, std::vector<std::filesystem::path> folders = {}) : paths_(std::move(paths)), folders_(std::move(folders)) {}
+        Given(Given&& other) noexcept : paths_(std::exchange(other.paths_, {})), folders_(std::exchange(other.folders_, {})) {}
+        Given& operator=(Given&&) = delete;
+        ~Given();
+
+        [[nodiscard]] bool empty() const { return paths_.empty(); }
+        [[nodiscard]] std::size_t size() const { return paths_.size(); }
+        [[nodiscard]] const std::filesystem::path& front() const { return paths_.front(); }
+        [[nodiscard]] auto begin() const { return paths_.begin(); }
+        [[nodiscard]] auto end() const { return paths_.end(); }
+
+    private:
+        std::vector<std::filesystem::path> paths_, folders_;
+    };
+    /// Files that were dropped on the window or pasted. A browser has made copies of these, too.
+    [[nodiscard]] Given given(std::vector<std::filesystem::path> files);
+    /// The folder that something is written into for the user; empty if they have chosen none. In a browser it is one that only
+    /// Tree MD sees, whose content the user gets by handOver().
+    [[nodiscard]] Given chooseTarget(Host& host, const std::string& title, const std::filesystem::path& start = {});
     /// Does nothing but in a browser, where it lets the user save what was written there.
     void handOver(const std::filesystem::path& path);
-    [[nodiscard]] std::vector<std::filesystem::path> chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start = {});
-    [[nodiscard]] std::vector<std::filesystem::path> chooseFiles(stage::Window& window, const std::string& title, const std::filesystem::path& start = {});
+    [[nodiscard]] Given chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start = {});
+    [[nodiscard]] Given chooseFiles(stage::Window& window, const std::string& title, const std::filesystem::path& start = {});
     /// Does something that may take long in a thread of its own, behind a dialog that shows how far it is and can cancel it.
     /// What the task gives; what it throws comes out here.
     bool work(stage::Window& window, const std::string& header, const std::function<bool(const WorkProgress&, const std::atomic<bool>&)>& task);

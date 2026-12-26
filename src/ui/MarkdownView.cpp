@@ -146,6 +146,13 @@ namespace treemd::ui
                           std::ranges::all_of(files_, [this](const auto& each) { return callbacks_.resolveFile && callbacks_.resolveFile(each.first) == each.second; });
         if (!same)
             return renderAgain();
+        refreshCode();
+    }
+
+    void MarkdownView::refreshCode()
+    {
+        if (replaced_.empty())
+            return;
         // Only the blocks with another table are made anew, so that the page stays as it is around them.
         std::map<std::pair<std::string, std::string>, bool> looked;
         const std::function<bool(const md::Block&)> isOld = [&](const md::Block& block) {

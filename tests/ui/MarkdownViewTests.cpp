@@ -493,3 +493,29 @@ TEST_F(ViewTest, ATableOfNotesIsAlwaysUpToDate)
     clickText(view(), "Apple");
     EXPECT_EQ(title()->getText(), "Apple");
 }
+
+TEST_F(ViewTest, ATableOfNotesFollowsWhatIsWritten)
+{
+    const Id list = add("List", "```notes\nhas:links\n```\n"), other = add("Other", "no link");
+    show(list);
+    ASSERT_NE(find(view(), "No note fits."), nullptr);
+    show(other, true);
+    page()->setMode(NotePage::Mode::Edit);
+    frame();
+    lookup<TextArea>(page(), ".editor")->appendText(" [[List]]");
+    wait(1200); // it is stored by itself
+    ASSERT_EQ(store().search("has:links").size(), 1u);
+    show(list);
+    EXPECT_NE(find(view(), "Other"), nullptr);
+
+    // In the note itself, while it is seen.
+    lookup<TextArea>(page(), ".editor")->appendText("\n[[Other|me]]\n");
+    wait(1200);
+    EXPECT_NE(find(view(), "List"), nullptr);
+    // And when the preview comes back.
+    page()->setMode(NotePage::Mode::Edit);
+    store().setContent(other, "no link");
+    page()->setMode(NotePage::Mode::Split);
+    frames(3);
+    EXPECT_EQ(find(view(), "Other"), nullptr);
+}

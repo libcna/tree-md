@@ -55,6 +55,11 @@ const check = (what, holds) => { console.log(`${holds ? 'ok    ' : 'FAILED'} ${w
         check(what, false);
         return false;
     };
+    // All files of the page are in its memory, so none may stay that nobody needs any more.
+    const noCopies = (tab, when) => until(`no copies are left after ${when}`, () => tab.evaluate(() => {
+        const count = folder => !Module.FS.analyzePath(folder).exists ? 0 : Module.FS.readdir(folder).filter(name => name !== '.' && name !== '..').length;
+        return ['/tmp/upload', '/tmp/download', '/tmp/filedrop'].every(folder => count(folder) === 0);
+    }), 10);
     let shots = 0;
     const shot = (tab, name) => tab.screenshot({ path: path.join(pictures, `${++shots}-${name}.png`) });
     const stored = tab => until('it is stored', () => tab.evaluate(() => !keeper.busy));
@@ -117,6 +122,32 @@ const check = (what, holds) => { console.log(`${holds ? 'ok    ' : 'FAILED'} ${w
         return look('/home/web_user/.local/share/tree-md/vault');
     }), 15);
     await shot(again, 'attached');
+    await noCopies(again, 'attaching a file');
+    // Files that are pasted or dropped, as the browser tells of them.
+    const attached = text => until(`${text} is attached`, () => again.evaluate(text => {
+        const look = folder => Module.FS.readdir(folder).filter(name => name[0] !== '.').some(name => {
+            const path = folder + '/' + name;
+            return Module.FS.isDir(Module.FS.stat(path).mode) ? look(path) : name.endsWith('.txt') && Module.FS.readFile(path, { encoding: 'utf8' }) === text;
+        });
+        return look('/home/web_user/.local/share/tree-md/vault');
+    }, text), 15);
+    const give = (kind, text) => again.evaluate(([kind, text]) => {
+        const data = new DataTransfer();
+        data.items.add(new File([text], kind + '.txt', { type: 'text/plain' }));
+        const at = { bubbles: true, cancelable: true, clientX: 400, clientY: 400 };
+        if (kind === 'paste') return void window.dispatchEvent(new ClipboardEvent('paste', { ...at, clipboardData: data }));
+        for (const type of ['dragover', 'drop']) Module.canvas.dispatchEvent(new DragEvent(type, { ...at, dataTransfer: data }));
+    }, [kind, text]);
+    await again.mouse.click(400, 400);
+    await again.keyboard.down('Control'); // the page sends the V itself when it has read what is pasted
+    await give('paste', 'a pasted file');
+    await again.waitForTimeout(500);
+    await again.keyboard.up('Control');
+    await attached('a pasted file');
+    await noCopies(again, 'pasting a file');
+    await give('drop', 'a dropped file');
+    await attached('a dropped file');
+    await noCopies(again, 'dropping a file');
     const saved = async (name, action) => {
         const waits = again.waitForEvent('download', { timeout: 30000 });
         await action();
@@ -128,6 +159,7 @@ const check = (what, holds) => { console.log(`${holds ? 'ok    ' : 'FAILED'} ${w
         await shot(again, 'download');
         await again.keyboard.press('Enter'); // the message
         await again.waitForTimeout(500);
+        await noCopies(again, 'saving');
         return bytes;
     };
     await saved('the web pages are saved', () => again.keyboard.press('Control+Shift+e'));
@@ -155,6 +187,7 @@ const check = (what, holds) => { console.log(`${holds ? 'ok    ' : 'FAILED'} ${w
     await shot(again, 'restored');
     await again.keyboard.press('Escape');
     await again.waitForTimeout(500);
+    await noCopies(again, 'restoring');
 
     // Claude, with a key that is none. The first answer looks something up, so that the second request has to have it.
     await again.evaluate(() => {

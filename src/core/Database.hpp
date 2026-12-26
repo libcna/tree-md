@@ -2,10 +2,12 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 struct sqlite3;
 struct sqlite3_stmt;
@@ -102,11 +104,15 @@ namespace treemd
         [[nodiscard]] Id lastInsertId() const;
         [[nodiscard]] int changes() const;
         [[nodiscard]] sqlite3* handle() const { return handle_; }
+        /// Does what cannot be rolled back, such as a change of files, as soon as the present transaction is committed: at once if
+        /// there is none, and never if it is given up.
+        void afterCommit(std::function<void()> action);
 
     private:
         friend class Transaction;
         sqlite3* handle_ = nullptr;
         int depth_ = 0; ///< of nested transactions
+        std::vector<std::function<void()>> waiting_;
     };
 
     /// Everything between the constructor and commit() happens or does not. Transactions may be nested; the inner ones
@@ -122,6 +128,7 @@ namespace treemd
 
     private:
         Database& database_;
+        std::size_t waiting_; ///< how many actions were there before
         bool done_ = false;
     };
 }

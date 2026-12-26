@@ -29,7 +29,8 @@
 - The graph of notes remembers whether *Parents and children* is ticked.
 - The prices of Claude count what is read from the cache with the discount of each model, and the number of these tokens is shown.
 - Internal API: `linked_from` of a note says in which `tree` each note is, `GET /search` can be kept to one `tree`, and `POST /together` changes several notes or none,
-  also when they are moved or taken out of the trash. `/sources`, `GET /properties`, `GET /links`, `GET /tags` of one tree, and `DELETE` of an empty tree are new.
+  also when they are moved or taken out of the trash. `/sources`, `GET /properties`, `GET /links`, `GET /tags` of one tree, `last_done_at` in `PATCH /tasks/{id}`,
+  and `DELETE` of an empty tree are new.
 
 ## 0.5.1 (2026-12-25)
 

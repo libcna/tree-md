@@ -101,6 +101,13 @@ TEST_F(WebExportTest, ALinkLeadsToTheOtherNoteOfTheSameName)
     EXPECT_TRUE(has(read(result.directory / "pages/same.html"), "same-2.html\">here</a>"));
 }
 
+TEST_F(WebExportTest, AddressesStayAsTheyAreWritten)
+{
+    const auto result = run(add("Top", "[a](https://example.org/[[[[value]]]]/b)"));
+    const std::string page = read(result.index);
+    EXPECT_TRUE(has(page, "https://example.org/") && has(page, "value") && !has(page, "xxxx")) << page;
+}
+
 TEST_F(WebExportTest, NothingDangerousGetsIntoThePages)
 {
     const Id a = add("<script>alert(1)</script>", "[x](javascript:alert(1)) [y](file:///etc/passwd) ![z](/etc/passwd)\n\n<script>alert(2)</script>\n\n<img src=x onerror=alert(3)>\n\n```\"><b\n<i>\n```\n\n"

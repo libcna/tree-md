@@ -1,4 +1,5 @@
 #include "browser/Browser.hpp"
+#include "browser/Clipboard.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -9,7 +10,7 @@
 #include "core/Zip.hpp"
 
 // clang-format off
-EM_ASYNC_JS(int, treemd_upload, (const char* folder), {
+EM_ASYNC_JS(void, treemd_upload, (const char* folder), {
     const to = UTF8ToString(folder);
     const input = document.createElement('input');
     input.type = 'file';
@@ -22,15 +23,16 @@ EM_ASYNC_JS(int, treemd_upload, (const char* folder), {
         input.click();
     });
     input.remove();
-    let count = 0;
     for (const file of files) {
+        const path = to + '/' + file.name.split('/').join('_');
         try {
-            FS.writeFile(to + '/' + file.name.split('/').join('_'), new Uint8Array(await file.arrayBuffer()));
-            ++count;
-        } catch (error) { console.error('tree-md: ' + file.name + ': ' + error); }
+            FS.writeFile(path, new Uint8Array(await file.arrayBuffer()), { canOwn: true });
+        } catch (error) {
+            console.error('tree-md: ' + file.name + ': ' + error);
+            try { FS.unlink(path); } catch (none) {} // a part of a file is not what was chosen
+        }
     }
     Module.canvas.focus();
-    return count;
 });
 
 EM_JS(void, treemd_download, (const char* path, const char* name), {
@@ -119,17 +121,34 @@ namespace treemd::browser
             std::filesystem::create_directories(folder);
             return folder;
         }
+        /// Removes a folder in the end, whatever happens.
+        struct Removed
+        {
+            std::filesystem::path folder;
+            ~Removed()
+            {
+                std::error_code error;
+                std::filesystem::remove_all(folder, error);
+            }
+        };
     }
 
-    std::vector<std::filesystem::path> upload()
+    std::filesystem::path upload()
     {
-        const auto folder = freshFolder("upload");
-        std::vector<std::filesystem::path> files;
-        if (treemd_upload(folder.c_str()) > 0)
-            for (const auto& file : std::filesystem::directory_iterator(folder))
-                files.push_back(file.path());
-        std::ranges::sort(files);
-        return files;
+        auto folder = freshFolder("upload");
+        treemd_upload(folder.c_str());
+        return folder;
+    }
+
+    std::vector<std::filesystem::path> copiesOf(const std::vector<std::filesystem::path>& files)
+    {
+        std::vector<std::filesystem::path> folders;
+        for (const auto& file : files)
+            if (const auto kind = file.parent_path().parent_path(); kind == "/tmp/upload" || kind == "/tmp/filedrop") // the second is that of SDL
+                folders.push_back(file.parent_path());
+        if (std::ranges::any_of(files, [](const auto& file) { return file.parent_path().parent_path() == "/tmp/upload"; }))
+            forgetPasted();
+        return folders;
     }
 
     std::filesystem::path folderToDownload() { return freshFolder("download"); }
@@ -138,14 +157,14 @@ namespace treemd::browser
     {
         if (!std::filesystem::is_directory(path))
             return treemd_download(path.c_str(), path.filename().c_str());
-        const auto archive = folderToDownload() / (path.filename().string() + ".zip");
+        const Removed made{folderToDownload()};
+        const auto archive = made.folder / (path.filename().string() + ".zip");
         zip::Writer writer(archive);
         for (const auto& file : std::filesystem::recursive_directory_iterator(path))
             if (file.is_regular_file())
                 writer.add((path.filename() / file.path().lexically_relative(path)).generic_string(), file.path());
         writer.finish();
         treemd_download(archive.c_str(), archive.filename().c_str());
-        std::filesystem::remove_all(archive.parent_path());
     }
 
     void ended()

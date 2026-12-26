@@ -1068,8 +1068,19 @@ namespace treemd::api
             }
             [[nodiscard]] Response changeTask(Task task)
             {
-                take(task, sent({"title", "description", "group", "deadline", "repeat_days", "asap", "tree", "note"}));
-                return done(shown(*tasks_.task(tasks_.save(task))));
+                const json body = sent({"title", "description", "group", "deadline", "repeat_days", "asap", "tree", "note", "last_done_at"});
+                take(task, body);
+                Transaction transaction(store_.database());
+                (void)tasks_.save(task);
+                if (body.contains("last_done_at"))
+                {
+                    const auto time = body["last_done_at"].is_null() ? std::optional<std::int64_t>(0) : timeOf(textOf(body["last_done_at"], "last_done_at", true));
+                    if (!time || *time < 0)
+                        throw Refusal{400, "bad_request", "'last_done_at' has to be a time in UTC such as 2026-12-24T18:05:00Z, or null."};
+                    tasks_.setLastDone(task.id, *time);
+                }
+                transaction.commit();
+                return done(shown(*tasks_.task(task.id)));
             }
             [[nodiscard]] Response completeTask(const Task& task)
             {
