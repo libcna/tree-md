@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/Markdown.hpp"
+#include "core/Secrets.hpp"
 #include "core/Tasks.hpp"
 #include "core/Util.hpp"
 #include "core/WebPicture.hpp"
@@ -291,7 +292,14 @@ You can also propose changes with the tools whose names begin with "propose_". A
     struct Talk::Conversation
     {
         json messages = json::array();
-        std::set<std::string> read; ///< the notes that Claude has read in this conversation
+        /// What Claude has seen of a text. Numbers of lines mean something for exactly this text only.
+        struct Read
+        {
+            std::string text; ///< its fingerprint
+            std::set<std::size_t> lines;
+        };
+        std::map<std::string, Read> read; ///< the notes that Claude has read in this conversation
+        std::map<std::string, Read> known; ///< the same when it wrote its present answer: it uses several tools at once before it sees what they give
     };
 
     std::string withoutWebPictures(const std::string& markdown)
@@ -384,6 +392,7 @@ You can also propose changes with the tools whose names begin with "propose_". A
         }
         // Every use of a tool has to get its result, also if the work ends here.
         const bool isTooMuch = requests_ >= MOST_STEPS;
+        conversation_->known = conversation_->read;
         json answers = json::array();
         for (const auto& block : content)
         {
@@ -444,13 +453,15 @@ You can also propose changes with the tools whose names begin with "propose_". A
             const std::string query = text(input, "query");
             steps_.push_back("Searched for " + query);
             json found = json::array();
-            const json hits = get(ask_, "/search", {{"q", query}, {"limit", tree_.empty() ? "20" : "200"}}).at("hits"); // a loop over a part of a temporary would outlive it
+            std::map<std::string, std::string> wish{{"q", query}, {"limit", "20"}};
+            if (!tree_.empty())
+                wish["tree"] = tree_;
+            const json hits = get(ask_, "/search", wish).at("hits"); // a loop over a part of a temporary would outlive it
             for (const auto& hit : hits)
-                if (isVisible(hit.at("note")) && found.size() < 20)
-                {
-                    found.push_back(line(hit.at("note")));
-                    found.back()["text"] = hit.at("snippet");
-                }
+            {
+                found.push_back(line(hit.at("note")));
+                found.back()["text"] = hit.at("snippet");
+            }
             return found.empty() ? "Nothing was found." : dump(found);
         }
         if (tool == "find_notes")
@@ -474,7 +485,9 @@ You can also propose changes with the tools whose names begin with "propose_". A
             const std::string content = contentOf(note);
             const std::size_t first = input.contains("first_line") && !input["first_line"].is_null() ? numberOf(input, "first_line") : 1;
             steps_.push_back("Read " + titleOf(note));
-            conversation_->read.insert(note.at("id").get<std::string>());
+            auto& read = conversation_->read[note.at("id").get<std::string>()];
+            if (const std::string text = secrets::fingerprint(content); read.text != text)
+                read = {text, {}};
             json head = line(note);
             for (const char* key : {"tags", "aliases", "properties"})
                 if (note.contains(key) && !note[key].empty())
@@ -489,7 +502,10 @@ You can also propose changes with the tools whose names begin with "propose_". A
             std::string shown;
             std::size_t number = first;
             for (; number <= lines.size() && number < first + MOST_LINES && shown.size() < MOST_BYTES; ++number)
+            {
                 shown += std::to_string(number) + "\t" + lines[number - 1] + "\n";
+                read.lines.insert(number);
+            }
             if (content.empty())
                 shown = "(The note has no text.)\n";
             else if (number <= lines.size())
@@ -630,6 +646,9 @@ You can also propose changes with the tools whose names begin with "propose_". A
             else if (tool == "propose_split")
             {
                 requireRead();
+                const auto known = conversation_->known.find(proposal.note);
+                if (known == conversation_->known.end() || known->second.text != secrets::fingerprint(content))
+                    throw Problem("The text is another one than you have seen, and the numbers of its lines may be, too. Nothing was proposed. Read the note again, and then give the lines as they are now.");
                 proposal.kind = Proposal::Kind::Split;
                 const auto lines = linesOf(content);
                 std::set<std::size_t> taken;
@@ -641,6 +660,8 @@ You can also propose changes with the tools whose names begin with "propose_". A
                     std::string passage;
                     for (std::size_t i = first; i <= last; ++i)
                     {
+                        if (!known->second.lines.contains(i))
+                            throw Problem("You have not seen line " + std::to_string(i) + " of the present text. Read on from there first.");
                         if (!taken.insert(i).second)
                             throw Problem("Two parts have line " + std::to_string(i) + " both.");
                         passage += (i == first ? "" : "\n") + lines[i - 1];
@@ -790,9 +811,20 @@ You can also propose changes with the tools whose names begin with "propose_". A
                 const auto [note, revision] = getNote(ask, each.note);
                 if (revision != each.revision || note.at("trashed").get<bool>())
                     throw Problem("'" + note.at("title").get<std::string>() + "' was changed since. Its history has the earlier states.");
+                // What the user has done with a new note since, and the revision does not tell.
+                const std::string title = "'" + note.at("title").get<std::string>() + "'";
+                if (note.at("protected").get<bool>())
+                    throw Problem(title + " is protected. Take the protection away first.");
                 if (note.at("children").get<int>() > 0)
-                    throw Problem("There are notes below '" + note.at("title").get<std::string>() + "' now.");
+                    throw Problem("There are notes below " + title + " now.");
+                if (!note.at("attachments").empty())
+                    throw Problem("Files were attached to " + title + " since.");
+                if (note.at("parent") != proposal.note)
+                    throw Problem(title + " was moved since.");
+                if (!get(ask, "/tasks", {{"note", each.note}, {"done", "true"}}).at("tasks").empty() || !get(ask, "/notes/" + each.note + "/reminders").at("reminders").empty())
+                    throw Problem("There are tasks or reminders of " + title + " now.");
             }
+            json together = json::array(); // all of it or nothing
             if (proposal.kind != Proposal::Kind::NewNote)
             {
                 json body = json::object();
@@ -804,10 +836,11 @@ You can also propose changes with the tools whose names begin with "propose_". A
                     body["content"] = proposal.formerContent;
                 if (getNote(ask, proposal.note).revision != proposal.revision)
                     throw Problem("The note was changed since. Its history has the earlier texts.");
-                (void)change(ask, "PATCH", "/notes/" + proposal.note, body, proposal.revision);
+                together.push_back({{"method", "PATCH"}, {"path", "/notes/" + proposal.note}, {"if_match", proposal.revision}, {"body", body}});
             }
             for (const auto& each : proposal.made)
-                (void)change(ask, "DELETE", "/notes/" + each.note, nullptr, each.revision);
+                together.push_back({{"method", "DELETE"}, {"path", "/notes/" + each.note}, {"if_match", each.revision}});
+            (void)change(ask, "POST", "/together", {{"requests", together}}, {});
             proposal.made.clear();
             proposal.state = Proposal::State::TakenBack;
             return {};

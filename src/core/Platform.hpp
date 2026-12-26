@@ -35,6 +35,9 @@ namespace treemd::platform
     [[nodiscard]] std::tm localTime(std::time_t seconds);
     /// Waits until the content of a file is on the disk. False if that is not possible.
     [[nodiscard]] bool flushToDisk(const std::filesystem::path& file);
+    /// Gives a file another name on the same disk. False if there is something of this name already, which stays as it is;
+    /// throws std::filesystem::filesystem_error if it is not possible for another reason.
+    [[nodiscard]] bool renameToNew(const std::filesystem::path& from, const std::filesystem::path& to);
     /// Whether a program has the file open for writing. False also if the system does not tell, as for one on another computer.
     [[nodiscard]] bool isBeingWritten(const std::filesystem::path& file);
 

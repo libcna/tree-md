@@ -11,7 +11,7 @@
   and can be kept to one tree. What it finds and reads is sent to Anthropic.
 - **Changes that Claude proposes**: tags, a title, links and other changes to a text, splitting a long note, a new note. You see what each would change and apply or refuse it; an applied one can be taken back.
 - The prices of Claude count what is read from the cache with the discount of each model.
-- Internal API: `linked_from` of a note says in which `tree` each note is.
+- Internal API: `linked_from` of a note says in which `tree` each note is, `GET /search` can be kept to one `tree`, and `POST /together` changes several notes or none.
 
 ## 0.5.1 (2026-12-25)
 

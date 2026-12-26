@@ -285,18 +285,22 @@ namespace treemd::ui
         // What is being typed counts as written before the request, and is not written over by one that cannot know it. Half a title
         // is not stored, as links would follow it: the request has to wait until it is whole.
         const bool changes = access == api::Access::Write && api::isChange(request);
-        const bool saysWhatWasSeen = !trim(request.ifMatch).empty() && trim(request.ifMatch) != "*";
+        const auto parts = api::partsOf(request);
         for (const auto& open : std::vector(pages_))
         {
             const bool isTyped = open->page->isModified();
             if (!open->page->save())
                 return api::failure(503, "busy", "The text of '" + open->page->title() + "' could not be saved.");
-            if (!changes || !replaces(request, open->page->noteId()))
-                continue;
-            if (open->page->isTypingDetails())
-                return api::failure(503, "busy", "The title or a property of '" + open->page->title() + "' is being written. Try again later.");
-            if (isTyped && !saysWhatWasSeen && request.method != "DELETE") // what is thrown away can be taken back as it is
-                return api::failure(412, "changed_meanwhile", "'" + open->page->title() + "' was being written just now. Read it again.");
+            for (const auto& part : parts)
+            {
+                if (!changes || !replaces(part, open->page->noteId()))
+                    continue;
+                if (open->page->isTypingDetails())
+                    return api::failure(503, "busy", "The title or a property of '" + open->page->title() + "' is being written. Try again later.");
+                const bool saysWhatWasSeen = !trim(part.ifMatch).empty() && trim(part.ifMatch) != "*";
+                if (isTyped && !saysWhatWasSeen && part.method != "DELETE") // what is thrown away can be taken back as it is
+                    return api::failure(412, "changed_meanwhile", "'" + open->page->title() + "' was being written just now. Read it again.");
+            }
         }
         auto response = api::answer(*vault_, request, access);
         if (response.changed)

@@ -224,3 +224,14 @@ TEST_F(MarkdownExportTest, LinksToHeadingsLeadThere)
     run(book);
     EXPECT_EQ(body("Book/Book.md"), "# Start\n\n[Chapter › Two words!](Chapter.md#two-words) [here](Chapter.md#two-words) [start](#start) [Chapter › none](Chapter.md)\n");
 }
+
+TEST_F(MarkdownExportTest, AHeadingWithALinkInItIsFound)
+{
+    const Id book = add("Book"), other = add("Named Destination", "# [[Book#Start]]", book);
+    const std::string uuid = store.info(other)->uuid;
+    store.setContent(book, "# Start\n\n# [[" + uuid + "]]\n\n# [[" + uuid + "|Named destination]]\n\n# [[#Start]]\n\n[[#" + uuid + "|a]] [[#Named destination|b]] [[##Start|c]] [[Named Destination#Book#Start|d]]");
+    run(book);
+    const std::string text = body("Book/Book.md");
+    EXPECT_NE(text.find("# [Named Destination](Named%20Destination.md)\n"), std::string::npos) << text;
+    EXPECT_NE(text.find("[a](#named-destination) [b](#named-destination-1)"), std::string::npos) << text;
+}

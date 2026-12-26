@@ -2442,6 +2442,26 @@ namespace
     };
 }
 
+TEST_F(RequestTest, ChangesTogetherDoNotWriteOverTypedTextEither)
+{
+    const Id a = add("Open", "first"), b = add("Other", "second");
+    show(a);
+    ASSERT_TRUE(startsWith(ask("GET", at(a)), "200"));
+    const auto both = [&](const std::string& seen) {
+        return R"({"requests": [{"method": "DELETE", "path": ")" + at(b) + R"("}, {"method": "PATCH", "path": ")" + at(a) + R"(", "if_match": ")" + seen + R"(", "body": {"content": "over it"}}]})";
+    };
+    for (const std::string& seen : {tag, std::string("*")})
+    {
+        editor()->appendText(" typed");
+        EXPECT_TRUE(startsWith(ask("POST", "/together", both(seen)), "412"));
+        EXPECT_FALSE(store().info(b)->deleted);
+    }
+    EXPECT_EQ(editor()->getText(), "first typed typed");
+    EXPECT_TRUE(startsWith(ask("POST", "/together", both("*")), "200")) << "nothing is being typed now";
+    EXPECT_EQ(editor()->getText(), "over it");
+    EXPECT_TRUE(store().info(b)->deleted);
+}
+
 TEST_F(RequestTest, ItsChangesAreShownAndTypedTextIsNotLost)
 {
     const Id a = add("Shared", "first");

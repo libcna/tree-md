@@ -357,6 +357,114 @@ TEST_F(AiTalkTest, ALongNoteIsSplit)
     EXPECT_EQ(last(talk).state, ai::Proposal::State::Open);
 }
 
+TEST_F(AiTalkTest, NumbersOfLinesAreThoseOfTheTextThatWasRead)
+{
+    const Id book = add("Book", "Intro\nfirst\nsecond");
+    ai::Talk talk(reads, {}, true);
+    talk.question("?");
+    const json reading{{"note", uuid(book)}};
+    const auto split = [&](int line) { return json{{"note", uuid(book)}, {"parts", {{{"title", "New"}, {"first_line", line}, {"last_line", line}}}}, {"reason", "x"}}; };
+    use(talk, "read_note", reading);
+    store.setContent(book, "Intro\nput above\nfirst\nsecond");
+    use(talk, "propose_split", split(2));
+    EXPECT_TRUE(failed) << "line 2 is another one now";
+    // It reads and proposes at once, so the numbers are still those of before.
+    ai::Result both;
+    both.wantsTools = true;
+    both.content = json::array({{{"type", "tool_use"}, {"id", "r"}, {"name", "read_note"}, {"input", reading}}, {{"type", "tool_use"}, {"id", "s"}, {"name", "propose_split"}, {"input", split(2)}}}).dump();
+    EXPECT_TRUE(talk.take(both));
+    EXPECT_TRUE(json::parse(talk.request().messages).back()["content"][1].value("is_error", false));
+    EXPECT_TRUE(talk.proposals().empty());
+    use(talk, "propose_split", split(3));
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(last(talk).passages[0].before, "first");
+    // A part that was read before the change does not count for the text of now.
+    std::string text;
+    for (int i = 1; i <= 1200; ++i)
+        text += "line " + std::to_string(i) + "\n";
+    store.setContent(book, text);
+    use(talk, "read_note", reading);
+    store.setContent(book, "put above\n" + text);
+    use(talk, "read_note", {{"note", uuid(book)}, {"first_line", 1001}});
+    use(talk, "propose_split", split(5));
+    EXPECT_TRUE(failed);
+    use(talk, "propose_split", split(1002));
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(last(talk).passages[0].before, "line 1001");
+}
+
+TEST_F(AiTalkTest, ASplitIsTakenBackAsAWhole)
+{
+    const Id book = add("Book", "Intro\nfirst\nsecond");
+    ai::Talk talk(reads, {}, true);
+    talk.question("?");
+    use(talk, "read_note", {{"note", uuid(book)}});
+    use(talk, "propose_split", {{"note", uuid(book)}, {"parts", {{{"title", "One"}, {"first_line", 2}, {"last_line", 2}}, {{"title", "Two"}, {"first_line", 3}, {"last_line", 3}}}}, {"reason", "x"}});
+    ASSERT_FALSE(failed);
+    ASSERT_EQ(ai::apply(last(talk), writes), "");
+    const std::string after = store.note(book)->content;
+    const auto made = store.children(tree, book);
+    ASSERT_EQ(made.size(), 2u);
+    const auto isAsAfter = [&] { return store.note(book)->content == after && store.children(tree, book).size() == 2 && last(talk).state == ai::Proposal::State::Applied; };
+    store.setProtected(made[1].id, true, false);
+    EXPECT_NE(ai::takeBack(last(talk), writes), "");
+    EXPECT_TRUE(isAsAfter());
+    // Also if it is only seen while it is done.
+    const ai::Ask hides = [this](const api::Request& request) {
+        auto response = writes(request);
+        if (request.method == "GET")
+            for (auto at = response.body.find("\"protected\": true"); at != std::string::npos; at = response.body.find("\"protected\": true"))
+                response.body.replace(at, 17, "\"protected\": false");
+        return response;
+    };
+    EXPECT_EQ(ai::takeBack(last(talk), hides), "The note is protected.");
+    EXPECT_TRUE(isAsAfter());
+    store.setProtected(made[1].id, false, false);
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_EQ(store.note(book)->content, "Intro\nfirst\nsecond");
+    EXPECT_TRUE(store.children(tree, book).empty());
+}
+
+TEST_F(AiTalkTest, ANewNoteStaysIfTheUserHasMadeSomethingOfIt)
+{
+    const Id home = add("Home"), other = add("Other");
+    ai::Talk talk(reads, {}, true);
+    talk.question("?");
+    const auto make = [&] {
+        use(talk, "propose_note", {{"title", "New"}, {"content", "x"}, {"below", uuid(home)}, {"reason", "y"}});
+        EXPECT_EQ(ai::apply(last(talk), writes), "");
+        return store.infoByUuid(last(talk).made.at(0).note)->id;
+    };
+    const auto stays = [&](Id id) { return !ai::takeBack(last(talk), writes).empty() && !store.info(id)->deleted && last(talk).state == ai::Proposal::State::Applied; };
+    Id note = make();
+    (void)vault->attachData(note, "plan.txt", "the plan");
+    EXPECT_TRUE(stays(note));
+    note = make();
+    Task task;
+    task.title = "Do it";
+    task.noteId = note;
+    task.treeId = tree;
+    Tasks(store).save(task);
+    EXPECT_TRUE(stays(note));
+    note = make();
+    store.moveNote(note, tree, other);
+    EXPECT_TRUE(stays(note));
+    note = make();
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_TRUE(store.info(note)->deleted);
+}
+
+TEST_F(AiTalkTest, WhatIsFoundInOneTreeIsNotCrowdedOutByAnother)
+{
+    for (int i = 0; i < 201; ++i)
+        add("W" + std::to_string(i), "tomatoes", {}, work);
+    add("Garden", "tomatoes");
+    ai::Talk talk(reads, store.tree(tree)->uuid, false);
+    talk.question("?");
+    const std::string found = use(talk, "search_notes", {{"query", "tomatoes"}});
+    EXPECT_TRUE(has(found, "Garden") && !has(found, "W1")) << found;
+}
+
 TEST(AiConversation, PicturesOfTheWebAreLinksInAnAnswer)
 {
     EXPECT_EQ(ai::withoutWebPictures("a ![x](https://example.org/a.png) b!"), "a [x](https://example.org/a.png) b!");

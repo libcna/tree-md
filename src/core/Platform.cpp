@@ -1,6 +1,7 @@
 #include "core/Platform.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <set>
 #include <stdexcept>
@@ -125,6 +126,16 @@ namespace treemd::platform
         const bool done = FlushFileBuffers(handle) != 0;
         CloseHandle(handle);
         return done;
+    }
+
+    bool renameToNew(const std::filesystem::path& from, const std::filesystem::path& to)
+    {
+        if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH)) // replaces nothing without a flag for it
+            return true;
+        const DWORD error = GetLastError();
+        if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS)
+            return false;
+        throw std::filesystem::filesystem_error("rename", from, to, std::error_code(static_cast<int>(error), std::system_category()));
     }
 
     bool isBeingWritten(const std::filesystem::path& file)
@@ -279,6 +290,32 @@ namespace treemd::platform
         const bool done = ::fsync(descriptor) == 0;
         ::close(descriptor);
         return done;
+    }
+
+    bool renameToNew(const std::filesystem::path& from, const std::filesystem::path& to)
+    {
+#if defined(__linux__)
+        if (::renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == 0)
+            return true;
+        if (errno == EEXIST)
+            return false;
+        // Not every file system knows this.
+        if (errno != EINVAL && errno != ENOSYS && errno != ENOTSUP)
+            throw std::filesystem::filesystem_error("rename", from, to, std::error_code(errno, std::generic_category()));
+#endif
+        // A second name is not given if there is something of it.
+        if (::link(from.c_str(), to.c_str()) == 0)
+        {
+            ::unlink(from.c_str());
+            return true;
+        }
+        if (errno == EEXIST)
+            return false;
+        // One without second names, as on many USB sticks: there is a moment between the look and the renaming.
+        if (std::filesystem::exists(std::filesystem::symlink_status(to)))
+            return false;
+        std::filesystem::rename(from, to);
+        return true;
     }
 
     bool isBeingWritten(const std::filesystem::path& file)

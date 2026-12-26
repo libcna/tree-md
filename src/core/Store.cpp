@@ -764,6 +764,17 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
             const bool taken = othersCalled(newKey);
             const std::string target = isLinkableTitle(name) && !taken ? name : before.uuid;
             const auto meant = meansOnly(id, oldKey);
+            // With a heading, the whole can be the name of a note: "Yard#Tools". This note is called by its old title no more.
+            const auto meansAnother = [&](const std::string& wished) {
+                for (const auto& reading : linkReadings(wished))
+                {
+                    if (foldCase(reading.note) == newKey)
+                        return false;
+                    if (std::ranges::any_of(called(foldCase(reading.note)), [id](const Called& each) { return each.id != id || each.isAlias; }))
+                        return true;
+                }
+                return false;
+            };
             std::vector<Id> sources;
             auto rows = database_.query("SELECT DISTINCT source_id FROM link WHERE by_uuid = 0 AND target_key = ?", oldKey);
             while (rows.step())
@@ -781,7 +792,7 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
                     if (heading.empty())
                         return target;
                     const std::string wished = linkTarget(target, heading), byUuid = linkTarget(before.uuid, heading);
-                    return wished.size() <= MAX_LINK_TARGET ? wished : byUuid.size() <= MAX_LINK_TARGET ? byUuid : target;
+                    return wished.size() <= MAX_LINK_TARGET && !meansAnother(wished) ? wished : byUuid.size() <= MAX_LINK_TARGET ? byUuid : target;
                 };
                 if (retargetWikiLinks(content, follow) == 0)
                     continue;
@@ -1339,13 +1350,13 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
 
     // --- search ---------------------------------------------------------------------------------------------------
 
-    std::vector<SearchHit> Store::search(const std::string& text, int limit)
+    std::vector<SearchHit> Store::search(const std::string& text, int limit, Id treeId)
     {
         const Query query = parseQuery(text, [this](const std::string& name) { return database_.query("SELECT 1 FROM note_property WHERE fold(key) = ? LIMIT 1", name).step(); }, nowMillis());
         std::vector<SearchHit> hits;
         if (query.empty())
             return hits;
-        const std::string conditions = clause(query);
+        const std::string conditions = clause(query) + (treeId == 0 ? std::string() : " AND n.tree_id = " + std::to_string(treeId));
         // The title or one of the other names of a note, for one term that is bound twice.
         const std::string NAMED = "(skey(n.title) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM note_alias a WHERE a.note_id = n.id AND skey(a.name) LIKE ? ESCAPE '\\'))";
         const auto seen = [&hits](Id id) { return std::ranges::any_of(hits, [id](const SearchHit& hit) { return hit.note.id == id; }); };

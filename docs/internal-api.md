@@ -29,7 +29,8 @@ It has two uses:
 | `DELETE /notes/{id}` | puts the note and all below it into the trash |
 | `POST /notes/{id}/restore` | takes it out again |
 | `GET /trash` | what is in the trash |
-| `GET /search?q=` | the full-text search, with all its conditions such as `tag:work changed:7d` |
+| `GET /search?q=` | the full-text search, with all its conditions such as `tag:work changed:7d`; `&tree=` keeps one tree |
+| `POST /together` | several `PATCH` and `DELETE` of `/notes/{id}`, all of them or none: `requests`, a list of 1 to 100 objects with `method`, `path`, and if you like `if_match` and `body`. Gives the `status` and `revision` of each in `answers`; if one is refused, its error is the answer and nothing was changed |
 | `GET /tags` | all tags and how many notes have them |
 | `GET /notes/{id}/attachments` | the files of a note |
 | `POST /notes/{id}/attachments?name=plan.pdf` | attaches a file, whose content is the body |

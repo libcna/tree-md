@@ -6,6 +6,10 @@ $ErrorActionPreference = 'Stop'
 
 $home_ = Join-Path $env:LOCALAPPDATA 'Programs\Tree MD'
 if (Test-Path $home_) { throw "$home_ is there already." }
+# An installation in another folder is told by the registry only, and the installer would go into that folder. The key is the
+# one of packaging/windows/installer.nsi; any trace of it is enough to stop.
+$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tree MD'
+if (Test-Path $key) { throw "Tree MD is installed already, in '$((Get-ItemProperty $key).InstallLocation)'." }
 $work = Join-Path ([IO.Path]::GetTempPath()) ('tree-md-' + [guid]::NewGuid())
 New-Item -ItemType Directory $work | Out-Null
 
@@ -44,7 +48,8 @@ if ($app.ExitCode -ne 0) { throw "Tree MD ended with $($app.ExitCode)." }
 
 # The uninstaller works in a copy of itself, so it is waited for the result and not for the process.
 Start-Process (Join-Path $home_ 'uninstall.exe') '/S' -Wait
-for ($i = 0; $i -lt 30 -and (Test-Path $home_); $i++) { Start-Sleep 1 }
+for ($i = 0; $i -lt 30 -and ((Test-Path $home_) -or (Test-Path $key)); $i++) { Start-Sleep 1 }
+if (Test-Path $key) { throw 'Uninstalling has left its key in the registry.' }
 if (Test-Path $home_) { throw "Uninstalling has left $((Get-ChildItem $home_ -Recurse -Name) -join ', ')." }
 if (-not (Test-Path $database)) { throw 'Uninstalling has removed a vault.' }
 Remove-Item $work -Recurse

@@ -402,6 +402,25 @@ TEST_F(NameTest, ALinkToAHeadingIsALinkToItsNote)
     EXPECT_EQ(store.targetOf(garden, "Tomatoes"), uuid + "#Tomatoes");
 }
 
+TEST_F(NameTest, ANewTitleLeadsNoLinkToAHeadingToAnotherNote)
+{
+    const Id original = add("Original", "# Details\n\n# Other"), other = add("Renamed#Details");
+    const Id a = add("A", "[[Original#Details]] [[Original#Other]] [[Original]]");
+    const std::string uuid = store.info(original)->uuid;
+    store.setTitle(original, "Renamed");
+    EXPECT_EQ(store.note(a)->content, "[[" + uuid + "#Details]] [[Renamed#Other]] [[Renamed]]");
+    EXPECT_EQ(store.backlinks(original).size(), 1u);
+    EXPECT_TRUE(store.backlinks(other).empty());
+    // Its own title of before is no other note, but an alias stays and would mean the whole note.
+    const Id c = add("New#Part", "# Part"), b = add("B", "[[New#Part#Part]]");
+    store.setTitle(c, "New");
+    EXPECT_EQ(store.note(b)->content, "[[New#Part]]");
+    store.setTitle(c, "Old");
+    store.addAlias(c, "New#Part");
+    store.setTitle(c, "New");
+    EXPECT_EQ(store.note(b)->content, "[[" + store.info(c)->uuid + "#Part]]");
+}
+
 TEST_F(NameTest, ATitleWithANumberSignGoesBeforeAHeading)
 {
     const Id c = add("C", "# .NET");

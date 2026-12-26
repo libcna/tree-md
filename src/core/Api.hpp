@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "core/Vault.hpp"
 
@@ -44,6 +45,8 @@ namespace treemd::api
 
     /// Whether a request wants to change something.
     [[nodiscard]] bool isChange(const Request& request);
+    /// The requests that a request to /together consists of; of any other one the request itself. Empty if it cannot be read.
+    [[nodiscard]] std::vector<Request> partsOf(const Request& request);
     [[nodiscard]] Response failure(int status, const std::string& code, const std::string& message);
 
     /// Does what is asked. No note, tree or file is ever removed for good, no protected note is changed, and the text of an

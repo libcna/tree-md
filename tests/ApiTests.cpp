@@ -547,6 +547,52 @@ TEST_F(ApiTest, HitsAndPaths)
     EXPECT_EQ(ask("GET", "/")["access"], "write");
 }
 
+TEST_F(ApiTest, ASearchCanBeKeptToATree)
+{
+    const Tree other = store.createTree("Other");
+    for (int i = 0; i < 30; ++i)
+        store.setContent(store.createNote(other.id, {}, "Salt " + std::to_string(i)).id, "salt");
+    add("Soup", "salt is in it");
+    EXPECT_EQ(ask("GET", "/search", {}, {}, {{"q", "salt"}, {"limit", "5"}})["hits"].size(), 5u);
+    const json hits = ask("GET", "/search", {}, {}, {{"q", "salt"}, {"limit", "5"}, {"tree", tree.uuid}})["hits"];
+    ASSERT_EQ(hits.size(), 1u);
+    EXPECT_EQ(hits[0]["note"]["title"], "Soup");
+    EXPECT_EQ(code("GET", "/search", {}, {}, {{"q", "salt"}, {"tree", newUuid()}}), "404 not_found");
+}
+
+TEST_F(ApiTest, ChangesTogetherAreAllDoneOrNone)
+{
+    const Note a = add("A", "one"), b = add("B", "two"), c = add("C", "three");
+    const auto part = [](const std::string& method, const NoteInfo& note, const json& body = nullptr, const std::string& seen = {}) {
+        json result{{"method", method}, {"path", "/notes/" + note.uuid}};
+        if (!body.is_null())
+            result["body"] = body;
+        if (!seen.empty())
+            result["if_match"] = seen;
+        return result;
+    };
+    const auto all = [](const json& list) { return json{{"requests", list}}.dump(); };
+    const std::string seen = (ask("GET", at(a)), last.revision);
+    store.setProtected(c.id, true, false);
+    EXPECT_EQ(code("POST", "/together", all({part("PATCH", a, {{"content", "new"}}), part("DELETE", b), part("DELETE", c)})), "403 protected");
+    EXPECT_EQ(code("POST", "/together", all({part("DELETE", b), part("PATCH", a, {{"content", "new"}}, "wrong")})), "412 changed_meanwhile");
+    EXPECT_EQ(code("POST", "/together", all({part("DELETE", b), {{"method", "POST"}, {"path", "/daily"}}})), "400 bad_request");
+    EXPECT_EQ(code("POST", "/together", all({part("DELETE", b), {{"method", "POST"}, {"path", "/together"}}})), "400 bad_request");
+    EXPECT_EQ(code("POST", "/together", all(json::array())), "400 bad_request");
+    EXPECT_EQ(code("POST", "/together", R"({"requests":[5]})"), "400 bad_request");
+    EXPECT_EQ(store.note(a.id)->content, "one");
+    EXPECT_FALSE(store.info(b.id)->deleted);
+    EXPECT_TRUE(store.versions(a.id).empty()) << "nor is anything in the history";
+
+    const json done = ask("POST", "/together", all({part("PATCH", a, {{"content", "new"}}, seen), part("DELETE", b)}));
+    EXPECT_TRUE(last.changed);
+    EXPECT_EQ(done["answers"][1]["status"], 204);
+    ask("GET", at(a));
+    EXPECT_EQ(done["answers"][0]["revision"], last.revision);
+    EXPECT_EQ(store.note(a.id)->content, "new");
+    EXPECT_TRUE(store.info(b.id)->deleted);
+}
+
 TEST_F(ApiTest, TheHelpIsMadeOnce)
 {
     const json made = ask("POST", "/help");

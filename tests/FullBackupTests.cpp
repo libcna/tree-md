@@ -226,6 +226,38 @@ TEST(FullBackup, LeavesNothingBehindWhenItIsCancelledOrFails)
     EXPECT_EQ(count(root / "disk"), 2) << "only the two archives";
 }
 
+TEST(FullBackup, WhatLiesBesideTheArchiveIsLeftAlone)
+{
+    RemovedDirectory root{fs::temp_directory_path() / ("treemd-full-" + newUuid())};
+    Vault vault(root / "vault");
+    (void)vault.store().createTree("T");
+    const auto file = root / "disk" / "backup.zip";
+    // Of the user, under names that something unfinished could have.
+    write(root / "disk" / "backup.zip.part" / "mine.txt", "mine");
+    write(root / "disk" / "backup.zip.database.part", "mine, too");
+    for (const bool cancel : {true, false})
+    {
+        const std::atomic<bool> cancelled = cancel;
+        FullBackup backup(vault, file);
+        EXPECT_EQ(backup.write({}, cancelled), !cancel);
+    }
+    EXPECT_EQ(whyNoFullBackup(file), "");
+    // One that came while the backup was written.
+    {
+        FullBackup backup(vault, root / "disk" / "second.zip");
+        write(root / "disk" / "second.zip", "came meanwhile");
+        EXPECT_NE(failureOf([&] { (void)backup.write({}, GO); }), "");
+    }
+    EXPECT_EQ(read(root / "disk" / "second.zip"), "came meanwhile");
+    EXPECT_EQ(read(root / "disk" / "backup.zip.part" / "mine.txt"), "mine");
+    EXPECT_EQ(read(root / "disk" / "backup.zip.database.part"), "mine, too");
+    EXPECT_EQ(count(root / "disk"), 4);
+    // The same for what is restored.
+    write(root / "disk" / "vault.restoring" / "mine.txt", "mine");
+    EXPECT_NE(failureOf([&] { (void)restoreFullBackup(file, root / "disk" / "vault", {}, GO); }), "");
+    EXPECT_EQ(read(root / "disk" / "vault.restoring" / "mine.txt"), "mine");
+}
+
 TEST(FullBackup, AnArchiveCannotWriteToAnotherPlace)
 {
     RemovedDirectory root{fs::temp_directory_path() / ("treemd-full-" + newUuid())};

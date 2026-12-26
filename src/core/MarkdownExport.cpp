@@ -396,13 +396,21 @@ namespace treemd
                 if (known == headings_.end())
                 {
                     const auto note = store_.note(id);
-                    known = headings_.emplace(id, note->isEncrypted ? std::vector<md::Heading>() : md::outline(md::parse(note->content))).first;
+                    Headings of;
+                    if (!note->isEncrypted)
+                    {
+                        // Found as in the window, but named as it stands in the file, where a link in it has another form.
+                        of.inNote = md::outline(md::parse(note->content));
+                        of.anchors = md::headingAnchors(md::outline(md::parse(body(*note, places_.at(id), false))));
+                    }
+                    known = headings_.emplace(id, std::move(of)).first;
                 }
-                const auto found = md::findHeading(known->second, heading);
-                return found ? "#" + md::headingAnchors(known->second)[*found] : std::string();
+                const auto found = md::findHeading(known->second.inNote, heading);
+                return found && known->second.anchors.size() == known->second.inNote.size() ? "#" + known->second.anchors[*found] : std::string();
             }
 
-            std::string body(const Note& note, const Place& place)
+            /// The text as it is written. Without @p whole the links have no anchors, which those of the headings are made of.
+            std::string body(const Note& note, const Place& place, bool whole = true)
             {
                 std::string text = note.content;
                 const auto links = scanWikiLinks(text);
@@ -414,14 +422,14 @@ namespace treemd
                             here.push_back(target.id);
                     if (here.size() != 1)
                     {
-                        ++result_.outside;
+                        result_.outside += whole ? 1 : 0;
                         continue;
                     }
                     const auto [name, heading] = store_.readLink(each->target);
                     std::string label = each->label;
                     if (label.empty() || label == each->target)
                         label = shownTarget(isUuid(name) ? store_.info(here.front())->title : name, heading);
-                    const std::string anchor = heading.empty() ? std::string() : anchorOf(here.front(), heading);
+                    const std::string anchor = heading.empty() || !whole ? std::string() : anchorOf(here.front(), heading);
                     const std::string file = here.front() == note.id && !anchor.empty() ? std::string() : address(places_.at(here.front()).file.lexically_relative(place.file.parent_path()));
                     text.replace(each->begin, each->end - each->begin, "[" + literal(label) + "](" + file + anchor + ")");
                 }
@@ -455,7 +463,12 @@ namespace treemd
             fs::path directory_;
             std::vector<Id> order_; ///< parents before their children
             std::map<Id, Place> places_;
-            std::map<Id, std::vector<md::Heading>> headings_; ///< of the notes that a link to a heading leads to
+            struct Headings
+            {
+                std::vector<md::Heading> inNote;
+                std::vector<std::string> anchors; ///< of the same in the file
+            };
+            std::map<Id, Headings> headings_; ///< of the notes that a link to a heading leads to
             MarkdownExport result_;
         };
     }

@@ -27,6 +27,41 @@ namespace treemd::api
 
     bool isChange(const Request& request) { return request.method != "GET"; }
 
+    std::vector<Request> partsOf(const Request& request)
+    {
+        auto path = split(request.path, '/');
+        std::erase(path, "");
+        if (path != std::vector<std::string>{"together"})
+            return {request};
+        const json body = request.body.size() > MOST_JSON ? json() : json::parse(request.body, nullptr, false);
+        if (!body.is_object() || body.size() != 1 || !body.contains("requests") || !body["requests"].is_array())
+            return {};
+        std::vector<Request> parts;
+        for (const auto& each : body["requests"])
+        {
+            if (!each.is_object())
+                return {};
+            Request part;
+            for (const auto& [name, value] : each.items())
+            {
+                if (name == "body" && value.is_object())
+                    part.body = value.dump(-1, ' ', false, json::error_handler_t::replace);
+                else if (!value.is_string())
+                    return {};
+                else if (name == "method")
+                    part.method = value.get<std::string>();
+                else if (name == "path")
+                    part.path = value.get<std::string>();
+                else if (name == "if_match")
+                    part.ifMatch = value.get<std::string>();
+                else
+                    return {};
+            }
+            parts.push_back(std::move(part));
+        }
+        return parts;
+    }
+
     namespace
     {
         std::string dumped(const json& value) { return value.dump(2, ' ', false, json::error_handler_t::replace); }
@@ -126,6 +161,8 @@ namespace treemd::api
                     ways = {{"GET", [&] { return attachments(noteOf(id)); }}, {"POST", [&] { return attach(noteOf(id)); }}};
                 else if (first == "attachments" && path.size() == 2)
                     ways = {{"GET", [&] { return file(id); }}};
+                else if (first == "together" && path.size() == 1)
+                    ways = {{"POST", [&] { return together(); }}};
                 else if (first == "search" && path.size() == 1)
                     ways = {{"GET", [&] { return search(); }}};
                 else if (first == "tags" && path.size() == 1)
@@ -469,7 +506,7 @@ namespace treemd::api
                 if (trim(text).empty())
                     throw Refusal{400, "bad_request", "'q' says what to search for."};
                 json list = json::array();
-                for (const auto& hit : store_.search(text, limit()))
+                for (const auto& hit : store_.search(text, limit(), wantedTree()))
                 {
                     std::string snippet = hit.snippet;
                     std::erase_if(snippet, [](char c) { return c == '\x01' || c == '\x02'; }); // around the words that were found
@@ -677,6 +714,29 @@ namespace treemd::api
                 Response response;
                 response.status = 204;
                 return done(response);
+            }
+            /// All of it or nothing. Only what is in the database alone can be brought back, so files have no part in it.
+            [[nodiscard]] Response together()
+            {
+                const auto parts = partsOf(request_);
+                if (parts.empty() || parts.size() > 100)
+                    throw Refusal{400, "bad_request", "'requests' has to be a list of 1 to 100 objects with 'method', 'path' and, if you like, 'if_match' and 'body'."};
+                Transaction transaction(store_.database());
+                json answers = json::array();
+                for (const auto& part : parts)
+                {
+                    auto path = split(part.path, '/');
+                    std::erase(path, "");
+                    if (path.size() != 2 || path[0] != "notes" || (part.method != "PATCH" && part.method != "DELETE"))
+                        throw Refusal{400, "bad_request", "Only PATCH and DELETE of /notes/{id} can be done together."};
+                    const Response answer = Work(vault_, part, access_).run(); // throws what is refused, and all is as before
+                    json said{{"status", answer.status}};
+                    if (!answer.revision.empty())
+                        said["revision"] = answer.revision;
+                    answers.push_back(std::move(said));
+                }
+                transaction.commit();
+                return done(said({{"answers", answers}}));
             }
             [[nodiscard]] Response restore(const NoteInfo& note)
             {

@@ -70,7 +70,8 @@ namespace treemd::ai
     [[nodiscard]] std::optional<std::pair<std::string, std::string>> textsOf(const Proposal& proposal, const Ask& ask, std::string& problem);
     /// Makes the change as a whole or not at all. Empty, or why it was not possible. @p ask must be allowed to write.
     [[nodiscard]] std::string apply(Proposal& proposal, const Ask& ask);
-    /// Brings back what was there before, if nothing of it has been changed since. New notes go into the trash.
+    /// Brings back what was there before as a whole or not at all, if nothing of it has been changed since. New notes go into the
+    /// trash, unless the user has made something of them: attached files, put notes below, moved them.
     [[nodiscard]] std::string takeBack(Proposal& proposal, const Ask& ask);
 
     class Talk

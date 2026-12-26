@@ -116,8 +116,22 @@ namespace treemd
         };
     }
 
-    FullBackup::FullBackup(Vault& vault, fs::path file) : file_(std::move(file)), database_(beside(file_, ".database.part"))
+    FullBackup::Workshop::Workshop(const fs::path& parent) : path(parent / ("tree-md-backup-" + newUuid() + ".part"))
     {
+        if (!fs::create_directory(path)) // it was there: not ours, so nothing in it is touched
+            throw std::runtime_error(path.string() + " is there already.");
+        std::error_code ignored;
+        fs::permissions(path, fs::perms::owner_all, ignored); // all notes will lie in it
+    }
+    FullBackup::Workshop::~Workshop()
+    {
+        std::error_code ignored;
+        fs::remove_all(path, ignored);
+    }
+
+    FullBackup::FullBackup(Vault& vault, fs::path file) : file_(std::move(file)), workshop_(file_.parent_path())
+    {
+        const fs::path database = workshop_.path / Vault::DATABASE_FILE;
         std::vector<Source> files;
         const auto collect = [&](const fs::path& folder, const std::string& name) {
             std::error_code error;
@@ -143,9 +157,9 @@ namespace treemd
         // The database has to be there as a whole, and once more in the archive.
         const auto databaseSize = fs::file_size(vault.directory() / Vault::DATABASE_FILE, error);
         checkSpace(file_.parent_path(), bytes_ + (error ? 0 : 2 * databaseSize));
-        vault.store().copyTo(database_);
-        bytes_ += fs::file_size(database_);
-        sources_.push_back({Vault::DATABASE_FILE, database_});
+        vault.store().copyTo(database);
+        bytes_ += fs::file_size(database);
+        sources_.push_back({Vault::DATABASE_FILE, database});
         sources_.insert(sources_.end(), files.begin(), files.end());
 
         auto rows = vault.store().database().query("SELECT n.uuid, a.file_name FROM attachment a JOIN note n ON n.id = a.note_id");
@@ -156,15 +170,9 @@ namespace treemd
             missing_ += names.contains(std::string(Vault::ATTACHMENTS_DIRECTORY) + "/" + rows.text(0) + "/" + rows.text(1)) ? 0 : 1;
     }
 
-    FullBackup::~FullBackup()
-    {
-        std::error_code error;
-        fs::remove(database_, error);
-    }
-
     bool FullBackup::write(const WorkProgress& progress, const std::atomic<bool>& cancelled)
     {
-        Unfinished part{beside(file_, ".part")};
+        Unfinished part{workshop_.path / "archive.zip"};
         std::uint64_t done = 0;
         const auto count = counting(progress, cancelled, done, 2 * bytes_); // written and read again
         try
@@ -193,9 +201,8 @@ namespace treemd
         {
             return false;
         }
-        if (fs::exists(file_))
+        if (!platform::renameToNew(part.path, file_))
             throw std::runtime_error(file_.string() + " is there already.");
-        fs::rename(part.path, file_);
         part.finished = true;
         return true;
     }
@@ -239,13 +246,10 @@ namespace treemd
         fs::create_directories(directory.parent_path());
         checkSpace(directory.parent_path(), all);
 
-        Unfinished part{beside(directory, ".restoring")};
-        if (fs::exists(fs::symlink_status(part.path)))
-        {
-            part.finished = true; // it is not ours to remove
+        Unfinished part{beside(directory, ".restoring"), true}; // not ours to remove before it was made here
+        if (fs::exists(fs::symlink_status(part.path)) || !fs::create_directory(part.path))
             throw std::runtime_error(part.path.string() + " is there already. It may be left of an attempt that was cut off; look into it, and remove it.");
-        }
-        fs::create_directory(part.path);
+        part.finished = false;
         const auto count = counting(progress, cancelled, done, all);
         try
         {

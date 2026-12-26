@@ -328,7 +328,8 @@ namespace treemd
         /// compared without case and diacritics; "several words" in quotes must follow each other. Conditions such as
         /// tag:name, changed:7d or status:done keep only some of the notes; see Query. Notes whose title merely contains
         /// the query follow. The best matches come first, or the notes changed last if only a time is asked for.
-        [[nodiscard]] std::vector<SearchHit> search(const std::string& query, int limit = 100);
+        /// With a tree only those of it.
+        [[nodiscard]] std::vector<SearchHit> search(const std::string& query, int limit = 100, Id treeId = 0);
         /// Notes with a title or an alias that contains every word of @p text, for choosing a note quickly. Without a text: the
         /// notes that were changed last. With a tree only those of it.
         [[nodiscard]] std::vector<NoteInfo> quickFind(const std::string& text, int limit = 50, Id treeId = 0);
