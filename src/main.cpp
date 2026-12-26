@@ -1,4 +1,5 @@
 #include <clocale>
+#include <exception>
 #include <iostream>
 #include <string_view>
 
@@ -12,6 +13,9 @@
 #include "core/Util.hpp"
 #include "ui/App.hpp"
 #include "ui/CaptureApp.hpp"
+#ifdef __EMSCRIPTEN__
+#include "browser/Browser.hpp"
+#endif
 
 int main(int argc, char** argv)
 {
@@ -68,5 +72,17 @@ int main(int argc, char** argv)
                                            "       tree-md --version\n";
         return help ? 0 : 2; // not a vault with the name of a mistyped option
     }
-    return cnaui::application::Application::launch<treemd::ui::App>(argc, argv);
+    try
+    {
+        const int code = cnaui::application::Application::launch<treemd::ui::App>(argc, argv);
+#ifdef __EMSCRIPTEN__
+        treemd::browser::ended();
+#endif
+        return code;
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "tree-md: " << error.what() << '\n';
+        return 1;
+    }
 }

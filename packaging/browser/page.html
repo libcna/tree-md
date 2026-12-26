@@ -1,0 +1,156 @@
+<!doctype html>
+<!-- The page of Tree MD in a browser. The canvas is its window. The vault is in the memory of the page while it is open; this
+     page keeps a copy of it in the storage of the browser (IndexedDB) and brings it back at the next start. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tree MD</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #2b2b2b; }
+  canvas { display: block; outline: none; width: 100vw; height: 100vh; }
+  #status { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: 90vw; padding: 8px 14px; border-radius: 6px;
+            background: #7a1f1f; color: #fff; font: 14px sans-serif; display: none; }
+  #status.calm { background: #3a3a3a; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<div id="status" role="status"></div>
+<script>
+'use strict';
+const HOME = '/home/web_user';
+const say = (text, calm) => {
+  const status = document.getElementById('status');
+  status.textContent = text;
+  status.className = calm ? 'calm' : '';
+  status.style.display = text ? 'block' : 'none';
+};
+
+// --- the storage -----------------------------------------------------------------------------------------------------
+const keeper = {
+  changed: false, saving: false, timer: 0, patience: 500, lastKey: 0,
+  note() {
+    this.changed = true;
+    if (!this.timer) this.timer = setTimeout(() => this.keep(), this.patience);
+  },
+  keep() {
+    clearTimeout(this.timer);
+    this.timer = 0;
+    if (this.saving || !this.changed) return;
+    this.changed = false;
+    this.saving = true;
+    const begun = performance.now();
+    Module.FS.syncfs(false, error => {
+      this.saving = false;
+      // A large vault takes longer, so it is stored less often.
+      this.patience = Math.min(10000, Math.max(500, 10 * (performance.now() - begun)));
+      if (error) {
+        say('The browser could not store the notes: ' + (error.message || error) + '. Make a backup with File, Back up the whole vault.');
+        this.patience = 5000;
+        this.note();
+      } else {
+        if (this.failed) say('');
+        if (this.changed) this.note();
+      }
+      this.failed = !!error;
+    });
+  },
+  // What is typed goes into the vault a moment later.
+  get busy() { return this.changed || this.saving || Date.now() - this.lastKey < 3000; },
+  watch(FS) {
+    const inHome = path => typeof path !== 'string' || path.startsWith(HOME);
+    const write = FS.write;
+    FS.write = (stream, ...rest) => {
+      if (stream.path && inHome(stream.path)) keeper.note();
+      return write.call(FS, stream, ...rest);
+    };
+    for (const name of ['mknod', 'unlink', 'rename', 'rmdir', 'truncate']) {
+      const does = FS[name];
+      FS[name] = (...all) => {
+        if (all.some(each => typeof each === 'string' && inHome(each)) || typeof all[0] !== 'string') keeper.note();
+        return does.apply(FS, all);
+      };
+    }
+  }
+};
+document.addEventListener('visibilitychange', () => { if (document.hidden) keeper.keep(); });
+window.addEventListener('beforeunload', event => {
+  if (!keeper.busy) return;
+  keeper.keep();
+  event.preventDefault();
+});
+
+var Module = {
+  canvas: document.getElementById('canvas'),
+  print: text => console.log(text),
+  printErr: text => console.error(text),
+  setStatus: text => { if (!keeper.failed) say(text, true); },
+  onAbort: what => say('Tree MD has stopped: ' + what + '. Reload the page; the notes are as they were stored last.'),
+  ended: () => { keeper.keep(); say('Tree MD has ended. Reload the page to open it again.', true); },
+  preRun: [() => {
+    Module.addRunDependency('vault');
+    const bring = () => {
+      Module.FS.mount(Module.IDBFS, {}, HOME);
+      Module.FS.syncfs(true, error => {
+        if (error) { say('The storage of the browser cannot be read: ' + (error.message || error) + '. In a private window there may be none.'); return; }
+        keeper.watch(Module.FS);
+        setTimeout(() => Module.removeRunDependency('vault')); // the program begins with the last one, and not within this call
+      });
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    };
+    // Two pages would write over each other's notes.
+    if (!navigator.locks) { bring(); return; }
+    navigator.locks.request('tree-md', { ifAvailable: true }, lock => {
+      if (!lock) { say('Tree MD is open in another tab or window of this browser. Close it there and reload this page.'); return; }
+      bring();
+      return new Promise(() => {}); // held until the page is closed
+    });
+  }]
+};
+Module.canvas.addEventListener('webglcontextlost', event => {
+  say('The browser has taken the picture away. Reload the page.');
+  event.preventDefault();
+});
+
+// --- the keyboard and the clipboard --------------------------------------------------------------------------------------
+// The program would keep Ctrl+V from the browser, which tells the content of the clipboard only with that key.
+let pasting = null;
+const send = keys => {
+  for (const type of ['keydown', 'keyup'])
+    Module.canvas.dispatchEvent(new KeyboardEvent(type, { key: keys.key, code: keys.code, ctrlKey: true, shiftKey: keys.shift, bubbles: true, cancelable: true }));
+};
+window.addEventListener('keydown', event => {
+  keeper.lastKey = Date.now();
+  if (!event.isTrusted || !(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 'v') return;
+  event.stopImmediatePropagation();
+  const keys = pasting = { key: event.key, code: event.code, shift: event.shiftKey };
+  // A browser that tells nothing: what was copied in here can be pasted all the same.
+  setTimeout(() => { if (pasting === keys) { pasting = null; send(keys); } }, 150);
+}, true);
+window.addEventListener('paste', async event => {
+  event.preventDefault();
+  const keys = pasting || { key: 'v', code: 'KeyV', shift: false };
+  pasting = null;
+  const data = event.clipboardData;
+  const parts = [];
+  for (const [type, as] of [['text/plain', 'text/plain;charset=utf-8'], ['text/html', 'text/html']])
+    if (data.getData(type)) parts.push([as, '', new TextEncoder().encode(data.getData(type))]);
+  const files = [...data.files];
+  for (const file of files) parts.push([file.type, file.name, new Uint8Array(await file.arrayBuffer())]);
+  Module._treemd_paste_begin();
+  for (const [type, name, bytes] of parts) {
+    const at = Module._malloc(bytes.length + 1);
+    Module.HEAPU8.set(bytes, at);
+    Module.ccall('treemd_paste_part', null, ['string', 'string', 'number', 'number'], [type, name, at, bytes.length]);
+    Module._free(at);
+  }
+  Module._treemd_paste_end();
+  send(keys);
+});
+window.addEventListener('load', () => Module.canvas.focus());
+Module.canvas.addEventListener('mousedown', () => Module.canvas.focus());
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

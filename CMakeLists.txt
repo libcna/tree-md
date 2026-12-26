@@ -13,7 +13,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(TREEMD_BUILD_APP "Build the desktop application (needs CNAUI and CNA)" ON)
-option(TREEMD_BUILD_TESTS "Build the tests of the core library" ON)
+if(EMSCRIPTEN)
+    option(TREEMD_BUILD_TESTS "Build the tests of the core library" OFF)
+else()
+    option(TREEMD_BUILD_TESTS "Build the tests of the core library" ON)
+endif()
 set(TREEMD_CNAUI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cna-ui" CACHE PATH "CNAUI source checkout")
 set(TREEMD_GOOGLETEST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cna/vendor/googletest" CACHE PATH "googletest source checkout, used when none is installed")
 
@@ -23,9 +27,31 @@ add_library(treemd_flags INTERFACE)
 target_compile_options(treemd_flags INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor -Woverloaded-virtual -g)
 
 # --- third party -----------------------------------------------------------------------------
-find_package(SQLite3 REQUIRED)
-find_package(CURL REQUIRED)
-find_package(nlohmann_json 3.11 REQUIRED)
+if(EMSCRIPTEN)
+    # A page, see tools/build_for_browser.sh. The browser asks servers itself, so there is no libcurl; the two others are
+    # compiled from their sources, which tools/fetch_sources.sh browser gets.
+    set(TREEMD_SQLITE_ROOT "$ENV{HOME}/deps/sqlite-amalgamation-3550000" CACHE PATH "The amalgamation of SQLite")
+    set(TREEMD_JSON_ROOT "$ENV{HOME}/deps/nlohmann_json-v3.11.3" CACHE PATH "Source checkout of nlohmann/json")
+    foreach(needed "${TREEMD_SQLITE_ROOT}/sqlite3.c" "${TREEMD_JSON_ROOT}/single_include/nlohmann/json.hpp")
+        if(NOT EXISTS "${needed}")
+            message(FATAL_ERROR "tree-md: ${needed} is missing; tools/fetch_sources.sh browser gets it")
+        endif()
+    endforeach()
+    add_library(treemd_sqlite STATIC "${TREEMD_SQLITE_ROOT}/sqlite3.c")
+    target_include_directories(treemd_sqlite SYSTEM PUBLIC "${TREEMD_SQLITE_ROOT}")
+    # One page has the database alone, and its files have no memory to share.
+    target_compile_definitions(treemd_sqlite PUBLIC SQLITE_ENABLE_FTS5 SQLITE_THREADSAFE=0 SQLITE_OMIT_WAL SQLITE_OMIT_LOAD_EXTENSION)
+    target_compile_options(treemd_sqlite PRIVATE -w)
+    add_library(SQLite::SQLite3 ALIAS treemd_sqlite)
+    add_library(treemd_json INTERFACE)
+    target_include_directories(treemd_json SYSTEM INTERFACE "${TREEMD_JSON_ROOT}/single_include")
+    add_library(nlohmann_json::nlohmann_json ALIAS treemd_json)
+    target_compile_options(treemd_flags INTERFACE -fexceptions -g0)
+else()
+    find_package(SQLite3 REQUIRED)
+    find_package(CURL REQUIRED)
+    find_package(nlohmann_json 3.11 REQUIRED)
+endif()
 
 add_library(treemd_md4c STATIC third_party/md4c/md4c.c)
 target_include_directories(treemd_md4c SYSTEM PUBLIC third_party/md4c)
@@ -107,7 +133,16 @@ set_source_files_properties(src/core/Util.cpp PROPERTIES COMPILE_DEFINITIONS "TR
 if(WIN32)
     target_link_libraries(treemd_core PUBLIC bcrypt)
 endif()
-target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c treemd_hunspell treemd_monocypher treemd_webp treemd_svg nlohmann_json::nlohmann_json CURL::libcurl treemd_flags)
+target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c treemd_hunspell treemd_monocypher treemd_webp treemd_svg nlohmann_json::nlohmann_json treemd_flags)
+if(EMSCRIPTEN)
+    # What a browser does in another way.
+    set_source_files_properties(src/core/AiHttp.cpp src/core/Http.cpp src/core/Process.cpp PROPERTIES HEADER_FILE_ONLY ON)
+    target_sources(treemd_core PRIVATE src/browser/AiHttp.cpp src/browser/Browser.cpp src/browser/Http.cpp src/browser/Process.cpp)
+    target_compile_options(treemd_hunspell PRIVATE -fexceptions)
+    target_compile_options(treemd_svg PRIVATE -fexceptions)
+else()
+    target_link_libraries(treemd_core PRIVATE CURL::libcurl)
+endif()
 
 # --- the application --------------------------------------------------------------------------
 if(TREEMD_BUILD_APP)
@@ -117,12 +152,17 @@ if(TREEMD_BUILD_APP)
     endif()
     # The renderers CNAUI is tested with: OpenGL ES 3 on the screen, SOFTWARE where there is none.
     # Drivers for Windows all have OpenGL 3.3, but not all have OpenGL ES.
-    if(WIN32)
+    if(EMSCRIPTEN)
+        set(CNA_GRAPHICS_RENDERER WEBGL2 CACHE STRING "Default CNA renderer")
+    elseif(WIN32)
         set(CNA_GRAPHICS_RENDERER OPENGL33 CACHE STRING "Default CNA renderer")
         set(CNA_GRAPHICS_RENDERERS "OPENGL33;OPENGLES3;SOFTWARE" CACHE STRING "Linked CNA renderers")
     else()
         set(CNA_GRAPHICS_RENDERER OPENGLES3 CACHE STRING "Default CNA renderer")
         set(CNA_GRAPHICS_RENDERERS "OPENGLES3;SOFTWARE" CACHE STRING "Linked CNA renderers")
+    endif()
+    if(EMSCRIPTEN)
+        set(CNAUI_WEB_SHELL "${CMAKE_CURRENT_SOURCE_DIR}/packaging/browser/page.html" CACHE FILEPATH "The page around the application")
     endif()
     add_subdirectory("${TREEMD_CNAUI_ROOT}" cna-ui EXCLUDE_FROM_ALL)
 
@@ -183,6 +223,18 @@ if(TREEMD_BUILD_APP)
             target_link_options(tree-md PRIVATE -static) # the libraries of the compiler; those of others are named as DLLs
         endif()
     endif()
+    if(EMSCRIPTEN)
+        cnaui_web_application(tree-md)
+        target_sources(tree-md PRIVATE src/browser/Clipboard.cpp)
+        set_target_properties(tree-md PROPERTIES OUTPUT_NAME index)
+        set(browser_functions ccall FS IDBFS HEAPU8 addRunDependency removeRunDependency)
+        list(JOIN browser_functions "," browser_functions)
+        target_link_options(tree-md PRIVATE -lidbfs.js "-sEXPORTED_RUNTIME_METHODS=${browser_functions}" "-sEXPORTED_FUNCTIONS=_main,_malloc,_free"
+            -sSTACK_SIZE=4194304 -sASYNCIFY_STACK_SIZE=1048576 -sINITIAL_MEMORY=134217728 -sMAXIMUM_MEMORY=4294967296
+            "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji/NotoEmoji-Regular.ttf@/tree-md/fonts/NotoEmoji-Regular.ttf"
+            "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/third_party/dejavu/DejaVuSansMono.ttf@/usr/share/fonts/DejaVuSansMono.ttf"
+            "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/third_party/dictionaries@/tree-md/dictionaries")
+    endif()
     add_custom_command(TARGET tree-md POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji/NotoEmoji-Regular.ttf" "$<TARGET_FILE_DIR:tree-md>/fonts/NotoEmoji-Regular.ttf"
         COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${CMAKE_CURRENT_SOURCE_DIR}/third_party/dictionaries" "$<TARGET_FILE_DIR:tree-md>/dictionaries")
@@ -190,7 +242,7 @@ if(TREEMD_BUILD_APP)
     # --- the package: `cpack` in the build directory writes dist/tree-md-<version>-<system>.tar.gz ---------------------
     # It has the libraries of CNA and SDL with it and does not need the build directory. They are in a directory of their
     # own, because the package may be unpacked over one with other programs, such as ~/.local.
-    if(UNIX AND NOT APPLE AND TARGET cna_shared)
+    if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN AND TARGET cna_shared)
         set_target_properties(tree-md PROPERTIES INSTALL_RPATH "$ORIGIN/../lib/tree-md")
         set_target_properties(cna_shared PROPERTIES INSTALL_RPATH "$ORIGIN")
         install(TARGETS tree-md RUNTIME DESTINATION bin COMPONENT tree-md)

@@ -331,7 +331,7 @@ namespace treemd::ui
     void MainWindow::lookForUpdateIfDue()
     {
         const std::int64_t now = nowMillis();
-        if (!environment_.settings.updates || now < nextUpdateCheck_ || environment_.settings.updatesChecked == static_cast<int>(now / 86'400'000))
+        if (platform::IN_BROWSER || !environment_.settings.updates || now < nextUpdateCheck_ || environment_.settings.updatesChecked == static_cast<int>(now / 86'400'000))
             return;
         nextUpdateCheck_ = now + 60 * 60'000; // if there is no connection now
         lookForUpdate(false);
@@ -569,6 +569,7 @@ namespace treemd::ui
         const auto separator = [] { return std::make_shared<SeparatorMenuItem>(); };
         const auto menu = [](const std::string& name, std::vector<std::shared_ptr<MenuItem>> items) {
             auto result = std::make_shared<Menu>(name);
+            std::erase(items, nullptr); // what is not offered here
             result->getItems().addAll(std::move(items));
             return result;
         };
@@ -585,7 +586,7 @@ namespace treemd::ui
                                                 closePage(open->tab);
                                         }),
                                    separator(), item("Back up the database", "", [this] { backUp(); }), item("Back up the whole vault…", "", [this] { later([this] { backUpFully(); }); }),
-                                   item("Restore a full backup…", "", [this] { later([this] { restoreBackup(); }); }), item("Open another vault…", "", [this] { chooseVault(); }), item("Show the folder of the vault", "", [this] { openExternally(vault_->directory().string()); }),
+                                   item("Restore a full backup…", "", [this] { later([this] { restoreBackup(); }); }), item("Open another vault…", "", [this] { chooseVault(); }), platform::IN_BROWSER ? nullptr : item("Show the folder of the vault", "", [this] { openExternally(vault_->directory().string()); }),
                                    item("Trash…", "",
                                         [this] {
                                             if (dialogs::showTrash(*this))
@@ -1636,7 +1637,10 @@ namespace treemd::ui
             std::string text = std::to_string(notes) + (notes == 1 ? " note" : " notes") + " and " + std::to_string(files) + (files == 1 ? " file" : " files") + " are in " + where.string() + "." + more;
             if (missing > 0)
                 text += "\n" + std::to_string(missing) + " attachments are missing in the vault and could not be exported.";
-            if (dialogs::confirm(*this, header, text, "Open"))
+            dialogs::handOver(where);
+            if (platform::IN_BROWSER)
+                dialogs::inform(*this, header, text);
+            else if (dialogs::confirm(*this, header, text, "Open"))
                 environment_.openDocument(toOpen.string());
         };
         if (asWeb)
@@ -1677,12 +1681,13 @@ namespace treemd::ui
             return;
         const std::filesystem::path before = vault_->store().setting("backup.full.folder");
         std::error_code error;
-        const auto folder = dialogs::chooseFolder(*this, "Where should the backup of the whole vault be put?", std::filesystem::is_directory(before, error) ? before : std::filesystem::path());
+        const auto folder = dialogs::chooseTarget(*this, "Where should the backup of the whole vault be put?", std::filesystem::is_directory(before, error) ? before : std::filesystem::path());
         if (!folder)
             return;
         try
         {
-            vault_->store().setSetting("backup.full.folder", folder->string());
+            if (!platform::IN_BROWSER)
+                vault_->store().setSetting("backup.full.folder", folder->string());
             FullBackup backup(*vault_, FullBackup::freeFile(*vault_, *folder, nowMillis()));
             const bool done = dialogs::work(stage_, "The whole vault is being backed up.", [&backup](const WorkProgress& progress, const std::atomic<bool>& cancelled) { return backup.write(progress, cancelled); });
             if (!done)
@@ -1692,6 +1697,7 @@ namespace treemd::ui
             }
             showStatus("The whole vault is backed up.");
             const auto size = std::filesystem::file_size(backup.file(), error);
+            dialogs::handOver(backup.file());
             std::string text = backup.file().string() + (error ? std::string() : " (" + formatSize(static_cast<std::int64_t>(size)) + ")") + "\n\nThe database and " + std::to_string(backup.attachments()) +
                                (backup.attachments() == 1 ? " attached file is" : " attached files are") + " in it, and it was read again to check it. File, Restore a full backup makes a vault of it.";
             if (backup.missing() > 0)
@@ -1969,7 +1975,7 @@ namespace treemd::ui
         {
             if (!finishPages())
                 return;
-            const auto directory = dialogs::chooseFolder(*this, which == Command::ExportWeb ? "Where should the folder with the web pages go?" : "Where should the markdown files go?");
+            const auto directory = dialogs::chooseTarget(*this, which == Command::ExportWeb ? "Where should the folder with the web pages go?" : "Where should the markdown files go?");
             if (directory)
                 exportTo(id, *directory, which == Command::ExportWeb);
             return;

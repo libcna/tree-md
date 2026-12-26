@@ -17,6 +17,10 @@
 #include "core/HtmlToMarkdown.hpp"
 #include "ui/Dialogs.hpp"
 #include "ui/Emoji.hpp"
+#if defined(__EMSCRIPTEN__)
+#include "browser/Browser.hpp"
+#include "browser/Clipboard.hpp"
+#endif
 
 namespace treemd::ui
 {
@@ -111,9 +115,13 @@ namespace treemd::ui
         config_.takeAsKnown();
         Settings::forgetServer(config_);
         const auto& arguments = getParameters().getUnnamed();
-        const auto screen = stage::Screen::getPrimary().getVisualBounds();
+        [[maybe_unused]] const auto screen = stage::Screen::getPrimary().getVisualBounds();
+#if defined(__EMSCRIPTEN__)
+        const auto [width, height] = browser::pageSize();
+#else
         const double width = std::clamp(number(config_.get("window.width"), 1240), 480.0, std::max(480.0, screen.getWidth()));
         const double height = std::clamp(number(config_.get("window.height"), 780), 320.0, std::max(320.0, screen.getHeight()));
+#endif
         auto scene = std::make_shared<scene::Scene>(std::make_shared<BorderPane>(), width, height);
         scene->getStylesheets().add(stylesheet(Settings::read(config_)));
         stage.setScene(scene);
@@ -122,17 +130,23 @@ namespace treemd::ui
         stage.setTitle(APP_NAME);
         // Without a directory the user says which vault it shall be. The last one is not opened by itself: this may be another
         // version of the program, which would upgrade it.
-        if (arguments.empty())
+        // In a browser there is but one vault, as long as the user does not make another.
+        if (arguments.empty() && platform::IN_BROWSER && config_.vaults().size() < 2)
+            openVault(AppConfig::defaultVaultDirectory());
+        else if (arguments.empty())
             showChooser();
         else
             openVault(std::filesystem::path(arguments.front()));
-        if (config_.get("window.maximized") == "1")
+        if (!platform::IN_BROWSER && config_.get("window.maximized") == "1")
             stage.setMaximized(true);
         stage.setOnCloseRequest([this](stage::WindowEvent& event) {
             if (window_ && !window_->mayClose())
                 event.consume();
         });
         stage.show();
+#if defined(__EMSCRIPTEN__)
+        browser::shareClipboard();
+#endif
         if (chooser_)
             chooser_->focus();
     }
@@ -182,7 +196,11 @@ namespace treemd::ui
             vault->createFirstContent();
             const std::string opened = vault->directory().string();
             MainWindow::Environment environment;
+#if defined(__EMSCRIPTEN__)
+            environment.openDocument = [](const std::string& address) { startsWith(address, "/") ? browser::download(address) : browser::open(address); };
+#else
             environment.openDocument = [this](const std::string& address) { getHostServices().showDocument(address); };
+#endif
             environment.switchVault = [this](const std::filesystem::path& other) { openVaultLater(other); };
             environment.knownVaults = [this] {
                 config_.refreshVaults();

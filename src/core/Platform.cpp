@@ -261,8 +261,12 @@ namespace treemd::platform
 
     std::filesystem::path programFile()
     {
+#if defined(__EMSCRIPTEN__)
+        return "/tree-md/tree-md"; // the folder where CMakeLists.txt puts the fonts and dictionaries
+#else
         std::error_code error;
         return std::filesystem::read_symlink("/proc/self/exe", error);
+#endif
     }
     std::filesystem::path programDirectory() { return programFile().parent_path(); }
 
@@ -375,6 +379,9 @@ namespace treemd::platform
                 throw std::runtime_error("The system gives no random numbers.");
     }
 
+#if defined(__EMSCRIPTEN__)
+    bool startDetached(const std::vector<std::string>&) { return false; }
+#else
     bool startDetached(const std::vector<std::string>& arguments)
     {
         if (arguments.empty())
@@ -399,6 +406,7 @@ namespace treemd::platform
         }).detach();
         return true;
     }
+#endif
 
     std::string clipboardPage() { return {}; }
 

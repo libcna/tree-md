@@ -1,6 +1,5 @@
 #include "core/WebPicture.hpp"
 
-#include <thread>
 
 #include "core/Util.hpp"
 
@@ -96,15 +95,16 @@ namespace treemd::web
     std::unique_ptr<http::Job> load(const std::string& address, std::function<void(std::function<void()>)> post, std::function<void(const Loaded&)> done)
     {
         auto job = std::make_unique<ThreadJob>();
-        std::thread([cancelled = job->cancelled, address, post = std::move(post), done = std::move(done)] {
-            auto loaded = std::make_shared<const Loaded>(read(http::get({encoded(address), {"Accept: image/png, image/jpeg, image/webp, image/gif, image/bmp, image/svg+xml"}, false, MOST_BYTES}, *cancelled)));
+        http::Question question{encoded(address), {"Accept: image/png, image/jpeg, image/webp, image/gif, image/bmp, image/svg+xml"}, false, MOST_BYTES};
+        http::inBackground(std::move(question), job->cancelled, [cancelled = job->cancelled, post = std::move(post), done = std::move(done)](http::Answer answer) {
+            const auto loaded = std::make_shared<const Loaded>(read(std::move(answer)));
             if (*cancelled)
                 return; // the window may be gone
             post([cancelled, done, loaded] {
                 if (!*cancelled)
                     done(*loaded);
             });
-        }).detach();
+        });
         return job;
     }
 }

@@ -181,6 +181,7 @@ namespace treemd::ui::dialogs
         look->add(notifications, 0, 12, 3, 1);
         auto updates = std::make_shared<CheckBox>("Look for a new version on GitHub once a day");
         updates->setSelected(before.updates);
+        updates->setDisable(platform::IN_BROWSER); // the page is always the version that its server has
         look->add(updates, 0, 13, 3, 1);
         auto webPictures = std::make_shared<CheckBox>("Load pictures from the web in the preview; their servers see your address then");
         webPictures->setSelected(before.webPictures);
@@ -278,6 +279,7 @@ namespace treemd::ui::dialogs
         auto by = std::make_shared<ComboBox<std::string>>();
         by->getItems().addAll(std::vector<std::string>{"The Claude API, with a key", "Claude Code on this computer, with your Claude plan"});
         by->getSelectionModel()->select(before.aiByProgram ? 1 : 0);
+        by->setDisable(platform::IN_BROWSER); // it starts no programs
         auto program = std::make_shared<TextField>(before.aiProgram);
         const std::string found = ai::findAgent({});
         program->setPromptText(found.empty() ? "It was not found. Where is the program 'claude'?" : found);
@@ -306,7 +308,9 @@ namespace treemd::ui::dialogs
         note->setMinHeight(px(64)); // of the longer one
         note->setWrapText(true);
         note->setPrefWidth(px(520));
-        claude->add(std::make_shared<Label>("Claude is asked by"), 0, 0);
+        auto byLabel = std::make_shared<Label>("Claude is asked by");
+        byLabel->setMinWidth(Region::USE_PREF_SIZE);
+        claude->add(byLabel, 0, 0);
         claude->add(by, 1, 0);
         claude->add(std::make_shared<Label>("API key"), 0, 1);
         claude->add(key, 1, 1);

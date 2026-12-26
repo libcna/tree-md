@@ -6,6 +6,9 @@
 
 #include "core/Platform.hpp"
 #include "ui/Dialogs.hpp"
+#if defined(__EMSCRIPTEN__)
+#include "browser/Browser.hpp"
+#endif
 
 namespace treemd::ui::dialogs
 {
@@ -195,8 +198,16 @@ namespace treemd::ui::dialogs
 
     std::vector<std::filesystem::path> chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start) { return chooseFiles(static_cast<stage::Window&>(host.stage()), title, start); }
 
+#if defined(__EMSCRIPTEN__)
+    std::vector<std::filesystem::path> chooseFiles(stage::Window&, const std::string&, const std::filesystem::path&) { return browser::upload(); }
+    std::optional<std::filesystem::path> chooseTarget(Host&, const std::string&, const std::filesystem::path&) { return browser::folderToDownload(); }
+    void handOver(const std::filesystem::path& path) { browser::download(path); }
+#else
     std::vector<std::filesystem::path> chooseFiles(stage::Window& window, const std::string& title, const std::filesystem::path& start)
     {
         return browse(window, title, "Choose", start.empty() ? platform::home() : start, true);
     }
+    std::optional<std::filesystem::path> chooseTarget(Host& host, const std::string& title, const std::filesystem::path& start) { return chooseFolder(host, title, start); }
+    void handOver(const std::filesystem::path&) {}
+#endif
 }

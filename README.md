@@ -227,6 +227,22 @@ folder of its own, and needs no key. Everything in the menu *AI* works as with t
   requests on through files in the folder. Your settings, hooks, `CLAUDE.md` and other servers for Claude Code are not loaded, and no session is kept.
 - It is slower to begin than the API, as a program has to start each time.
 
+## In a browser
+
+Tree MD can also be built as a page, with WebAssembly and WebGL 2. It is the same program, not a client of a server: the web server only hands out a few files, and the notes stay in the browser.
+
+- **The vault is in the storage of the browser** (IndexedDB), for each address of a page its own. It is stored a moment after each change. Who clears the data of the page deletes the notes, and a browser
+  may do so itself when the disk is full, so make backups: *File, Back up the whole vault…* saves an archive, and *Restore a full backup…* opens one, also that of a vault from the desktop, and the other way round.
+- One tab at a time has the vault. A second one says so and does not start.
+- Files are chosen and saved with the dialogs of the browser. Exports come as a ZIP archive.
+- The clipboard works on pages with `https://` and on `localhost`.
+- Claude works with a key of the API, which is then in the storage of the browser, too. Claude Code cannot be started from a page.
+- Code blocks cannot be run, there are no messages of the desktop, and pictures of the web are shown only if their server allows it to other pages.
+- On a screen with more than one pixel to each pixel of a page, the picture is enlarged by the browser and less sharp than on the desktop.
+- The browser keeps some keys for itself, such as `Ctrl+N`, `Ctrl+T` and `Ctrl+W`; the menus have all of it.
+
+`tools/build_for_browser.sh` builds it, see [Building](#building).
+
 ## Settings
 
 *File, Settings* (`Ctrl+,`): the look, the sizes of letters, sounds and messages, languages for spelling, the rules of the history, backups,
@@ -260,6 +276,9 @@ program. It uses the commits of the other repositories that `.github/siblings.tx
 
 `-DTREEMD_BUILD_APP=OFF` builds only the core library and its tests, without CNAUI. `tools/run_in_window.sh` plays input to the
 program in a private X server and takes pictures.
+
+`tools/build_for_browser.sh` makes the page with [Emscripten](https://emscripten.org) in `~/emsdk`; `tools/fetch_sources.sh browser` gets the sources it needs. The files are in `build-probe/browser/page`
+and as an archive in `dist/`. `tools/try_in_browser.js` tries them in a Chromium without a window.
 
 ## Releases
 
@@ -316,3 +335,5 @@ directories of the parts. The Czech dictionary is a separate file under the GPL 
   FreeType, under the FreeType License. Tree MD has added limits for time and size, and files that an SVG names are not read.
 - `third_party/noto-emoji` is [Noto Emoji](https://github.com/google/fonts/tree/main/ofl/notoemoji) by Google at weight 400, under the
   SIL Open Font License 1.1. The preview takes coloured emoji from Noto Color Emoji if the system has it.
+- `third_party/dejavu` is DejaVu Sans Mono 2.37 under its free licence. Only the page for a browser has it: elsewhere the source of a note is shown in a font of the system.
+- `src/browser` is what a browser does in another way, and `packaging/browser/page.html` the page around it, which stores the vault.

@@ -3,7 +3,6 @@
 #include <array>
 #include <atomic>
 #include <charconv>
-#include <thread>
 
 #include <nlohmann/json.hpp>
 
@@ -27,12 +26,6 @@ namespace treemd::update
                     return std::nullopt;
             }
             return result;
-        }
-
-        Answer ask(const std::string& address, const std::atomic<bool>& cancelled)
-        {
-            const auto answer = http::get({address, {"Accept: application/vnd.github+json"}, !startsWith(address, "http://127.0.0.1:")}, cancelled);
-            return answer.error.empty() ? read(answer.status, answer.body) : Answer{{}, "GitHub cannot be reached: " + answer.error};
         }
 
         class ThreadCheck final : public Check
@@ -72,15 +65,16 @@ namespace treemd::update
     std::unique_ptr<Check> start(const std::string& address, std::function<void(std::function<void()>)> post, std::function<void(const Answer&)> done)
     {
         auto check = std::make_unique<ThreadCheck>();
-        std::thread([cancelled = check->cancelled_, address, post = std::move(post), done = std::move(done)] {
-            const Answer answer = ask(address, *cancelled);
+        http::Question question{address, {"Accept: application/vnd.github+json"}, !startsWith(address, "http://127.0.0.1:")};
+        http::inBackground(std::move(question), check->cancelled_, [cancelled = check->cancelled_, post = std::move(post), done = std::move(done)](const http::Answer& came) {
+            const Answer answer = came.error.empty() ? read(came.status, came.body) : Answer{{}, "GitHub cannot be reached: " + came.error};
             if (*cancelled)
                 return; // the window may be gone
             post([cancelled, done, answer] {
                 if (!*cancelled)
                     done(answer);
             });
-        }).detach();
+        });
         return check;
     }
 }

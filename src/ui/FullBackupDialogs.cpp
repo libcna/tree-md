@@ -10,6 +10,10 @@ namespace treemd::ui::dialogs
 {
     std::chrono::milliseconds workPatience{400};
 
+#if defined(__EMSCRIPTEN__)
+    // A page has no threads: it stands still until the work is done.
+    bool work(stage::Window&, const std::string&, const std::function<bool(const WorkProgress&, const std::atomic<bool>&)>& task) { return task([](std::uint64_t, std::uint64_t) {}, false); }
+#else
     bool work(stage::Window& window, const std::string& header, const std::function<bool(const WorkProgress&, const std::atomic<bool>&)>& task)
     {
         struct State
@@ -91,6 +95,7 @@ namespace treemd::ui::dialogs
             std::rethrow_exception(state->failure);
         return state->isDone;
     }
+#endif
 
     std::optional<std::filesystem::path> askNewVault(stage::Window& window, const std::string& header, const std::string& explanation, const std::string& action, const std::string& name)
     {

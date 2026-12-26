@@ -10,6 +10,12 @@
 // UTF-8 on Windows, too.
 namespace treemd::platform
 {
+#if defined(__EMSCRIPTEN__)
+    inline constexpr bool IN_BROWSER = true; ///< Tree MD is a page: no programs, no threads, and files that only it sees
+#else
+    inline constexpr bool IN_BROWSER = false;
+#endif
+
     /// A variable of the environment; empty if it is not set.
     [[nodiscard]] std::filesystem::path environmentPath(const char* name);
     [[nodiscard]] std::filesystem::path home();

@@ -78,6 +78,11 @@ namespace treemd::ui::dialogs
     /// Asks for a folder, or for files. @p start is where the user begins to look; empty for the home folder.
     [[nodiscard]] std::optional<std::filesystem::path> chooseFolder(Host& host, const std::string& title, const std::filesystem::path& start = {});
     [[nodiscard]] std::optional<std::filesystem::path> chooseFolder(stage::Window& window, const std::string& title, const std::filesystem::path& start = {});
+    /// The folder that something is written into for the user. In a browser it is one that only Tree MD sees, whose content the
+    /// user gets by handOver().
+    [[nodiscard]] std::optional<std::filesystem::path> chooseTarget(Host& host, const std::string& title, const std::filesystem::path& start = {});
+    /// Does nothing but in a browser, where it lets the user save what was written there.
+    void handOver(const std::filesystem::path& path);
     [[nodiscard]] std::vector<std::filesystem::path> chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start = {});
     [[nodiscard]] std::vector<std::filesystem::path> chooseFiles(stage::Window& window, const std::string& title, const std::filesystem::path& start = {});
     /// Does something that may take long in a thread of its own, behind a dialog that shows how far it is and can cancel it.

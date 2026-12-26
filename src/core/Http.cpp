@@ -1,6 +1,7 @@
 #include "core/Http.hpp"
 
 #include <mutex>
+#include <thread>
 
 #include <curl/curl.h>
 
@@ -73,5 +74,10 @@ namespace treemd::http
         else
             answer.body = std::move(body.text);
         return answer;
+    }
+
+    void inBackground(Question question, std::shared_ptr<const std::atomic<bool>> cancelled, std::function<void(Answer)> then)
+    {
+        std::thread([question = std::move(question), cancelled = std::move(cancelled), then = std::move(then)] { then(get(question, *cancelled)); }).detach();
     }
 }

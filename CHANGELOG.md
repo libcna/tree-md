@@ -11,6 +11,7 @@
   that refer to them at *Note, Sources…* (`Shift+F9`). The search knows `source:hobbit`, both exports write them, and a new note of a template gets those of the template.
 - **The database has format 8**, because of the sources. A vault is upgraded when it is opened, after a copy `tree-md.sqlite3.v6.bak` was put beside it; nothing in it is lost, but 0.5.1 and older versions cannot
   open it any more, only the copy. Format 7 was never released: such a vault is refused and left as it is, see `tools/format_7_to_6.py`.
+- **Tree MD in a browser**: `tools/build_for_browser.sh` makes a page of it. It needs no server but one for its files; the notes are in the storage of the browser. The README says what is different there.
 - **Questions about your notes**: *AI, Ask Claude about your notes…* (`F12`). Claude searches and reads the notes itself and answers with links to them; you can ask on. It can only read, sees no text of an encrypted note,
   and can be kept to one tree. What it finds and reads is sent to Anthropic.
 - **Changes that Claude proposes**: tags, a title, properties, links and other changes to a text, moving a note, splitting one, merging several, putting one into the trash, new notes and trees, other names for
