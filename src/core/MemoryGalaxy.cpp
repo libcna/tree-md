@@ -314,7 +314,13 @@ namespace treemd::galaxy
         }
         for (const auto& [card, note] : made)
         {
+            // A link by a name that others have, too, even in other letters, never means the note in which it stands.
+            Target& own = targets.at(card->id);
+            const bool isUnique = own.isUnique;
+            const auto meant = store.resolveLink(targetOfName(own.title), note);
+            own.isUnique = isUnique && meant.size() == 1 && meant.front().id == note;
             store.setContent(note, withNames(card->content, targets));
+            own.isUnique = isUnique;
             for (const auto& tag : card->tags)
                 store.addTag(note, tag);
             store.setProperty(note, ID_PROPERTY, card->id);

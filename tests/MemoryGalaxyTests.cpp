@@ -1,3 +1,5 @@
+#include <map>
+
 #include <gtest/gtest.h>
 
 #include <nlohmann/json.hpp>
@@ -197,6 +199,9 @@ TEST_F(MemoryGalaxyTest, LinksToCardsOfTheSameNameKeepTheirTargets)
     card("20260101000003", "Links", "[[Tree 20260101000001]] [[Tree 20260101000002]] [[oak 20260101000004]]");
     card("20260101000004", "Oak");
     card("20260101000005", "Quercus", "", {"Oak"});
+    card("20260101000006", "Summary", "[[Summary 20260101000006]] [[summary 20260101000007]]");
+    card("20260101000007", "summary", "[[summary 20260101000007]] [[Summary 20260101000006]]");
+    card("20260101000008", "Alone", "[[Alone 20260101000008]]");
     (void)galaxy::bring(store, home, some);
     const Id links = called("Links");
     const auto found = scanWikiLinks(store.note(links)->content);
@@ -209,4 +214,21 @@ TEST_F(MemoryGalaxyTest, LinksToCardsOfTheSameNameKeepTheirTargets)
         texts.push_back(notes.front().title + ": " + store.note(notes.front().id)->content);
     }
     EXPECT_EQ(texts, (std::vector<std::string>{"Tree: of data", "Tree: in a wood", "Oak: "})) << "an alias is a name, too";
+
+    // Names that differ in a capital only, and links of a card to itself.
+    std::map<std::string, Id> notes;
+    for (const auto& note : store.treeNotes(tree))
+        notes[note.title] = note.id;
+    const auto leadsTo = [&](const std::string& from) {
+        std::vector<Id> ids;
+        for (const auto& link : scanWikiLinks(store.note(notes.at(from))->content))
+            for (const auto& note : store.resolveLink(link.target, notes.at(from)))
+                ids.push_back(note.id);
+        return ids;
+    };
+    EXPECT_EQ(leadsTo("Summary"), (std::vector<Id>{notes.at("Summary"), notes.at("summary")}));
+    EXPECT_EQ(leadsTo("summary"), (std::vector<Id>{notes.at("summary"), notes.at("Summary")}));
+    EXPECT_TRUE(store.note(notes.at("summary"))->content.ends_with(" [[Summary]]")) << "the name is enough for others";
+    EXPECT_EQ(leadsTo("Alone"), std::vector<Id>{notes.at("Alone")});
+    EXPECT_EQ(store.note(notes.at("Alone"))->content, "[[Alone]]");
 }
