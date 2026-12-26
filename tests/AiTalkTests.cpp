@@ -654,6 +654,11 @@ TEST_F(AiTalkTest, NothingMoreIsDoneThanWasAgreedTo)
     const auto file = vault->attachData(old, "a.txt", "a");
     isRefused(trash, old);
     vault->removeAttachment(file.id);
+    const auto deeper = vault->attachData(one, "a.txt", "a");
+    isRefused(trash, old); // a file of a note below it
+    use(talk, "propose_trash", {{"note", uuid(old)}, {"reason", "r"}});
+    EXPECT_EQ(last(talk).remark, "1 attachment goes with it. 1 reminder is silent as long as it is in the trash.");
+    vault->removeAttachment(deeper.id);
     EXPECT_EQ(ai::apply(trash, writes), "") << "it is as it was";
     EXPECT_TRUE(store.info(one)->deleted);
 
@@ -664,6 +669,9 @@ TEST_F(AiTalkTest, NothingMoreIsDoneThanWasAgreedTo)
     const Id late = add("Late", "", broth);
     isRefused(merge, broth);
     EXPECT_EQ(store.info(late)->parentId, broth);
+    store.moveNote(late, tree, child);
+    isRefused(merge, broth); // far below it
+    EXPECT_EQ(store.info(child)->parentId, broth);
     store.moveNote(late, tree, std::nullopt);
     const Id second = tasks.remind(broth, 2, "", nowMillis());
     isRefused(merge, broth);
@@ -674,6 +682,16 @@ TEST_F(AiTalkTest, NothingMoreIsDoneThanWasAgreedTo)
     vault->removeAttachment(paper.id);
     EXPECT_EQ(ai::apply(merge, writes), "");
     EXPECT_EQ(store.info(child)->parentId, soup);
+
+    use(talk, "propose_move", {{"note", uuid(soup)}, {"below", uuid(other)}, {"reason", "r"}});
+    ASSERT_FALSE(failed);
+    ai::Proposal move = last(talk);
+    store.moveNote(late, tree, child);
+    isRefused(move, soup);
+    EXPECT_FALSE(store.info(soup)->parentId);
+    store.moveNote(late, tree, std::nullopt);
+    EXPECT_EQ(ai::apply(move, writes), "");
+    EXPECT_EQ(store.info(soup)->parentId, other);
 
     store.addTag(soup, "todo");
     store.addTag(late, "todo");
