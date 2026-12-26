@@ -9,6 +9,9 @@
   A note whose title has the `#` itself goes before a heading. A link such as `[[Garden#Trees]]` that was in a vault before now leads to the note *Garden*, if no note is called *Garden#Trees*.
 - **Raw links** for names with signs that a link is made of: `[[[[||]]]]` leads to the note *||*, and `[[[[std::map::operator[]]]]]` to *std::map::operator[]*. All between the four brackets is the name, as in a raw
   string of C++. The suggestions, *Copy link* and a new title write them where the identifier had to be used until now.
+- **Tables of notes**: a block of code of the language `notes` shows the notes that fit a search as a table, with the columns, the order and the number of rows that you choose. It is always up to date.
+- **More conditions of the search**: `title:`, `alias:`, `parent:`, `below:`, `links-to:`, `linked-from:`, `has:tags` and the like, `year:>=2020` for properties, and `OR` between two searches. A property that is called
+  as one of these, such as *title*, is `property.title:` now.
 - **Sources**: a note can refer to one or more sources, such as a book, an article or a page of the web, each with a page, a chapter and a remark. They are at the right of the note, and all sources with the notes
   that refer to them at *Note, Sources…* (`Shift+F9`). The search knows `source:hobbit`, both exports write them, and a new note of a template gets those of the template.
 - **The database has format 8**, because of the sources. A vault is upgraded when it is opened, after a copy `tree-md.sqlite3.v6.bak` was put beside it; nothing in it is lost, but 0.5.1 and older versions cannot

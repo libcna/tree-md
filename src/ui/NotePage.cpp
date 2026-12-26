@@ -10,6 +10,7 @@
 #include <CNAUI/scene/control/skin/TextAreaSkin.hpp>
 
 #include "core/HtmlToMarkdown.hpp"
+#include "core/NoteTable.hpp"
 #include "core/Picture.hpp"
 #include "core/PictureEdit.hpp"
 #include "core/TableText.hpp"
@@ -257,6 +258,9 @@ namespace treemd::ui
             if (isUuid(name) ? found.size() == 1 : !heading.empty())
                 result.title = shownTarget(isUuid(name) ? found.front().title : name, heading);
             return result;
+        };
+        callbacks.replaceCode = [this](const std::string& info, const std::string& code) {
+            return notetable::isTable(info) ? std::optional(notetable::make(store(), code, note_.id)) : std::nullopt;
         };
         callbacks.codeCopied = [this] { host_.showStatus("The code is on the clipboard."); };
         callbacks.canRun = [this](const std::string& info) { return code::runnerFor(host_.settings().runners, info) != nullptr; };
@@ -1199,6 +1203,7 @@ namespace treemd::ui
         case Format::Attachment: chooseAttachments(); break;
         case Format::CodeBlock: modify(edit::insertCodeBlock); break;
         case Format::Table: modify(edit::insertTable); break;
+        case Format::TableOfNotes: modify([](const std::string& t, int s, int e) { return edit::insertBlock(t, s, e, notetable::EXAMPLE); }); break;
         case Format::TableFromClipboard:
         {
             if (refuseChange())

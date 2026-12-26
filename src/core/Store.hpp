@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/Database.hpp"
+#include "core/Query.hpp"
 #include "core/Secrets.hpp"
 #include "core/WikiLink.hpp"
 
@@ -325,6 +326,8 @@ namespace treemd
         [[nodiscard]] std::string targetOf(Id noteId, const std::string& heading, const std::string& name = {});
         /// The notes whose text has a link to this note, by UUID or by title.
         [[nodiscard]] std::vector<NoteInfo> backlinks(Id noteId);
+        /// The notes that this one has links to, each once, in the order of the links.
+        [[nodiscard]] std::vector<NoteInfo> linkedNotes(Id noteId);
         /// All links from note to note. One that could mean several notes leads to each of them.
         [[nodiscard]] std::vector<std::pair<Id, Id>> noteLinks();
         /// How to write a link to the note: by its title if no other note is called so, by UUID otherwise. It shows @p label,
@@ -338,8 +341,11 @@ namespace treemd
         /// compared without case and diacritics; "several words" in quotes must follow each other. Conditions such as
         /// tag:name, changed:7d or status:done keep only some of the notes; see Query. Notes whose title merely contains
         /// the query follow. The best matches come first, or the notes changed last if only a time is asked for.
-        /// With a tree only those of it.
-        [[nodiscard]] std::vector<SearchHit> search(const std::string& query, int limit = 100, Id treeId = 0);
+        /// With a tree only those of it. @p here is the note that "this" means in conditions such as below:this.
+        [[nodiscard]] std::vector<SearchHit> search(const std::string& query, int limit = 100, Id treeId = 0, Id here = 0);
+        /// What in a query cannot have been meant so, as sentences for the user: a condition that there is not, the name of a note that
+        /// no note has.
+        [[nodiscard]] std::vector<std::string> problemsOf(const std::string& query, Id here = 0);
         /// Notes with a title or an alias that contains every word of @p text, for choosing a note quickly. Without a text: the
         /// notes that were changed last. With a tree only those of it.
         [[nodiscard]] std::vector<NoteInfo> quickFind(const std::string& text, int limit = 50, Id treeId = 0);
@@ -417,6 +423,10 @@ namespace treemd
         [[nodiscard]] std::string readable(const std::string& uuid, const std::string& content, const std::string& secret, bool isEncrypted) const;
         void setEncrypted(const std::vector<Id>& notes, bool encrypted);
         std::optional<secrets::Key> key_;
+        [[nodiscard]] Query queryOf(const std::string& text);
+        /// The conditions of a query as a piece of a WHERE clause.
+        [[nodiscard]] std::string clause(const Query& query, Id here);
+        [[nodiscard]] std::vector<NoteInfo> notesMeant(const std::string& name, Id here);
         void migrate();
         void backUp(int format);
         /// Throws if something of the format is missing, before the user works with a damaged vault.

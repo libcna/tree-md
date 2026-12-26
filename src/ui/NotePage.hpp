@@ -50,6 +50,7 @@ namespace treemd::ui
             Attachment,
             CodeBlock,
             Table,
+            TableOfNotes,       ///< a block that shows the notes which fit a query
             TableFromClipboard, ///< cells of a spreadsheet, or CSV
             TableFromFile,      ///< a CSV file that the user chooses
             Rule

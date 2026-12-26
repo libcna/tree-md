@@ -582,6 +582,13 @@ Make it precise with [[Conditions of a search]], and keep a good one as one of y
 | `changed:>2026-12-01` | after that day (also `<`, `>=`, `<=`) |
 | `tree:garden` | notes of trees whose name begins so |
 | `source:hobbit` | notes with a source whose title or author has this in it |
+| `title:tom`, `alias:tom` | with this in the title, or in another name |
+| `year:>=2020` | a property compared, as numbers or as texts (also `<`, `>`, `<=`) |
+| `parent:Garden` | notes directly below the note *Garden* |
+| `below:Garden` | notes anywhere below it |
+| `links-to:Garden` | notes with a link to it |
+| `linked-from:Garden` | notes that it has a link to |
+| `has:tags` | that have some; also `aliases`, `properties`, `sources`, `attachments`, `children`, `parent`, `links`, `backlinks` (links from other notes), `tasks` (open ones), `reminders` |
 | `is:favourite`, `is:protected`, `is:encrypted` | such notes |
 
 A minus turns a condition round: `-tag:old` keeps the notes without that tag.
@@ -591,6 +598,73 @@ They can be combined with words:
 ```
 tomato tag:vegetable -status:done changed:1y
 ```
+
+`OR` in capitals stands between two searches, and a note needs to fit only one of them: `tag:apple tree:garden OR tag:pear`.
+
+If a property has the name of a condition, such as *title* or *parent*, write `property.title:value`.
+
+The same conditions make [[Tables of notes]].
+)md"},
+
+{1, "Tables of notes", "🗂️", R"md(# Tables of notes
+
+A note can show a table of the notes that fit a search. Write a block of code whose language is `notes`, or choose *Format, Table, Table of notes*:
+
+````
+```notes
+parent:"Finding things" -title:kept
+columns: title, linked-from
+sort: title
+```
+````
+
+In the preview it is this table:
+
+```notes
+parent:"Finding things" -title:kept
+columns: title, linked-from
+sort: title
+```
+
+It is always up to date. The titles are links.
+
+## What stands in it
+
+All lines but the three below are the search, with everything that [[Conditions of a search]] has. A note has to fit every line, so `OR` stands between parts of one line only: `tag:apple OR tag:pear` and below it `tree:garden`. `this` means the note in which the table stands: `below:this`, `links-to:this`, `tree:this`.
+
+- `columns:` what is shown, separated by commas. Without it: `title, tags, changed`.
+- `sort:` by which of them, with `desc` for the other way round: `sort: changed desc, title`. Notes without a value come last.
+- `limit:` how many rows, 100 without it and 500 at most.
+
+| Column | It shows |
+|---|---|
+| `title`, `tags`, `aliases`, `sources`, `attachments` | these of the note |
+| `parent`, `path`, `tree` | where it is |
+| `children` | the notes directly below it |
+| `links`, `linked-from` | the notes that it has links to, and those with a link to it |
+| `created`, `changed` | when |
+| any other name | the property of that name; `property.title` if a column is called so |
+
+`status as State` gives a column another heading.
+
+## Examples
+
+Open matters, the most urgent first:
+
+````
+```notes
+status:* -status:done
+columns: title, status as State, priority, parent
+sort: priority desc
+```
+````
+
+Notes that nobody has put in order yet: `-has:tags -has:parent`. Notes that no other one leads to: `-has:backlinks`.
+
+## Good to know
+
+- Names of notes in a table are no links: if you rename *Garden*, change `below:Garden`, too. `this` and the identifier of a note stay right.
+- An export as a web site has the table as it is at that time, with the exported notes only. An export as markdown keeps the block as it is written.
 )md"},
 
 {1, "Kept searches", "📌", R"md(# Kept searches

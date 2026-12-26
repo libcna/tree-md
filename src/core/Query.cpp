@@ -55,6 +55,37 @@ namespace treemd
             return std::pair(beginOf(numbers[0], numbers[1], numbers[2]), beginOf(numbers[0], numbers[1], numbers[2] + 1));
         }
 
+        std::optional<double> decimal(std::string_view text)
+        {
+            std::size_t at = !text.empty() && (text[0] == '-' || text[0] == '+') ? 1 : 0;
+            double value = 0, place = 0;
+            int digits = 0;
+            for (; at < text.size(); ++at)
+            {
+                if (text[at] == '.' && place == 0)
+                    place = 1;
+                else if (text[at] >= '0' && text[at] <= '9')
+                {
+                    value = value * 10 + (text[at] - '0');
+                    place *= 10;
+                    ++digits;
+                }
+                else
+                    return std::nullopt;
+            }
+            if (digits == 0)
+                return std::nullopt;
+            return (text[0] == '-' ? -value : value) / (place == 0 ? 1 : place);
+        }
+
+        /// Whether "name:value", which is no condition, may have been meant as one: "tga:work", but not "std::vector" and "http://x".
+        bool looksLikeCondition(const std::string& name, const std::string& value)
+        {
+            const auto letter = [](char c) { return static_cast<unsigned char>(c) >= 0x80 || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+            return !name.empty() && letter(name[0]) && std::ranges::all_of(name, [&](char c) { return letter(c) || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'; }) &&
+                   (value.empty() || (value[0] != ':' && value[0] != '/' && value[0] != '\\'));
+        }
+
         /// "name:value" as a condition, if it is one.
         std::optional<Query::Condition> condition(const std::string& name, const std::string& value, const std::function<bool(const std::string&)>& isProperty, std::int64_t now)
         {
@@ -82,6 +113,24 @@ namespace treemd
                 result.value = searchKey(value);
                 return result;
             }
+            for (const auto& [word, kind] : {std::pair("title", Kind::Title), std::pair("alias", Kind::Alias), std::pair("parent", Kind::Parent), std::pair("below", Kind::Below),
+                                             std::pair("links-to", Kind::LinksTo), std::pair("linked-from", Kind::LinkedFrom)})
+                if (key == word && !value.empty())
+                {
+                    result.kind = kind;
+                    result.value = kind == Kind::Title || kind == Kind::Alias ? searchKey(value) : value;
+                    return result;
+                }
+            if (key == "has")
+            {
+                const std::string what = foldCase(value);
+                if (const auto found = std::ranges::find(Query::Condition::HAVE, what); found != std::ranges::end(Query::Condition::HAVE))
+                {
+                    result.kind = Kind::Has;
+                    result.value = what;
+                    return result;
+                }
+            }
             if (key == "is")
             {
                 const std::string what = foldCase(value);
@@ -91,10 +140,17 @@ namespace treemd
                     return result;
                 }
             }
-            if (!value.empty() && value.front() != ':' && isProperty && isProperty(key))
+            const std::string property = startsWith(key, "property.") ? key.substr(9) : key;
+            if (!value.empty() && value.front() != ':' && isProperty && isProperty(property))
             {
                 result.kind = Kind::Property;
-                result.name = key;
+                result.name = property;
+                if (const std::size_t signs = value[0] != '<' && value[0] != '>' ? 0 : value.size() > 1 && value[1] == '=' ? 2 : 1; signs > 0 && !trim(value.substr(signs)).empty())
+                {
+                    result.comparison = value.substr(0, signs);
+                    result.value = trim(value.substr(signs));
+                    return result;
+                }
                 result.prefix = value.back() == '*';
                 result.value = searchKey(result.prefix ? value.substr(0, value.size() - 1) : value);
                 return result;
@@ -109,6 +165,41 @@ namespace treemd
         while (!text.empty() && text.front() == '#')
             text.erase(text.begin());
         return trim(text);
+    }
+
+    bool isNumber(std::string_view text) { return decimal(trim(text)).has_value(); }
+
+    int compareValues(std::string_view a, std::string_view b)
+    {
+        const std::string first = trim(a), second = trim(b);
+        const auto x = decimal(first), y = decimal(second);
+        if (x && y)
+            return *x < *y ? -1 : *x > *y ? 1 : 0;
+        if (x || y)
+            return x ? -1 : 1;
+        return searchKey(first).compare(searchKey(second));
+    }
+
+    std::vector<std::string> alternatives(const std::string& text)
+    {
+        const auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\n'; };
+        std::vector<std::string> result;
+        std::size_t begin = 0;
+        const auto add = [&](std::size_t end) {
+            if (std::string part = trim(std::string_view(text).substr(begin, end - begin)); !part.empty())
+                result.push_back(std::move(part));
+        };
+        bool quoted = false;
+        for (std::size_t at = 0; at < text.size(); ++at)
+            if (text[at] == '"')
+                quoted = !quoted;
+            else if (!quoted && text.compare(at, 2, "OR") == 0 && (at == 0 || blank(text[at - 1])) && (at + 2 == text.size() || blank(text[at + 2])))
+            {
+                add(at);
+                begin = at + 2;
+            }
+        add(text.size());
+        return result;
     }
 
     bool Query::asksForTime() const
@@ -194,6 +285,8 @@ namespace treemd
                     at = next;
                     continue;
                 }
+                if (looksLikeCondition(name, value))
+                    result.unknown.push_back(text.substr(begin, next - begin));
             }
             while (at < text.size() && !blank(text[at]))
                 ++at;

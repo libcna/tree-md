@@ -177,9 +177,32 @@ only some of the notes, and a minus before one (`-tag:old`) keeps the others:
 | `changed:7d`, `changed:today`, `created:2026-12`, `changed:>2026-12-01` | notes changed or made in that time (`d`, `w`, `m`, `y`; also `<`, `>=`, `<=`) |
 | `tree:garden` | notes of the trees whose name begins so |
 | `source:hobbit` | notes with a source whose title or author has this in it |
+| `title:tom`, `alias:tom` | notes with this in the title, or in another name |
+| `year:>=2020` | notes whose property is at least that, as numbers or as texts (also `<`, `>`, `<=`) |
+| `parent:Garden`, `below:Garden` | notes directly below that note, or anywhere below it |
+| `links-to:Garden`, `linked-from:Garden` | notes with a link to that note; notes that it has a link to |
+| `has:tags` | notes that have some; also `aliases`, `properties`, `sources`, `attachments`, `children`, `parent`, `links`, `backlinks`, `tasks`, `reminders` |
 | `is:favourite`, `is:protected`, `is:encrypted` | such notes |
 
+`OR` in capitals between two searches finds what fits one of them. `property.title:x` is for a property that has the name of a condition.
+
 *Keep…* gives a search a name; the kept ones are listed when the field is empty.
+
+### Tables of notes
+
+A block of code of the language `notes` shows the notes that fit such a search as a table, which is always up to date (*Format, Table, Table of notes*):
+
+````
+```notes
+below:this status:* -status:done
+columns: title, status as State, tags, linked-from, changed
+sort: changed desc, title
+limit: 20
+```
+````
+
+`this` is the note in which the table stands. A note has to fit every line; `OR` is between parts of one line. Columns are `title`, `tags`, `aliases`, `path`, `parent`, `tree`, `children`, `links`, `linked-from`, `sources`, `attachments`, `created`, `changed`, and any property by
+its name. The export as a web site has the table with the exported notes only; the export as markdown keeps the block as it is written.
 
 ## Claude
 

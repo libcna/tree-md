@@ -694,6 +694,7 @@ namespace treemd::ui
             });
         };
         auto tables = menu("Table", {format("New table", "Shortcut+Shift+T", Format::Table), format("From the clipboard", "", Format::TableFromClipboard), format("From a CSV file…", "", Format::TableFromFile),
+                                     format("Table of notes", "", Format::TableOfNotes),
                                      table("Put the columns below each other", "", TableAction::Align), separator(),
                                      table("Row above", "", TableAction::RowAbove), table("Row below", "Shortcut+ENTER", TableAction::RowBelow), table("Move the row up", "", TableAction::MoveRowUp),
                                      table("Move the row down", "", TableAction::MoveRowDown), table("Delete the row", "", TableAction::DeleteRow), separator(),

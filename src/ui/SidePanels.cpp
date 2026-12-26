@@ -150,7 +150,9 @@ namespace treemd::ui
                                                       "Conditions keep only some notes, and -condition the others:\n"
                                                       "tag:name    tree:garden    source:hobbit    is:favourite, is:protected, is:encrypted\n"
                                                       "changed:7d, created:2026-12, changed:>2026-12-01\n"
-                                                      "status:done    a property and its value; status:do* and status:* too"));
+                                                      "status:done    a property and its value; status:do*, status:* and year:>=2020 too\n"
+                                                      "title:tom    alias:tom    has:tags    parent:garden    below:garden    links-to:garden    linked-from:garden\n\n"
+                                                      "OR between two of them: one has to fit. The help has all of them at 'Conditions of a search'."));
         HBox::setHgrow(field_, Priority::ALWAYS);
         count_ = styledLabel("", "dim small");
         results_ = std::make_shared<NoteList>(host);

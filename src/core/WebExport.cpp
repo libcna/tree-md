@@ -7,6 +7,7 @@
 #include <set>
 
 #include "core/Markdown.hpp"
+#include "core/NoteTable.hpp"
 #include "core/Sources.hpp"
 #include "core/Util.hpp"
 
@@ -417,7 +418,11 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                         text += (item.task ? std::string("<li class=\"task\"><input type=\"checkbox\" disabled") + (item.checked ? " checked" : "") + "> " : std::string("<li>")) + blocks(item.children, block.tight) + "</li>\n";
                     return text + (ordered ? "</ol>\n" : "</ul>\n");
                 }
-                case Kind::CodeBlock: return "<pre><code" + (block.info.empty() ? std::string() : " class=\"language-" + escaped(block.info) + "\"") + ">" + escaped(block.text) + "</code></pre>\n";
+                case Kind::CodeBlock:
+                    // The notes that are not exported are not given away.
+                    if (notetable::isTable(block.info))
+                        return blocks(notetable::make(store_, block.text, here_->note.id, [this](Id id) { return pages_.contains(id); }).children, false);
+                    return "<pre><code" + (block.info.empty() ? std::string() : " class=\"language-" + escaped(block.info) + "\"") + ">" + escaped(block.text) + "</code></pre>\n";
                 case Kind::Rule: return "<hr>\n";
                 case Kind::Table:
                 {

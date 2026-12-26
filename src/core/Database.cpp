@@ -2,6 +2,7 @@
 
 #include <sqlite3.h>
 
+#include "core/Query.hpp"
 #include "core/Util.hpp"
 
 namespace treemd
@@ -31,6 +32,22 @@ namespace treemd
             }
             const std::string result = Map(std::string_view(reinterpret_cast<const char*>(text), static_cast<std::size_t>(sqlite3_value_bytes(values[0]))));
             sqlite3_result_text(context, result.data(), static_cast<int>(result.size()), SQLITE_TRANSIENT);
+        }
+
+        std::string_view textOf(sqlite3_value* value)
+        {
+            const auto* text = sqlite3_value_text(value);
+            return text == nullptr ? std::string_view() : std::string_view(reinterpret_cast<const char*>(text), static_cast<std::size_t>(sqlite3_value_bytes(value)));
+        }
+
+        /// SQL function vcmp(value, wanted): compareValues(), or NULL if there is no value, or a number is wanted and the value is none.
+        void compareTexts(sqlite3_context* context, int, sqlite3_value** values)
+        {
+            const std::string_view value = textOf(values[0]), wanted = textOf(values[1]);
+            if (trim(value).empty() || (isNumber(wanted) && !isNumber(value)))
+                sqlite3_result_null(context);
+            else
+                sqlite3_result_int(context, compareValues(value, wanted));
         }
     }
 
@@ -106,6 +123,7 @@ namespace treemd
         sqlite3_busy_timeout(handle_, 3000);
         check(handle_, sqlite3_create_function(handle_, "fold", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr, mapText<foldCase>, nullptr, nullptr), "create function");
         check(handle_, sqlite3_create_function(handle_, "skey", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr, mapText<searchKey>, nullptr, nullptr), "create function");
+        check(handle_, sqlite3_create_function(handle_, "vcmp", 2, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr, compareTexts, nullptr, nullptr), "create function");
     }
 
     Database::~Database() { sqlite3_close(handle_); }

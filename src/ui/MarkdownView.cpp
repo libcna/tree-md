@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <utility>
 
 #include <CNAUI/geometry/HPos.hpp>
 #include <CNAUI/scene/image/Image.hpp>
@@ -127,6 +129,7 @@ namespace treemd::ui
         pictures_.clear();
         targets_.clear();
         files_.clear();
+        replaced_.clear();
         getChildren().clear();
     }
 
@@ -142,7 +145,34 @@ namespace treemd::ui
         const bool same = std::ranges::all_of(targets_, [this](const auto& each) { return callbacks_.lookUp && callbacks_.lookUp(each.first) == each.second; }) &&
                           std::ranges::all_of(files_, [this](const auto& each) { return callbacks_.resolveFile && callbacks_.resolveFile(each.first) == each.second; });
         if (!same)
-            renderAgain();
+            return renderAgain();
+        // Only the blocks with another table are made anew, so that the page stays as it is around them.
+        std::map<std::pair<std::string, std::string>, bool> looked;
+        const std::function<bool(const md::Block&)> isOld = [&](const md::Block& block) {
+            bool old = false;
+            if (const auto shown = replaced_.find({block.info, block.text}); block.kind == md::BlockKind::CodeBlock && shown != replaced_.end())
+            {
+                const auto [known, isNew] = looked.try_emplace(shown->first);
+                if (isNew)
+                    known->second = callbacks_.replaceCode(block.info, block.text) != shown->second;
+                old = known->second;
+            }
+            for (const auto& child : block.children)
+                old = isOld(child) || old;
+            return old;
+        };
+        bool any = false;
+        for (auto& block : blocks_)
+            if (isOld(block))
+            {
+                block = md::Block();
+                any = true;
+            }
+        std::erase_if(replaced_, [&](const auto& each) { return !looked.contains(each.first); }); // of texts that are gone
+        if (!any)
+            return;
+        const std::string text = std::exchange(markdown_, {});
+        setMarkdown(text);
     }
 
     MarkdownView::Target MarkdownView::lookUp(const std::string& target)
@@ -239,7 +269,15 @@ namespace treemd::ui
         }
         case md::BlockKind::BulletList:
         case md::BlockKind::OrderedList: into.getChildren().add(list(block, size)); break;
-        case md::BlockKind::CodeBlock: into.getChildren().add(codeBlock(block, size)); break;
+        case md::BlockKind::CodeBlock:
+            if (callbacks_.replaceCode)
+                if (const auto other = callbacks_.replaceCode(block.info, block.text))
+                {
+                    replaced_[{block.info, block.text}] = *other;
+                    addBlock(*other, into, size);
+                    break;
+                }
+            into.getChildren().add(codeBlock(block, size)); break;
         case md::BlockKind::Rule: into.getChildren().add(std::make_shared<Separator>()); break;
         case md::BlockKind::Table: into.getChildren().add(table(block, size)); break;
         default: addBlocks(block.children, into, size); break;

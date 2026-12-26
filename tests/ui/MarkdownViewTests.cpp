@@ -474,3 +474,22 @@ TEST_F(ViewTest, LinksAreClickedWhereTheLinesAreBroken)
     click(*link);
     EXPECT_EQ(opened, std::vector<std::string>{"https://example.org/2"});
 }
+
+TEST_F(ViewTest, ATableOfNotesIsAlwaysUpToDate)
+{
+    const Id garden = add("Garden", "Before\n\n```notes\nbelow:this\ncolumns: title, status\n```\n\nafter"), apple = store().createNote(treeId(), garden, "Apple").id;
+    show(garden);
+    EXPECT_NE(find(view(), "status"), nullptr);
+    EXPECT_EQ(find(view(), "below:this"), nullptr) << "not as code";
+    const auto before = find(view(), "Before");
+    ASSERT_NE(find(view(), "Apple"), nullptr);
+    store().setProperty(apple, "status", "ripe");
+    store().createNote(treeId(), garden, "Pear");
+    window->notesChanged();
+    frames(3);
+    EXPECT_NE(find(view(), "ripe"), nullptr);
+    EXPECT_NE(find(view(), "Pear"), nullptr);
+    EXPECT_EQ(find(view(), "Before"), before) << "what is around it stays as it is";
+    clickText(view(), "Apple");
+    EXPECT_EQ(title()->getText(), "Apple");
+}

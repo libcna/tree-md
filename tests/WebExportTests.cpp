@@ -138,3 +138,17 @@ TEST_F(WebExportTest, LinksToHeadingsLeadThere)
     EXPECT_TRUE(has(page, "<a href=\"../index.html#start\">Book › Start</a>"));
     (void)chapter;
 }
+
+TEST_F(WebExportTest, ATableOfNotesHasOnlyThoseThatAreExported)
+{
+    const Id a = add("Garden", "```notes\ntree:this\ncolumns: title, linked-from, tree, status\n```\n");
+    const Id apple = add("Apple", "See [[Garden]].", a);
+    add("Diary <secret>", "[[Apple]]");
+    store.setProperty(apple, "status", "<ripe>");
+    const std::string index = read(run(a).index);
+    EXPECT_TRUE(has(index, "<th>Linked from</th>"));
+    EXPECT_TRUE(has(index, "<td><a href=\"pages/apple.html\">Apple</a></td><td></td><td></td><td>&lt;ripe&gt;</td>"));
+    EXPECT_TRUE(has(index, ">Garden</a></td><td><a href=\"pages/apple.html\">Apple</a></td>"));
+    EXPECT_FALSE(has(index, "Diary"));
+    EXPECT_FALSE(has(index, "tree:this"));
+}

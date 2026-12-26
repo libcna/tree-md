@@ -39,8 +39,10 @@ namespace treemd::ai
             json tools = json::array();
             tools.push_back(tool("search_notes",
                                  "Full-text search in the titles and texts of the notes. Every word has to occur, as a word or as the beginning of one, without regard to case and accents; words in double quotes have "
-                                 "to follow each other. Conditions: tag:NAME, tree:NAME, changed:7d (also d, w, m, y), changed:>2026-12-01, created:2026-12, NAME:VALUE for a property; a minus before a condition turns it "
-                                 "round. Gives the best 20 notes with a piece of their text. There is no search by meaning: if nothing is found, try fewer or other words, synonyms, other forms, and other languages.",
+                                 "to follow each other. Conditions: tag:NAME, tree:NAME, changed:7d (also d, w, m, y), changed:>2026-12-01, created:2026-12, NAME:VALUE for a property (NAME:* for any value, NAME:>=5 to compare), "
+                                 "title:PART, alias:PART, source:PART, parent:NOTE (directly below it), below:NOTE, links-to:NOTE, linked-from:NOTE, where NOTE is a title or an id, and has: with tags, aliases, properties, "
+                                 "sources, attachments, children, parent, links, backlinks, tasks or reminders. A value with blanks stands in double quotes; a minus before a condition turns it round; OR in capitals between "
+                                 "two searches gives what fits one of them. Gives the best 20 notes with a piece of their text. There is no search by meaning: if nothing is found, try fewer or other words, synonyms, other forms, and other languages.",
                                  {{"query", property("string", "The words and conditions.")}}, {"query"}));
             tools.push_back(tool("find_notes", "Finds notes by a part of their title or of another name that they have. Without a text it gives the notes that were changed last.",
                                  {{"title", property("string", "A part of the title; may be left out.")}}, {}));
@@ -134,6 +136,7 @@ You can also propose changes with the tools whose names begin with "propose_". A
 - Propose to throw a note away only if the user has asked for something of the kind, as to clean up, and say in the reason where its content is kept or why nobody needs it. If other notes link to it, propose to change those links, too.
 - If knowledge from the pages of a PDF is to come into the notes, go through all of these pages, and search for each of their subjects among the notes. Read the notes that you find, and add to them what they do not have yet, at the place where it belongs; propose a new note only for a subject that has none. Write it in your own words, as short as the notes are, in their language, and leave out what they say already. If the pages contradict a note, tell the user instead of changing it silently.
 - Keep the language, the style and the meaning of the user's texts. Links to other notes are written [[Title]], or [[id|Title]] if several notes have this title.
+- For an overview of the notes that have something in common, do not write a list that will be out of date: a block of code of the language notes shows them as a table that is made anew all the time. Its lines are searches as for search_notes, all of which have to fit, where "this" is the note that has the table, then "columns: title, status, parent" (also tags, aliases, path, tree, children, links, linked-from, sources, attachments, created, changed, or any property), "sort: status desc, title" and "limit: 20".
 - When you are done, sum up in a few sentences what you propose. Do not repeat the proposals, which the user sees beside your answer, and do not say that anything was changed.)";
     }
 

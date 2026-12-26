@@ -333,33 +333,7 @@ CREATE INDEX note_source_source ON note_source(source_id);
 
         const std::string HAS_TAG = "EXISTS (SELECT 1 FROM note_tag nt JOIN tag t ON t.id = nt.tag_id WHERE nt.note_id = n.id AND t.key = ?)";
 
-        /// The conditions as a piece of a WHERE clause; bind() gives their values in the same order.
-        std::string clause(const Query& query)
-        {
-            using Kind = Query::Condition::Kind;
-            std::string sql;
-            for (const auto& each : query.conditions)
-            {
-                sql += each.negated ? " AND NOT " : " AND ";
-                switch (each.kind)
-                {
-                case Kind::Tag: sql += HAS_TAG; break;
-                case Kind::Property:
-                    sql += std::string("EXISTS (SELECT 1 FROM note_property np WHERE np.note_id = n.id AND fold(np.key) = ? AND skey(trim(np.value)) ") + (each.prefix ? "LIKE ? ESCAPE '\\')" : "= ?)");
-                    break;
-                case Kind::Changed: sql += "(n.updated_at >= ? AND n.updated_at < ?)"; break;
-                case Kind::Created: sql += "(n.created_at >= ? AND n.created_at < ?)"; break;
-                case Kind::Tree: sql += "EXISTS (SELECT 1 FROM tree tr WHERE tr.id = n.tree_id AND skey(tr.name) LIKE ? ESCAPE '\\')"; break;
-                case Kind::Source:
-                    sql += "EXISTS (SELECT 1 FROM note_source ns JOIN source so ON so.id = ns.source_id WHERE ns.note_id = n.id AND skey(so.title || ' ' || so.author) LIKE ? ESCAPE '\\')";
-                    break;
-                case Kind::Favorite: sql += "(n.favorite_at IS NOT NULL)"; break;
-                case Kind::Protected: sql += "(n.protected != 0)"; break;
-                case Kind::Encrypted: sql += "(n.secret IS NOT NULL)"; break;
-                }
-            }
-            return sql;
-        }
+        /// The values for the conditions that Store::clause() has written, in the same order.
         void bind(Statement& statement, int& index, const Query& query)
         {
             using Kind = Query::Condition::Kind;
@@ -371,6 +345,8 @@ CREATE INDEX note_source_source ON note_source(source_id);
                     statement.bind(++index, each.name);
                     statement.bind(++index, each.prefix ? containsPattern(each.value).substr(1) : each.value);
                     break;
+                case Kind::Title:
+                case Kind::Alias: statement.bind(++index, containsPattern(each.value)); break;
                 case Kind::Changed:
                 case Kind::Created:
                     statement.bind(++index, each.from);
@@ -1375,6 +1351,23 @@ CREATE INDEX note_source_source ON note_source(source_id);
         return result;
     }
 
+    std::vector<NoteInfo> Store::linkedNotes(Id noteId)
+    {
+        std::vector<std::string> targets;
+        {
+            auto rows = database_.query("SELECT target FROM link WHERE source_id = ? ORDER BY rowid", noteId);
+            while (rows.step())
+                targets.push_back(rows.text(0));
+        }
+        std::set<Id> seen{noteId};
+        std::vector<NoteInfo> result;
+        for (const auto& target : targets)
+            for (auto& note : resolveLink(target, noteId))
+                if (seen.insert(note.id).second)
+                    result.push_back(std::move(note));
+        return result;
+    }
+
     std::vector<std::pair<Id, Id>> Store::noteLinks()
     {
         std::vector<std::pair<Id, Id>> result;
@@ -1418,16 +1411,141 @@ CREATE INDEX note_source_source ON note_source(source_id);
 
     // --- search ---------------------------------------------------------------------------------------------------
 
-    std::vector<SearchHit> Store::search(const std::string& text, int limit, Id treeId)
+    Query Store::queryOf(const std::string& text)
     {
-        const Query query = parseQuery(text, [this](const std::string& name) { return database_.query("SELECT 1 FROM note_property WHERE fold(key) = ? LIMIT 1", name).step(); }, nowMillis());
+        return parseQuery(text, [this](const std::string& name) { return database_.query("SELECT 1 FROM note_property WHERE fold(key) = ? LIMIT 1", name).step(); }, nowMillis());
+    }
+
+    std::vector<NoteInfo> Store::notesMeant(const std::string& name, Id here)
+    {
+        if (here != 0 && foldCase(name) == "this")
+        {
+            const auto same = info(here);
+            return same ? std::vector{*same} : std::vector<NoteInfo>{};
+        }
+        return resolveLink(name);
+    }
+
+    std::string Store::clause(const Query& query, Id here)
+    {
+        using Kind = Query::Condition::Kind;
+        const auto list = [](const std::vector<Id>& ids) {
+            std::string text = "(";
+            for (const Id id : ids)
+                text += (text.size() == 1 ? "" : ",") + std::to_string(id);
+            return text + ")";
+        };
+        const auto idsOf = [](const std::vector<NoteInfo>& notes) {
+            std::vector<Id> ids;
+            for (const auto& note : notes)
+                ids.push_back(note.id);
+            return ids;
+        };
+        std::string sql;
+        for (const auto& each : query.conditions)
+        {
+            sql += each.negated ? " AND NOT " : " AND ";
+            switch (each.kind)
+            {
+            case Kind::Tag: sql += HAS_TAG; break;
+            case Kind::Property:
+                sql += "EXISTS (SELECT 1 FROM note_property np WHERE np.note_id = n.id AND fold(np.key) = ? AND ";
+                sql += !each.comparison.empty() ? "vcmp(np.value, ?) " + each.comparison + " 0)" : std::string("skey(trim(np.value)) ") + (each.prefix ? "LIKE ? ESCAPE '\\')" : "= ?)");
+                break;
+            case Kind::Changed: sql += "(n.updated_at >= ? AND n.updated_at < ?)"; break;
+            case Kind::Created: sql += "(n.created_at >= ? AND n.created_at < ?)"; break;
+            case Kind::Tree:
+                if (const auto note = here != 0 && each.value == "this" ? info(here) : std::nullopt)
+                    sql += "(n.tree_id = " + std::to_string(note->treeId) + " OR ? IS NULL)"; // its value is bound all the same
+                else
+                    sql += "EXISTS (SELECT 1 FROM tree tr WHERE tr.id = n.tree_id AND skey(tr.name) LIKE ? ESCAPE '\\')";
+                break;
+            case Kind::Source:
+                sql += "EXISTS (SELECT 1 FROM note_source ns JOIN source so ON so.id = ns.source_id WHERE ns.note_id = n.id AND skey(so.title || ' ' || so.author) LIKE ? ESCAPE '\\')";
+                break;
+            case Kind::Title: sql += "(skey(n.title) LIKE ? ESCAPE '\\')"; break;
+            case Kind::Alias: sql += "EXISTS (SELECT 1 FROM note_alias na WHERE na.note_id = n.id AND skey(na.name) LIKE ? ESCAPE '\\')"; break;
+            case Kind::Parent: sql += "(n.parent_id IS NOT NULL AND n.parent_id IN " + list(idsOf(notesMeant(each.value, here))) + ")"; break;
+            case Kind::Below:
+                sql += "(n.id IN (WITH RECURSIVE down(id) AS (SELECT id FROM note WHERE parent_id IN " + list(idsOf(notesMeant(each.value, here))) +
+                       " UNION SELECT c.id FROM note c JOIN down ON c.parent_id = down.id) SELECT id FROM down))";
+                break;
+            case Kind::LinksTo:
+            case Kind::LinkedFrom:
+            {
+                std::vector<Id> ids;
+                for (const auto& note : notesMeant(each.value, here))
+                    for (const Id id : idsOf(each.kind == Kind::LinksTo ? backlinks(note.id) : linkedNotes(note.id)))
+                        ids.push_back(id);
+                sql += "(n.id IN " + list(ids) + ")";
+                break;
+            }
+            case Kind::Has:
+                if (each.value == "links" || each.value == "backlinks")
+                {
+                    std::set<Id> ids;
+                    for (const auto& [from, to] : noteLinks())
+                        if (from != to)
+                            ids.insert(each.value == "links" ? from : to);
+                    sql += "(n.id IN " + list({ids.begin(), ids.end()}) + ")";
+                }
+                else if (each.value == "parent")
+                    sql += "(n.parent_id IS NOT NULL)";
+                else if (each.value == "children")
+                    sql += "EXISTS (SELECT 1 FROM note c WHERE c.parent_id = n.id AND c.deleted_at IS NULL)";
+                else
+                {
+                    static const std::map<std::string, std::string> TABLES{{"tags", "note_tag"}, {"aliases", "note_alias"}, {"properties", "note_property"}, {"sources", "note_source"},
+                                                                           {"attachments", "attachment"}, {"tasks", "task"}, {"reminders", "reminder"}};
+                    sql += "EXISTS (SELECT 1 FROM " + TABLES.at(each.value) + " h WHERE h.note_id = n.id" + (each.value == "tasks" ? " AND h.done_at = 0" : "") + ")";
+                }
+                break;
+            case Kind::Favorite: sql += "(n.favorite_at IS NOT NULL)"; break;
+            case Kind::Protected: sql += "(n.protected != 0)"; break;
+            case Kind::Encrypted: sql += "(n.secret IS NOT NULL)"; break;
+            }
+        }
+        return sql;
+    }
+
+    std::vector<std::string> Store::problemsOf(const std::string& text, Id here)
+    {
+        using Kind = Query::Condition::Kind;
+        std::vector<std::string> result;
+        for (const auto& part : alternatives(text))
+        {
+            const Query query = queryOf(part);
+            for (const auto& word : query.unknown)
+                result.push_back("'" + word + "' is no condition, as no note has a property of this name; it is searched for as a word.");
+            for (const auto& each : query.conditions)
+                if (each.kind == Kind::Parent || each.kind == Kind::Below || each.kind == Kind::LinksTo || each.kind == Kind::LinkedFrom)
+                    if (notesMeant(each.value, here).empty())
+                        result.push_back("No note is called '" + each.value + "'.");
+        }
+        return result;
+    }
+
+    std::vector<SearchHit> Store::search(const std::string& text, int limit, Id treeId, Id here)
+    {
+        if (const auto parts = alternatives(text); parts.size() > 1)
+        {
+            std::vector<SearchHit> all;
+            std::set<Id> known;
+            for (const auto& part : parts)
+                for (auto& hit : search(part, limit, treeId, here))
+                    if (static_cast<int>(all.size()) < limit && known.insert(hit.note.id).second)
+                        all.push_back(std::move(hit));
+            return all;
+        }
+        const Query query = queryOf(text);
         std::vector<SearchHit> hits;
         if (query.empty())
             return hits;
-        const std::string conditions = clause(query) + (treeId == 0 ? std::string() : " AND n.tree_id = " + std::to_string(treeId));
+        const std::string conditions = clause(query, here) + (treeId == 0 ? std::string() : " AND n.tree_id = " + std::to_string(treeId));
         // The title or one of the other names of a note, for one term that is bound twice.
         const std::string NAMED = "(skey(n.title) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM note_alias a WHERE a.note_id = n.id AND skey(a.name) LIKE ? ESCAPE '\\'))";
-        const auto seen = [&hits](Id id) { return std::ranges::any_of(hits, [id](const SearchHit& hit) { return hit.note.id == id; }); };
+        std::set<Id> listed;
+        const auto seen = [&listed](Id id) { return !listed.insert(id).second; };
 
         // Who asks for an alias means its note, however often the words stand elsewhere.
         if (!query.terms.empty())
@@ -1438,7 +1556,8 @@ CREATE INDEX note_source_source ON note_source(source_id);
             bind(rows, index, query);
             rows.bind(++index, limit);
             while (rows.step())
-                hits.push_back({readInfo(rows), {}});
+                if (NoteInfo found = readInfo(rows); !seen(found.id))
+                    hits.push_back({std::move(found), {}});
         }
 
         if (const std::string expression = ftsExpression(query); !expression.empty())

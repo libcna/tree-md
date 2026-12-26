@@ -68,6 +68,8 @@ namespace treemd::ui
             std::function<Target(const std::string& target)> lookUp;
             /// The text of a block of code was put on the clipboard with its button.
             std::function<void()> codeCopied;
+            /// What is shown in place of a block of code with this word behind the ```, if it is not to be shown as code.
+            std::function<std::optional<md::Block>(const std::string& info, const std::string& code)> replaceCode;
             /// Whether a block with this word behind the ``` can be run, and what its button does.
             std::function<bool(const std::string& info)> canRun;
             std::function<void(const std::string& info, const std::string& code)> run;
@@ -80,7 +82,7 @@ namespace treemd::ui
         void setMarkdown(std::string_view markdown);
         /// Makes everything anew.
         void renderAgain();
-        /// Asks again where the links lead and which files are there, and makes everything anew if that has changed.
+        /// Asks again where the links lead, which files are there and what stands in the place of code, and makes anew what has changed.
         void refreshLinks();
         /// Forgets the text. The next one may be that of another note, whose files are others although they have the
         /// same names.
@@ -147,6 +149,7 @@ namespace treemd::ui
         std::string markdown_;
         std::map<std::string, Target> targets_;
         std::map<std::string, std::optional<std::filesystem::path>> files_;
+        std::map<std::pair<std::string, std::string>, md::Block> replaced_; ///< what stands for a language and its code
         std::vector<md::Block> blocks_; ///< what is shown
         std::vector<int> counts_;       ///< how many nodes each of them has
         Look look_ = lookOf({});

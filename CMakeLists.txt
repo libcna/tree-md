@@ -111,6 +111,7 @@ add_library(treemd_core STATIC
     src/core/TableText.cpp
     src/core/Platform.cpp
     src/core/Process.cpp
+    src/core/NoteTable.cpp
     src/core/Query.cpp
     src/core/Secrets.cpp
     src/core/Settings.cpp
@@ -373,6 +374,7 @@ if(TREEMD_BUILD_TESTS)
         tests/NameTests.cpp
         tests/PdfTests.cpp
         tests/PictureTests.cpp
+        tests/NoteTableTests.cpp
         tests/QueryTests.cpp
         tests/ReleasedVaultTests.cpp
         tests/SecretTests.cpp
