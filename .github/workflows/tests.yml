@@ -167,7 +167,14 @@ jobs:
       - name: Install it, start it, uninstall it
         if: success() || failure()
         shell: pwsh
-        run: ./tools/try_on_windows.ps1 -Setup (Get-ChildItem packages/*-setup.exe).FullName -Picture "$env:RUNNER_TEMP/window.png"
+        # The computer has no graphics card, so Mesa draws. It is no part of the packages.
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $mesa = "$env:RUNNER_TEMP/mesa"
+          Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-mingw.7z -OutFile "$mesa.7z"
+          if ((Get-FileHash "$mesa.7z").Hash -ne 'fd4038ac84d1e95b72675178c9fe02b92ae5eb8b8683d3bfe64c21704944e97e') { throw 'This is another Mesa.' }
+          7z e "$mesa.7z" "-o$mesa" x64/opengl32.dll x64/libgallium_wgl.dll | Out-Null
+          ./tools/try_on_windows.ps1 -Setup (Get-ChildItem packages/*-setup.exe).FullName -Picture "$env:RUNNER_TEMP/window.png" -OpenGL $mesa
       - uses: actions/upload-artifact@v4
         if: always()
         with:

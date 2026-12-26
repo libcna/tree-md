@@ -1,11 +1,15 @@
 #include <clocale>
 #include <exception>
 #include <iostream>
+#include <string>
 #include <string_view>
 
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#ifdef TREEMD_HAS_SDL3
+#include <SDL3/SDL_messagebox.h>
+#endif
 #endif
 
 #include "core/AiAgent.hpp"
@@ -83,6 +87,13 @@ int main(int argc, char** argv)
     catch (const std::exception& error)
     {
         std::cerr << "tree-md: " << error.what() << '\n';
+#if defined(_WIN32) && defined(TREEMD_HAS_SDL3)
+        // Nobody sees the line above there: a program with a window has no console.
+        std::string text = std::string("Tree MD cannot go on.\n\n") + error.what();
+        if (text.contains("graphics device"))
+            text += "\n\nTree MD draws with OpenGL 3.3. A newer driver of the graphics card may help; in a virtual machine or over a remote desktop there may be none.";
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Tree MD", text.c_str(), nullptr);
+#endif
         return 1;
     }
 }

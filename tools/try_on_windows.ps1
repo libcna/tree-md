@@ -1,7 +1,10 @@
 # Installs Tree MD silently, opens a new vault with it, takes a picture of the screen, closes the window and uninstalls it.
 # Fails if one of these steps does not do what it should. For the tests on GitHub; on a computer that Tree MD is used on, it
 # would update and then remove that installation, so it refuses to work there.
-param([Parameter(Mandatory)][string]$Setup, [string]$Picture)
+#
+# -OpenGL: a folder with the opengl32.dll and libgallium_wgl.dll of Mesa, which draw with the processor. A computer without a
+# graphics card, such as those of GitHub, has no OpenGL 3.3 of its own. They lie beside the program only while it runs here.
+param([Parameter(Mandatory)][string]$Setup, [string]$Picture, [string]$OpenGL)
 $ErrorActionPreference = 'Stop'
 
 $home_ = Join-Path $env:LOCALAPPDATA 'Programs\Tree MD'
@@ -20,17 +23,27 @@ foreach ($file in 'tree-md.exe', 'libcurl-x64.dll', 'SDL3.dll', 'uninstall.exe',
     if (-not (Test-Path (Join-Path $home_ $file))) { throw "The installer has not written $file." }
 }
 
+$drawing = 'opengl32.dll', 'libgallium_wgl.dll'
+if ($OpenGL) {
+    foreach ($file in $drawing) { Copy-Item (Join-Path $OpenGL $file) $home_ }
+    $env:GALLIUM_DRIVER = 'llvmpipe'
+}
 $vault = Join-Path $work 'vault'
-$app = Start-Process $program "`"$vault`"" -PassThru
+$errors = Join-Path $work 'errors.txt'
+$app = Start-Process $program "`"$vault`"" -PassThru -RedirectStandardError $errors
+function Stop-Trial([string]$why) {
+    if (-not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
+    throw "$why It wrote: $(Get-Content $errors -Raw)"
+}
 $database = Join-Path $vault 'tree-md.sqlite3'
 for ($i = 0; $i -lt 60 -and -not $app.HasExited; $i++) {
     Start-Sleep 1
     $app.Refresh()
     if ($app.MainWindowHandle -ne 0 -and (Test-Path $database)) { break }
 }
-if ($app.HasExited) { throw "Tree MD ended by itself with $($app.ExitCode)." }
-if (-not (Test-Path $database)) { throw 'There is no vault.' }
-if ($app.MainWindowHandle -eq 0) { throw 'There is no window.' }
+if ($app.HasExited) { Stop-Trial "Tree MD ended by itself with $($app.ExitCode)." }
+if (-not (Test-Path $database)) { Stop-Trial 'There is no vault.' }
+if ($app.MainWindowHandle -eq 0) { Stop-Trial 'There is no window.' }
 Start-Sleep 8
 if ($Picture) {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -40,11 +53,13 @@ if ($Picture) {
     $bitmap.Save($Picture)
 }
 $app.Refresh()
-if ($app.HasExited) { throw "Tree MD ended by itself with $($app.ExitCode)." }
+if ($app.HasExited) { Stop-Trial "Tree MD ended by itself with $($app.ExitCode)." }
 Write-Output "The window is called '$($app.MainWindowTitle)'."
 if (-not $app.CloseMainWindow()) { throw 'The window does not take the wish to close it.' }
 if (-not $app.WaitForExit(20000)) { $app.Kill(); throw 'The window was not closed.' }
 if ($app.ExitCode -ne 0) { throw "Tree MD ended with $($app.ExitCode)." }
+
+if ($OpenGL) { foreach ($file in $drawing) { Remove-Item (Join-Path $home_ $file) } }
 
 # The uninstaller works in a copy of itself, so it is waited for the result and not for the process.
 Start-Process (Join-Path $home_ 'uninstall.exe') '/S' -Wait
