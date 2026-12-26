@@ -51,9 +51,15 @@ namespace treemd::galaxy
 
     /// The note that a card comes below: "cIMPORTMG" for "cache locality", and "vIMPORTMG" for "std::vector".
     [[nodiscard]] std::string groupOf(const std::string& title);
+    /// What a link to a card becomes a link to.
+    struct Target
+    {
+        std::string title, uuid;
+        bool isUnique = true; ///< nothing else has this name; if not, the link needs the UUID
+    };
     /// A text with the names of cards in its links: "[[std::list]]" for "[[std::list 20261221130729]]" and "[[constructor]]
     /// (constructors)" for "[[constructors 20261221135148]]". A link to a card that is not among @p targets keeps its identifier behind it.
-    [[nodiscard]] std::string withNames(const std::string& content, const std::map<std::string, std::pair<std::string, std::string>>& targets);
+    [[nodiscard]] std::string withNames(const std::string& content, const std::map<std::string, Target>& targets);
 
     struct Outcome
     {

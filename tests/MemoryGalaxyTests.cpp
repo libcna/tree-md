@@ -67,12 +67,14 @@ TEST(MemoryGalaxy, GroupsAreTheFirstSigns)
 
 TEST(MemoryGalaxy, LinksGetTheNamesOfCards)
 {
-    const std::map<std::string, std::pair<std::string, std::string>> targets{{LIST, {"std::list", "u"}}, {OR, {"||", "u"}}, {CONSTRUCTOR, {"constructor", "u"}}, {INDEX, {std::string(120, 'x'), "0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11"}}};
+    const std::string TWICE = "20261221130999";
+    const std::map<std::string, galaxy::Target> targets{{LIST, {"std::list", "u"}}, {OR, {"||", "u"}}, {CONSTRUCTOR, {"constructor", "u"}}, {INDEX, {std::string(120, 'x'), "0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11"}}, {TWICE, {"twice", "5d1b7a52-0c5e-4f7e-8f43-6c2f0b0f9a01", false}}};
     const auto with = [&](const std::string& text) { return galaxy::withNames(text, targets); };
     EXPECT_EQ(with("[[std::list " + LIST + "]], [[" + LIST + "]]"), "[[std::list]], [[std::list]]");
     EXPECT_EQ(with("a [[constructors " + CONSTRUCTOR + "]]."), "a [[constructor]] (constructors).");
     EXPECT_EQ(with("[[|| " + OR + "]] [[or " + OR + "]]"), "[[[[||]]]] [[[[||]]]] (or)");
     EXPECT_EQ(with("[[" + INDEX + "]]"), "[[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11]]");
+    EXPECT_EQ(with("[[twice " + TWICE + "]] [[two " + TWICE + "]]"), "[[5d1b7a52-0c5e-4f7e-8f43-6c2f0b0f9a01]] [[5d1b7a52-0c5e-4f7e-8f43-6c2f0b0f9a01]] (two)");
     EXPECT_EQ(with("[[lost 20200101000000]] [[20200101000000]]"), "[[lost]] (20200101000000) [[20200101000000]]");
     const std::string untouched = "[[# new]] `[[std::list " + LIST + "]]`\n\n```\n[[" + LIST + "]]\n```\n[[a" + LIST + "]] [x](y)  \n";
     EXPECT_EQ(with(untouched), untouched);
@@ -177,4 +179,34 @@ TEST_F(MemoryGalaxyTest, AllCardsComeOrNone)
     store.setProtected(home, false, false);
     EXPECT_TRUE(below(home).empty());
     EXPECT_TRUE(Sources(store).all().empty());
+}
+
+TEST_F(MemoryGalaxyTest, LinksToCardsOfTheSameNameKeepTheirTargets)
+{
+    galaxy::Cards some;
+    const auto card = [&some](const std::string& id, const std::string& title, const std::string& content = {}, const std::vector<std::string>& aliases = {}) {
+        galaxy::Card made;
+        made.id = id;
+        made.title = title;
+        made.content = content;
+        made.aliases = aliases;
+        some.cards.push_back(made);
+    };
+    card("20260101000001", "Tree", "of data");
+    card("20260101000002", "Tree", "in a wood");
+    card("20260101000003", "Links", "[[Tree 20260101000001]] [[Tree 20260101000002]] [[oak 20260101000004]]");
+    card("20260101000004", "Oak");
+    card("20260101000005", "Quercus", "", {"Oak"});
+    (void)galaxy::bring(store, home, some);
+    const Id links = called("Links");
+    const auto found = scanWikiLinks(store.note(links)->content);
+    ASSERT_EQ(found.size(), 3u) << store.note(links)->content;
+    std::vector<std::string> texts;
+    for (const auto& link : found)
+    {
+        const auto notes = store.resolveLink(link.target, links);
+        ASSERT_EQ(notes.size(), 1u) << link.target;
+        texts.push_back(notes.front().title + ": " + store.note(notes.front().id)->content);
+    }
+    EXPECT_EQ(texts, (std::vector<std::string>{"Tree: of data", "Tree: in a wood", "Oak: "})) << "an alias is a name, too";
 }

@@ -172,7 +172,7 @@ namespace treemd::galaxy
         return foldCase(name.substr(0, end)) + "IMPORTMG";
     }
 
-    std::string withNames(const std::string& content, const std::map<std::string, std::pair<std::string, std::string>>& targets)
+    std::string withNames(const std::string& content, const std::map<std::string, Target>& targets)
     {
         struct Token
         {
@@ -210,8 +210,8 @@ namespace treemd::galaxy
             std::string written;
             if (known != targets.end())
             {
-                const auto& [title, uuid] = known->second;
-                const std::string target = targetOfName(title);
+                const auto& [title, uuid, isUnique] = known->second;
+                const std::string target = isUnique ? targetOfName(title) : std::string();
                 written = formatWikiLink(target.empty() ? uuid : target);
                 if (!token->label.empty() && foldCase(token->label) != foldCase(title))
                     written += " (" + token->label + ")";
@@ -260,7 +260,7 @@ namespace treemd::galaxy
         outcome.groups = 0;
 
         const auto before = notesOfCards(store);
-        std::map<std::string, std::pair<std::string, std::string>> targets; // title and UUID by the identifier of the card
+        std::map<std::string, Target> targets; // by the identifier of the card
         for (const auto& [card, note] : before)
             if (const auto info = store.info(note))
                 targets[card] = {info->title, info->uuid};
@@ -303,13 +303,20 @@ namespace treemd::galaxy
             known[id] = same != present.end() ? same->id : sources.save(source);
         }
 
+        // Aliases first: they are names, too, and decide which ones are unique.
+        for (const auto& [card, note] : made)
+            for (const auto& alias : card->aliases)
+                (void)store.addAlias(note, alias);
+        for (auto& [card, to] : targets)
+        {
+            const auto meant = store.resolveLink(targetOfName(to.title));
+            to.isUnique = meant.size() == 1 && meant.front().uuid == to.uuid;
+        }
         for (const auto& [card, note] : made)
         {
             store.setContent(note, withNames(card->content, targets));
             for (const auto& tag : card->tags)
                 store.addTag(note, tag);
-            for (const auto& alias : card->aliases)
-                (void)store.addAlias(note, alias);
             store.setProperty(note, ID_PROPERTY, card->id);
             if (!trim(card->disambiguation).empty())
                 store.setProperty(note, "disambiguation", trim(card->disambiguation));
