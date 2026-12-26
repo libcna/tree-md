@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <random>
 
 #include "core/Pdf.hpp"
@@ -31,11 +32,11 @@ namespace
     std::vector<std::string> book()
     {
         return {"<</Type /Catalog /Pages 2 0 R /Outlines 12 0 R /OCProperties <</OCGs [13 0 R]>>>>",
-                "<</Type /Pages /Kids [3 0 R 4 0 R] /Count 3 /MediaBox [0 0 100 200] /Resources <</Font <</F1 9 0 R>>>>>>",
+                "<</Type /Pages /Kids [3 0 R 4 0 R] /Count 3 /MediaBox [0 0 100 200] /Resources <</Font <</F1 9 0 R /F2 11 0 R>> /Properties <</L 13 0 R>>>>>>",
                 "<</Type /Page /Parent 2 0 R /Contents 6 0 R /Annots [<</Subtype /Link /Dest [5 0 R /Fit]>> 10 0 R] /B [11 0 R]>>",
                 "<</Type /Pages /Parent 2 0 R /Kids [5 0 R 14 0 R] /Count 2 /Rotate 90>>",
                 "<</Type /Page /Parent 4 0 R /Contents [7 0 R] /MediaBox [0 0 50 50] % a remark >>\n>>",
-                stream("(first page) Tj"),
+                stream("/OC /L BDC /F#31 9 Tf (first page) Tj EMC"),
                 "<</Length 8 0 R>>\nstream\r\n(second endstream page) Tj\nendstream",
                 "26",
                 "<</Type /Font /BaseFont /Helv#65tica /Name (a \\) (b) ) /W <0a0B>>>",
@@ -45,7 +46,79 @@ namespace
                 "<</Type /OCG /Name (layer)>>",
                 "<</Type /Page /Parent 4 0 R /Contents 6 0 R /StructParents 3 /Next 11 0 R>>"};
     }
+    /// Two pages; all pages, and what is drawn on them, have the resources of the whole book.
+    std::vector<std::string> shared()
+    {
+        const auto form = [](const std::string& content, const std::string& more = "") { return "<</Subtype /Form " + more + "/Length " + std::to_string(content.size()) + ">>\nstream\n" + content + "\nendstream"; };
+        return {
+            "<</Type /Catalog /Pages 2 0 R /AcroForm <</Fields [16 0 R]>> /OCProperties <</OCGs [20 0 R 21 0 R] /D <</Order [(chapter of page 2) 21 0 R] /OFF [20 0 R 21 0 R]>>>>>>",
+            "<</Kids [3 0 R 4 0 R] /Resources 5 0 R>>",
+            "<</Type /Page /Contents 6 0 R /Annots [17 0 R]>>",
+            "<</Type /Page /Contents 7 0 R /Annots [18 0 R]>>",
+            "<</XObject <</One 8 0 R /Inner 9 0 R /Two 10 0 R /Own 11 0 R>> /Pattern <</P1 12 0 R /P2 13 0 R>> /ExtGState <</G1 <</SMask <</S /Alpha /G 14 0 R>>>> /G2 <</SMask <</G 10 0 R>>>>>>"
+            " /Properties <</L1 20 0 R /L2 21 0 R /T2 <</ActualText (text of page 2)>>>> /Font <</T 19 0 R>> /Other (of page 2)>>",
+            stream("/One Do /Own%x\nDo /Pattern cs /P1 scn /G1 gs /T 1 Tf /OC /L1 BDC (/Two /P2 /G2 /T2) Tj"),
+            stream("/Two Do /P2 scn /G2 gs /T2 BDC"),
+            form("(one) Tj /Inner Do"),
+            form("(inner) Tj /One Do"),
+            form("(words of page 2) Tj"),
+            form("(own) Tj /Pattern cs /P1 SCN", "/Resources 5 0 R "),
+            form("(pattern) Tj"),
+            form("(pattern of page 2) Tj"),
+            form("(mask) Tj /Glyph Do"),
+            form("(glyph) Tj /Inner Do"),
+            "<</T (form) /V (value of page 2) /Kids [22 0 R 18 0 R]>>",
+            "<</Subtype /Widget /Parent 22 0 R /AA <</K <</JS (script)>>>> /AP <</N 9 0 R>>>>",
+            "<</Subtype /Widget /Parent 16 0 R /MK <</CA (field of page 2)>>>>",
+            "<</Type /Font /Subtype /Type3 /Resources 5 0 R /CharProcs <</a 15 0 R>>>>",
+            "<</Type /OCG /Name (layer)>>",
+            "<</Type /OCG /Name (layer of page 2)>>",
+            "<</FT /Tx /V (value) /Parent 16 0 R /Kids [17 0 R]>>",
+        };
+    }
     bool has(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
+    std::string packedByLzw(const std::string& text)
+    {
+        std::map<std::string, unsigned> words;
+        const auto restart = [&words] {
+            words.clear();
+            for (unsigned i = 0; i < 256; ++i)
+                words[std::string(1, static_cast<char>(i))] = i;
+        };
+        std::string packed;
+        unsigned long hold = 0;
+        unsigned held = 0, next = 258, width = 9;
+        const auto put = [&](unsigned code) {
+            hold = (hold << width) | code;
+            for (held += width; held >= 8; held -= 8)
+                packed += static_cast<char>(hold >> (held - 8));
+        };
+        restart();
+        put(256);
+        std::string word;
+        for (const char c : text)
+        {
+            if (words.contains(word + c))
+            {
+                word += c;
+                continue;
+            }
+            put(words.at(word));
+            words[word + c] = next++;
+            width = next > 2047 ? 12 : next > 1023 ? 11 : next > 511 ? 10 : 9;
+            if (next == 4094)
+            {
+                put(256);
+                restart();
+                next = 258;
+                width = 9;
+            }
+            word = c;
+        }
+        put(words.at(word));
+        put(257);
+        return packed + static_cast<char>(hold << (8 - held));
+    }
     std::string failure(const std::string& bytes)
     {
         try
@@ -78,9 +151,11 @@ TEST(Pdf, PagesAreTakenWithWhatTheyNeed)
     ASSERT_EQ(document.pages(), 3u);
     const std::string first = document.pick({1});
     EXPECT_TRUE(has(first, "(first page) Tj") && has(first, "/Helv#65tica") && has(first, "(a \\) (b) )") && has(first, "<0a0B>") && has(first, "/MediaBox [0 0 100 200 ]") && has(first, "(a remark)") && has(first, "(layer)")) << first;
-    EXPECT_FALSE(has(first, "second") || has(first, "article") || has(first, "outline") || has(first, "/Link")) << first;
+    EXPECT_FALSE(has(first, "second") || has(first, "article") || has(first, "outline") || has(first, "/Link") || has(first, "/F2")) << first;
     const std::string others = document.pick({2, 3});
     EXPECT_TRUE(has(others, "(second endstream page) Tj") && has(others, "(first page) Tj") && has(others, "/MediaBox [0 0 50 50 ]") && has(others, "/Rotate 90") && has(others, "/Count 2")) << others;
+
+    EXPECT_FALSE(has(document.pick({2}), "Helv") || has(document.pick({2}), "(layer)")) << "fonts and layers of other pages";
 
     // What comes out can be read again.
     const pdf::Document again(others);
@@ -95,12 +170,48 @@ TEST(Pdf, PicturesThatThePageDoesNotShowAreLeftOut)
 {
     const auto pages = [](const std::string& form) {
         return pdf::Document(file({"<</Type /Catalog /Pages 2 0 R>>", "<</Kids [3 0 R] /Resources 4 0 R>>", "<</Type /Page /Contents [5 0 R 6 0 R]>>", "<</Font 9 0 R /XObject <</Im1 7 0 R /Im10 8 0 R /Fm1 10 0 R>>>>",
-                                   stream("q /Im10 Do Q /Fm1"), stream("Do"), stream("(other)"), stream("(shown)"), "<</F1 (font)>>", "<</Subtype /Form " + form + "/Length 6>>\nstream\n(form)\nendstream"}))
+                                   stream("q /Im10 Do Q /F1 9 Tf /Fm1"), stream("Do"), stream("(other)"), stream("(shown)"), "<</F1 (font)>>", "<</Subtype /Form " + form + "/Length 6>>\nstream\n(form)\nendstream"}))
             .pick({1});
     };
     const std::string some = pages("/Resources <<>> ");
     EXPECT_TRUE(has(some, "(shown)") && has(some, "(font)") && has(some, "(form)") && !has(some, "(other)")) << some;
-    EXPECT_TRUE(has(pages(""), "(other)")) << "the form may use what the page has";
+    const std::string borrowed = pages("");
+    EXPECT_TRUE(has(borrowed, "(shown)") && has(borrowed, "(form)") && !has(borrowed, "(other)")) << borrowed;
+}
+
+TEST(Pdf, NothingOfOtherPagesComesAlong)
+{
+    const pdf::Document document(file(shared()));
+    const std::string first = document.pick({1});
+    for (const char* wanted : {"(one)", "(inner)", "(own)", "(pattern)", "(mask)", "(glyph)", "(layer)", "(value)", "/OFF ["})
+        EXPECT_TRUE(has(first, wanted)) << wanted << "\n" << first;
+    EXPECT_FALSE(has(first, "of page 2") || has(first, "script")) << first;
+    EXPECT_EQ(pdf::Document(first).pick({1}).size(), first.size()) << "nothing more can be left out";
+    const std::string second = document.pick({2});
+    EXPECT_TRUE(has(second, "words of page 2") && has(second, "pattern of page 2") && has(second, "text of page 2") && has(second, "field of page 2") && has(second, "value of page 2") && !has(second, "(one)")) << second;
+}
+
+TEST(Pdf, ContentsAreReadHoweverTheyArePacked)
+{
+    const auto isRight = [](const std::string& filter, const std::string& content) {
+        const std::string picked = pdf::Document(file({"<</Type /Catalog /Pages 2 0 R>>", "<</Kids [3 0 R]>>", "<</Type /Page /Contents 4 0 R /Resources <</XObject <</A 5 0 R /B 6 0 R>>>>>>",
+                                                       "<</Filter " + filter + " /Length " + std::to_string(content.size()) + ">>\nstream\n" + content + "\nendstream", stream("(shown)"), stream("(other)")}))
+                                       .pick({1});
+        return has(picked, "(shown)") && !has(picked, "(other)");
+    };
+    EXPECT_TRUE(isRight("/ASCIIHexDecode", "2F 41 20 44 6f>")); // "/A Do"
+    EXPECT_TRUE(isRight("[/AHx /AHx]", "3246 3431 3230 3434 3646>"));
+    EXPECT_TRUE(isRight("/ASCII85Decode", "00p^KDZ~>"));
+    EXPECT_TRUE(isRight("/RunLengthDecode", std::string("\4/A Do\200", 7)));
+    EXPECT_TRUE(isRight("[/ASCIIHexDecode /LZWDecode]", "800BC8220221BE02>")) << "codes of nine bits";
+    // A long one, whose codes get longer, up to a full table that begins anew.
+    std::string text;
+    for (int i = 0; i < 9000; ++i)
+        text += std::to_string(i * 7919 % 10007) + (i % 9 == 0 ? "\n" : " ");
+    EXPECT_TRUE(isRight("/LZWDecode", packedByLzw(text + "/A Do")));
+    // Nobody can draw it, and nothing of it is known.
+    const std::string unknown = pdf::Document(file({"<</Type /Catalog /Pages 2 0 R>>", "<</Kids [3 0 R]>>", "<</Type /Page /Contents 4 0 R /Resources <</XObject <</A 5 0 R>>>>>>", "<</Filter /Secret /Length 5>>\nstream\n/A Do\nendstream", stream("(other)")})).pick({1});
+    EXPECT_FALSE(has(unknown, "(other)")) << unknown;
 }
 
 TEST(Pdf, ADamagedTableIsMadeAnew)
@@ -132,11 +243,11 @@ TEST(Pdf, OtherFilesAreRefused)
 
 TEST(Pdf, NothingMakesItCrash)
 {
-    const std::string good = file(book());
+    const std::string books[] = {file(book()), file(shared())};
     std::mt19937 random(7);
     for (int i = 0; i < 3000; ++i)
     {
-        std::string broken = good;
+        std::string broken = books[i / 2 % 2];
         for (int k = 0; k < 1 + i % 5; ++k)
             broken[random() % broken.size()] = i % 2 == 0 ? static_cast<char>(random()) : "0123456789<>[]()/R "[random() % 19];
         if (i % 7 == 0)
@@ -151,6 +262,11 @@ TEST(Pdf, NothingMakesItCrash)
             continue;
         }
     }
+    std::string signs;
+    for (int i = 0; i < 1'000'000; ++i)
+        signs += "/%";
+    EXPECT_EQ(pdf::Document(file({"<</Type /Catalog /Pages 2 0 R>>", "<</Kids [3 0 R] /Resources <<>>>>", "<</Type /Page /Contents 4 0 R>>", stream(signs)})).pages(), 1u);
+    (void)pdf::Document(file({"<</Type /Catalog /Pages 2 0 R>>", "<</Kids [3 0 R] /Resources <<>>>>", "<</Type /Page /Contents 4 0 R>>", stream(signs)})).pick({1}); // not forever
 }
 
 TEST(Pdf, CompressedDataAreUnpacked)

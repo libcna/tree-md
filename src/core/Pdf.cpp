@@ -199,6 +199,124 @@ namespace treemd::pdf
             std::string out_;
         };
 
+        // --- other ways to pack ---------------------------------------------------------------------------------------------------
+
+        std::string fromHex(std::string_view data)
+        {
+            std::string out;
+            int first = -1;
+            for (const char c : data)
+            {
+                const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+                if (c == '>')
+                    break;
+                if (digit < 0)
+                    continue;
+                if (first >= 0)
+                    out += static_cast<char>(first * 16 + digit);
+                first = first >= 0 ? -1 : digit;
+            }
+            if (first >= 0)
+                out += static_cast<char>(first * 16);
+            return out;
+        }
+
+        std::string fromAscii85(std::string_view data)
+        {
+            std::string out;
+            std::uint32_t value = 0;
+            int held = 0;
+            const auto put = [&](int bytes) {
+                for (int i = 0; i < bytes; ++i)
+                    out += static_cast<char>(value >> (24 - 8 * i));
+                value = 0;
+                held = 0;
+            };
+            for (const char c : data)
+            {
+                if (c == '~')
+                    break;
+                if (c == 'z' && held == 0)
+                    put(4);
+                if (c < '!' || c > 'u')
+                    continue;
+                value = value * 85 + static_cast<std::uint32_t>(c - '!');
+                if (++held == 5)
+                    put(4);
+            }
+            if (const int rest = held; rest > 1)
+            {
+                while (held++ < 5)
+                    value = value * 85 + 84;
+                put(rest - 1);
+            }
+            return out;
+        }
+
+        std::string fromRunLength(std::string_view data, std::size_t most)
+        {
+            std::string out;
+            for (std::size_t at = 0; at < data.size() && out.size() < most;)
+            {
+                const std::size_t length = static_cast<unsigned char>(data[at++]);
+                if (length == 128 || at == data.size())
+                    break;
+                if (length < 128)
+                {
+                    out += data.substr(at, length + 1);
+                    at += length + 1;
+                }
+                else
+                    out.append(257 - length, data[at++]);
+            }
+            return out;
+        }
+
+        /// @p early: 1 if codes get longer one code before they have to, which is usual.
+        std::string fromLzw(std::string_view data, std::size_t early, std::size_t most)
+        {
+            std::string out;
+            std::vector<std::pair<std::size_t, std::size_t>> words; // where they stand in what has come out, and how long they are; from 258
+            std::pair<std::size_t, std::size_t> before{0, 0};
+            std::uint32_t hold = 0;
+            unsigned held = 0, width = 9;
+            for (const char c : data)
+            {
+                hold = (hold << 8) | static_cast<unsigned char>(c);
+                held += 8;
+                if (held < width)
+                    continue;
+                held -= width;
+                const std::size_t code = (hold >> held) & ((1U << width) - 1);
+                if (code == 257 || out.size() >= most)
+                    break;
+                if (code == 256)
+                {
+                    words.clear();
+                    before = {0, 0};
+                    width = 9;
+                    continue;
+                }
+                const std::pair<std::size_t, std::size_t> here{out.size(), code < 256 ? 1 : code - 258 < words.size() ? words[code - 258].second : before.second + 1};
+                if (code < 256)
+                    out += static_cast<char>(code);
+                else if (code - 258 < words.size() || (code - 258 == words.size() && before.second > 0))
+                {
+                    const std::size_t from = code - 258 < words.size() ? words[code - 258].first : before.first;
+                    for (std::size_t i = 0; i < here.second; ++i)
+                        out += out[from + i];
+                }
+                else
+                    break; // damaged; what was there until now may do
+                if (before.second > 0 && words.size() < 4096 - 258)
+                    words.emplace_back(before.first, before.second + 1); // the word before with the first letter of this one, which comes right after it
+                before = here;
+                const std::size_t next = 258 + words.size() + early;
+                width = next >= 2048 ? 12 : next >= 1024 ? 11 : next >= 512 ? 10 : 9;
+            }
+            return out;
+        }
+
         // --- the language of the files ----------------------------------------------------------------------------------------------
 
         struct Value
@@ -392,6 +510,7 @@ namespace treemd::pdf
         mutable std::map<int, Value> objects;
         mutable std::map<int, Pack> packs;
         mutable std::set<int> beingRead;
+        mutable bool isIncomplete = false; ///< something of the pages that were picked could not be read
 
         // --- objects ----------------------------------------------------------------------------------------------------------
 
@@ -475,18 +594,35 @@ namespace treemd::pdf
             return objects.emplace(number, std::move(value)).first->second;
         }
 
-        /// What a stream is when it is unpacked, for those that belong to the structure of the file.
+        /// What a stream is when it is unpacked, for those that belong to the structure of the file or tell what is drawn.
         [[nodiscard]] std::string unpacked(const Value& stream) const
         {
-            const Value& filter = of(stream, "Filter");
-            const Value& name = filter.kind == Value::Kind::List && filter.items.size() == 1 ? follow(filter.items[0]) : filter;
-            if (filter.isNull() || (filter.kind == Value::Kind::List && filter.items.empty()))
-                return std::string(*stream.stream);
-            if (!name.isName("FlateDecode") && !name.isName("Fl"))
-                throw Bad();
-            std::string data = Inflater(*stream.stream, MOST_UNPACKED).run();
-            const Value& given = of(stream, "DecodeParms");
-            const Value& parameters = given.kind == Value::Kind::List && !given.items.empty() ? follow(given.items[0]) : given;
+            const Value &filter = of(stream, "Filter"), &given = of(stream, "DecodeParms");
+            const std::vector<Value> filters = filter.isNull() ? std::vector<Value>{} : filter.kind == Value::Kind::List ? filter.items : std::vector<Value>{filter};
+            std::string data(*stream.stream);
+            for (std::size_t i = 0; i < filters.size(); ++i)
+            {
+                const Value& name = follow(filters[i]);
+                const Value parameters = given.kind != Value::Kind::List ? given : i < given.items.size() ? follow(given.items[i]) : Value();
+                const auto isOne = [&name](const char* full, const char* brief) { return name.isName(full) || name.isName(brief); };
+                if (isOne("FlateDecode", "Fl"))
+                    data = unpredicted(Inflater(data, MOST_UNPACKED).run(), parameters);
+                else if (isOne("LZWDecode", "LZW"))
+                    data = unpredicted(fromLzw(data, of(parameters, "EarlyChange").size().value_or(1), MOST_UNPACKED), parameters);
+                else if (isOne("ASCII85Decode", "A85"))
+                    data = fromAscii85(data);
+                else if (isOne("ASCIIHexDecode", "AHx"))
+                    data = fromHex(data);
+                else if (isOne("RunLengthDecode", "RL"))
+                    data = fromRunLength(data, MOST_UNPACKED);
+                else
+                    throw Bad();
+            }
+            return data;
+        }
+        /// Rows may be written as the difference to what is beside or above.
+        [[nodiscard]] std::string unpredicted(std::string data, const Value& parameters) const
+        {
             const std::size_t predictor = of(parameters, "Predictor").size().value_or(1);
             if (predictor < 2)
                 return data;
@@ -716,36 +852,164 @@ namespace treemd::pdf
                     }
         }
 
-        /// The resources of a page without the pictures that it does not show: some programs give all pages those of the whole book.
-        [[nodiscard]] Value needed(const Value& resources, const Value& contents) const
+        // --- what a page needs --------------------------------------------------------------------------------------------------------
+
+        /// Like follow(), but what cannot be read is null: the rest of the page may still be good.
+        [[nodiscard]] const Value& look(const Value& value) const
         {
-            Value result = follow(resources);
-            const Value pictures = of(result, "XObject");
-            if (pictures.entries.empty())
-                return resources;
-            std::string drawn;
-            const Value& parts = follow(contents);
-            for (const auto& part : parts.kind == Value::Kind::List ? parts.items : std::vector<Value>{parts})
-                if (const Value& stream = follow(part); stream.stream)
-                    drawn += unpacked(stream) + "\n";
-            Value kept;
-            kept.kind = Value::Kind::Dictionary;
-            for (const auto& [name, picture] : pictures.entries)
+            static const Value NONE;
+            try
             {
-                bool isDrawn = false;
-                const std::string word = "/" + name;
-                for (std::size_t at = drawn.find(word); at != std::string::npos && !isDrawn; at = drawn.find(word, at + 1))
-                    isDrawn = at + word.size() == drawn.size() || !isRegular(drawn[at + word.size()]);
-                if (!isDrawn)
-                    continue;
-                if (const Value& what = follow(picture); of(what, "Subtype").isName("Form") && what.find("Resources") == nullptr)
-                    return resources; // it uses those of the page
-                kept.entries.emplace_back(name, picture);
+                return follow(value);
             }
-            for (auto& [key, value] : result.entries)
-                if (key == "XObject")
-                    value = kept;
+            catch (const Bad&)
+            {
+                isIncomplete = true;
+                return NONE;
+            }
+        }
+        [[nodiscard]] const Value& look(const Value& dictionary, std::string_view key) const
+        {
+            static const Value NONE;
+            const Value* found = dictionary.find(key);
+            return found != nullptr ? look(*found) : NONE;
+        }
+
+        /// The names that a content uses, each with the operator that gets it.
+        using Uses = std::set<std::pair<std::string, std::string>>;
+        /// "#41" in a name stands for "A".
+        [[nodiscard]] static std::string plainName(std::string_view name)
+        {
+            std::string plain;
+            for (std::size_t i = 0; i < name.size(); ++i)
+                if (const std::string sign = name[i] == '#' && i + 2 < name.size() ? fromHex(name.substr(i + 1, 2)) : ""; !sign.empty())
+                {
+                    plain += sign;
+                    i += 2;
+                }
+                else
+                    plain += name[i];
+            return plain;
+        }
+        static void addUses(Uses& uses, std::string_view content)
+        {
+            const auto word = [content](std::size_t at) {
+                std::size_t end = at;
+                while (end < content.size() && isRegular(content[end]))
+                    ++end;
+                return content.substr(at, end - at);
+            };
+            // Remarks and blanks are short; without a limit a file full of "/%" would take forever.
+            const auto pastSpace = [content](std::size_t at) {
+                const std::string_view near = content.substr(0, std::min(content.size(), at + 1024));
+                while (at < near.size() && (isSpace(near[at]) || near[at] == '%'))
+                    at = near[at] == '%' ? std::min(near.find_first_of("\r\n", at), near.size()) : at + 1;
+                return at;
+            };
+            // What only looks like a name, in a text or a picture, does no harm unless an operator comes after it, too.
+            for (std::size_t at = content.find('/'); at != std::string_view::npos; at = content.find('/', at + 1))
+            {
+                const std::string_view name = word(at + 1);
+                std::size_t next = pastSpace(at + 1 + name.size());
+                std::string_view sign = word(next);
+                if (!sign.empty() && sign.find_first_not_of("+-.0123456789") == std::string_view::npos) // the size of a font
+                    sign = word(next = pastSpace(next + sign.size()));
+                uses.emplace(plainName(name), sign);
+            }
+        }
+        void addUsesOf(Uses& uses, const Value& stream) const
+        {
+            if (!stream.stream)
+                return;
+            try
+            {
+                addUses(uses, unpacked(stream));
+            }
+            catch (const Bad&)
+            {
+                isIncomplete = true; // who reads it later cannot draw it either
+            }
+        }
+        /// What draws with a part of the resources that has none of its own uses those of the one who uses it.
+        void addBorrowed(Uses& uses, const Value& part) const
+        {
+            if (part.find("Resources") != nullptr)
+                return;
+            if (const Value& mask = look(look(part, "SMask"), "G"); mask.stream && mask.find("Resources") == nullptr)
+                addUsesOf(uses, mask);
+            if (look(part, "Subtype").isName("Type3"))
+                addGlyphs(uses, part);
+            if (look(part, "Subtype").isName("Image"))
+            {
+                if (const Value& colors = look(part, "ColorSpace"); colors.kind == Value::Kind::Name)
+                    uses.emplace(plainName(colors.text), "");
+            }
+            else
+                addUsesOf(uses, part);
+        }
+        void addGlyphs(Uses& uses, const Value& font) const
+        {
+            for (const auto& [name, glyph] : look(font, "CharProcs").entries)
+                addUsesOf(uses, look(glyph));
+        }
+
+        /// Those of the resources that are used. Some programs give all pages, and all that is drawn on them, the resources of the whole
+        /// book, and what other pages show must not come along.
+        [[nodiscard]] Value needed(const Value& resources, Uses uses) const
+        {
+            static const std::vector<std::pair<std::string, std::set<std::string>>> KINDS{
+                {"XObject", {"Do"}}, {"Pattern", {"scn", "SCN"}}, {"ExtGState", {"gs"}}, {"Properties", {"BDC", "DP"}}, {"Font", {}}, {"ColorSpace", {}}, {"Shading", {}}};
+            const Value& all = look(resources);
+            std::map<std::string, std::set<std::size_t>> kept;
+            for (bool isMore = true; isMore;)
+            {
+                isMore = false;
+                for (const auto& [kind, operators] : KINDS)
+                {
+                    const auto& entries = look(all, kind).entries;
+                    for (std::size_t i = 0; i < entries.size(); ++i)
+                    {
+                        const std::string name = plainName(entries[i].first);
+                        bool isUsed = kind == "ColorSpace" && startsWith(name, "Default"); // for all colors
+                        for (auto use = uses.lower_bound({name, ""}); use != uses.end() && use->first == name && !isUsed; ++use)
+                            isUsed = operators.empty() || operators.contains(use->second);
+                        if (!isUsed || !kept[kind].insert(i).second)
+                            continue;
+                        const std::size_t before = uses.size();
+                        addBorrowed(uses, look(entries[i].second));
+                        isMore = isMore || uses.size() > before;
+                    }
+                }
+            }
+            Value result;
+            result.kind = Value::Kind::Dictionary;
+            for (const auto& [key, value] : all.entries)
+                if (key == "ProcSet")
+                    result.entries.emplace_back(key, value);
+                else if (const auto some = kept.find(key); some != kept.end())
+                {
+                    Value part;
+                    part.kind = Value::Kind::Dictionary;
+                    for (const std::size_t i : some->second)
+                        part.entries.push_back(look(value).entries[i]);
+                    result.entries.emplace_back(key, std::move(part));
+                }
             return result;
+        }
+
+        /// A note, a stamp or a field of a form as it is seen: without what happens when it is clicked and without the rest of the form.
+        [[nodiscard]] Value shownNote(Value note) const
+        {
+            std::erase_if(note.entries, [](const auto& entry) { return std::set<std::string>{"A", "AA", "P", "Dest", "PA", "StructParent"}.contains(entry.first); });
+            if (!look(note, "Subtype").isName("Widget"))
+                return note;
+            const Value* above = &look(note, "Parent");
+            for (int depth = 0; depth < DEEPEST && above->kind == Value::Kind::Dictionary; ++depth, above = &look(*above, "Parent"))
+                for (const char* key : {"FT", "Ff", "V", "DA", "Q", "MaxLen", "Opt"})
+                    if (const Value* value = above->find(key); value != nullptr && note.find(key) == nullptr)
+                        note.entries.emplace_back(key, *value);
+            std::erase_if(note.entries, [](const auto& entry) { return entry.first == "Parent" || entry.first == "Kids"; });
+            return note;
         }
 
         // --- pages ----------------------------------------------------------------------------------------------------------------
@@ -800,6 +1064,7 @@ namespace treemd::pdf
                 }
                 return found->second;
             }
+            [[nodiscard]] bool knows(int old) const { return numbers_.contains(old); }
             void begin(int number)
             {
                 offsets_[number] = out_.size();
@@ -870,18 +1135,12 @@ namespace treemd::pdf
     {
         const File& file = *file_;
         Writer writer;
-        bool isAllThere = true;
+        file.isIncomplete = false;
         const auto get = [&](int number) -> const Value& {
-            static const Value NONE;
-            try
-            {
-                return file.object(number);
-            }
-            catch (const Bad&)
-            {
-                isAllThere = false;
-                return NONE; // the rest of the page may still be good
-            }
+            Value reference;
+            reference.kind = Value::Kind::Reference;
+            reference.number = number;
+            return file.look(reference);
         };
         const std::function<void(const Value&)> write = [&](const Value& value) {
             std::string& out = writer.out();
@@ -903,10 +1162,18 @@ namespace treemd::pdf
                 for (const auto& [key, each] : value.entries)
                 {
                     // Private data of other programs can be larger than all the rest.
-                    if (value.stream && (key == "Length" || key == "PieceInfo" || key == "Metadata"))
+                    if ((value.stream && key == "Length") || key == "PieceInfo" || key == "Metadata")
                         continue;
                     out += '/' + key + ' ';
-                    write(each);
+                    if (key == "Resources")
+                    {
+                        File::Uses uses;
+                        file.addUsesOf(uses, value);
+                        file.addGlyphs(uses, value);
+                        write(file.needed(each, std::move(uses)));
+                    }
+                    else
+                        write(each);
                     out += '\n';
                 }
                 if (value.stream)
@@ -930,6 +1197,16 @@ namespace treemd::pdf
             }
         };
 
+        std::map<int, Value> notes; // as they are written
+        const auto writeWaiting = [&] {
+            while (const auto old = writer.waiting())
+            {
+                writer.begin(writer.numberOf(*old));
+                const auto note = notes.find(*old);
+                write(note != notes.end() ? note->second : get(*old));
+                writer.end();
+            }
+        };
         std::vector<int> made;
         for (const std::size_t each : numbers)
         {
@@ -942,35 +1219,48 @@ namespace treemd::pdf
             // The objects of the page before are written first, so that this one is not among those that wait.
             Value copy;
             copy.kind = Value::Kind::Dictionary;
-            for (const auto& [key, value] : get(page.number).entries)
-                if (static const std::set<std::string> LEFT_OUT{"Parent", "B", "Thumb", "Metadata", "PieceInfo", "StructParents", "AA", "Annots", "Resources", "MediaBox", "CropBox", "Rotate"}; !LEFT_OUT.contains(key))
-                    copy.entries.emplace_back(key, value);
             const Value& own = get(page.number);
+            for (const auto& [key, value] : own.entries)
+                if (static const std::set<std::string> TAKEN{"Type", "Contents", "Group", "BleedBox", "TrimBox", "ArtBox", "UserUnit"}; TAKEN.contains(key))
+                    copy.entries.emplace_back(key, value);
             for (const auto& [key, value] : page.inherited)
-                try
+                if (key != "Resources")
+                    copy.entries.emplace_back(key, value);
+                else
                 {
-                    const Value* contents = own.find("Contents");
-                    copy.entries.emplace_back(key, key == "Resources" && contents != nullptr ? file.needed(value, *contents) : value);
+                    File::Uses uses;
+                    if (const Value& contents = file.look(own, "Contents"); contents.kind == Value::Kind::List)
+                    {
+                        std::string all; // a name and its operator may be in two of them
+                        for (const auto& part : contents.items)
+                            try
+                            {
+                                if (const Value& stream = file.look(part); stream.stream)
+                                    all += file.unpacked(stream) + "\n";
+                            }
+                            catch (const Bad&)
+                            {
+                                file.isIncomplete = true;
+                            }
+                        File::addUses(uses, all);
+                    }
+                    else
+                        file.addUsesOf(uses, contents);
+                    copy.entries.emplace_back(key, file.needed(value, std::move(uses)));
                 }
-                catch (const Bad&)
-                {
-                    copy.entries.emplace_back(key, value); // it is not known what is shown
-                }
-            if (const Value* notes = own.find("Annots"))
+            Value seen;
+            seen.kind = Value::Kind::List;
+            for (const auto& note : file.look(own, "Annots").items)
             {
-                Value seen;
-                seen.kind = Value::Kind::List;
-                const Value& all = notes->kind == Value::Kind::Reference ? get(notes->number) : *notes;
-                for (const auto& note : all.items)
-                {
-                    const Value& target = note.kind == Value::Kind::Reference ? get(note.number) : note;
-                    const Value* kind = target.find("Subtype");
-                    if (kind != nullptr && !kind->isName("Link"))
-                        seen.items.push_back(note);
-                }
-                if (!seen.items.empty())
-                    copy.entries.emplace_back("Annots", std::move(seen));
+                const Value& target = file.look(note);
+                if (const Value* kind = target.find("Subtype"); kind == nullptr || kind->isName("Link"))
+                    continue;
+                if (note.kind == Value::Kind::Reference)
+                    notes.emplace(note.number, file.shownNote(target));
+                seen.items.push_back(note.kind == Value::Kind::Reference ? note : file.shownNote(target));
             }
+            if (!seen.items.empty())
+                copy.entries.emplace_back("Annots", std::move(seen));
             writer.begin(number);
             writer.out() += "<</Parent 2 0 R\n";
             for (const auto& [key, value] : copy.entries)
@@ -981,40 +1271,55 @@ namespace treemd::pdf
             }
             writer.out() += ">>";
             writer.end();
-            while (const auto old = writer.waiting())
-            {
-                const int next = writer.numberOf(*old);
-                writer.begin(next);
-                write(get(*old));
-                writer.end();
-            }
+            writeWaiting();
         }
         writer.begin(1);
         writer.out() += "<</Type /Catalog /Pages 2 0 R";
-        static const Value NONE;
-        const Value* root = file.trailer.find("Root");
-        const Value& catalog = root == nullptr ? NONE : root->kind == Value::Kind::Reference ? get(root->number) : *root;
-        if (const Value* layers = catalog.find("OCProperties")) // which of them are shown
+        // Which layers are shown, of those that are on the pages.
+        const auto known = [&](const Value& dictionary, const char* key) {
+            Value list = file.look(dictionary, key);
+            std::erase_if(list.items, [&](const Value& layer) { return layer.kind != Value::Kind::Reference || !writer.knows(layer.number); });
+            return list;
+        };
+        const Value& layers = file.look(file.look(file.trailer, "Root"), "OCProperties");
+        if (const Value there = known(layers, "OCGs"); !there.items.empty())
         {
-            writer.out() += "\n/OCProperties ";
-            write(*layers);
+            const Value& state = file.look(layers, "D");
+            writer.out() += "\n/OCProperties <</OCGs ";
+            write(there);
+            writer.out() += " /D <<";
+            if (const Value& base = file.look(state, "BaseState"); base.kind == Value::Kind::Name)
+                writer.out() += "/BaseState /" + base.text;
+            for (const char* key : {"ON", "OFF"})
+                if (const Value list = known(state, key); !list.items.empty())
+                {
+                    writer.out() += std::string(" /") + key + ' ';
+                    write(list);
+                }
+            writer.out() += " /AS [";
+            for (const auto& each : file.look(state, "AS").items)
+            {
+                const Value& use = file.look(each);
+                writer.out() += "<</Event ";
+                write(file.look(use, "Event"));
+                writer.out() += " /Category ";
+                write(file.look(use, "Category"));
+                writer.out() += " /OCGs ";
+                write(known(use, "OCGs"));
+                writer.out() += ">> ";
+            }
+            writer.out() += "]>>>>";
         }
         writer.out() += ">>";
         writer.end();
-        while (const auto old = writer.waiting())
-        {
-            const int next = writer.numberOf(*old);
-            writer.begin(next);
-            write(get(*old));
-            writer.end();
-        }
+        writeWaiting();
         writer.begin(2);
         writer.out() += "<</Type /Pages /Count " + std::to_string(made.size()) + " /Kids [";
         for (const int number : made)
             writer.out() += std::to_string(number) + " 0 R ";
         writer.out() += "]>>";
         writer.end();
-        if (!isAllThere && !file.isSearched)
+        if (file.isIncomplete && !file.isSearched)
             try
             {
                 // The table was good enough for the pages, but not for what is on them.
