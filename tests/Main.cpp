@@ -36,6 +36,9 @@ int main(int argc, char** argv)
         binary();
         return fakeClaude(argc, argv, scene);
     }
+    // Without a scene it must not run all tests, one of which would start it again.
+    if (argc > 1 && std::string(argv[1]) == "-p")
+        return 1;
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }

@@ -157,8 +157,11 @@ namespace treemd::ui::dialogs
     {
         std::unique_ptr<ai::Talk> talk;
         std::string draft, used;
+        std::vector<ai::Pages> pages; ///< that go with the next question
         bool onlyTree = false;
     };
+    /// Lets the user choose PDFs and the pages of them that Claude gets. There are @p pagesBefore in the conversation already.
+    [[nodiscard]] std::vector<ai::Pages> choosePdfPages(Host& host, std::size_t pagesBefore, std::size_t bytesBefore);
     struct TalkLink
     {
         std::string target;

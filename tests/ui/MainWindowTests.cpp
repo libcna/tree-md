@@ -1331,6 +1331,59 @@ TEST_F(WindowTest, ANoteGetsASource)
     EXPECT_EQ(page()->noteId(), a);
 }
 
+TEST_F(WindowTest, ClaudeGetsTheChosenPagesOfAPdf)
+{
+    settings.aiKey = "sk-test";
+    restart();
+    std::filesystem::create_directories(directory / "disk");
+    const auto file = directory / "disk" / "kniha č.pdf";
+    std::ofstream(file, std::ios::binary) << "%PDF-1.4\n1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj\n2 0 obj <</Kids [3 0 R 4 0 R 5 0 R]>> endobj\n3 0 obj <</Type /Page /A (one)>> endobj\n4 0 obj <</Type /Page /A (two)>> endobj\n5 0 obj "
+                                             "<</Type /Page /A (three)>> endobj\n";
+    std::ofstream(directory / "disk" / "x.pdf") << "no PDF";
+    ai::Result said;
+    said.text = "Nothing is missing.";
+    said.content = R"([{"type":"text","text":"Nothing is missing."}])";
+    aiResults = {said};
+    answer([&](const std::shared_ptr<scene::Parent>& pane) {
+        answerWithPath(directory / "disk" / "x.pdf");
+        answer([this](const std::shared_ptr<scene::Parent>& error) {
+            EXPECT_NE(find(error, "'x.pdf' cannot be used."), nullptr);
+            clickText(error, "OK");
+        });
+        clickText(pane, "Add a PDF…");
+        frames(4);
+        answerWithPath(file);
+        answer([this](const std::shared_ptr<scene::Parent>& choice) {
+            EXPECT_NE(find(choice, "Which pages of 'kniha č.pdf'?"), nullptr) << textsIn(choice);
+            const auto pages = field(choice, "1-10, 15");
+            EXPECT_EQ(pages->getText(), "1-3");
+            pages->setText("4");
+            EXPECT_NE(find(choice, "There is no page 4; the PDF has 3."), nullptr) << textsIn(choice);
+            clickText(choice, "Add");
+            pages->setText("2-3");
+            EXPECT_NE(find(choice, "2 pages, roughly 3 to 10 thousand tokens"), nullptr) << textsIn(choice);
+            clickText(choice, "Add");
+        });
+        clickText(pane, "Add a PDF…");
+        frames(4);
+        EXPECT_NE(find(pane, "kniha č.pdf, pages 2, 3 of 3"), nullptr) << textsIn(pane);
+        clickText(pane, "Ask"); // without a question it is proposed
+        frames(4);
+        EXPECT_TRUE(aiRequests.empty());
+        EXPECT_NE(fieldArea(pane)->getText().find("propose changes"), std::string::npos);
+        clickText(pane, "Ask");
+        frames(12);
+        EXPECT_NE(find(pane, "Nothing is missing."), nullptr);
+        EXPECT_EQ(find(pane, "kniha č.pdf, pages 2, 3 of 3"), nullptr) << "they went with the question";
+        clickText(pane, "Close");
+    });
+    menu("Ask Claude about your notes…");
+    frames(4);
+    ASSERT_EQ(aiRequests.size(), 1u);
+    const std::string& messages = aiRequests[0].messages;
+    EXPECT_NE(messages.find(R"("type":"document","title":"kniha č.pdf, pages 2, 3 of 3")"), std::string::npos) << messages.substr(0, 500);
+}
+
 TEST_F(WindowTest, ProposalsOfClaudeAreAppliedOneByOne)
 {
     settings.aiKey = "sk-test";

@@ -208,6 +208,10 @@ properties, sources, texts, tasks and reminders, and which note is open. It can 
 The answers to what Claude looks up are kept in the cache of Anthropic for some minutes, so that the next step of a conversation pays only a part of the price for what was sent before; how many tokens came
 from there stands beside the price.
 
+*Add a PDF…* gives Claude pages of a PDF with the next question: you choose which, such as `1-10, 15`, and only these are taken out of the file and sent, as they are, with their pictures and tables. So you can ask
+about them, or say: *work through these pages and propose changes that bring what they teach into my notes* (one of the *Suggestions*). A conversation can have 100 pages. A page costs roughly 1,500 to 4,600
+tokens, once at the full price and then, as it goes with each further step, at that of the cache. An encrypted PDF has to be saved without its protection first.
+
 Claude can also propose changes, if you ask for them. *Suggestions* has some for the note that is open. It can propose
 
 - tags, a title, properties and changes to a text,

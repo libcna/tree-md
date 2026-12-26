@@ -2,6 +2,7 @@
 #include <CNAUI/scene/control/ComboBox.hpp>
 #include <CNAUI/scene/control/MenuButton.hpp>
 #include <CNAUI/scene/control/ProgressIndicator.hpp>
+#include <CNAUI/scene/layout/FlowPane.hpp>
 
 #include "ui/Dialogs.hpp"
 #include "ui/MarkdownView.hpp"
@@ -25,6 +26,9 @@ namespace treemd::ui::dialogs
             {"Notes that say the same", "Look for notes that say the same as the one that I am looking at, and propose to merge them."},
             {"An overview", "Propose a new note below the one that I am looking at, which sums up the notes below it, with links to them."},
         };
+
+        /// For the pages of a PDF; it needs no note that is open.
+        constexpr Preset FROM_PDF = {"Pages of a PDF into the notes", "Work through the pages of the PDF that I have added. Look which of my notes are about the same subjects, and propose changes that bring what the pages teach into these notes. Propose new notes only for what has no place yet."};
 
         /// What the user sees and does while the dialog is open.
         class TalkView : public VBox, public Deferred
@@ -81,6 +85,7 @@ namespace treemd::ui::dialogs
                     else
                         ask();
                 });
+                attached_ = std::make_shared<FlowPane>(px(6), px(4));
                 HBox::setHgrow(input_, Priority::ALWAYS);
                 auto line = std::make_shared<HBox>(px(8), input_, ask_);
                 line->setAlignment(Pos::CENTER_LEFT);
@@ -89,21 +94,31 @@ namespace treemd::ui::dialogs
                 model_ = aiModelBox(choice.model);
                 effort_ = aiEffortBox(choice.effort);
                 auto presets = std::make_shared<MenuButton>("Suggestions");
-                presets->setTooltip(std::make_shared<Tooltip>("Questions about the note that is open"));
+                presets->setTooltip(std::make_shared<Tooltip>("Questions about the note that is open, or about pages of a PDF"));
                 for (const auto& each : PRESETS)
                 {
                     auto item = std::make_shared<MenuItem>(each.name);
                     item->setOnAction([this, question = std::string(each.question)] { later([this, question] { prepare(question); }); });
+                    item->setDisable(note_.empty());
                     presets->getItems().add(item);
                 }
-                presets->setDisable(note_.empty());
+                auto fromPdf = std::make_shared<MenuItem>(FROM_PDF.name);
+                fromPdf->setOnAction([this] {
+                    later([this] {
+                        prepare(FROM_PDF.question);
+                        if (state_.pages.empty())
+                            addPages();
+                    });
+                });
+                presets->getItems().add(fromPdf);
                 cost_ = styledLabel("", "dim small");
                 auto choices = std::make_shared<HBox>(px(8), std::make_shared<Label>("Model"), model_, std::make_shared<Label>("Effort"), effort_, presets, spring(), cost_);
                 choices->setAlignment(Pos::CENTER_LEFT);
-                auto sent = styledLabel("Claude searches your notes itself. What it finds and reads is sent to Anthropic: titles, tags, properties, tasks and texts. Of encrypted notes it sees all but the text.", "dim small");
+                auto sent = styledLabel("Claude searches your notes itself. What it finds and reads is sent to Anthropic: titles, tags, properties, tasks and texts. Of encrypted notes it sees all but the text. Of a PDF only the pages are sent that you choose.", "dim small");
                 sent->setWrapText(true);
+                sent->setPrefWidth(px(760));
                 sent->setMinHeight(Region::USE_PREF_SIZE);
-                getChildren().addAll(std::vector<NodePtr>{top, scroll_, working_, line, choices, sent});
+                getChildren().addAll(std::vector<NodePtr>{top, scroll_, working_, attached_, line, choices, sent});
                 showAll();
             }
 
@@ -146,6 +161,11 @@ namespace treemd::ui::dialogs
                 if (job_)
                     return;
                 rememberChoice();
+                if (question.empty() && !state_.pages.empty())
+                {
+                    prepare(FROM_PDF.question); // the user sees what is asked, and can change it
+                    return;
+                }
                 if (question.empty())
                 {
                     if (state_.talk && state_.talk->again())
@@ -163,7 +183,7 @@ namespace treemd::ui::dialogs
                 }
                 try
                 {
-                    state_.talk->question(question, note_);
+                    state_.talk->question(question, note_, state_.pages);
                 }
                 catch (const std::exception& failure)
                 {
@@ -171,6 +191,7 @@ namespace treemd::ui::dialogs
                     return;
                 }
                 input_->clear();
+                state_.pages.clear();
                 send();
                 showAll();
             }
@@ -212,6 +233,45 @@ namespace treemd::ui::dialogs
                     });
             }
 
+            void addPages()
+            {
+                if (job_)
+                    return;
+                std::size_t pages = state_.talk ? state_.talk->pages() : 0, bytes = state_.talk ? state_.talk->pageBytes() : 0;
+                for (const auto& each : state_.pages)
+                {
+                    pages += each.pages.size();
+                    bytes += each.data.size();
+                }
+                for (auto& each : choosePdfPages(host_, pages, bytes))
+                    state_.pages.push_back(std::move(each));
+                showState();
+                focus();
+            }
+            /// The pages that go with the next question.
+            void showPages()
+            {
+                auto add = toolButton("Add a PDF…", "Claude gets the pages that you choose, together with your next question.", [this] { later([this] { addPages(); }); });
+                add->setDisable(job_ != nullptr);
+                std::vector<NodePtr> nodes{add};
+                for (std::size_t i = 0; i < state_.pages.size(); ++i)
+                {
+                    auto away = toolButton("✕", "Do not send these pages", [this, i] {
+                        later([this, i] {
+                            if (i < state_.pages.size())
+                                state_.pages.erase(state_.pages.begin() + static_cast<std::ptrdiff_t>(i));
+                            showState();
+                        });
+                    });
+                    away->setDisable(job_ != nullptr);
+                    auto chip = std::make_shared<HBox>(px(4), std::make_shared<Label>(state_.pages[i].text()), away);
+                    chip->setAlignment(Pos::CENTER_LEFT);
+                    chip->getStyleClass().add("talk-pages");
+                    nodes.push_back(chip);
+                }
+                attached_->getChildren().setAll(nodes);
+            }
+
             void stop()
             {
                 job_.reset();
@@ -249,7 +309,7 @@ namespace treemd::ui::dialogs
                 partlyView_.reset();
                 if (!state_.talk)
                 {
-                    auto hint = styledLabel("Ask something that your notes can answer. The answer has links to the notes that it comes from.\nYou can also ask for changes: tags, properties, links, moving, merging or splitting notes, tasks. Claude only proposes them, and nothing is changed before you agree.", "dim");
+                    auto hint = styledLabel("Ask something that your notes can answer. The answer has links to the notes that it comes from.\nYou can also ask for changes: tags, properties, links, moving, merging or splitting notes, tasks. Claude only proposes them, and nothing is changed before you agree.\nWith pages of a PDF, Claude can answer from them, or propose how to bring what they say into your notes.", "dim");
                     hint->setWrapText(true);
                     hint->setMinHeight(Region::USE_PREF_SIZE);
                     nodes.push_back(hint);
@@ -314,6 +374,7 @@ namespace treemd::ui::dialogs
                 const bool isBusy = job_ != nullptr, hasBegun = state_.talk != nullptr;
                 working_->setVisible(isBusy);
                 working_->setManaged(isBusy);
+                showPages();
                 ask_->setText(isBusy ? "Stop" : "Ask");
                 where_->setDisable(hasBegun);
                 again_->setDisable(isBusy || !hasBegun);
@@ -496,6 +557,7 @@ namespace treemd::ui::dialogs
             std::shared_ptr<HBox> working_;
             std::shared_ptr<Label> progress_, cost_;
             std::shared_ptr<TextArea> input_;
+            std::shared_ptr<FlowPane> attached_;
             std::shared_ptr<MarkdownView> partlyView_; ///< the answer that is being written
             std::string partly_;
             std::map<std::size_t, std::string> problems_; ///< why proposals could not be applied or taken back

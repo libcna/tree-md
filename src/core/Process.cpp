@@ -45,6 +45,7 @@ namespace treemd
         mutable std::mutex mutex;
         // Under the mutex:
         std::string output, input;
+        std::size_t sent = 0; ///< how much of the input the pipe has taken; to cut that off each time would be slow
         std::optional<int> code;
         bool stopping = false;
         bool lineBegun = false; ///< the last input was no whole line
@@ -56,15 +57,17 @@ namespace treemd
             const std::lock_guard lock(mutex);
             while (pipe >= 0 && !input.empty())
             {
-                const ssize_t written = ::write(pipe, input.data(), input.size());
+                const ssize_t written = ::write(pipe, input.data() + sent, input.size() - sent);
                 if (written < 0 && errno == EINTR)
                     continue;
                 if (written < 0 && errno == EAGAIN)
                     return;
-                if (written < 0)
-                    input.clear(); // it does not read any more
-                else
-                    input.erase(0, static_cast<std::size_t>(written));
+                sent += written < 0 ? 0 : static_cast<std::size_t>(written);
+                if (written < 0 || sent == input.size()) // it does not read any more, or it has all
+                {
+                    input.clear();
+                    sent = 0;
+                }
             }
             if (pipe >= 0 && closing)
                 ::close(std::exchange(pipe, -1));
@@ -84,7 +87,7 @@ namespace treemd
             bool ended = false;
             while (true)
             {
-                bool full = false, writing = false;
+                bool full = false, writing = false, piping = false;
                 {
                     const std::lock_guard lock(mutex);
                     full = output.size() >= MOST_WAITING;
@@ -93,7 +96,11 @@ namespace treemd
                     writing = !input.empty() && !ended && !quiet;
                 }
                 if (quiet)
+                {
                     writeToPipe();
+                    const std::lock_guard lock(mutex);
+                    piping = pipe >= 0 && !input.empty();
+                }
                 if (!ended)
                 {
                     // It is not taken away yet, so its number cannot belong to another program meanwhile.
@@ -102,10 +109,11 @@ namespace treemd
                     if (ended)
                         kill(-child, SIGKILL); // what it has left behind
                 }
-                pollfd ready{terminal, static_cast<short>((full ? 0 : POLLIN) | (writing ? POLLOUT : 0)), 0};
+                pollfd waited[2]{{terminal, static_cast<short>((full ? 0 : POLLIN) | (writing ? POLLOUT : 0)), 0}, {pipe, POLLOUT, 0}};
+                const pollfd& ready = waited[0];
                 if (full && !writing)
                     std::this_thread::sleep_for(std::chrono::milliseconds(20));
-                const int count = poll(&ready, 1, full ? 0 : 25);
+                const int count = poll(waited, piping ? 2 : 1, full ? 0 : 25);
                 bool nothing = count == 0;
                 if (count > 0 && (ready.revents & POLLOUT) != 0)
                 {
@@ -311,6 +319,7 @@ namespace treemd
         mutable std::mutex mutex;
         // Under the mutex:
         std::string text, waiting;
+        std::size_t sent = 0; ///< how much of what is waiting the pipe has taken
         std::optional<int> code;
         bool stopping = false, closing = false;
 
@@ -320,7 +329,7 @@ namespace treemd
             bool stopped = false;
             while (true)
             {
-                bool full = false;
+                bool full = false, writing = false;
                 {
                     const std::lock_guard lock(mutex);
                     full = text.size() >= MOST_WAITING;
@@ -332,9 +341,14 @@ namespace treemd
                     for (int i = 0; i < 64 && input != nullptr && !waiting.empty(); ++i)
                     {
                         DWORD written = 0;
-                        if (!WriteFile(input, waiting.data(), static_cast<DWORD>(std::min<std::size_t>(waiting.size(), 1024)), &written, nullptr))
-                            waiting.clear(); // it does not read any more
-                        waiting.erase(0, written);
+                        const bool isOpen = WriteFile(input, waiting.data() + sent, static_cast<DWORD>(std::min<std::size_t>(waiting.size() - sent, 1024)), &written, nullptr) != 0;
+                        sent += written;
+                        writing = written > 0;
+                        if (!isOpen || sent == waiting.size()) // it does not read any more, or it has all
+                        {
+                            waiting.clear();
+                            sent = 0;
+                        }
                         if (written == 0)
                             break; // the pipe is full
                     }
@@ -357,7 +371,7 @@ namespace treemd
                 }
                 if (ended && !full)
                     break;
-                Sleep(15);
+                Sleep(writing ? 1 : 15);
             }
             DWORD number = 0;
             GetExitCodeProcess(process, &number);

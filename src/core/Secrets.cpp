@@ -104,6 +104,8 @@ namespace treemd::secrets
     }
     Key::~Key() { crypto_wipe(bytes.data(), bytes.size()); }
 
+    std::string base64(std::string_view data) { return base64(std::vector<std::uint8_t>(data.begin(), data.end())); }
+
     std::string fingerprint(std::string_view text)
     {
         std::array<std::uint8_t, 32> hash;

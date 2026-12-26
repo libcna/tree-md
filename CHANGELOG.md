@@ -18,6 +18,8 @@
   and can be kept to one tree. What it finds and reads is sent to Anthropic.
 - **Changes that Claude proposes**: tags, a title, properties, links and other changes to a text, moving a note, splitting one, merging several, putting one into the trash, new notes and trees, other names for
   trees and tags, tasks and reminders. You see what each would change and apply or refuse it, one by one or all at once; an applied one can be taken back. In the next question Claude is told what you have decided.
+- **Pages of a PDF for Claude**: *Add a PDF…* in the conversation sends the pages that you choose with the next question. Claude can answer from them, or propose how to bring what they say into the notes that you
+  have. It works with the API and through Claude Code.
 - **Claude through Claude Code**: *Settings, Claude, Claude is asked by* can be the program Claude Code on this computer instead of the API with a key. What Claude does then takes from the limits of your plan,
   without a bill for each request, or is billed if you have signed in to Claude Code with a key. It works for everything in the menu *AI*. Claude Code gets no tools but those that read your notes.
 - The graph of notes remembers whether *Parents and children* is ticked.

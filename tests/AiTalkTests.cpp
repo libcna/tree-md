@@ -924,6 +924,60 @@ TEST_F(AiTalkTest, WhatIsFoundInOneTreeIsNotCrowdedOutByAnother)
     EXPECT_TRUE(has(found, "Garden") && !has(found, "W1")) << found;
 }
 
+TEST_F(AiTalkTest, PagesOfAPdfGoWithAQuestion)
+{
+    ai::Talk talk(reads, {});
+    const ai::Pages book{"book.pdf", {5, 6, 7, 20}, 312, "%PDF one"}, other{"other.pdf", {1}, 1, "%PDF two"};
+    EXPECT_EQ(book.text(), "book.pdf, pages 5-7, 20 of 312");
+    EXPECT_EQ(other.text(), "other.pdf, page 1 of 1");
+    talk.question("Bring it into my notes.", {}, {book, other});
+    EXPECT_EQ(talk.entries()[0].text, "Bring it into my notes.\n[book.pdf, pages 5-7, 20 of 312]\n[other.pdf, page 1 of 1]");
+    EXPECT_EQ(talk.pages(), 5u);
+    EXPECT_EQ(talk.pageBytes(), 16u);
+    const json first = json::parse(talk.request().messages);
+    const json& content = first[0]["content"];
+    ASSERT_EQ(content.size(), 4u);
+    EXPECT_EQ(content[0].dump(), R"({"type":"document","title":"book.pdf, pages 5-7, 20 of 312","source":{"type":"base64","media_type":"application/pdf","data":"JVBERiBvbmU="}})");
+    EXPECT_EQ(content[1]["cache_control"]["type"], "ephemeral") << "behind the last of them";
+    EXPECT_TRUE(has(content[2]["text"], "'book.pdf' has only these pages of the PDF, in this order: 5-7, 20. The file has 312 pages."));
+    EXPECT_EQ(content[3]["text"], "Bring it into my notes.");
+
+    ai::Result answer;
+    answer.text = "Done.";
+    answer.content = R"([{"type":"text","text":"Done."}])";
+    EXPECT_FALSE(talk.take(answer));
+    // Too much is refused, and the conversation stays as it was.
+    std::vector<std::size_t> many(96);
+    EXPECT_THROW(talk.question("More.", {}, {{"big.pdf", many, 100, "x"}}), std::runtime_error);
+    EXPECT_FALSE(ai::Pages::problem(1, ai::Pages::MOST_BYTES + 1).empty());
+    EXPECT_EQ(talk.entries().size(), 2u);
+    talk.question("And now?");
+    const json second = json::parse(talk.request().messages);
+    ASSERT_EQ(second.size(), 3u);
+    EXPECT_EQ(second[0].dump(), first[0].dump());
+    EXPECT_EQ(second[2]["content"].size(), 1u);
+
+    // No more than four marks for the cache are allowed, and one is that of the whole request.
+    for (int i = 0; i < 4; ++i)
+    {
+        EXPECT_FALSE(talk.take(answer));
+        talk.question("Next.", {}, {other});
+    }
+    const std::string all = talk.request().messages;
+    std::size_t marks = 0;
+    for (std::size_t at = all.find("cache_control"); at != std::string::npos; at = all.find("cache_control", at + 1))
+        ++marks;
+    EXPECT_EQ(marks, 3u);
+
+    // Claude Code gets all of them with each question.
+    const auto request = talk.agentRequest();
+    const json documents = json::parse(request.documents);
+    ASSERT_EQ(documents.size(), 6u);
+    EXPECT_EQ(documents[0]["source"]["data"], "JVBERiBvbmU=");
+    EXPECT_FALSE(has(request.documents, "cache_control")) << "it sets them itself";
+    EXPECT_FALSE(has(request.message, "JVBERi"));
+}
+
 TEST_F(AiTalkTest, ClaudeCodeGetsTheConversationAsText)
 {
     const Id soup = add("Soup", "Water and salt.\nCook it.\nEat it.");

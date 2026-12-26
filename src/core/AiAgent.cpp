@@ -313,8 +313,17 @@ namespace treemd::ai
             // that it was started by itself, or have it leave out the sign-in.
             quiet.without = {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SIMPLE"};
             quiet.with = {{"ENABLE_CLAUDEAI_MCP_SERVERS", "false"}, {"CLAUDE_CODE_DISABLE_ARTIFACT", "1"}, {"ENABLE_TOOL_SEARCH", "false"}, {"MAX_MCP_OUTPUT_TOKENS", "200000"}};
+            if (!request.documents.empty())
+                arguments.insert(arguments.begin() + 2, {"--input-format", "stream-json"});
             Process process(arguments, folder / "work", quiet);
-            process.write(request.message);
+            if (request.documents.empty())
+                process.write(request.message);
+            else
+            {
+                json content = json::parse(request.documents);
+                content.push_back({{"type", "text"}, {"text", request.message}});
+                process.write(dump({{"type", "user"}, {"message", {{"role", "user"}, {"content", std::move(content)}}}, {"parent_tool_use_id", nullptr}}) + "\n");
+            }
             process.closeInput();
 
             Reader reader;

@@ -844,6 +844,12 @@ You can ask on: Claude knows what was said before. *New conversation* forgets it
 
 **What is sent:** what Claude finds and reads: titles, paths, tags, properties, sources, texts of notes, your tasks and reminders, and which note is open. *Only the tree* keeps all others from it. The text of an encrypted note is never sent, also while the notes are unlocked; its title and tags can be. What Claude looks up is only read.
 
+## Pages of a PDF
+
+*Add a PDF…* gives Claude pages of a PDF together with your next question. You choose which ones, such as `1-10, 15`; the others are not sent. Then ask about them, or have your notes enriched: *Suggestions, Pages of a PDF into the notes* writes such a question, which you can change. Claude looks which notes belong to the subjects of the pages and proposes changes; you agree to each one.
+
+The pages are counted from the first one of the file. A conversation can have 100 of them; for the next chapter begin a *New conversation*, which is cheaper, too. A PDF that is encrypted has to be saved without its protection first.
+
 ## Changes that Claude proposes
 
 Ask for changes, and Claude proposes them. It can propose

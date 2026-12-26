@@ -255,6 +255,25 @@ TEST_F(AgentTest, ItsToolsComeBackToTreeMd)
     EXPECT_NE(arguments.find(R"("--allowedTools","mcp__notes","--max-turns","7")"), std::string::npos) << arguments;
 }
 
+TEST_F(AgentTest, PagesOfPdfsComeBeforeTheQuestion)
+{
+    auto request = ai::correction("a");
+    request.message = "What is \"this\"?\nSay it.";
+    const std::string data(3'000'000, 'A'); // more than a pipe takes at once
+    request.documents = json::array({{{"type", "document"}, {"source", {{"type", "base64"}, {"media_type", "application/pdf"}, {"data", data}}}}}).dump();
+    EXPECT_EQ(run("text", request).error, "");
+    const std::string arguments = record["arguments"].dump();
+    EXPECT_NE(arguments.find(R"("-p","--input-format","stream-json","--output-format","stream-json")"), std::string::npos) << arguments;
+    const std::string prompt = record["prompt"].get<std::string>();
+    EXPECT_EQ(prompt.find('\n'), prompt.size() - 1) << "one line for the message";
+    const json message = json::parse(prompt);
+    EXPECT_EQ(message["type"], "user");
+    const json& content = message["message"]["content"];
+    ASSERT_EQ(content.size(), 2u);
+    EXPECT_EQ(content[0]["source"]["data"].get<std::string>().size(), data.size());
+    EXPECT_EQ(content[1]["text"], request.message);
+}
+
 TEST_F(AgentTest, ErrorsAreExplained)
 {
     const auto request = ai::correction("a");

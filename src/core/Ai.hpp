@@ -55,6 +55,8 @@ namespace treemd::ai
         /// @p tools comes here, in the thread of the user interface. See AiAgent.hpp.
         std::string program;
         ToolUse useTool;
+        /// The pages of PDFs that the user has added to the conversation, as a list of blocks in JSON. They come before @p message.
+        std::string documents;
         int mostTurns = 0; ///< of a conversation
     };
     /// Corrects the language of @p text by the instructions @p prompt; those of CORRECTION_PROMPT if it is empty.

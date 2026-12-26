@@ -25,6 +25,7 @@ namespace treemd::secrets
 
     /// 64 hexadecimal digits that tell texts apart (BLAKE2b). Not for passwords, which could be guessed from it.
     [[nodiscard]] std::string fingerprint(std::string_view text);
+    [[nodiscard]] std::string base64(std::string_view data);
 
     /// Overwrites a text before it is given back.
     void wipe(std::string& text);

@@ -101,6 +101,21 @@ namespace treemd::ai
     /// trash, unless the user has made something of them: attached files, put notes below, moved them.
     [[nodiscard]] std::string takeBack(Proposal& proposal, const Ask& ask);
 
+    /// Pages of a PDF that the user gives to Claude: only these leave the computer.
+    struct Pages
+    {
+        std::string name;               ///< of the file
+        std::vector<std::size_t> pages; ///< which ones, from 1
+        std::size_t of = 0;             ///< how many the file has
+        std::string data;               ///< a PDF of these pages
+
+        [[nodiscard]] std::string text() const; ///< "book.pdf, pages 5-12 of 312"
+        /// The most for a conversation. The API takes no more pages if a model has a window of less than a million tokens, and all that was sent goes with each request.
+        static constexpr std::size_t MOST_PAGES = 100, MOST_BYTES = 45 * 1024 * 1024;
+        /// Why these cannot go together into a conversation that has @p pages and @p bytes already; empty if they can.
+        [[nodiscard]] static std::string problem(std::size_t pages, std::size_t bytes);
+    };
+
     class Talk
     {
     public:
@@ -114,7 +129,8 @@ namespace treemd::ai
         Talk(Ask ask, std::string tree);
 
         /// Asks something, @p about being the note that the user looks at, if it is to be told.
-        void question(const std::string& text, const std::string& about = {});
+        /// Throws std::runtime_error, and leaves all as it was, if there are too many @p documents.
+        void question(const std::string& text, const std::string& about = {}, const std::vector<Pages>& documents = {});
         /// After an error: tries the last question once more. False if there is nothing to try.
         [[nodiscard]] bool again();
         /// What has to be sent now. The key and the model are to be filled in.
@@ -137,6 +153,9 @@ namespace treemd::ai
         [[nodiscard]] const Usage& usage() const { return usage_; } ///< of the whole conversation
         [[nodiscard]] std::vector<Proposal>& proposals() { return proposals_; }
         [[nodiscard]] const std::string& tree() const { return tree_; }
+        /// How much of PDFs was added until now.
+        [[nodiscard]] std::size_t pages() const { return pages_; }
+        [[nodiscard]] std::size_t pageBytes() const { return pageBytes_; }
 
         static constexpr int MOST_STEPS = 40; ///< requests for one question
 
@@ -155,7 +174,8 @@ namespace treemd::ai
         std::vector<Proposal> proposals_;
         std::vector<Proposal::State> told_; ///< the states of the proposals that Claude knows of
         std::shared_ptr<Conversation> conversation_;
-        int requests_ = 0;
+        int requests_ = 0, marks_ = 0;
+        std::size_t pages_ = 0, pageBytes_ = 0;
     };
 
     /// An answer whose pictures on the web are links: a text in a note could have Claude write an address that tells something

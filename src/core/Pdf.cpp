@@ -1,0 +1,1084 @@
+#include "core/Pdf.hpp"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cstdint>
+#include <cstdlib>
+#include <functional>
+#include <map>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string_view>
+
+#include "core/Util.hpp"
+
+namespace treemd::pdf
+{
+    namespace
+    {
+        /// Something in the file is not as it should be; another way may still find what is looked for.
+        struct Bad : std::runtime_error
+        {
+            Bad() : std::runtime_error("The PDF is damaged and cannot be read.") {}
+        };
+        constexpr int DEEPEST = 200;
+        constexpr std::size_t MOST_UNPACKED = 256 * 1024 * 1024, MOST_PAGES = 200'000;
+        constexpr int HIGHEST = 8'388'607; ///< number of an object, by the standard
+
+        // --- inflate ------------------------------------------------------------------------------------------------------------
+
+        class Inflater
+        {
+        public:
+            Inflater(std::string_view data, std::size_t most) : data_(data), most_(most) {}
+            std::string run()
+            {
+                if (data_.size() >= 2 && (data_[0] & 0x0F) == 8 && ((static_cast<unsigned char>(data_[0]) << 8) | static_cast<unsigned char>(data_[1])) % 31 == 0)
+                    at_ = 2;
+                try
+                {
+                    for (bool isLast = false; !isLast;)
+                    {
+                        isLast = bits(1) == 1;
+                        switch (bits(2))
+                        {
+                        case 0: stored(); break;
+                        case 1: fixed(); break;
+                        case 2: dynamic(); break;
+                        default: throw Bad();
+                        }
+                    }
+                }
+                catch (const Bad&)
+                {
+                    // What was unpacked until here is all there is.
+                }
+                return std::move(out_);
+            }
+
+        private:
+            struct Code
+            {
+                std::array<std::uint16_t, 16> count{};
+                std::array<std::uint16_t, 320> symbol{};
+                Code(const std::uint8_t* lengths, std::size_t size)
+                {
+                    for (std::size_t i = 0; i < size; ++i)
+                        ++count[lengths[i]];
+                    count[0] = 0;
+                    std::array<std::uint16_t, 16> offset{};
+                    for (std::size_t i = 1; i < 15; ++i)
+                        offset[i + 1] = static_cast<std::uint16_t>(offset[i] + count[i]);
+                    for (std::size_t i = 0; i < size; ++i)
+                        if (lengths[i] != 0)
+                            symbol[offset[lengths[i]]++] = static_cast<std::uint16_t>(i);
+                }
+            };
+
+            unsigned bits(int count)
+            {
+                while (held_ < count)
+                {
+                    if (at_ >= data_.size())
+                        throw Bad();
+                    hold_ |= static_cast<std::uint32_t>(static_cast<unsigned char>(data_[at_++])) << held_;
+                    held_ += 8;
+                }
+                const unsigned result = hold_ & ((1U << count) - 1);
+                hold_ >>= count;
+                held_ -= count;
+                return result;
+            }
+            unsigned next(const Code& code)
+            {
+                int value = 0, first = 0, index = 0;
+                for (std::size_t length = 1; length <= 15; ++length)
+                {
+                    value |= static_cast<int>(bits(1));
+                    const int count = code.count[length];
+                    if (value - count < first)
+                        return code.symbol[static_cast<std::size_t>(index + value - first)];
+                    index += count;
+                    first = (first + count) << 1;
+                    value <<= 1;
+                }
+                throw Bad();
+            }
+            void put(char byte)
+            {
+                if (out_.size() >= most_)
+                    throw Bad();
+                out_ += byte;
+            }
+            void stored()
+            {
+                hold_ = 0;
+                held_ = 0;
+                const unsigned size = bits(16), inverse = bits(16);
+                if (size != (~inverse & 0xFFFFU))
+                    throw Bad();
+                for (unsigned i = 0; i < size; ++i)
+                {
+                    if (at_ >= data_.size())
+                        throw Bad();
+                    put(data_[at_++]);
+                }
+            }
+            void fixed()
+            {
+                std::array<std::uint8_t, 288> lengths{};
+                for (std::size_t i = 0; i < 288; ++i)
+                    lengths[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8;
+                std::array<std::uint8_t, 30> distances{};
+                distances.fill(5);
+                codes(Code(lengths.data(), lengths.size()), Code(distances.data(), distances.size()));
+            }
+            void dynamic()
+            {
+                constexpr std::array<std::uint8_t, 19> ORDER{16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
+                const std::size_t literals = bits(5) + 257, distances = bits(5) + 1, lengthCodes = bits(4) + 4;
+                std::array<std::uint8_t, 320> lengths{};
+                for (std::size_t i = 0; i < lengthCodes; ++i)
+                    lengths[ORDER[i]] = static_cast<std::uint8_t>(bits(3));
+                const Code code(lengths.data(), 19);
+                lengths.fill(0);
+                for (std::size_t i = 0; i < literals + distances;)
+                {
+                    const unsigned symbol = next(code);
+                    if (symbol < 16)
+                    {
+                        lengths[i++] = static_cast<std::uint8_t>(symbol);
+                        continue;
+                    }
+                    if (symbol == 16 && i == 0)
+                        throw Bad();
+                    const std::uint8_t value = symbol == 16 ? lengths[i - 1] : std::uint8_t{0};
+                    std::size_t times = symbol == 16 ? 3 + bits(2) : symbol == 17 ? 3 + bits(3) : 11 + bits(7);
+                    if (i + times > literals + distances)
+                        throw Bad();
+                    while (times-- > 0)
+                        lengths[i++] = value;
+                }
+                codes(Code(lengths.data(), literals), Code(lengths.data() + literals, distances));
+            }
+            void codes(const Code& literals, const Code& distances)
+            {
+                constexpr std::array<std::uint16_t, 29> LENGTH{3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
+                constexpr std::array<std::uint8_t, 29> LENGTH_BITS{0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
+                constexpr std::array<std::uint16_t, 30> DISTANCE{1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
+                while (true)
+                {
+                    const unsigned symbol = next(literals);
+                    if (symbol < 256)
+                        put(static_cast<char>(symbol));
+                    else if (symbol == 256)
+                        return;
+                    else
+                    {
+                        if (symbol > 285)
+                            throw Bad();
+                        std::size_t length = LENGTH[symbol - 257] + bits(LENGTH_BITS[symbol - 257]);
+                        const unsigned which = next(distances);
+                        if (which > 29)
+                            throw Bad();
+                        const std::size_t distance = DISTANCE[which] + bits(which < 4 ? 0 : static_cast<int>(which) / 2 - 1);
+                        if (distance > out_.size())
+                            throw Bad();
+                        while (length-- > 0)
+                            put(out_[out_.size() - distance]);
+                    }
+                }
+            }
+
+            std::string_view data_;
+            std::size_t most_, at_ = 0;
+            std::uint32_t hold_ = 0;
+            int held_ = 0;
+            std::string out_;
+        };
+
+        // --- the language of the files ----------------------------------------------------------------------------------------------
+
+        struct Value
+        {
+            enum class Kind
+            {
+                Plain, ///< a number, a text, true, null: kept as it is written
+                Name,  ///< @p text without the slash, as it is written
+                List,
+                Dictionary,
+                Reference
+            };
+            Kind kind = Kind::Plain;
+            std::string text = "null";
+            int number = 0; ///< Reference
+            std::vector<Value> items;
+            std::vector<std::pair<std::string, Value>> entries;
+            std::optional<std::string_view> stream; ///< the data that come after a dictionary
+
+            [[nodiscard]] const Value* find(std::string_view key) const
+            {
+                for (const auto& [name, value] : entries)
+                    if (name == key)
+                        return &value;
+                return nullptr;
+            }
+            [[nodiscard]] bool isName(std::string_view name) const { return kind == Kind::Name && text == name; }
+            [[nodiscard]] bool isNull() const { return kind == Kind::Plain && text == "null"; }
+            /// A whole number that is not negative.
+            [[nodiscard]] std::optional<std::size_t> size() const
+            {
+                std::size_t value = 0;
+                const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+                return kind == Kind::Plain && error == std::errc() && end == text.data() + text.size() ? std::optional(value) : std::nullopt;
+            }
+        };
+
+        bool isSpace(char c) { return c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\f' || c == '\0'; }
+        bool isRegular(char c) { return !isSpace(c) && std::string_view("()<>[]{}/%").find(c) == std::string_view::npos; }
+        bool isDigit(char c) { return c >= '0' && c <= '9'; }
+
+        class Parser
+        {
+        public:
+            Parser(std::string_view text, std::size_t at) : text_(text), at_(std::min(at, text.size())) {}
+
+            void skipSpace()
+            {
+                for (; at_ < text_.size(); ++at_)
+                    if (text_[at_] == '%')
+                        while (at_ + 1 < text_.size() && text_[at_ + 1] != '\n' && text_[at_ + 1] != '\r')
+                            ++at_;
+                    else if (!isSpace(text_[at_]))
+                        return;
+            }
+            /// Goes over this word, if it comes next.
+            bool word(std::string_view wanted)
+            {
+                skipSpace();
+                if (text_.substr(at_, wanted.size()) != wanted || (at_ + wanted.size() < text_.size() && isRegular(text_[at_ + wanted.size()]) && isRegular(wanted.back())))
+                    return false;
+                at_ += wanted.size();
+                return true;
+            }
+            std::optional<std::size_t> number()
+            {
+                skipSpace();
+                std::size_t end = at_;
+                while (end < text_.size() && isDigit(text_[end]))
+                    ++end;
+                std::size_t value = 0;
+                if (end == at_ || std::from_chars(text_.data() + at_, text_.data() + end, value).ec != std::errc())
+                    return std::nullopt;
+                at_ = end;
+                return value;
+            }
+            Value value(int depth = 0)
+            {
+                if (depth > DEEPEST)
+                    throw Bad();
+                skipSpace();
+                if (at_ >= text_.size())
+                    throw Bad();
+                Value result;
+                const std::size_t begin = at_;
+                switch (text_[at_])
+                {
+                case '/':
+                    ++at_;
+                    while (at_ < text_.size() && isRegular(text_[at_]))
+                        ++at_;
+                    result.kind = Value::Kind::Name;
+                    result.text = text_.substr(begin + 1, at_ - begin - 1);
+                    return result;
+                case '(': {
+                    int open = 0;
+                    for (; at_ < text_.size(); ++at_)
+                        if (text_[at_] == '\\')
+                            ++at_;
+                        else if (text_[at_] == '(')
+                            ++open;
+                        else if (text_[at_] == ')' && --open == 0)
+                        {
+                            ++at_;
+                            result.text = text_.substr(begin, at_ - begin);
+                            return result;
+                        }
+                    throw Bad();
+                }
+                case '[':
+                    ++at_;
+                    result.kind = Value::Kind::List;
+                    while (!word("]"))
+                        result.items.push_back(value(depth + 1));
+                    return result;
+                case '<':
+                    if (text_.substr(at_, 2) == "<<")
+                    {
+                        at_ += 2;
+                        result.kind = Value::Kind::Dictionary;
+                        while (!word(">>"))
+                        {
+                            const Value key = value(depth + 1);
+                            if (key.kind != Value::Kind::Name)
+                                throw Bad();
+                            Value of = value(depth + 1);
+                            result.entries.emplace_back(key.text, std::move(of));
+                        }
+                        return result;
+                    }
+                    at_ = text_.find('>', at_);
+                    if (at_ == std::string_view::npos)
+                        throw Bad();
+                    ++at_;
+                    result.text = text_.substr(begin, at_ - begin);
+                    return result;
+                default:
+                    break;
+                }
+                while (at_ < text_.size() && isRegular(text_[at_]))
+                    ++at_;
+                if (at_ == begin)
+                    throw Bad();
+                result.text = text_.substr(begin, at_ - begin);
+                if (const auto id = result.size(); id && *id <= static_cast<std::size_t>(HIGHEST))
+                {
+                    const std::size_t after = at_;
+                    if (number() && word("R"))
+                    {
+                        result.kind = Value::Kind::Reference;
+                        result.number = static_cast<int>(*id);
+                        return result;
+                    }
+                    at_ = after;
+                }
+                return result;
+            }
+            [[nodiscard]] std::size_t at() const { return at_; }
+
+        private:
+            std::string_view text_;
+            std::size_t at_;
+        };
+    }
+
+    struct Document::File
+    {
+        struct Place
+        {
+            bool isPacked = false;
+            std::size_t offset = 0; ///< in the file; if packed, the number of the object that has it
+        };
+        struct Page
+        {
+            int number = 0;
+            std::vector<std::pair<std::string, Value>> inherited;
+        };
+        struct Pack
+        {
+            std::string data;
+            std::map<int, std::size_t> offsets;
+        };
+
+        std::string bytes;
+        std::size_t start = 0; ///< of the header, which the offsets count from
+        std::map<int, Place> places;
+        Value trailer;
+        std::vector<Page> pages;
+        std::set<int> tree; ///< the pages and their groups
+        bool isSearched = false; ///< the tables were not used
+        mutable std::map<int, Value> objects;
+        mutable std::map<int, Pack> packs;
+        mutable std::set<int> beingRead;
+
+        // --- objects ----------------------------------------------------------------------------------------------------------
+
+        [[nodiscard]] const Value& follow(const Value& value) const { return value.kind == Value::Kind::Reference ? object(value.number) : value; }
+        /// The value of a dictionary, or null.
+        [[nodiscard]] const Value& of(const Value& dictionary, std::string_view key) const
+        {
+            static const Value NONE;
+            const Value* found = dictionary.find(key);
+            return found != nullptr ? follow(*found) : NONE;
+        }
+
+        /// The object at a place of the file, whatever number it has there.
+        [[nodiscard]] std::pair<int, Value> objectAt(std::size_t offset) const
+        {
+            Parser parser(bytes, offset);
+            const auto number = parser.number();
+            if (!number || *number > static_cast<std::size_t>(HIGHEST) || !parser.number() || !parser.word("obj"))
+                throw Bad();
+            Value value = parser.value();
+            if (value.kind == Value::Kind::Dictionary && parser.word("stream"))
+            {
+                std::size_t begin = parser.at();
+                if (begin < bytes.size() && bytes[begin] == '\r')
+                    ++begin;
+                if (begin < bytes.size() && bytes[begin] == '\n')
+                    ++begin;
+                std::optional<std::size_t> size;
+                try
+                {
+                    size = of(value, "Length").size();
+                }
+                catch (const Bad&)
+                {
+                    // It is found by its end.
+                }
+                if (!size || *size > bytes.size() - begin || !Parser(bytes, begin + *size).word("endstream"))
+                {
+                    const std::size_t end = bytes.find("endstream", begin);
+                    if (end == std::string::npos)
+                        throw Bad();
+                    size = end - begin;
+                }
+                value.stream = std::string_view(bytes).substr(begin, *size);
+            }
+            return {static_cast<int>(*number), std::move(value)};
+        }
+
+        [[nodiscard]] const Value& object(int number, int depth = 0) const
+        {
+            static const Value NONE;
+            if (const auto known = objects.find(number); known != objects.end())
+                return known->second;
+            const auto place = places.find(number);
+            if (place == places.end() || depth > DEEPEST || !beingRead.insert(number).second)
+                return NONE;
+            struct Done
+            {
+                std::set<int>& numbers;
+                int number;
+                ~Done() { numbers.erase(number); }
+            } const done{beingRead, number};
+            Value value;
+            if (place->second.isPacked)
+            {
+                const Pack& pack = packOf(static_cast<int>(place->second.offset));
+                const auto offset = pack.offsets.find(number);
+                if (offset == pack.offsets.end())
+                    return NONE;
+                value = Parser(pack.data, offset->second).value();
+            }
+            else
+            {
+                auto [found, read] = objectAt(place->second.offset);
+                if (found != number)
+                    throw Bad();
+                value = std::move(read);
+            }
+            if (value.kind == Value::Kind::Reference) // to another object, instead of a value of its own
+                value = object(value.number, depth + 1);
+            return objects.emplace(number, std::move(value)).first->second;
+        }
+
+        /// What a stream is when it is unpacked, for those that belong to the structure of the file.
+        [[nodiscard]] std::string unpacked(const Value& stream) const
+        {
+            const Value& filter = of(stream, "Filter");
+            const Value& name = filter.kind == Value::Kind::List && filter.items.size() == 1 ? follow(filter.items[0]) : filter;
+            if (filter.isNull() || (filter.kind == Value::Kind::List && filter.items.empty()))
+                return std::string(*stream.stream);
+            if (!name.isName("FlateDecode") && !name.isName("Fl"))
+                throw Bad();
+            std::string data = Inflater(*stream.stream, MOST_UNPACKED).run();
+            const Value& given = of(stream, "DecodeParms");
+            const Value& parameters = given.kind == Value::Kind::List && !given.items.empty() ? follow(given.items[0]) : given;
+            const std::size_t predictor = of(parameters, "Predictor").size().value_or(1);
+            if (predictor < 2)
+                return data;
+            const auto number = [&](const char* key, std::size_t otherwise) { return std::min<std::size_t>(of(parameters, key).size().value_or(otherwise), 1 << 20); };
+            const std::size_t colors = number("Colors", 1), bits = number("BitsPerComponent", 8), columns = number("Columns", 1);
+            const std::size_t step = std::max<std::size_t>(1, colors * bits / 8), row = (colors * bits * columns + 7) / 8;
+            if (predictor < 10 || row == 0)
+                throw Bad();
+            std::string plain;
+            std::string before(row, '\0');
+            for (std::size_t at = 0; at + row < data.size(); at += row + 1)
+            {
+                std::string line = data.substr(at + 1, row);
+                for (std::size_t i = 0; i < row; ++i)
+                {
+                    const int left = i >= step ? static_cast<unsigned char>(line[i - step]) : 0, up = static_cast<unsigned char>(before[i]), corner = i >= step ? static_cast<unsigned char>(before[i - step]) : 0;
+                    int guess = 0;
+                    switch (data[at])
+                    {
+                    case 1: guess = left; break;
+                    case 2: guess = up; break;
+                    case 3: guess = (left + up) / 2; break;
+                    case 4: {
+                        const int sum = left + up - corner, a = std::abs(sum - left), b = std::abs(sum - up), c = std::abs(sum - corner);
+                        guess = a <= b && a <= c ? left : b <= c ? up : corner;
+                        break;
+                    }
+                    default: break;
+                    }
+                    line[i] = static_cast<char>(static_cast<unsigned char>(line[i]) + guess);
+                }
+                plain += line;
+                before = std::move(line);
+            }
+            return plain;
+        }
+
+        [[nodiscard]] const Pack& packOf(int number) const
+        {
+            if (const auto known = packs.find(number); known != packs.end())
+                return known->second;
+            const auto place = places.find(number);
+            if (place == places.end() || place->second.isPacked)
+                throw Bad();
+            const Value& stream = object(number);
+            if (!stream.stream)
+                throw Bad();
+            Pack pack{unpacked(stream), {}};
+            const std::size_t count = of(stream, "N").size().value_or(0), first = of(stream, "First").size().value_or(0);
+            Parser parser(pack.data, 0);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                const auto id = parser.number(), offset = parser.number();
+                if (!id || !offset || *id > static_cast<std::size_t>(HIGHEST))
+                    break;
+                pack.offsets.emplace(static_cast<int>(*id), first + *offset);
+            }
+            return packs.emplace(number, std::move(pack)).first->second;
+        }
+
+        // --- where the objects are ----------------------------------------------------------------------------------------------
+
+        void addTrailer(const Value& found)
+        {
+            trailer.kind = Value::Kind::Dictionary;
+            for (const auto& [key, value] : found.entries)
+                if (trailer.find(key) == nullptr) // the newest one comes first
+                    trailer.entries.emplace_back(key, value);
+        }
+
+        void readTables()
+        {
+            const std::size_t word = bytes.rfind("startxref");
+            if (word == std::string::npos)
+                throw Bad();
+            std::vector<std::size_t> waiting;
+            if (const auto first = Parser(bytes, word + 9).number())
+                waiting.push_back(*first);
+            std::set<std::size_t> seen;
+            for (std::size_t i = 0; i < waiting.size(); ++i)
+            {
+                if (!seen.insert(waiting[i]).second)
+                    continue;
+                if (waiting[i] > bytes.size() - start)
+                    throw Bad();
+                Parser parser(bytes, start + waiting[i]);
+                Value found;
+                if (parser.word("xref"))
+                {
+                    while (!parser.word("trailer"))
+                    {
+                        const auto first = parser.number(), count = parser.number();
+                        if (!first || !count || *first > static_cast<std::size_t>(HIGHEST))
+                            throw Bad();
+                        for (std::size_t each = 0; each < *count; ++each)
+                        {
+                            const auto offset = parser.number();
+                            if (!offset || !parser.number())
+                                throw Bad();
+                            if (parser.word("n"))
+                                places.emplace(static_cast<int>(std::min<std::size_t>(*first + each, HIGHEST)), Place{false, start + *offset});
+                            else if (!parser.word("f"))
+                                throw Bad();
+                        }
+                    }
+                    found = parser.value();
+                    if (const Value* hybrid = found.find("XRefStm"))
+                        if (const auto offset = hybrid->size())
+                            waiting.insert(waiting.begin() + static_cast<std::ptrdiff_t>(i) + 1, *offset);
+                }
+                else
+                {
+                    found = objectAt(start + waiting[i]).second;
+                    readTableStream(found);
+                }
+                addTrailer(found);
+                if (const Value* previous = found.find("Prev"))
+                    if (const auto offset = previous->size())
+                        waiting.push_back(*offset);
+            }
+        }
+
+        void readTableStream(const Value& stream)
+        {
+            const Value* widths = stream.find("W");
+            if (!stream.stream || widths == nullptr || widths->items.size() < 3)
+                throw Bad();
+            std::array<std::size_t, 3> width{};
+            for (std::size_t i = 0; i < 3; ++i)
+                if (width[i] = widths->items[i].size().value_or(9); width[i] > 8)
+                    throw Bad();
+            std::vector<std::size_t> ranges;
+            if (const Value* index = stream.find("Index"))
+                for (const auto& each : index->items)
+                    ranges.push_back(each.size().value_or(0));
+            if (ranges.size() < 2)
+                ranges = {0, of(stream, "Size").size().value_or(0)};
+            const std::string data = unpacked(stream);
+            std::size_t at = 0;
+            const auto field = [&](std::size_t i, std::size_t otherwise) {
+                std::size_t value = width[i] == 0 ? otherwise : 0;
+                for (std::size_t each = 0; each < width[i]; ++each)
+                    value = (value << 8) | static_cast<unsigned char>(data[at++]);
+                return value;
+            };
+            const std::size_t row = width[0] + width[1] + width[2];
+            for (std::size_t range = 0; range + 1 < ranges.size(); range += 2)
+                for (std::size_t i = 0; i < ranges[range + 1] && row > 0 && at + row <= data.size(); ++i)
+                {
+                    const std::size_t kind = field(0, 1), offset = field(1, 0);
+                    (void)field(2, 0);
+                    if ((kind != 1 && kind != 2) || ranges[range] + i > static_cast<std::size_t>(HIGHEST) || (kind == 2 && offset > static_cast<std::size_t>(HIGHEST)) || (kind == 1 && offset > bytes.size()))
+                        continue;
+                    places.emplace(static_cast<int>(ranges[range] + i), kind == 1 ? Place{false, start + offset} : Place{true, offset});
+                }
+        }
+
+        /// Looks through the whole file for objects, as the tables are missing or wrong.
+        void searchObjects()
+        {
+            isSearched = true;
+            places.clear();
+            objects.clear();
+            packs.clear();
+            trailer = {};
+            const std::string_view all = bytes;
+            for (std::size_t at = all.find("obj"); at != std::string_view::npos; at = all.find("obj", at + 3))
+            {
+                std::size_t i = at;
+                const auto back = [&](auto test) {
+                    const std::size_t end = i;
+                    while (i > 0 && test(all[i - 1]))
+                        --i;
+                    return end - i;
+                };
+                (void)back(isSpace);
+                if (back(isDigit) == 0 || back(isSpace) == 0 || back(isDigit) == 0)
+                    continue;
+                if (const auto number = Parser(all, i).number(); number && *number <= static_cast<std::size_t>(HIGHEST))
+                    places[static_cast<int>(*number)] = {false, i}; // the last one is the newest
+            }
+            std::vector<Value> trailers;
+            for (std::size_t at = all.rfind("trailer"); at != std::string_view::npos; at = at == 0 ? std::string_view::npos : all.rfind("trailer", at - 1))
+                try
+                {
+                    addTrailer(Parser(all, at + 7).value());
+                }
+                catch (const Bad&)
+                {
+                    continue;
+                }
+            const auto plain = places;
+            for (const auto& [number, place] : plain)
+                try
+                {
+                    const Value& value = object(number);
+                    const Value* type = value.find("Type");
+                    if (type == nullptr)
+                        continue;
+                    if (type->isName("XRef"))
+                        addTrailer(value);
+                    else if (type->isName("ObjStm"))
+                        for (const auto& [id, offset] : packOf(number).offsets)
+                            if (!plain.contains(id))
+                                places[id] = {true, static_cast<std::size_t>(number)};
+                }
+                catch (const Bad&)
+                {
+                    continue; // this one is lost
+                }
+            if (of(trailer, "Root").kind != Value::Kind::Dictionary)
+                for (const auto& [number, place] : places)
+                    try
+                    {
+                        if (const Value* type = object(number).find("Type"); type != nullptr && type->isName("Catalog"))
+                        {
+                            Value root;
+                            root.kind = Value::Kind::Reference;
+                            root.number = number;
+                            std::erase_if(trailer.entries, [](const auto& entry) { return entry.first == "Root"; });
+                            trailer.entries.emplace_back("Root", root);
+                        }
+                    }
+                    catch (const Bad&)
+                    {
+                        continue;
+                    }
+        }
+
+        /// The resources of a page without the pictures that it does not show: some programs give all pages those of the whole book.
+        [[nodiscard]] Value needed(const Value& resources, const Value& contents) const
+        {
+            Value result = follow(resources);
+            const Value pictures = of(result, "XObject");
+            if (pictures.entries.empty())
+                return resources;
+            std::string drawn;
+            const Value& parts = follow(contents);
+            for (const auto& part : parts.kind == Value::Kind::List ? parts.items : std::vector<Value>{parts})
+                if (const Value& stream = follow(part); stream.stream)
+                    drawn += unpacked(stream) + "\n";
+            Value kept;
+            kept.kind = Value::Kind::Dictionary;
+            for (const auto& [name, picture] : pictures.entries)
+            {
+                bool isDrawn = false;
+                const std::string word = "/" + name;
+                for (std::size_t at = drawn.find(word); at != std::string::npos && !isDrawn; at = drawn.find(word, at + 1))
+                    isDrawn = at + word.size() == drawn.size() || !isRegular(drawn[at + word.size()]);
+                if (!isDrawn)
+                    continue;
+                if (const Value& what = follow(picture); of(what, "Subtype").isName("Form") && what.find("Resources") == nullptr)
+                    return resources; // it uses those of the page
+                kept.entries.emplace_back(name, picture);
+            }
+            for (auto& [key, value] : result.entries)
+                if (key == "XObject")
+                    value = kept;
+            return result;
+        }
+
+        // --- pages ----------------------------------------------------------------------------------------------------------------
+
+        void findPages(const Value& reference, std::vector<std::pair<std::string, Value>> inherited, int depth)
+        {
+            if (reference.kind != Value::Kind::Reference || depth > DEEPEST || pages.size() >= MOST_PAGES || !tree.insert(reference.number).second)
+                return;
+            const Value& node = object(reference.number);
+            if (node.kind != Value::Kind::Dictionary)
+                return;
+            for (const char* key : {"Resources", "MediaBox", "CropBox", "Rotate"})
+                if (const Value* own = node.find(key))
+                {
+                    std::erase_if(inherited, [key](const auto& entry) { return entry.first == key; });
+                    inherited.emplace_back(key, *own);
+                }
+            const Value& below = of(node, "Kids");
+            if (below.kind != Value::Kind::List)
+            {
+                pages.push_back({reference.number, std::move(inherited)});
+                return;
+            }
+            for (const auto& each : below.items)
+                findPages(each, inherited, depth + 1);
+        }
+        void findPages()
+        {
+            pages.clear();
+            tree.clear();
+            if (const Value* top = of(trailer, "Root").find("Pages"))
+                findPages(*top, {}, 0);
+            if (pages.empty())
+                throw Bad();
+        }
+    };
+
+    namespace
+    {
+        /// Writes objects one by one, and the table of their places at the end.
+        class Writer
+        {
+        public:
+            /// The number that an object gets here. It has to be written later.
+            int numberOf(int old)
+            {
+                const auto [found, isNew] = numbers_.emplace(old, next_);
+                if (isNew)
+                {
+                    ++next_;
+                    waiting_.push_back(old);
+                }
+                return found->second;
+            }
+            void begin(int number)
+            {
+                offsets_[number] = out_.size();
+                out_ += std::to_string(number) + " 0 obj\n";
+            }
+            void end() { out_ += "\nendobj\n"; }
+            std::string& out() { return out_; }
+            std::optional<int> waiting()
+            {
+                return done_ < waiting_.size() ? std::optional(waiting_[done_++]) : std::nullopt;
+            }
+            std::string finish()
+            {
+                const std::size_t table = out_.size();
+                out_ += "xref\n0 " + std::to_string(next_) + "\n0000000000 65535 f \n";
+                for (int i = 1; i < next_; ++i)
+                {
+                    const std::string offset = std::to_string(offsets_[i]);
+                    out_ += std::string(offset.size() < 10 ? 10 - offset.size() : 0, '0') + offset + " 00000 n \n";
+                }
+                out_ += "trailer\n<< /Size " + std::to_string(next_) + " /Root 1 0 R >>\nstartxref\n" + std::to_string(table) + "\n%%EOF\n";
+                return std::move(out_);
+            }
+
+        private:
+            std::string out_ = "%PDF-1.7\n%\xE2\xE3\xCF\xD3\n";
+            int next_ = 3; // the catalog and the list of the pages are the first
+            std::map<int, int> numbers_;
+            std::map<int, std::size_t> offsets_;
+            std::vector<int> waiting_;
+            std::size_t done_ = 0;
+        };
+    }
+
+    std::string inflate(const std::string& data, std::size_t most) { return Inflater(data, most).run(); }
+
+    Document::Document(std::string bytes) : file_(std::make_unique<File>())
+    {
+        file_->bytes = std::move(bytes);
+        file_->start = std::string_view(file_->bytes).substr(0, 4096).find("%PDF-");
+        if (file_->start == std::string::npos)
+            throw std::runtime_error("This is not a PDF.");
+        const auto refuseEncrypted = [this] {
+            if (const Value* encrypted = file_->trailer.find("Encrypt"); encrypted != nullptr && !encrypted->isNull())
+                throw std::runtime_error("The PDF is encrypted, perhaps only to forbid that it is copied or printed, and Claude cannot read such a file. Save it without protection first, with the program that made it or by printing it to a PDF.");
+        };
+        try
+        {
+            file_->readTables();
+            refuseEncrypted();
+            file_->findPages();
+        }
+        catch (const Bad&)
+        {
+            file_->searchObjects();
+            refuseEncrypted();
+            file_->findPages();
+        }
+    }
+    Document::Document() : file_(std::make_unique<File>()) {}
+    Document::~Document() = default;
+    Document::Document(Document&&) noexcept = default;
+    Document& Document::operator=(Document&&) noexcept = default;
+
+    std::size_t Document::pages() const { return file_->pages.size(); }
+
+    std::string Document::pick(const std::vector<std::size_t>& numbers) const
+    {
+        const File& file = *file_;
+        Writer writer;
+        bool isAllThere = true;
+        const auto get = [&](int number) -> const Value& {
+            static const Value NONE;
+            try
+            {
+                return file.object(number);
+            }
+            catch (const Bad&)
+            {
+                isAllThere = false;
+                return NONE; // the rest of the page may still be good
+            }
+        };
+        const std::function<void(const Value&)> write = [&](const Value& value) {
+            std::string& out = writer.out();
+            switch (value.kind)
+            {
+            case Value::Kind::Plain: out += value.text; break;
+            case Value::Kind::Name: out += '/' + value.text; break;
+            case Value::Kind::List:
+                out += '[';
+                for (const auto& each : value.items)
+                {
+                    write(each);
+                    out += ' ';
+                }
+                out += ']';
+                break;
+            case Value::Kind::Dictionary:
+                out += "<<";
+                for (const auto& [key, each] : value.entries)
+                {
+                    // Private data of other programs can be larger than all the rest.
+                    if (value.stream && (key == "Length" || key == "PieceInfo" || key == "Metadata"))
+                        continue;
+                    out += '/' + key + ' ';
+                    write(each);
+                    out += '\n';
+                }
+                if (value.stream)
+                    out += "/Length " + std::to_string(value.stream->size());
+                out += ">>";
+                if (value.stream)
+                {
+                    out += "\nstream\n";
+                    out += *value.stream;
+                    out += "\nendstream";
+                }
+                break;
+            case Value::Kind::Reference: {
+                // A link to another page, or into the outline of the whole text, would take all of the file along.
+                const Value& target = get(value.number);
+                const Value* type = target.find("Type");
+                const bool isAway = target.isNull() || file.tree.contains(value.number) || (type != nullptr && (type->isName("Page") || type->isName("Pages") || type->isName("StructElem") || type->isName("StructTreeRoot") || type->isName("Catalog")));
+                out += isAway ? "null" : std::to_string(writer.numberOf(value.number)) + " 0 R";
+                break;
+            }
+            }
+        };
+
+        std::vector<int> made;
+        for (const std::size_t each : numbers)
+        {
+            if (each < 1 || each > file.pages.size())
+                throw std::runtime_error("There is no page " + std::to_string(each) + ".");
+            const File::Page& page = file.pages[each - 1];
+            const int number = writer.numberOf(-static_cast<int>(made.size()) - 1); // not the one of the object, so that nothing leads to it
+            (void)writer.waiting();
+            made.push_back(number);
+            // The objects of the page before are written first, so that this one is not among those that wait.
+            Value copy;
+            copy.kind = Value::Kind::Dictionary;
+            for (const auto& [key, value] : get(page.number).entries)
+                if (static const std::set<std::string> LEFT_OUT{"Parent", "B", "Thumb", "Metadata", "PieceInfo", "StructParents", "AA", "Annots", "Resources", "MediaBox", "CropBox", "Rotate"}; !LEFT_OUT.contains(key))
+                    copy.entries.emplace_back(key, value);
+            const Value& own = get(page.number);
+            for (const auto& [key, value] : page.inherited)
+                try
+                {
+                    const Value* contents = own.find("Contents");
+                    copy.entries.emplace_back(key, key == "Resources" && contents != nullptr ? file.needed(value, *contents) : value);
+                }
+                catch (const Bad&)
+                {
+                    copy.entries.emplace_back(key, value); // it is not known what is shown
+                }
+            if (const Value* notes = own.find("Annots"))
+            {
+                Value seen;
+                seen.kind = Value::Kind::List;
+                const Value& all = notes->kind == Value::Kind::Reference ? get(notes->number) : *notes;
+                for (const auto& note : all.items)
+                {
+                    const Value& target = note.kind == Value::Kind::Reference ? get(note.number) : note;
+                    const Value* kind = target.find("Subtype");
+                    if (kind != nullptr && !kind->isName("Link"))
+                        seen.items.push_back(note);
+                }
+                if (!seen.items.empty())
+                    copy.entries.emplace_back("Annots", std::move(seen));
+            }
+            writer.begin(number);
+            writer.out() += "<</Parent 2 0 R\n";
+            for (const auto& [key, value] : copy.entries)
+            {
+                writer.out() += '/' + key + ' ';
+                write(value);
+                writer.out() += '\n';
+            }
+            writer.out() += ">>";
+            writer.end();
+            while (const auto old = writer.waiting())
+            {
+                const int next = writer.numberOf(*old);
+                writer.begin(next);
+                write(get(*old));
+                writer.end();
+            }
+        }
+        writer.begin(1);
+        writer.out() += "<</Type /Catalog /Pages 2 0 R";
+        static const Value NONE;
+        const Value* root = file.trailer.find("Root");
+        const Value& catalog = root == nullptr ? NONE : root->kind == Value::Kind::Reference ? get(root->number) : *root;
+        if (const Value* layers = catalog.find("OCProperties")) // which of them are shown
+        {
+            writer.out() += "\n/OCProperties ";
+            write(*layers);
+        }
+        writer.out() += ">>";
+        writer.end();
+        while (const auto old = writer.waiting())
+        {
+            const int next = writer.numberOf(*old);
+            writer.begin(next);
+            write(get(*old));
+            writer.end();
+        }
+        writer.begin(2);
+        writer.out() += "<</Type /Pages /Count " + std::to_string(made.size()) + " /Kids [";
+        for (const int number : made)
+            writer.out() += std::to_string(number) + " 0 R ";
+        writer.out() += "]>>";
+        writer.end();
+        if (!isAllThere && !file.isSearched)
+            try
+            {
+                // The table was good enough for the pages, but not for what is on them.
+                Document other;
+                other.file_->bytes = file.bytes;
+                other.file_->start = file.start;
+                other.file_->searchObjects();
+                other.file_->findPages();
+                if (other.pages() == pages())
+                    return other.pick(numbers);
+            }
+            catch (const Bad&)
+            {
+                return writer.finish();
+            }
+        return writer.finish();
+    }
+
+    std::vector<std::size_t> pagesIn(const std::string& text, std::size_t count)
+    {
+        const auto number = [&](const std::string& given) {
+            const std::string digits = trim(given);
+            std::size_t value = 0;
+            const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+            if (digits.empty() || error == std::errc::invalid_argument || end != digits.data() + digits.size())
+                throw std::runtime_error("Write the pages like this: 1-10, 15");
+            if (error != std::errc() || value < 1 || value > count)
+                throw std::runtime_error("There is no page " + digits + "; the PDF has " + std::to_string(count) + ".");
+            return value;
+        };
+        std::string plain = text;
+        for (const char* dash : {"–", "—"})
+            for (std::size_t at = 0; (at = plain.find(dash)) != std::string::npos;)
+                plain.replace(at, std::string_view(dash).size(), "-");
+        std::ranges::replace(plain, ';', ',');
+        std::set<std::size_t> pages;
+        for (const auto& part : split(plain, ','))
+        {
+            if (trim(part).empty())
+                continue;
+            const auto dash = part.find('-');
+            const std::size_t first = number(part.substr(0, dash));
+            const std::size_t last = dash == std::string::npos ? first : trim(part.substr(dash + 1)).empty() ? count : number(part.substr(dash + 1));
+            if (last < first)
+                throw std::runtime_error("The pages " + trim(part) + " are the wrong way round.");
+            for (std::size_t i = first; i <= last; ++i)
+                pages.insert(i);
+        }
+        if (pages.empty())
+            throw std::runtime_error("Write the pages like this: 1-10, 15");
+        return {pages.begin(), pages.end()};
+    }
+
+    std::string pagesText(const std::vector<std::size_t>& pages)
+    {
+        std::string text;
+        for (std::size_t i = 0; i < pages.size();)
+        {
+            std::size_t last = i;
+            while (last + 1 < pages.size() && pages[last + 1] == pages[last] + 1)
+                ++last;
+            text += (text.empty() ? "" : ", ") + std::to_string(pages[i]) + (last == i ? "" : (last == i + 1 ? ", " : "-") + std::to_string(pages[last]));
+            i = last + 1;
+        }
+        return text;
+    }
+}

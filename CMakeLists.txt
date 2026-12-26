@@ -105,6 +105,7 @@ add_library(treemd_core STATIC
     src/core/MarkdownExport.cpp
     src/core/HtmlToMarkdown.cpp
     src/core/MemoryGalaxy.cpp
+    src/core/Pdf.cpp
     src/core/Picture.cpp
     src/core/PictureEdit.cpp
     src/core/TableText.cpp
@@ -185,6 +186,7 @@ if(TREEMD_BUILD_APP)
         src/ui/MainWindow.cpp
         src/ui/MarkdownView.cpp
         src/ui/MemoryGalaxyDialog.cpp
+        src/ui/PdfDialog.cpp
         src/ui/PictureViewer.cpp
         src/ui/PreviewSelection.cpp
         src/ui/NotePage.cpp
@@ -369,6 +371,7 @@ if(TREEMD_BUILD_TESTS)
         tests/MarkdownTests.cpp
         tests/MemoryGalaxyTests.cpp
         tests/NameTests.cpp
+        tests/PdfTests.cpp
         tests/PictureTests.cpp
         tests/QueryTests.cpp
         tests/ReleasedVaultTests.cpp
