@@ -100,6 +100,7 @@ For an idea that has no place yet there is the [[Inbox]].
 | `Ctrl+Shift+D`, `Ctrl+Shift+U` | the note of today, a note from a template |
 | `Ctrl+Shift+A` | quick note for the Inbox |
 | `F2`, `F7`, `Delete` | rename, move elsewhere, into the trash (in the tree) |
+| `Shift+F2` | duplicate the note |
 | `Alt+Up`, `Alt+Down` | move the note among its siblings |
 | `Ctrl+D`, `Ctrl+Shift+L` | favourite, copy a link |
 | `Ctrl+Shift+H` | history |
@@ -164,6 +165,8 @@ The box above the notes chooses the tree. The same box makes, renames, orders an
 - Click a link to a note that does not exist, and Tree MD offers to make it. See [[Wanted notes]].
 
 To **rename** a note, click its title or press `F2`. Links to it in other notes follow the new title.
+
+*Note, Duplicate…* or `Shift+F2` makes a **copy** with the same text right behind the note and asks for its title. The files that the text shows or links to come along, and if you want also the tags, properties and sources. Other names, tasks, reminders, the history and the notes below stay with the first note only.
 
 Several notes may have the same title. When a link could mean more than one of them, Tree MD asks.
 )md"},

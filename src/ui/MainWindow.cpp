@@ -612,7 +612,7 @@ namespace treemd::ui
                                            later([this] { wanted_->focusField(); });
                                        }),
                                        item("Sources…", "Shift+F9", run(Command::Sources)),
-                                       separator(), item("Rename", "F2", run(Command::Rename)), item("Icon and colour…", "", run(Command::Appearance)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "Shortcut+Shift+L", run(Command::CopyLink)),
+                                       separator(), item("Rename", "F2", run(Command::Rename)), item("Duplicate…", "Shift+F2", run(Command::Duplicate)), item("Icon and colour…", "", run(Command::Appearance)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "Shortcut+Shift+L", run(Command::CopyLink)),
                                        item("Export as web pages…", "Shortcut+Shift+E", run(Command::ExportWeb)), item("Export as markdown files…", "Shortcut+Shift+K", run(Command::ExportMarkdown)), item("History…", "Shortcut+Shift+H", run(Command::History)), protect,
                                        menu("Encryption", {item("Encrypted", "Shortcut+Shift+X", run(Command::ToggleEncrypted)), item("Unlock the encrypted notes…", "", run(Command::Unlock)),
                                                            item("Lock them now", "", run(Command::Lock)), item("Change the password…", "", [this] { later([this] { dialogs::changePassword(*this); }); }),
@@ -1967,6 +1967,22 @@ namespace treemd::ui
             else
                 openNote(id, true);
             return;
+        case Command::Duplicate:
+        {
+            // What is written but not saved yet belongs to the copy, too.
+            if (!finishPages() || (note->isEncrypted && !makeReadable(id)))
+                return;
+            if (const auto parent = note->parentId ? store.info(*note->parentId) : std::nullopt; parent && parent->isProtected)
+                throw ModelError("The note '" + parent->title + "' is protected, so no note can be added below it.");
+            const auto choice = dialogs::askCopy(*this, *store.info(id));
+            if (!choice)
+                return;
+            const auto created = duplicateNote(*vault_, id, choice->title, choice->withDetails);
+            showCreated(created.id, std::nullopt);
+            nameGiven(created.id, store.info(created.id)->title);
+            showStatus("This is the copy of '" + store.info(id)->title + "'.");
+            return;
+        }
         case Command::Rename:
             openNote(id, false);
             if (const auto page = current())

@@ -52,6 +52,14 @@ namespace treemd::ui::dialogs
     /// Asks which of several notes is meant. @p question tells what they have in common.
     [[nodiscard]] std::optional<Id> chooseAmong(Host& host, const std::string& question, const std::vector<NoteInfo>& notes);
 
+    struct CopyChoice
+    {
+        std::string title;
+        bool withDetails = false; ///< also its tags, properties and sources
+    };
+    /// Asks for the title of a copy of the note.
+    [[nodiscard]] std::optional<CopyChoice> askCopy(Host& host, const NoteInfo& note);
+
     struct Destination
     {
         Id treeId = 0;

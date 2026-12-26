@@ -22,6 +22,7 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 - **Code** in the preview has syntax colours, and a block can be run, with its output and its questions below the note. See below.
 - **Spelling**: wrong words are underlined, in Czech and English at once. More dictionaries of Hunspell can be put into `~/.config/tree-md/dictionaries` (`%APPDATA%\tree-md\dictionaries`).
 - **Contents**: the headings of the note in the panel at the right; a click, or `Ctrl+Shift+O`, goes to one.
+- **Copies**: `Shift+F2` makes a note with the same text behind the present one.
 - **Templates**: any note with the tag `template`. `{{date}}`, `{{time}}`, `{{weekday}}` and `{{title}}` in it are filled in and the caret goes to `{{cursor}}`. `Ctrl+Shift+D` opens the note of today, made of
   the template with the title "Daily note" if there is one.
   The preview has headings in colours, emoji in colours and the common tags of HTML.

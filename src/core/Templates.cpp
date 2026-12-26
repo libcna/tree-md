@@ -1,7 +1,12 @@
 #include "core/Templates.hpp"
 
+#include <algorithm>
 #include <ctime>
+#include <functional>
+#include <map>
+#include <set>
 
+#include "core/Markdown.hpp"
 #include "core/Platform.hpp"
 #include "core/Tasks.hpp"
 #include "core/Sources.hpp"
@@ -57,6 +62,69 @@ namespace treemd
         return result;
     }
 
+    namespace
+    {
+        /// Makes a note and lets @p finish write all that belongs to it: the whole of it, or nothing.
+        CreatedNote made(Vault& vault, Id treeId, std::optional<Id> parentId, const std::string& title, int position, const std::function<void(CreatedNote&)>& finish)
+        {
+            Store& store = vault.store();
+            CreatedNote created;
+            std::string uuid;
+            try
+            {
+                Transaction transaction(store.database());
+                const NoteInfo note = store.createNote(treeId, parentId, title, position);
+                created.id = note.id;
+                created.uuid = uuid = note.uuid;
+                finish(created);
+                transaction.commit();
+                return created;
+            }
+            catch (...)
+            {
+                // The database has nothing of the note any more, so nobody would find the files.
+                if (!uuid.empty())
+                    vault.discardFiles(uuid);
+                throw;
+            }
+        }
+
+        void copySources(Store& store, Id from, Id to)
+        {
+            Sources sources(store);
+            for (auto citation : sources.of(from))
+            {
+                citation.id = 0;
+                citation.noteId = to;
+                (void)sources.cite(citation);
+            }
+        }
+        void copyFile(Vault& vault, const Attachment& attachment, Id to)
+        {
+            std::error_code error;
+            if (const auto file = vault.attachmentFile(attachment); std::filesystem::is_regular_file(file, error))
+                vault.attach(to, file);
+        }
+
+        /// The addresses of all pictures and links, and what is embedded.
+        void collectAddresses(const std::vector<md::Span>& spans, std::set<std::string>& addresses)
+        {
+            constexpr std::string_view SCHEME = "attachment:";
+            for (const auto& span : spans)
+            {
+                if (span.kind == md::SpanKind::Image || span.kind == md::SpanKind::Link || span.kind == md::SpanKind::WikiLink)
+                    addresses.insert(startsWith(span.target, SCHEME) ? span.target.substr(SCHEME.size()) : span.target);
+                collectAddresses(span.children, addresses);
+            }
+        }
+        void collectAddresses(const md::Block& block, std::set<std::string>& addresses)
+        {
+            collectAddresses(block.spans, addresses);
+            for (const auto& child : block.children)
+                collectAddresses(child, addresses);
+        }
+    }
+
     CreatedNote createFromTemplate(Vault& vault, Id templateId, Id treeId, std::optional<Id> parentId, const std::string& title, int position, const Moment& moment)
     {
         Store& store = vault.store();
@@ -65,14 +133,7 @@ namespace treemd
             throw ModelError("The template does not exist.");
         if (model->isEncrypted)
             throw ModelError("The template is encrypted. A note made of it would have its text readable.");
-        CreatedNote created;
-        std::string uuid;
-        try
-        {
-            Transaction transaction(store.database());
-            const NoteInfo note = store.createNote(treeId, parentId, title, position);
-            created.id = note.id;
-            created.uuid = uuid = note.uuid;
+        return made(vault, treeId, parentId, title, position, [&](CreatedNote& created) {
             auto filled = fill(model->content, store.info(created.id)->title, moment);
             store.setContent(created.id, filled.text);
             created.caret = filled.caret;
@@ -81,29 +142,54 @@ namespace treemd
                     store.addTag(created.id, tag);
             for (const auto& property : store.properties(templateId))
                 store.setProperty(created.id, property.key, fill(property.value, title, moment).text);
-            Sources sources(store);
-            for (auto citation : sources.of(templateId))
-            {
-                citation.id = 0;
-                citation.noteId = created.id;
-                (void)sources.cite(citation);
-            }
+            copySources(store, templateId, created.id);
             for (const auto& attachment : store.attachments(templateId))
+                copyFile(vault, attachment, created.id);
+        });
+    }
+
+    CreatedNote duplicateNote(Vault& vault, Id noteId, const std::string& title, bool withDetails)
+    {
+        Store& store = vault.store();
+        const auto original = store.note(noteId);
+        if (!original || original->deleted)
+            throw ModelError("The note does not exist.");
+        if (original->isEncrypted && (!store.isUnlocked() || original->isLeftBehind))
+            throw ModelError("The text of '" + original->title + "' is encrypted. Unlock it first.");
+        const auto siblings = store.children(original->treeId, original->parentId);
+        const auto place = std::ranges::find(siblings, noteId, &NoteInfo::id) - siblings.begin();
+        return made(vault, original->treeId, original->parentId, title, static_cast<int>(place) + 1, [&](CreatedNote& created) {
+            if (original->isEncrypted)
+                store.encryptNew(created.id);
+            store.setContent(created.id, original->content);
+            if (withDetails)
             {
-                std::error_code error;
-                if (const auto file = vault.attachmentFile(attachment); std::filesystem::is_regular_file(file, error))
-                    vault.attach(created.id, file);
+                for (const auto& tag : store.tags(noteId))
+                    store.addTag(created.id, tag);
+                for (const auto& property : store.properties(noteId))
+                    store.setProperty(created.id, property.key, property.value);
+                copySources(store, noteId, created.id);
             }
-            transaction.commit();
-            return created;
-        }
-        catch (...)
-        {
-            // The database has nothing of the note any more, so nobody would find the files.
-            if (!uuid.empty())
-                vault.discardFiles(uuid);
-            throw;
-        }
+            std::set<std::string> addresses;
+            collectAddresses(md::parse(original->content), addresses);
+            std::map<Id, Attachment> used;
+            for (const auto& address : addresses)
+                for (const std::string& name : {address, percentDecoded(address)}) // as the window finds them
+                    if (const auto attachment = store.attachmentByName(noteId, name))
+                    {
+                        used.emplace(attachment->id, *attachment);
+                        break;
+                    }
+            for (const auto& [id, attachment] : used)
+                copyFile(vault, attachment, created.id);
+        });
+    }
+
+    std::string titleOfCopy(Store& store, const NoteInfo& note)
+    {
+        for (int number = 1;; ++number)
+            if (const std::string title = note.title + (number == 1 ? " (copy)" : " (copy " + std::to_string(number) + ")"); store.notesNamed(note.treeId, title).empty())
+                return title;
     }
 
     std::optional<NoteInfo> dailyNotesParent(Store& store)

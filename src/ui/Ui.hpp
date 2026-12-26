@@ -201,6 +201,7 @@ namespace treemd::ui
             DailyNote,    ///< the note of today, which is made if it is not there
             NewSibling, ///< a note behind this one
             NewChild,   ///< a note below this one
+            Duplicate,  ///< a note with the text of this one behind it, under a name that the user gives
             Rename,
             Trash,
             MoveUp,

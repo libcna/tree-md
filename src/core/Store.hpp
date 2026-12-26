@@ -371,6 +371,8 @@ namespace treemd
         /// Encrypts notes or makes them readable again, all or none. The notes must not be protected, and the key must be
         /// there. What was readable is also removed from the free parts of the file, but not from copies of it.
         void encrypt(const std::vector<Id>& notes);
+        /// Makes a note that never had a text an encrypted one, so its text is never stored readable. The key must be there.
+        void encryptNew(Id id);
         void decrypt(const std::vector<Id>& notes);
         /// @}
 

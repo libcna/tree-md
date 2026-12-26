@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- **Duplicate a note**: *Note, Duplicate…* (`Shift+F2`), also in the menu of the tree, asks for a title and puts a note with the same text right behind the present one. The files that the text shows or links to come along;
+  tags, properties and sources do if you tick it. The copy of an encrypted note is encrypted, too.
+
 ## 0.6.0 (2026-12-26)
 
 - **A backup of the whole vault**: *File, Back up the whole vault…* writes the database and the files of all attachments into one ZIP archive, while Tree MD is open, and reads it again to

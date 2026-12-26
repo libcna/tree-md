@@ -1788,6 +1788,49 @@ TEST_F(WindowTest, ANoteIsMadeOfATemplate)
     EXPECT_EQ(editor()->getText(), "# Team\n\nAgenda: budget\n");
 }
 
+TEST_F(WindowTest, ANoteIsDuplicated)
+{
+    const Id id = add("Soup", "water");
+    store().addTag(id, "hot");
+    show(id);
+    editor()->appendText(" and salt"); // not saved yet
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        frames(2);
+        EXPECT_EQ(field(pane, "Title")->getText(), "Soup (copy)");
+        type("Stew"); // in place of it
+        key(KeyCode::ENTER);
+    });
+    Modifiers shift;
+    shift.shift = true;
+    key(KeyCode::F2, shift);
+    frames(5);
+    EXPECT_EQ(title()->getText(), "Stew");
+    EXPECT_EQ(editor()->getText(), "water and salt");
+    const Id copy = store().quickFind("Stew").front().id;
+    EXPECT_TRUE(store().tags(copy).empty());
+    // The two are separate from now on.
+    editor()->appendText(" and leek");
+    window->saveAll();
+    EXPECT_EQ(store().note(id)->content, "water and salt");
+    EXPECT_EQ(store().note(copy)->content, "water and salt and leek");
+
+    show(id);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        clickText(pane, "Also its tags, properties and sources");
+        clickText(pane, "Duplicate");
+    });
+    menu("Duplicate…");
+    frames(5);
+    EXPECT_EQ(title()->getText(), "Soup (copy)");
+    EXPECT_EQ(store().tags(store().quickFind("Soup (copy)").front().id), (std::vector<std::string>{"hot"}));
+    show(id);
+    const int before = store().noteCount();
+    answerWith("Cancel");
+    menu("Duplicate…");
+    frames(3);
+    EXPECT_EQ(store().noteCount(), before);
+}
+
 TEST_F(WindowTest, LettersGrowAndShrink)
 {
     show(add("A", "text"));

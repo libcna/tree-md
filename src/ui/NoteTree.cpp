@@ -143,7 +143,7 @@ namespace treemd::ui
             const auto note = selected();
             if (!note || event.isShortcutDown() || event.isAltDown())
                 return;
-            if (event.getCode() == KeyCode::F2)
+            if (event.getCode() == KeyCode::F2 && !event.isShiftDown())
                 host_.command(Host::Command::Rename, *note);
             else if (event.getCode() == KeyCode::DELETE)
                 host_.command(Host::Command::Trash, *note);
@@ -203,7 +203,7 @@ namespace treemd::ui
         menu->getItems().addAll(std::vector<std::shared_ptr<MenuItem>>{
             menuItem("Open in a new tab", act(Host::Command::OpenInNewTab)), menuItem("Open beside the note that is shown", act(Host::Command::OpenBeside)), std::make_shared<SeparatorMenuItem>(),
             menuItem("New note below this one", act(Host::Command::NewChild)), menuItem("New note behind this one", act(Host::Command::NewSibling)),
-            std::make_shared<SeparatorMenuItem>(), menuItem("Rename", act(Host::Command::Rename)), menuItem("Icon and colour…", act(Host::Command::Appearance)), menuItem("Favourite", act(Host::Command::ToggleFavorite)),
+            std::make_shared<SeparatorMenuItem>(), menuItem("Rename", act(Host::Command::Rename)), menuItem("Duplicate…", act(Host::Command::Duplicate)), menuItem("Icon and colour…", act(Host::Command::Appearance)), menuItem("Favourite", act(Host::Command::ToggleFavorite)),
             menuItem("Export as web pages…", act(Host::Command::ExportWeb)), menuItem("Export as markdown files…", act(Host::Command::ExportMarkdown)), menuItem("History…", act(Host::Command::History)), protect,
             menuItem("Copy link", act(Host::Command::CopyLink)), menuItem("New task…", act(Host::Command::NewTask)), menuItem("Remind me…", act(Host::Command::NewReminder)), std::make_shared<SeparatorMenuItem>(), menuItem("Move up", act(Host::Command::MoveUp)),
             menuItem("Move down", act(Host::Command::MoveDown)), menuItem("Move one level up", act(Host::Command::Outdent)),

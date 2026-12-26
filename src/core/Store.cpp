@@ -1787,6 +1787,17 @@ CREATE INDEX note_source_source ON note_source(source_id);
         database_.execute("VACUUM; PRAGMA wal_checkpoint(TRUNCATE); PRAGMA secure_delete = OFF;");
     }
 
+    void Store::encryptNew(Id id)
+    {
+        if (!key_)
+            throw ModelError("Unlock the encrypted notes first.");
+        requireWritable(id);
+        const auto note = this->note(id);
+        if (!note || !note->content.empty() || !versions(id).empty())
+            throw ModelError("Only a note without a text can be made an encrypted one at once.");
+        database_.run("UPDATE note SET secret = ? WHERE id = ?", secrets::seal(*key_, note->uuid, ""), id);
+    }
+
     Id Store::freshNumber(const std::string& table)
     {
         // Version 0.5.0 makes rows without keeping their numbers, so the rows that are there count, too.

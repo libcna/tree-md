@@ -216,6 +216,38 @@ namespace treemd::ui::dialogs
         return chosen ? std::optional(chosen->noteId) : std::nullopt;
     }
 
+    std::optional<CopyChoice> askCopy(Host& host, const NoteInfo& note)
+    {
+        Dialog<ButtonType> dialog;
+        dialog.initOwner(owner(host));
+        dialog.setTitle(APP_NAME);
+        dialog.setHeaderText("Duplicate '" + note.title + "'");
+        const ButtonType accept("Duplicate", ButtonBar::ButtonData::OK_DONE);
+        dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{accept, ButtonType::CANCEL});
+        auto title = std::make_shared<TextField>(titleOfCopy(host.vault().store(), note));
+        title->setPromptText("Title");
+        title->setPrefWidth(px(400));
+        HBox::setHgrow(title, Priority::ALWAYS);
+        auto label = std::make_shared<Label>("Title:");
+        label->setMinWidth(Region::USE_PREF_SIZE);
+        auto line = std::make_shared<HBox>(8.0, label, title);
+        line->setAlignment(Pos::CENTER_LEFT);
+        auto details = std::make_shared<CheckBox>("Also its tags, properties and sources");
+        auto text = styledLabel("The new note has the same text and the files that the text shows or links to.", "dim small");
+        dialog.getDialogPane()->setContent(std::make_shared<VBox>(8.0, line, details, text));
+        if (const auto button = dialog.getDialogPane()->lookupButton(accept))
+            title->textProperty().addListener([button = button.get()](const auto&, const std::string&, const std::string& now) { button->setDisable(trim(now).empty()); });
+        dialog.setOnShown([title](DialogEvent&) {
+            application::Platform::runLater([title] {
+                title->requestFocus();
+                title->selectAll();
+            });
+        });
+        if (wait(dialog) != accept || trim(title->getText()).empty())
+            return std::nullopt;
+        return CopyChoice{trim(title->getText()), details->isSelected()};
+    }
+
     std::optional<Destination> chooseDestination(Host& host, const NoteInfo& moved)
     {
         // All trees, each followed by its notes in the order of the tree, without the note that moves and what is below it.
@@ -411,6 +443,7 @@ namespace treemd::ui::dialogs
             {"Ctrl+J", "Recently opened notes; the one before is chosen already"},
             {"Ctrl+Shift+B", "Show the note at the other side of the window, beside another one"},
             {"F2, F7, Delete", "Rename, move elsewhere, move to the trash (in the tree)"},
+            {"Shift+F2", "Duplicate the note under another title"},
             {"Ctrl+D, Ctrl+Shift+L", "Favourite, copy a link to the note"},
             {"Ctrl+F9, F9", "New task, show the tasks and reminders"},
             {"Ctrl+Shift+Y", "Bring the note back to mind after some days"},
