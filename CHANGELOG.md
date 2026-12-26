@@ -7,14 +7,20 @@
 - **Links to headings**: `[[Note#Heading]]`, and `[[#Heading]]` in the same note. The headings are suggested after `#`, a click goes to the heading, and both exports write links that lead there.
   They count as links to the note, follow its new title, and *Check links and attachments* finds those whose heading is not there.
   A note whose title has the `#` itself goes before a heading. A link such as `[[Garden#Trees]]` that was in a vault before now leads to the note *Garden*, if no note is called *Garden#Trees*.
-- **Questions about your notes**: *AI, Ask about your notes…* (`F12`). Claude searches and reads the notes itself and answers with links to them; you can ask on. It can only read, sees no text of an encrypted note,
+- **Sources**: a note can refer to one or more sources, such as a book, an article or a page of the web, each with a page, a chapter and a remark. They are at the right of the note, and all sources with the notes
+  that refer to them at *Note, Sources…* (`Shift+F9`). The search knows `source:hobbit`, both exports write them, and a new note of a template gets those of the template.
+- **The database has format 8**, because of the sources. A vault is upgraded when it is opened, after a copy `tree-md.sqlite3.v6.bak` was put beside it; nothing in it is lost, but 0.5.1 and older versions cannot
+  open it any more, only the copy. Format 7 was never released: such a vault is refused and left as it is, see `tools/format_7_to_6.py`.
+- **Questions about your notes**: *AI, Ask Claude about your notes…* (`F12`). Claude searches and reads the notes itself and answers with links to them; you can ask on. It can only read, sees no text of an encrypted note,
   and can be kept to one tree. What it finds and reads is sent to Anthropic.
-- **Changes that Claude proposes**: tags, a title, links and other changes to a text, splitting a long note, a new note. You see what each would change and apply or refuse it; an applied one can be taken back.
+- **Changes that Claude proposes**: tags, a title, properties, links and other changes to a text, moving a note, splitting one, merging several, putting one into the trash, new notes and trees, other names for
+  trees and tags, tasks and reminders. You see what each would change and apply or refuse it, one by one or all at once; an applied one can be taken back. In the next question Claude is told what you have decided.
 - **Claude through Claude Code**: *Settings, Claude, Claude is asked by* can be the program Claude Code on this computer instead of the API with a key. What Claude does then takes from the limits of your plan,
   without a bill for each request, or is billed if you have signed in to Claude Code with a key. It works for everything in the menu *AI*. Claude Code gets no tools but those that read your notes.
 - The graph of notes remembers whether *Parents and children* is ticked.
-- The prices of Claude count what is read from the cache with the discount of each model.
-- Internal API: `linked_from` of a note says in which `tree` each note is, `GET /search` can be kept to one `tree`, and `POST /together` changes several notes or none.
+- The prices of Claude count what is read from the cache with the discount of each model, and the number of these tokens is shown.
+- Internal API: `linked_from` of a note says in which `tree` each note is, `GET /search` can be kept to one `tree`, and `POST /together` changes several notes or none,
+  also when they are moved or taken out of the trash. `/sources`, `GET /properties`, `GET /links`, `GET /tags` of one tree, and `DELETE` of an empty tree are new.
 
 ## 0.5.1 (2026-12-25)
 

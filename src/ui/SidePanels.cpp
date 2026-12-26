@@ -148,7 +148,7 @@ namespace treemd::ui
         field_->setPromptText("Search all notes");
         field_->setTooltip(std::make_shared<Tooltip>("Words are found by their beginning, without regard to case and accents.\n\"Several words\" in quotes must follow each other.\n\n"
                                                       "Conditions keep only some notes, and -condition the others:\n"
-                                                      "tag:name    tree:garden    is:favourite, is:protected, is:encrypted\n"
+                                                      "tag:name    tree:garden    source:hobbit    is:favourite, is:protected, is:encrypted\n"
                                                       "changed:7d, created:2026-12, changed:>2026-12-01\n"
                                                       "status:done    a property and its value; status:do* and status:* too"));
         HBox::setHgrow(field_, Priority::ALWAYS);

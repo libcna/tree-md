@@ -253,14 +253,14 @@ namespace treemd::ui
         dialogs::showApiConsole(*this, open ? open->page->noteId() : 0, tree_->treeId(), requestDraft_, [this](const api::Request& each) { return request(each, api::Access::Write); });
     }
 
-    void MainWindow::showTalk(bool proposal)
+    void MainWindow::showTalk()
     {
         if (!environment_.settings.hasClaude())
             dialogs::showSettings(*this, "Claude");
         if (!environment_.settings.hasClaude() || !finishPages())
             return;
         const auto open = current();
-        const auto link = dialogs::showTalk(*this, talk_, open ? open->page->noteId() : 0, tree_->treeId(), proposal, [this](const api::Request& each) { return request(each, api::Access::Read); },
+        const auto link = dialogs::showTalk(*this, talk_, open ? open->page->noteId() : 0, tree_->treeId(), [this](const api::Request& each) { return request(each, api::Access::Read); },
                                             [this](const api::Request& each) { return request(each, api::Access::Write); });
         if (link)
             followLink(0, link->target, link->newTab);
@@ -275,9 +275,9 @@ namespace treemd::ui
         const auto changed = vault_->store().infoByUuid(foldCase(path[1]));
         if (!changed)
             return false;
-        if (request.method == "DELETE") // all below it goes, too
+        if (request.method == "DELETE" && path.size() == 2) // all below it goes, too
             return std::ranges::any_of(vault_->store().path(noteId), [&](const auto& each) { return each.id == changed->id; });
-        return changed->id == noteId && (request.method == "PATCH" || path.back() == "restore");
+        return changed->id == noteId && ((request.method == "PATCH" && path.size() == 2) || path.back() == "restore");
     }
 
     api::Response MainWindow::request(const api::Request& request, api::Access access)
@@ -610,6 +610,7 @@ namespace treemd::ui
                                            side_->getSelectionModel()->select(wantedTab_);
                                            later([this] { wanted_->focusField(); });
                                        }),
+                                       item("Sources…", "Shift+F9", run(Command::Sources)),
                                        separator(), item("Rename", "F2", run(Command::Rename)), item("Icon and colour…", "", run(Command::Appearance)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "Shortcut+Shift+L", run(Command::CopyLink)),
                                        item("Export as web pages…", "Shortcut+Shift+E", run(Command::ExportWeb)), item("Export as markdown files…", "Shortcut+Shift+K", run(Command::ExportMarkdown)), item("History…", "Shortcut+Shift+H", run(Command::History)), protect,
                                        menu("Encryption", {item("Encrypted", "Shortcut+Shift+X", run(Command::ToggleEncrypted)), item("Unlock the encrypted notes…", "", run(Command::Unlock)),
@@ -714,7 +715,7 @@ namespace treemd::ui
                     action(*open->page);
             });
         };
-        auto intelligence = menu("_AI", {item("Ask about your notes…", "F12", [this] { later([this] { showTalk(false); }); }), item("Propose changes to this note…", "Shift+F12", [this] { later([this] { showTalk(true); }); }), separator(),
+        auto intelligence = menu("_AI", {item("Ask Claude about your notes…", "F12", [this] { later([this] { showTalk(); }); }), separator(),
                                          claude("Write a new text here…", "Shortcut+G", [](NotePage& page) { page.writeWithClaude(); }), separator(),
                                          claude("Correct the selected text", "Shortcut+Shift+G", [](NotePage& page) { page.askClaude(false); }),
                                          claude("Own instruction for the selected text…", "Shortcut+Shift+J", [](NotePage& page) { page.askClaude(true); }), separator(),
@@ -1546,7 +1547,7 @@ namespace treemd::ui
     void MainWindow::command(Command which, Id id)
     {
         // What is meant is what is shown now, not what is shown when it is done.
-        if (id == 0 && which != Command::NewTask) // which is for the tree then
+        if (id == 0 && which != Command::NewTask && which != Command::Sources) // which are for the tree or for all then
         {
             const bool tree = which == Command::RenameTree || which == Command::DeleteTree || which == Command::MoveTreeUp || which == Command::MoveTreeDown;
             const auto open = current();
@@ -1787,6 +1788,18 @@ namespace treemd::ui
             if (parent)
                 store.setExpanded(*parent, true);
             showCreated(made, std::nullopt);
+            return;
+        }
+        case Command::Sources:
+        {
+            if (!finishPages())
+                return;
+            const auto note = dialogs::showSources(*this, id);
+            for (const auto& each : pages_)
+                each->page->refresh(); // a source may have another title now
+            notesChanged();
+            if (note)
+                openNote(*note, false);
             return;
         }
         case Command::ShowWantedLinks:

@@ -7,7 +7,7 @@ when you ask Claude about your notes, what it searches for and reads is sent to 
 It has two uses:
 
 - **The console**, *File, Internal API…*, where you write requests yourself, one or several in a row. See [The console](#the-console).
-- **Parts of Tree MD** that work with the notes without the window. *AI, Ask about your notes…* is one: Claude searches and reads by requests with the access `Read`, and only a proposal that you apply is
+- **Parts of Tree MD** that work with the notes without the window. *AI, Ask Claude about your notes…* is one: Claude searches and reads by requests with the access `Read`, and only a proposal that you apply is
   a request that writes. See [For the code of Tree MD](#for-the-code-of-tree-md).
 
 ## Requests
@@ -19,6 +19,7 @@ It has two uses:
 | `POST /trees` | makes a tree: `name` |
 | `GET /trees/{id}` | one tree |
 | `PATCH /trees/{id}` | `name`, `position` |
+| `DELETE /trees/{id}` | removes an empty tree; `409` if there are notes in it, also in the trash, tasks or wanted names |
 | `GET /trees/{id}/notes` | all notes of a tree without their texts, each parent with its children in their order |
 | `POST /trees/{id}/notes` | makes a note: `title`, and if you like `content`, `parent`, `position`, `tags`, `aliases`, `properties`, `favorite`; or `template`, the id of a note that it is made of |
 | `GET /notes` | the notes that were changed last; or those with `?title=` (what a link of this name means, also with `#` and a heading; with `&from=` in that note), `?find=` (words in titles), `?tag=` or `?favorite=true`. `&tree=` keeps one tree, `&limit=` says how many (100, at most 1000) |
@@ -30,13 +31,31 @@ It has two uses:
 | `POST /notes/{id}/restore` | takes it out again |
 | `GET /trash` | what is in the trash |
 | `GET /search?q=` | the full-text search, with all its conditions such as `tag:work changed:7d`; `&tree=` keeps one tree |
-| `POST /together` | several `PATCH` and `DELETE` of `/notes/{id}`, all of them or none: `requests`, a list of 1 to 100 objects with `method`, `path`, and if you like `if_match` and `body`. Gives the `status` and `revision` of each in `answers`; if one is refused, its error is the answer and nothing was changed |
-| `GET /tags` | all tags and how many notes have them |
+| `POST /together` | several changes of notes, all of them or none: `PATCH` and `DELETE` of `/notes/{id}`, `POST` of its `move`, `restore` and `sources`, `PATCH` and `DELETE` of one of its sources. `requests` is a list of 1 to 1000 objects with `method`, `path`, and if you like `if_match` and `body`. Gives the `status`, `revision` and `location` of each in `answers`; if one is refused, its error is the answer and nothing was changed |
+| `GET /tags` | all tags and how many notes have them; `?tree=` counts those of one tree |
+| `GET /properties` | the names of all properties, how many notes have each, and up to ten of its `values`, the most frequent first; `?tree=` |
+| `GET /links` | `broken`: links that lead nowhere; `alone`: notes without a link to or from another one; `files`: attachments that are `missing` or that no text shows; `?tree=` |
 | `GET /notes/{id}/attachments` | the files of a note |
 | `POST /notes/{id}/attachments?name=plan.pdf` | attaches a file, whose content is the body |
 | `GET /attachments/{id}` | where the file is |
 | `POST /daily` | the note of today, or of `day`, below "Daily notes"; it is made if it is not there |
 | `POST /inbox` | makes a note of `text` below "Inbox" |
+
+**Sources**
+
+A source is a book, an article, a page of the web or the like. It belongs to the whole vault; a note refers to places in it.
+
+| Request | What it does |
+|---|---|
+| `GET /sources` | all sources, and how many notes refer to each; `?find=` keeps those with these words in the title, author, year, address or description |
+| `POST /sources` | makes one: `title`, and if you like `kind` (`Book`, `Article`, `Website`, `Video`, `Paper`, `Other`), `author`, `year`, `url`, `description` |
+| `GET /sources/{id}` | one source, and the notes that it is `cited_by` |
+| `PATCH /sources/{id}` | changes any of these |
+| `DELETE /sources/{id}` | removes it for good; `409` while a note refers to it, also one in the trash |
+| `GET /notes/{id}/sources` | what the note refers to: the `source`, `page`, `chapter`, `remark`, and all of it as `text` |
+| `POST /notes/{id}/sources` | adds a reference: `source`, and if you like `page` (any text, such as `12–15`), `chapter`, `remark` |
+| `PATCH /notes/{id}/sources/{reference}` | changes any of these |
+| `DELETE /notes/{id}/sources/{reference}` | the note does not refer to it any more; the source stays |
 
 A vault has one note "Daily notes" and one "Inbox". The first request makes it, in the `tree` that is named or else in the first one. From then on it is where it is: a request that names
 another `tree` is refused (`409 elsewhere`), and one without it always works.
@@ -84,7 +103,7 @@ another `tree` is refused (`409 elsewhere`), and one without it always works.
 |---|---|
 | `POST /help` | writes the help as a tree "Tree MD"; `409` if there is such a tree |
 
-The `id` of notes, trees, files, tasks and reminders is a UUID that never changes. That of a wanted name or a kept search, such as `1798204525980-5f3a9c01d2e4b678`, is its number in
+The `id` of notes, trees, files, sources, references, tasks and reminders is a UUID that never changes. That of a wanted name or a kept search, such as `1798204525980-5f3a9c01d2e4b678`, is its number in
 the database and a mark of what it stands for. Take it from an answer, as it is. The one of something that was removed finds nothing (`404`), also when the same was made
 again, because this version gives no number twice. Version 0.5.0 does: if a vault was changed with it, an `id` of before can mean one that it has made of the very same content.
 The `id` of a kept search is another one when its text changes. Earlier states of a note have a number.
@@ -96,9 +115,9 @@ A request is done as a whole or not at all.
 ## Changes meanwhile
 
 Between reading a note and changing it there may be some time, in which the note gets another text. So that this is not written over, an answer with a note has its
-revision (`ETag`), which stands for its title, text, tags, aliases, properties and favourite. A request that sends it back as `If-Match` is done only if the
+revision (`ETag`), which stands for its title, text, tags, aliases, properties, sources and favourite. A request that sends it back as `If-Match` is done only if the
 note is still the same; otherwise the answer is `412`: read the note again and make the change anew. This holds for every request that changes something and whose
-address begins with `/notes/{id}`, also for its files and reminders. Any other change that sends a revision is refused with `400`, as there is nothing to compare it with. `If-Match` is not compulsory:
+address begins with `/notes/{id}`, also for its files, sources and reminders. Any other change that sends a revision is refused with `400`, as there is nothing to compare it with. `If-Match` is not compulsory:
 without it, or with `*`, the request holds whatever is there.
 
 What is being typed in the window counts, too:

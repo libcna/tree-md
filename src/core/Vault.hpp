@@ -22,6 +22,7 @@ namespace treemd
             Ready,
             Older,  ///< opening it upgrades it, and older versions of the program cannot open it any more
             Newer,  ///< this version cannot open it
+            Unreleased, ///< see Store::UNRELEASED
             Foreign ///< the database is of another program, or damaged
         };
         Kind kind = Kind::Missing;

@@ -42,7 +42,7 @@ Tree MD keeps **markdown notes in trees**. This tree is its manual. You can read
 
 **In the middle** is the note: its title, the tool bar, the source and the preview. Notes open in tabs. See [[Tabs and the path]].
 
-**At the right** are the details: contents, tasks, tags, aliases, properties, attachments and the notes that link here. `F4` hides or shows them.
+**At the right** are the details: contents, tasks, tags, aliases, properties, sources, attachments and the notes that link here. `F4` hides or shows them.
 
 **At the top** stands the path of the note. When something is overdue, or a reminder comes, you see it there, too.
 
@@ -133,7 +133,8 @@ For an idea that has no place yet there is the [[Inbox]].
 | `Ctrl+Shift+B` | the note at the other side |
 | `Ctrl+E`, `F4` | source, split, preview; details |
 | `Ctrl+G`, `Ctrl+Shift+G`, `Ctrl+Shift+J` | Claude: new text, correct, own instruction |
-| `F12`, `Shift+F12` | Claude: ask about your notes, propose changes to this note |
+| `F12` | Claude: ask about your notes, or for changes of them |
+| `Shift+F9` | all sources |
 | `Ctrl++`, `Ctrl+-` | larger, smaller letters |
 | `F8`, `F11` | light or dark, full screen |
 | `Ctrl+,` | settings |
@@ -550,7 +551,7 @@ A click goes to the note, so that you can put it right.
 - `Ctrl+Shift+F` searches all texts: [[Search all notes]].
 - `Ctrl+F` searches this note: [[Find and replace]].
 
-Notes can also be sorted by what they are: [[Tags]] and [[Properties]].
+Notes can also be sorted by what they are: [[Tags]] and [[Properties]]. [[Sources]] tell where something comes from.
 )md"},
 
 {1, "Search all notes", "🔦", R"md(# Search all notes
@@ -578,6 +579,7 @@ Make it precise with [[Conditions of a search]], and keep a good one as one of y
 | `changed:today`, `created:2026-12` | in that time |
 | `changed:>2026-12-01` | after that day (also `<`, `>=`, `<=`) |
 | `tree:garden` | notes of trees whose name begins so |
+| `source:hobbit` | notes with a source whose title or author has this in it |
 | `is:favourite`, `is:protected`, `is:encrypted` | such notes |
 
 A minus turns a condition round: `-tag:old` keeps the notes without that tag.
@@ -627,6 +629,20 @@ A property is a pair of a key and a value, such as `status: open` or `author: Č
 - `status:open` in the search finds the notes with it.
 - The keys `icon` and `color` change how the tree shows the note: [[Icons and colours]].
 - When notes are exported as markdown, tags and properties become YAML front matter.
+)md"},
+
+{1, "Sources", "📚", R"md(# Sources
+
+A source tells where something in a note comes from: a book, an article, a page of the web, a video. A note can have one or more of them, each with the page, the chapter and a remark.
+
+*Add a source…* is at the right of the note. Choose a source that is there already, or press *New source…*; then say on which page it is. A note may refer to several places of the same source.
+
+`Shift+F9`, or *Note, Sources…*, lists all sources. Choose one, and the notes that refer to it stand beside it; a double click opens one. A source can be removed when no note refers to it any more, not even one in the trash.
+
+- A source belongs to the whole vault: what you change in it holds for all notes.
+- `source:hobbit` in the search finds the notes whose source has this in its title or author. See [[Conditions of a search]].
+- The exports write the sources of each note, with a link to the address.
+- The sources of a protected note stay as they are.
 )md"},
 
 {0, "Tasks and time", "⏰", R"md(# Tasks and time
@@ -824,20 +840,23 @@ The model and the effort can be chosen where you write the instruction. They hol
 
 You can ask on: Claude knows what was said before. *New conversation* forgets it. A long conversation costs more with every question.
 
-**What is sent:** what Claude finds and reads: titles, paths, tags, properties, texts of notes and your open tasks, and which note is open. *Only the tree* keeps all others from it. The text of an encrypted note is never sent, also while the notes are unlocked; its title and tags can be. Claude can only read here.
+**What is sent:** what Claude finds and reads: titles, paths, tags, properties, sources, texts of notes, your tasks and reminders, and which note is open. *Only the tree* keeps all others from it. The text of an encrypted note is never sent, also while the notes are unlocked; its title and tags can be. What Claude looks up is only read.
 
 ## Changes that Claude proposes
 
-Tick *Claude may propose changes*, or press `Shift+F12`. Then Claude can propose
+Ask for changes, and Claude proposes them. It can propose
 
-- tags for a note, or another title,
+- tags and properties for a note, or another title,
 - changes to its text, such as links to other notes,
-- to split a long note into several,
-- a new note, such as an overview.
+- to move a note, to split a long one, or to merge several,
+- to put a note into the trash,
+- a new note, such as an overview, or a new tree,
+- another name for a tree, or for a tag in all notes that have it,
+- tasks and reminders.
 
 *Suggestions* has questions of this kind for the note that is open.
 
-**Nothing changes by itself.** You see each proposal with its reason, look at what it would change, and press *Apply* or *Refuse*. *Take it back* undoes one, as long as the note was not changed since. Text that was replaced is in the [[History]] of the note, too, while that is switched on. Protected and encrypted notes cannot be changed so.
+**Nothing changes by itself.** You see each proposal with its reason, look at what it would change, and press *Apply* or *Refuse*. With several, refuse those that you do not want and press *Apply all*. *Take it back* undoes one, as long as the note was not changed since. Text that was replaced is in the [[History]] of the note, too, while that is switched on. Protected and encrypted notes cannot be changed so.
 )md"},
 
 {0, "Taking notes out", "📤", R"md(# Taking notes out

@@ -14,8 +14,10 @@
 #include "core/Help.hpp"
 #include "core/Inbox.hpp"
 #include "core/Secrets.hpp"
+#include "core/Sources.hpp"
 #include "core/Tasks.hpp"
 #include "core/Templates.hpp"
+#include "core/Upkeep.hpp"
 #include "core/Util.hpp"
 
 namespace treemd::api
@@ -144,7 +146,7 @@ namespace treemd::api
                 else if (first == "trees" && path.size() == 1)
                     ways = {{"GET", [&] { return trees(); }}, {"POST", [&] { return createTree(); }}};
                 else if (first == "trees" && path.size() == 2)
-                    ways = {{"GET", [&] { return shown(treeOf(id)); }}, {"PATCH", [&] { return changeTree(treeOf(id)); }}};
+                    ways = {{"GET", [&] { return shown(treeOf(id)); }}, {"PATCH", [&] { return changeTree(treeOf(id)); }}, {"DELETE", [&] { return removeTree(treeOf(id)); }}};
                 else if (first == "trees" && path.size() == 3 && last == "notes")
                     ways = {{"GET", [&] { return notesOfTree(treeOf(id)); }}, {"POST", [&] { return createNote(treeOf(id)); }}};
                 else if (first == "notes" && path.size() == 1)
@@ -167,6 +169,10 @@ namespace treemd::api
                     ways = {{"GET", [&] { return search(); }}};
                 else if (first == "tags" && path.size() == 1)
                     ways = {{"GET", [&] { return tags(); }}};
+                else if (first == "properties" && path.size() == 1)
+                    ways = {{"GET", [&] { return properties(); }}};
+                else if (first == "links" && path.size() == 1)
+                    ways = {{"GET", [&] { return links(); }}};
                 else if (first == "trash" && path.size() == 1)
                     ways = {{"GET", [&] { return inTrash(); }}};
                 else if (first == "notes" && path.size() == 3 && last == "versions")
@@ -177,6 +183,14 @@ namespace treemd::api
                     ways = {{"POST", [&] { return restoreVersion(noteOf(id), path[3]); }}};
                 else if (first == "notes" && path.size() == 3 && last == "reminders")
                     ways = {{"GET", [&] { return remindersOf(noteOf(id)); }}, {"POST", [&] { return remind(noteOf(id)); }}};
+                else if (first == "notes" && path.size() == 3 && last == "sources")
+                    ways = {{"GET", [&] { return sourcesOf(noteOf(id)); }}, {"POST", [&] { return cite(noteOf(id)); }}};
+                else if (first == "notes" && path.size() == 4 && last == "sources")
+                    ways = {{"PATCH", [&] { return changeCitation(noteOf(id), citationOf(noteOf(id), path[3])); }}, {"DELETE", [&] { return removeCitation(noteOf(id), citationOf(noteOf(id), path[3])); }}};
+                else if (first == "sources" && path.size() == 1)
+                    ways = {{"GET", [&] { return allSources(); }}, {"POST", [&] { return createSource(); }}};
+                else if (first == "sources" && path.size() == 2)
+                    ways = {{"GET", [&] { return shown(sourceOf(id)); }}, {"PATCH", [&] { return changeSource(sourceOf(id)); }}, {"DELETE", [&] { return removeSource(sourceOf(id)); }}};
                 else if (first == "tasks" && path.size() == 1)
                     ways = {{"GET", [&] { return allTasks(); }}, {"POST", [&] { return createTask(); }}};
                 else if (first == "tasks" && path.size() == 2)
@@ -421,6 +435,8 @@ namespace treemd::api
             {
                 json all = contents(info);
                 all["favorite"] = info.favorite;
+                if (const json sources = listed(sources_.of(info.id)); !sources.empty())
+                    all["sources"] = sources;
                 if (info.isEncrypted)
                     all["updated"] = info.updatedAt; // nothing about the text itself
                 return secrets::fingerprint(info.uuid + dumped(all)).substr(0, 32);
@@ -451,6 +467,7 @@ namespace treemd::api
                         result["above"].push_back({{"id", each.uuid}, {"title", each.title}});
                 result["link"] = store_.linkTo(info.id);
                 result.update(contents(info));
+                result["sources"] = listed(sources_.of(info.id));
                 result["attachments"] = json::array();
                 for (const auto& each : store_.attachments(info.id))
                     result["attachments"].push_back(described(each));
@@ -519,9 +536,38 @@ namespace treemd::api
             [[nodiscard]] Response tags()
             {
                 json list = json::array();
-                for (const auto& tag : store_.allTags())
+                for (const auto& tag : store_.allTags(wantedTree()))
                     list.push_back({{"name", tag.name}, {"notes", tag.notes}});
                 return said({{"tags", list}});
+            }
+            [[nodiscard]] Response properties()
+            {
+                json list = json::array();
+                for (const auto& property : store_.allProperties(wantedTree()))
+                    list.push_back({{"name", property.key}, {"notes", property.notes}, {"values", property.values}});
+                return said({{"properties", list}});
+            }
+            /// What is wrong with links and files; of encrypted notes nothing is said that only their texts tell.
+            [[nodiscard]] Response links()
+            {
+                const Id tree = wantedTree();
+                const LinkReport report = checkLinks(vault_);
+                const auto isWanted = [tree](const NoteInfo& note) { return tree == 0 || note.treeId == tree; };
+                json broken = json::array(), alone = json::array(), files = json::array();
+                for (const auto& each : report.broken)
+                    if (isWanted(each.source) && !each.source.isEncrypted)
+                        broken.push_back({{"note", each.source.uuid}, {"title", each.source.title}, {"target", each.target}});
+                for (const auto& each : report.alone)
+                    if (isWanted(each))
+                    {
+                        json note = brief(each);
+                        note["path"] = store_.pathText(each.id);
+                        alone.push_back(std::move(note));
+                    }
+                for (const auto& each : report.attachments)
+                    if (isWanted(each.note) && !each.note.isEncrypted)
+                        files.push_back({{"note", each.note.uuid}, {"title", each.note.title}, {"file", described(each.attachment)}, {"missing", each.missing}});
+                return said({{"broken", broken}, {"alone", alone}, {"files", files}});
             }
             [[nodiscard]] Response inTrash() { return said({{"notes", listed(store_.trash())}}); }
             [[nodiscard]] Response attachments(const NoteInfo& note)
@@ -570,6 +616,19 @@ namespace treemd::api
                     store_.moveTree(tree.id, positionOf(body));
                 transaction.commit();
                 return done(shown(*store_.tree(tree.id)));
+            }
+
+            /// Only an empty one, so that nothing gets lost.
+            [[nodiscard]] Response removeTree(const Tree& tree)
+            {
+                Transaction transaction(store_.database());
+                const auto trashed = store_.trash();
+                if (!store_.children(tree.id, std::nullopt).empty() || !store_.wantedNotes(tree.id).empty() || std::ranges::any_of(trashed, [&](const NoteInfo& note) { return note.treeId == tree.id; }) ||
+                    std::ranges::any_of(tasks_.all(true), [&](const Task& task) { return task.treeId == tree.id; }))
+                    throw Refusal{409, "not_empty", "The tree '" + tree.name + "' is not empty. Notes, also those in the trash, tasks and wanted names would be lost with it."};
+                (void)store_.deleteTree(tree.id);
+                transaction.commit();
+                return removed();
             }
 
             /// Gives a note what stands in the request. The title comes behind the text, whose links may follow it, and between the
@@ -719,20 +778,23 @@ namespace treemd::api
             [[nodiscard]] Response together()
             {
                 const auto parts = partsOf(request_);
-                if (parts.empty() || parts.size() > 100)
-                    throw Refusal{400, "bad_request", "'requests' has to be a list of 1 to 100 objects with 'method', 'path' and, if you like, 'if_match' and 'body'."};
+                if (parts.empty() || parts.size() > 1000)
+                    throw Refusal{400, "bad_request", "'requests' has to be a list of 1 to 1000 objects with 'method', 'path' and, if you like, 'if_match' and 'body'."};
                 Transaction transaction(store_.database());
                 json answers = json::array();
                 for (const auto& part : parts)
                 {
                     auto path = split(part.path, '/');
                     std::erase(path, "");
-                    if (path.size() != 2 || path[0] != "notes" || (part.method != "PATCH" && part.method != "DELETE"))
-                        throw Refusal{400, "bad_request", "Only PATCH and DELETE of /notes/{id} can be done together."};
+                    const std::string way = path.size() < 2 || path[0] != "notes" ? "" : part.method + (path.size() > 2 ? " " + path[2] : "") + (path.size() == 4 ? "/" : path.size() > 4 ? "?" : "");
+                    if (!std::set<std::string>{"PATCH", "DELETE", "POST move", "POST restore", "POST sources", "PATCH sources/", "DELETE sources/"}.contains(way))
+                        throw Refusal{400, "bad_request", "Only these requests can be done together: PATCH and DELETE of /notes/{id}, POST of its move, restore and sources, and PATCH and DELETE of one of its sources."};
                     const Response answer = Work(vault_, part, access_).run(); // throws what is refused, and all is as before
                     json said{{"status", answer.status}};
                     if (!answer.revision.empty())
                         said["revision"] = answer.revision;
+                    if (!answer.location.empty())
+                        said["location"] = answer.location;
                     answers.push_back(std::move(said));
                 }
                 transaction.commit();
@@ -796,6 +858,124 @@ namespace treemd::api
             }
             /// 0 for what is no number, which nothing has.
             [[nodiscard]] static Id numberOf(const std::string& text) { return text.empty() || text.size() > 15 || text.find_first_not_of("0123456789") != std::string::npos ? 0 : std::stoll(text); }
+
+            // --- sources -------------------------------------------------------------------------
+
+            [[nodiscard]] static json described(const Source& source)
+            {
+                return {{"id", source.uuid}, {"title", source.title}, {"kind", source.kind}, {"author", source.author}, {"year", source.year}, {"url", source.url}, {"description", source.description},
+                        {"notes", source.notes}, {"created", isoTime(source.createdAt)}, {"updated", isoTime(source.updatedAt)}};
+            }
+            /// Of a note: the source is named, and can be asked for by itself.
+            [[nodiscard]] static json described(const Citation& citation)
+            {
+                return {{"id", citation.uuid}, {"source", citation.source.uuid}, {"text", citation.text()}, {"page", citation.page}, {"chapter", citation.chapter}, {"remark", citation.remark}};
+            }
+            [[nodiscard]] static json listed(const std::vector<Citation>& citations)
+            {
+                json list = json::array();
+                for (const auto& citation : citations)
+                    list.push_back(described(citation));
+                return list;
+            }
+            [[nodiscard]] Source sourceOf(const std::string& uuid)
+            {
+                if (const auto source = isUuid(uuid) ? sources_.sourceByUuid(uuid) : std::nullopt)
+                    return *source;
+                throw Refusal{404, "not_found", "There is no such source."};
+            }
+            [[nodiscard]] Citation citationOf(const NoteInfo& note, const std::string& uuid)
+            {
+                if (const auto citation = isUuid(uuid) ? sources_.citationByUuid(uuid) : std::nullopt; citation && citation->noteId == note.id)
+                    return *citation;
+                throw Refusal{404, "not_found", "The note does not refer to a source with this id."};
+            }
+            [[nodiscard]] Response shown(const Source& source)
+            {
+                json result = described(source);
+                result["cited_by"] = json::array();
+                for (const auto& citation : sources_.to(source.id))
+                {
+                    const NoteInfo note = *store_.info(citation.noteId);
+                    result["cited_by"].push_back({{"id", note.uuid}, {"title", note.title}, {"tree", treeUuid(note.treeId)}, {"page", citation.page}, {"chapter", citation.chapter}, {"remark", citation.remark}});
+                }
+                return said(result);
+            }
+            [[nodiscard]] Response allSources()
+            {
+                json list = json::array();
+                for (const auto& source : sources_.all(asked("find")))
+                    list.push_back(described(source));
+                return said({{"sources", list}});
+            }
+            void take(Source& source, const json& body)
+            {
+                if (body.contains("title"))
+                    source.title = nameOf(body["title"], "title");
+                for (const auto& [name, value] : {std::pair{"kind", &source.kind}, {"author", &source.author}, {"year", &source.year}, {"url", &source.url}})
+                    if (body.contains(name))
+                        *value = textOf(body[name], name, true);
+                if (body.contains("description"))
+                    source.description = textOf(body["description"], "description", false);
+            }
+            [[nodiscard]] Response createSource()
+            {
+                const json body = sent({"title", "kind", "author", "year", "url", "description"});
+                if (!body.contains("title"))
+                    throw Refusal{400, "bad_request", "A source needs a 'title'."};
+                Source source;
+                take(source, body);
+                source = *sources_.source(sources_.save(source));
+                Response response = said(described(source), 201);
+                response.location = "/sources/" + source.uuid;
+                return done(response);
+            }
+            [[nodiscard]] Response changeSource(Source source)
+            {
+                take(source, sent({"title", "kind", "author", "year", "url", "description"}));
+                return done(shown(*sources_.source(sources_.save(source))));
+            }
+            [[nodiscard]] Response removeSource(const Source& source)
+            {
+                sources_.remove(source.id);
+                return removed();
+            }
+            [[nodiscard]] Response sourcesOf(const NoteInfo& note) { return said({{"sources", listed(sources_.of(note.id))}}); }
+            void take(Citation& citation, const json& body)
+            {
+                if (body.contains("source"))
+                    citation.source = sourceOf(textOf(body["source"], "source", true));
+                for (const auto& [name, value] : {std::pair{"page", &citation.page}, {"chapter", &citation.chapter}, {"remark", &citation.remark}})
+                    if (body.contains(name))
+                        *value = textOf(body[name], name, true);
+            }
+            [[nodiscard]] Response cite(const NoteInfo& note)
+            {
+                const json body = sent({"source", "page", "chapter", "remark"});
+                if (!body.contains("source"))
+                    throw Refusal{400, "bad_request", "'source' is the id of the source that the note refers to."};
+                requireChangeable(note);
+                Citation citation;
+                citation.noteId = note.id;
+                take(citation, body);
+                citation = *sources_.citation(sources_.cite(citation));
+                Response response = said(described(citation), 201);
+                response.location = "/notes/" + note.uuid + "/sources/" + citation.uuid;
+                return done(response);
+            }
+            [[nodiscard]] Response changeCitation(const NoteInfo& note, Citation citation)
+            {
+                const json body = sent({"source", "page", "chapter", "remark"});
+                requireChangeable(note);
+                take(citation, body);
+                return done(said(described(*sources_.citation(sources_.cite(citation)))));
+            }
+            [[nodiscard]] Response removeCitation(const NoteInfo& note, const Citation& citation)
+            {
+                requireChangeable(note);
+                sources_.removeCitation(citation.id);
+                return removed();
+            }
 
             // --- tasks and reminders -------------------------------------------------------------
 
@@ -1131,6 +1311,7 @@ namespace treemd::api
             Vault& vault_;
             Store& store_;
             Tasks tasks_{store_};
+            Sources sources_{store_};
             const Request& request_;
             Access access_;
             std::map<Id, std::string> trees_, uuids_;

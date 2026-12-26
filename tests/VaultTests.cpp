@@ -286,6 +286,8 @@ TEST(VaultState, IsReadFromTheHeadOfTheFile)
     };
     const std::string ours = "PRAGMA application_id = " + std::to_string(Store::APPLICATION) + "; PRAGMA user_version = ";
     EXPECT_EQ(made("newer", ours + std::to_string(Store::FORMAT + 1) + "; CREATE TABLE t(a)"), Kind::Newer);
+    EXPECT_EQ(made("seven", ours + "7; CREATE TABLE t(a)"), Kind::Unreleased);
+    EXPECT_FALSE(Vault::look(root / "seven").canBeOpened());
     EXPECT_EQ(made("other", "PRAGMA user_version = 5; CREATE TABLE t(a)"), Kind::Foreign);
     std::ofstream(file("text")) << "no database";
     EXPECT_EQ(kind("text"), Kind::Foreign);

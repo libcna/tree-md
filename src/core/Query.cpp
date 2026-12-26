@@ -76,9 +76,9 @@ namespace treemd
                     return result;
                 }
             }
-            if (key == "tree" && !value.empty())
+            if ((key == "tree" || key == "source") && !value.empty())
             {
-                result.kind = Kind::Tree;
+                result.kind = key == "tree" ? Kind::Tree : Kind::Source;
                 result.value = searchKey(value);
                 return result;
             }

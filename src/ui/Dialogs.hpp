@@ -9,6 +9,7 @@
 #include "core/Api.hpp"
 #include "core/FullBackup.hpp"
 #include "core/Markdown.hpp"
+#include "core/Sources.hpp"
 #include "core/Tasks.hpp"
 #include "ui/Ui.hpp"
 
@@ -99,6 +100,12 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<std::size_t> chooseHeading(Host& host, const std::vector<md::Heading>& headings);
     /// Lets the user write a task. What is to be saved, or nothing.
     [[nodiscard]] std::optional<Task> editTask(Host& host, const Task& task);
+    /// Lets the user write a new source (id 0) or change one, and stores it. Its id, or nothing.
+    [[nodiscard]] std::optional<Id> editSource(Host& host, const Source& source);
+    /// The same for the source that a note refers to, which is chosen or made, with the place in it. True if it was stored.
+    bool editCitation(Host& host, const Citation& citation);
+    /// All sources, with @p source selected, and the notes that refer to them. The note that the user wants to see.
+    [[nodiscard]] std::optional<Id> showSources(Host& host, Id source = 0);
     struct ReminderChoice
     {
         int days = 0;
@@ -134,16 +141,16 @@ namespace treemd::ui::dialogs
     {
         std::unique_ptr<ai::Talk> talk;
         std::string draft, used;
-        bool onlyTree = false, proposes = false;
+        bool onlyTree = false;
     };
     struct TalkLink
     {
         std::string target;
         bool newTab = false;
     };
-    /// Asking Claude about the notes. @p note is the one that is open, or 0; with @p proposal a question for changes of it is
-    /// prepared. The link in an answer that the user has clicked, if any.
-    std::optional<TalkLink> showTalk(Host& host, TalkState& state, Id note, Id tree, bool proposal, const ai::Ask& read, const ai::Ask& write);
+    /// Asking Claude about the notes, or for changes of them. @p note is the one that is open, or 0. The link in an answer that
+    /// the user has clicked, if any.
+    std::optional<TalkLink> showTalk(Host& host, TalkState& state, Id note, Id tree, const ai::Ask& read, const ai::Ask& write);
 
     /// The notes and their links as a picture; the note that the user has clicked.
     std::optional<Id> showGraph(Host& host, Id note, Id tree);

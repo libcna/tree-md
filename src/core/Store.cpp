@@ -202,6 +202,35 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
     ORDER BY n.id;
 )sql";
 
+        // A source belongs to the whole vault. note_source says that a note has something from it, and from which place; a note may refer to several
+        // places of one. There is no format 7 here: that number was used by versions which were never released.
+        constexpr const char* SCHEMA_8 = R"sql(
+CREATE TABLE source (
+    id INTEGER PRIMARY KEY,
+    uuid TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    year TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE note_source (
+    id INTEGER PRIMARY KEY,
+    uuid TEXT NOT NULL UNIQUE,
+    note_id INTEGER NOT NULL REFERENCES note(id) ON DELETE CASCADE,
+    source_id INTEGER NOT NULL REFERENCES source(id) ON DELETE RESTRICT,
+    page TEXT NOT NULL DEFAULT '',
+    chapter TEXT NOT NULL DEFAULT '',
+    remark TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    UNIQUE (note_id, source_id, page, chapter)
+);
+CREATE INDEX note_source_source ON note_source(source_id);
+)sql";
+
         const std::string COLUMNS = "n.id, n.uuid, n.tree_id, n.parent_id, n.position, n.title, n.expanded, n.favorite_at, n.deleted_at, n.created_at, n.updated_at, "
                                     "(SELECT count(*) FROM note c WHERE c.parent_id = n.id AND c.deleted_at IS NULL), n.protected, n.secret IS NOT NULL, ifnull(n.secret LIKE 'old:%', 0)";
         constexpr int COLUMN_COUNT = 15;
@@ -321,6 +350,9 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
                 case Kind::Changed: sql += "(n.updated_at >= ? AND n.updated_at < ?)"; break;
                 case Kind::Created: sql += "(n.created_at >= ? AND n.created_at < ?)"; break;
                 case Kind::Tree: sql += "EXISTS (SELECT 1 FROM tree tr WHERE tr.id = n.tree_id AND skey(tr.name) LIKE ? ESCAPE '\\')"; break;
+                case Kind::Source:
+                    sql += "EXISTS (SELECT 1 FROM note_source ns JOIN source so ON so.id = ns.source_id WHERE ns.note_id = n.id AND skey(so.title || ' ' || so.author) LIKE ? ESCAPE '\\')";
+                    break;
                 case Kind::Favorite: sql += "(n.favorite_at IS NOT NULL)"; break;
                 case Kind::Protected: sql += "(n.protected != 0)"; break;
                 case Kind::Encrypted: sql += "(n.secret IS NOT NULL)"; break;
@@ -345,6 +377,7 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
                     statement.bind(++index, each.to);
                     break;
                 case Kind::Tree: statement.bind(++index, containsPattern(each.value).substr(1)); break;
+                case Kind::Source: statement.bind(++index, containsPattern(each.value)); break;
                 default: break;
                 }
         }
@@ -423,6 +456,8 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
             throw ModelError("The file is a database of another program.");
         if (found > SCHEMA_VERSION)
             throw ModelError("This vault was written by a newer version of Tree MD (format " + std::to_string(found) + ").");
+        if (found == UNRELEASED)
+            throw ModelError("This vault was written by a version of Tree MD that was never released (format 7). It is left as it is. tools/format_7_to_6.py in the sources of Tree MD writes its database anew so that it can be opened.");
         database_.execute("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
         if (found == SCHEMA_VERSION)
             return checkFormat();
@@ -444,6 +479,8 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
             database_.execute(SCHEMA_5);
         if (found < 6)
             database_.execute(SCHEMA_6);
+        if (found < 8)
+            database_.execute(SCHEMA_8);
         database_.execute("PRAGMA user_version = " + std::to_string(SCHEMA_VERSION));
         checkFormat();
         transaction.commit();
@@ -459,7 +496,9 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
                                            std::string("SELECT key, value FROM setting"), std::string("SELECT id, note_id, title, content, written_at, kept_at, secret FROM note_version"), std::string("SELECT rowid, title, content FROM note_fts"),
                                            std::string("SELECT id, uuid, tree_id, note_id, title, description, group_name, deadline, repeat_days, asap, done_at, last_done_at, created_at FROM task"),
                                            std::string("SELECT id, uuid, note_id, text, days, due_at, created_at FROM reminder"), std::string("SELECT id, name, query FROM saved_search"),
-                                           std::string("SELECT note_id, name, key, position FROM note_alias"), std::string("SELECT id, tree_id, title, title_key, by_link, created_at FROM wanted_note")})
+                                           std::string("SELECT note_id, name, key, position FROM note_alias"), std::string("SELECT id, tree_id, title, title_key, by_link, created_at FROM wanted_note"),
+                                           std::string("SELECT id, uuid, title, kind, author, year, url, description, created_at, updated_at FROM source"),
+                                           std::string("SELECT id, uuid, note_id, source_id, page, chapter, remark, created_at FROM note_source")})
                 (void)database_.prepare(sql);
         }
         catch (const SqlError& error)
@@ -1148,13 +1187,35 @@ INSERT OR IGNORE INTO wanted_note(tree_id, title, title_key, by_link, created_at
         transaction.commit();
     }
 
-    std::vector<TagCount> Store::allTags()
+    std::vector<TagCount> Store::allTags(Id treeId)
     {
         std::vector<TagCount> result;
         auto rows = database_.query("SELECT t.name, count(*) FROM tag t JOIN note_tag nt ON nt.tag_id = t.id JOIN note n ON n.id = nt.note_id "
-                                    "WHERE n.deleted_at IS NULL GROUP BY t.id ORDER BY t.key");
+                                    "WHERE n.deleted_at IS NULL AND (?1 = 0 OR n.tree_id = ?1) GROUP BY t.id ORDER BY t.key",
+                                    treeId);
         while (rows.step())
             result.push_back({rows.text(0), rows.number(1)});
+        return result;
+    }
+
+    std::vector<Store::PropertyCount> Store::allProperties(Id treeId)
+    {
+        std::map<std::string, PropertyCount> found; // names that differ only in capital letters belong together
+        auto rows = database_.query("SELECT p.key, p.value, count(*) FROM note_property p JOIN note n ON n.id = p.note_id WHERE n.deleted_at IS NULL AND (?1 = 0 OR n.tree_id = ?1) "
+                                    "GROUP BY p.key, p.value ORDER BY count(*) DESC, p.key, p.value",
+                                    treeId);
+        while (rows.step())
+        {
+            if (isLook(rows.text(0)))
+                continue;
+            auto& one = found.try_emplace(foldCase(rows.text(0)), PropertyCount{rows.text(0), 0, {}}).first->second;
+            one.notes += rows.number(2);
+            if (one.values.size() < 10 && std::ranges::find(one.values, rows.text(1)) == one.values.end())
+                one.values.push_back(rows.text(1));
+        }
+        std::vector<PropertyCount> result;
+        for (auto& [key, one] : found)
+            result.push_back(std::move(one));
         return result;
     }
 

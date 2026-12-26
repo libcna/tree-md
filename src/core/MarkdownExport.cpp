@@ -10,6 +10,7 @@
 
 #include "core/Markdown.hpp"
 #include "core/Platform.hpp"
+#include "core/Sources.hpp"
 #include "core/Util.hpp"
 #include "core/WikiLink.hpp"
 
@@ -360,6 +361,13 @@ namespace treemd
                     for (const auto& alias : aliases)
                         text += "  - " + quoted(alias) + "\n";
                 }
+                const auto sources = Sources(store_).of(note.id);
+                if (!sources.empty())
+                {
+                    text += "sources:\n";
+                    for (const auto& citation : sources)
+                        text += "  - " + quoted(citation.text() + (citation.source.url.empty() ? "" : ", " + citation.source.url) + (citation.remark.empty() ? "" : "; " + citation.remark)) + "\n";
+                }
                 // No key may come twice: "title" gives way to ours, and to a property that is called "property-title" already.
                 const auto properties = store_.properties(note.id);
                 std::set<std::string> used;
@@ -368,7 +376,7 @@ namespace treemd
                 for (const auto& property : properties)
                 {
                     std::string name = property.key;
-                    if (isOwnKey(name) || (!aliases.empty() && foldCase(name) == "aliases"))
+                    if (isOwnKey(name) || (!aliases.empty() && foldCase(name) == "aliases") || (!sources.empty() && foldCase(name) == "sources"))
                         do
                             name = "property-" + name;
                         while (!used.insert(name).second);

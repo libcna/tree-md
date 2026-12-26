@@ -314,16 +314,17 @@ Write the resulting passage, whole and once, between <tree-md-result> and </tree
     {
         if (attempts.empty())
             return {};
-        std::int64_t in = 0, out = 0;
+        std::int64_t in = 0, out = 0, cached = 0;
         std::vector<std::string> models;
         for (const auto& attempt : attempts)
         {
             in += attempt.input + attempt.cacheWritten + attempt.cacheRead;
+            cached += attempt.cacheRead;
             out += attempt.output;
             if (std::ranges::find(models, attempt.model) == models.end())
                 models.push_back(attempt.model);
         }
-        std::string result = std::to_string(in) + " tokens in, " + std::to_string(out) + " out, ";
+        std::string result = std::to_string(in) + " tokens in" + (cached > 0 ? " (" + std::to_string(cached) + " of them from the cache)" : "") + ", " + std::to_string(out) + " out, ";
         const auto byPlan = std::ranges::count(attempts, true, &Usage::Attempt::byPlan);
         if (byPlan == static_cast<std::ptrdiff_t>(attempts.size()))
             result += "from your Claude plan";

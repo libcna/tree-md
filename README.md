@@ -48,8 +48,9 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
   several in a row. They stay inside Tree MD: there is no server, and other programs cannot use it. [docs/internal-api.md](docs/internal-api.md) has all requests.
 - **Help as notes**: *Help, Make the help tree 'Tree MD'…* writes a manual into the vault, a tree of more than sixty notes about everything that Tree MD can do.
 - **Export** of a note with all notes below it as web pages (the tree, tags, properties, attachments and links between the notes), or as markdown files whose folders are the
-  tree, with aliases, tags and properties as YAML front matter and with links that lead to the files.
+  tree, with aliases, tags, sources and properties as YAML front matter and with links that lead to the files.
   The pages need no server and no scripts. Links to notes that are not exported become plain text.
+- **Sources** of a note: a book, an article, a page of the web or the like, with the page, the chapter and a remark. One source can be used by many notes. *Note, Sources…* (`Shift+F9`) shows all of them.
 - **Tags, properties** (pairs of a key and a value), **favourites, attachments** (a picture can be pasted from the clipboard), and a trash.
 - **Looks**: light or dark (`F8`), the size of the letters (`Ctrl++`, `Ctrl+-`, `Ctrl` and the wheel) and of the whole interface.
 
@@ -172,6 +173,7 @@ only some of the notes, and a minus before one (`-tag:old`) keeps the others:
 | `status:done`, `status:do*`, `status:*` | notes whose property `status` is `done`, begins so, or is there at all |
 | `changed:7d`, `changed:today`, `created:2026-12`, `changed:>2026-12-01` | notes changed or made in that time (`d`, `w`, `m`, `y`; also `<`, `>=`, `<=`) |
 | `tree:garden` | notes of the trees whose name begins so |
+| `source:hobbit` | notes with a source whose title or author has this in it |
 | `is:favourite`, `is:protected`, `is:encrypted` | such notes |
 
 *Keep…* gives a search a name; the kept ones are listed when the field is empty.
@@ -197,12 +199,21 @@ Model, effort and the instructions for corrections are in the settings. Another 
 all that Claude does until Tree MD ends, or until you choose again. The key is kept in the file of the configuration, not
 encrypted, but readable for your account only.
 
-*Ask about your notes* (`F12`) answers questions from the notes, with links to those that the answer comes from. Claude gets tools with which it searches and reads by itself;
+*Ask Claude about your notes* (`F12`) answers questions from the notes, with links to those that the answer comes from. Claude gets tools with which it searches and reads by itself;
 each use of one is a request to the [internal API](docs/internal-api.md) that can only read. So more is sent here than for the other three: what Claude finds and reads, that is titles, paths, tags,
-properties, texts and open tasks, and which note is open. It can be kept to one tree. The text of an encrypted note is never sent, also while it is unlocked; its title and tags can be.
+properties, sources, texts, tasks and reminders, and which note is open. It can be kept to one tree. The text of an encrypted note is never sent, also while it is unlocked; its title and tags can be.
+The answers to what Claude looks up are kept in the cache of Anthropic for some minutes, so that the next step of a conversation pays only a part of the price for what was sent before; how many tokens came
+from there stands beside the price.
 
-If you allow it, or with *Propose changes to this note* (`Shift+F12`), Claude can also propose tags, titles, changes to a text, splitting a note, and new notes. Nothing changes by itself: you look at
-each proposal and apply or refuse it, and an applied one can be taken back as long as the note was not changed since.
+Claude can also propose changes, if you ask for them. *Suggestions* has some for the note that is open. It can propose
+
+- tags, a title, properties and changes to a text,
+- to move a note, to split one, to merge several, or to put one into the trash,
+- a new note or tree, another name for a tree, and another name for a tag in all notes that have it,
+- to add a task, change it or tick it off, and a reminder.
+
+Nothing changes by itself: you see each proposal with its reason, and apply or refuse it. If there are several, *Apply all* applies those that you have not refused. An applied one can be taken back as long as
+what it changed was not changed since.
 
 ### Through Claude Code
 

@@ -162,7 +162,7 @@ A link by the identifier of a note, as *Copy link* in the menu of a note writes 
             state.kind = Kind::Ready; // an empty file is an empty database
         else if (std::string_view(head.data(), 16) == std::string_view("SQLite format 3\0", 16))
             if (const auto format = numberAt(head, 60); numberAt(head, 68) == Store::APPLICATION && format > 0)
-                state.kind = format == Store::FORMAT ? Kind::Ready : format < Store::FORMAT ? Kind::Older : Kind::Newer;
+                state.kind = format == Store::FORMAT ? Kind::Ready : format == Store::UNRELEASED ? Kind::Unreleased : format < Store::FORMAT ? Kind::Older : Kind::Newer;
         return state;
     }
 

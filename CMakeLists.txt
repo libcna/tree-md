@@ -56,7 +56,9 @@ add_library(treemd_core STATIC
     src/core/Ai.cpp
     src/core/AiAgent.cpp
     src/core/AiHttp.cpp
+    src/core/AiProposals.cpp
     src/core/AiTalk.cpp
+    src/core/AiTools.cpp
     src/core/Api.cpp
     src/core/ApiScript.cpp
     src/core/Attachments.cpp
@@ -84,6 +86,7 @@ add_library(treemd_core STATIC
     src/core/Query.cpp
     src/core/Secrets.cpp
     src/core/Settings.cpp
+    src/core/Sources.cpp
     src/core/Spelling.cpp
     src/core/Store.cpp
     src/core/StoreNames.cpp
@@ -154,6 +157,7 @@ if(TREEMD_BUILD_APP)
         src/ui/UpkeepDialogs.cpp
         src/ui/VaultChooser.cpp
         src/ui/WebPictures.cpp
+        src/ui/SourceDialogs.cpp
         src/ui/SpellMarks.cpp
         src/ui/Style.cpp
         src/ui/TalkDialog.cpp)
@@ -315,6 +319,7 @@ if(TREEMD_BUILD_TESTS)
         tests/ReleasedVaultTests.cpp
         tests/SecretTests.cpp
         tests/SettingsTests.cpp
+        tests/SourceTests.cpp
         tests/SpellingTests.cpp
         tests/StoreTests.cpp
         tests/TableEditTests.cpp

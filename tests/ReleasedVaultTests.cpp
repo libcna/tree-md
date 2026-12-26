@@ -188,9 +188,8 @@ TEST(ReleasedVaults, KeepAllTheirContent)
     }
 }
 
-TEST(ReleasedVaults, TheFormatIsStillThatOfTheLastRelease)
+TEST(ReleasedVaults, AnUpgradedVaultIsLikeANewOne)
 {
-    // Vaults go to and fro between this version and the last one: both have the same format, and opening one changes nothing.
     const auto directory = std::filesystem::temp_directory_path() / ("treemd-released-" + newUuid());
     std::filesystem::create_directories(directory);
     const auto released = directory / "released.sqlite3", made = directory / "made.sqlite3";
@@ -202,14 +201,38 @@ TEST(ReleasedVaults, TheFormatIsStillThatOfTheLastRelease)
             all.push_back(rows.text(0));
         auto version = store.database().query("PRAGMA user_version");
         EXPECT_TRUE(version.step());
-        EXPECT_EQ(version.integer(0), 6);
+        EXPECT_EQ(version.integer(0), Store::FORMAT);
         return all;
     };
     {
         Store before(released), now(made);
-        EXPECT_FALSE(before.upgradeBackup().has_value());
+        EXPECT_EQ(before.upgradeBackup(), directory / "released.sqlite3.v6.bak");
         EXPECT_EQ(shape(now), shape(before));
     }
-    EXPECT_FALSE(std::filesystem::exists(directory / "released.sqlite3.v6.bak"));
+    {
+        // The last release opens the copy, which has the format of before.
+        Database copy(directory / "released.sqlite3.v6.bak");
+        auto version = copy.query("PRAGMA user_version");
+        ASSERT_TRUE(version.step());
+        EXPECT_EQ(version.integer(0), 6);
+    }
+    // Format 7 was never released. Such a vault is left as it is.
+    {
+        Database(made).execute("PRAGMA user_version = 7");
+        try
+        {
+            Store seven(made);
+            ADD_FAILURE() << "it was opened";
+        }
+        catch (const ModelError& refusal)
+        {
+            EXPECT_NE(std::string(refusal.what()).find("format_7_to_6.py"), std::string::npos);
+        }
+        Database untouched(made);
+        auto version = untouched.query("PRAGMA user_version");
+        ASSERT_TRUE(version.step());
+        EXPECT_EQ(version.integer(0), 7);
+        EXPECT_FALSE(std::filesystem::exists(directory / "made.sqlite3.v7.bak"));
+    }
     std::filesystem::remove_all(directory);
 }

@@ -213,6 +213,7 @@ namespace treemd::ui
             ExportMarkdown,  ///< writes the note and all below it as markdown files
             ExportWeb,       ///< writes the note and all below it as web pages
             History,         ///< shows the earlier states of a note
+            Sources, ///< shows all sources, with the one of this number selected, if it is not 0
             ToggleProtected, ///< asks whether the notes below are meant too, if there are any
             ToggleEncrypted, ///< the same for the encryption of the text
             Unlock,          ///< asks for the password and shows the encrypted notes that are open

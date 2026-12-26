@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Sources.hpp"
 #include "core/MarkdownEdit.hpp"
 #include "core/TableEdit.hpp"
 #include "ui/RunPane.hpp"
@@ -184,6 +185,8 @@ namespace treemd::ui
         [[nodiscard]] NodePtr tagsPart();
         [[nodiscard]] NodePtr aliasesPart();
         [[nodiscard]] NodePtr propertiesPart();
+        [[nodiscard]] NodePtr sourcesPart();
+        void editSource(const Citation& citation);
         [[nodiscard]] NodePtr attachmentsPart();
         [[nodiscard]] NodePtr backlinksPart();
         [[nodiscard]] NodePtr infoPart();

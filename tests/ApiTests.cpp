@@ -113,8 +113,9 @@ TEST_F(ApiTest, NotesCanBeRead)
     EXPECT_EQ(code("GET", "/attachments/" + newUuid()), "404 not_found");
     EXPECT_EQ(code("GET", "/search"), "400 bad_request");
     EXPECT_EQ(code("GET", "/notes", {}, {}, {{"limit", "-1"}}), "400 bad_request");
-    EXPECT_EQ(code("DELETE", "/trees/" + tree.uuid), "405 method_not_allowed") << "nothing is removed for good";
-    EXPECT_EQ(last.allow, "GET, PATCH");
+    EXPECT_EQ(code("DELETE", "/trees/" + tree.uuid), "409 not_empty") << "no note is removed for good";
+    EXPECT_EQ(code("PUT", "/trees/" + tree.uuid), "405 method_not_allowed");
+    EXPECT_EQ(last.allow, "DELETE, GET, PATCH");
     EXPECT_FALSE(last.changed);
 }
 
@@ -591,6 +592,62 @@ TEST_F(ApiTest, ChangesTogetherAreAllDoneOrNone)
     EXPECT_EQ(done["answers"][0]["revision"], last.revision);
     EXPECT_EQ(store.note(a.id)->content, "new");
     EXPECT_TRUE(store.info(b.id)->deleted);
+}
+
+TEST_F(ApiTest, NotesAreMovedAndRestoredTogether)
+{
+    const Note a = add("A"), b = add("B"), c = add("C", {}, b.id);
+    store.trashNote(a.id);
+    const auto part = [](const std::string& method, const std::string& path, const json& body = json::object()) { return json{{"method", method}, {"path", path}, {"body", body}}; };
+    const auto together = [](const json& list) { return json{{"requests", list}}.dump(); };
+    EXPECT_EQ(code("POST", "/together", together({part("POST", at(a, "/restore")), part("POST", at(c, "/move"), {{"parent", c.uuid}})})), "409 not_possible");
+    EXPECT_TRUE(store.info(a.id)->deleted) << "all of it or nothing";
+    ask("POST", "/together", together({part("POST", at(a, "/restore")), part("POST", at(c, "/move"), {{"parent", a.uuid}, {"position", 0}}), part("DELETE", at(b))}));
+    EXPECT_EQ(last.status, 200) << last.body;
+    EXPECT_FALSE(store.info(a.id)->deleted);
+    EXPECT_EQ(store.info(c.id)->parentId, a.id);
+    EXPECT_TRUE(store.info(b.id)->deleted);
+    EXPECT_EQ(code("POST", "/together", together({part("POST", at(a, "/attachments"))})), "400 bad_request") << "files cannot be brought back";
+}
+
+TEST_F(ApiTest, WhatIsInUseCanBeListed)
+{
+    const Tree other = store.createTree("Other");
+    const Note a = add("A", "[[Nowhere]]"), b = add("B"), secret = add("Secret", "[[Hidden]]");
+    const Id far = store.createNote(other.id, std::nullopt, "Far").id;
+    store.addTag(a.id, "x");
+    store.addTag(far, "y");
+    store.setProperty(a.id, "status", "open");
+    store.setProperty(b.id, "status", "open");
+    store.setProperty(far, "size", "1");
+    store.choosePassword("password");
+    store.encrypt({secret.id});
+    EXPECT_EQ(ask("GET", "/tags")["tags"].size(), 2u);
+    EXPECT_EQ(ask("GET", "/tags", {}, {}, {{"tree", other.uuid}})["tags"], json::parse(R"([{"name":"y","notes":1}])"));
+    EXPECT_EQ(ask("GET", "/properties", {}, {}, {{"tree", tree.uuid}})["properties"], json::parse(R"([{"name":"status","notes":2,"values":["open"]}])"));
+    EXPECT_EQ(ask("GET", "/properties")["properties"].size(), 2u);
+    const json links = ask("GET", "/links", {}, {}, {{"tree", tree.uuid}});
+    ASSERT_EQ(links["broken"].size(), 1u) << links.dump();
+    EXPECT_EQ(links["broken"][0]["target"], "Nowhere");
+    EXPECT_EQ(links.dump().find("Hidden"), std::string::npos);
+    EXPECT_EQ(links.dump().find("Far"), std::string::npos);
+    EXPECT_NE(links["alone"].dump().find("\"B\""), std::string::npos);
+}
+
+TEST_F(ApiTest, OnlyAnEmptyTreeCanBeRemoved)
+{
+    const std::string at = "/trees/" + tree.uuid;
+    const Note a = add("A", "[[Wanted]]");
+    EXPECT_EQ(code("DELETE", at), "409 not_empty");
+    store.trashNote(a.id);
+    EXPECT_EQ(code("DELETE", at), "409 not_empty") << "a note of it is in the trash";
+    store.purgeNote(a.id);
+    ask("POST", "/tasks", json{{"title", "x"}, {"tree", tree.uuid}}.dump());
+    const std::string task = last.location;
+    EXPECT_EQ(code("DELETE", at), "409 not_empty");
+    ask("DELETE", task);
+    EXPECT_EQ(code("DELETE", at), "204");
+    EXPECT_TRUE(store.trees().empty());
 }
 
 TEST_F(ApiTest, TheHelpIsMadeOnce)

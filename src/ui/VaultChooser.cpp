@@ -16,6 +16,7 @@ namespace treemd::ui
             {
             case Kind::Missing: return "Not there now";
             case Kind::Older: return "Of an older version; opening upgrades it";
+            case Kind::Unreleased: return "Of a version of Tree MD that was never released";
             case Kind::Newer: return "Of a newer version of Tree MD";
             case Kind::Foreign: return "Not a vault of Tree MD";
             case Kind::Ready: break;

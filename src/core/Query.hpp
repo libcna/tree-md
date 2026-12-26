@@ -17,6 +17,7 @@ namespace treemd
     ///     changed:7d created:2026-12 changed in the last 7 days (d, w, m, y); made in that month
     ///     changed:>2026-12-01        after that day; also <, >= and <=, "today" and "yesterday"
     ///     tree:garden                in a tree whose name begins so
+    ///     source:stroustrup          with a source whose title or author has this in it
     ///     is:favourite               also is:protected and is:encrypted
     ///     status:done                notes whose property "status" is "done"; status:do* begins so, status:* has any value
     struct Query
@@ -35,6 +36,7 @@ namespace treemd
                 Changed,  ///< from <= time < to
                 Created,
                 Tree, ///< value: the beginning of the name as searchKey()
+                Source, ///< value: a part of the title or the author as searchKey()
                 Favorite,
                 Protected,
                 Encrypted

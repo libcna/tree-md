@@ -19,6 +19,10 @@ namespace treemd::ui::dialogs
             {"Links to other notes", "Find notes that belong together with the one that I am looking at, and propose links to them in its text."},
             {"Split this note", "Propose how to split the note that I am looking at into several notes."},
             {"A better title", "Propose a better title for the note that I am looking at."},
+            {"Properties", "Propose properties for the note that I am looking at, of the kind that my other notes have."},
+            {"A better place", "Propose where in the trees the note that I am looking at belongs, if there is a better place for it."},
+            {"Tasks out of the text", "Propose tasks for what the note that I am looking at says is still to be done, with deadlines where it names them."},
+            {"Notes that say the same", "Look for notes that say the same as the one that I am looking at, and propose to merge them."},
             {"An overview", "Propose a new note below the one that I am looking at, which sums up the notes below it, with links to them."},
         };
 
@@ -33,15 +37,12 @@ namespace treemd::ui::dialogs
                 where_ = std::make_shared<ComboBox<std::string>>();
                 where_->getItems().addAll(std::vector<std::string>{"All trees", "Only the tree '" + treeName + "'"});
                 where_->setValue(where_->getItems().get(state.onlyTree ? 1 : 0));
-                proposes_ = std::make_shared<CheckBox>("Claude may propose changes");
-                proposes_->setTooltip(std::make_shared<Tooltip>("Nothing is changed before you agree to it, one proposal after the other"));
-                proposes_->setSelected(state.proposes);
                 again_ = toolButton("New conversation", "Forgets this one. A long conversation costs more with every question.", [this] {
                     state_.talk.reset();
                     showAll();
                     input_->requestFocus();
                 });
-                auto top = std::make_shared<HBox>(px(10), where_, proposes_, spring(), again_);
+                auto top = std::make_shared<HBox>(px(10), where_, spring(), again_);
                 top->setAlignment(Pos::CENTER_LEFT);
 
                 entries_ = std::make_shared<VBox>(px(6));
@@ -106,15 +107,11 @@ namespace treemd::ui::dialogs
                 showAll();
             }
 
-            /// Puts a question into the field, for which Claude has to be able to propose changes.
+            /// Puts a question into the field.
             void prepare(const std::string& question)
             {
                 if (job_)
                     return;
-                if (state_.talk && !state_.talk->proposes())
-                    state_.talk.reset(); // its tools cannot be changed any more
-                proposes_->setSelected(true);
-                showAll();
                 input_->setText(question);
                 input_->end();
                 input_->requestFocus();
@@ -131,7 +128,6 @@ namespace treemd::ui::dialogs
                     stop();
                 state_.draft = trim(input_->getText());
                 state_.onlyTree = where_->getSelectionModel()->getSelectedIndex() == 1;
-                state_.proposes = proposes_->isSelected();
                 rememberChoice();
             }
 
@@ -162,7 +158,7 @@ namespace treemd::ui::dialogs
                 const bool onlyTree = where_->getSelectionModel()->getSelectedIndex() == 1;
                 if (!state_.talk)
                 {
-                    state_.talk = std::make_unique<ai::Talk>(read_, onlyTree ? tree_ : std::string(), proposes_->isSelected());
+                    state_.talk = std::make_unique<ai::Talk>(read_, onlyTree ? tree_ : std::string());
                     state_.used.clear();
                 }
                 try
@@ -253,8 +249,9 @@ namespace treemd::ui::dialogs
                 partlyView_.reset();
                 if (!state_.talk)
                 {
-                    auto hint = styledLabel("Ask something that your notes can answer. The answer has links to the notes that it comes from.", "dim");
+                    auto hint = styledLabel("Ask something that your notes can answer. The answer has links to the notes that it comes from.\nYou can also ask for changes: tags, properties, links, moving, merging or splitting notes, tasks. Claude only proposes them, and nothing is changed before you agree.", "dim");
                     hint->setWrapText(true);
+                    hint->setMinHeight(Region::USE_PREF_SIZE);
                     nodes.push_back(hint);
                 }
                 else
@@ -291,9 +288,12 @@ namespace treemd::ui::dialogs
                         error->setMinHeight(Region::USE_PREF_SIZE);
                         nodes.push_back(error);
                     }
-                    if (!job_)
+                    if (!job_ && !state_.talk->proposals().empty())
+                    {
+                        nodes.push_back(cardsBar());
                         for (std::size_t i = 0; i < state_.talk->proposals().size(); ++i)
                             nodes.push_back(card(i));
+                    }
                 }
                 entries_->getChildren().setAll(nodes);
                 showState();
@@ -316,7 +316,6 @@ namespace treemd::ui::dialogs
                 working_->setManaged(isBusy);
                 ask_->setText(isBusy ? "Stop" : "Ask");
                 where_->setDisable(hasBegun);
-                proposes_->setDisable(hasBegun);
                 again_->setDisable(isBusy || !hasBegun);
                 if (isBusy)
                     progress_->setText(state_.talk->steps().empty() ? "Claude is working…" : state_.talk->steps().back() + "…");
@@ -332,7 +331,7 @@ namespace treemd::ui::dialogs
                 auto summary = styledLabel(proposal.summary(), "proposal-title");
                 summary->setWrapText(true);
                 summary->setMinHeight(Region::USE_PREF_SIZE);
-                auto reason = styledLabel(proposal.reason, "dim");
+                auto reason = styledLabel(proposal.reason + (proposal.remark.empty() ? "" : "\n" + proposal.remark), "dim");
                 reason->setWrapText(true);
                 reason->setMinHeight(Region::USE_PREF_SIZE);
                 auto buttons = std::make_shared<HBox>(px(8));
@@ -343,12 +342,11 @@ namespace treemd::ui::dialogs
                     made->setOnAction([this, index, action] { later([this, index, action] { (this->*action)(index); }); });
                     buttons->getChildren().add(made);
                 };
-                const bool hasText = proposal.kind != ai::Proposal::Kind::Tags && proposal.kind != ai::Proposal::Kind::Title;
                 switch (proposal.state)
                 {
                 case State::Open:
-                    if (hasText)
-                        button("Show the change…", &TalkView::show);
+                    if (proposal.hasText())
+                        button(proposal.kind == ai::Proposal::Kind::Trash ? "Show the note…" : "Show the change…", &TalkView::show);
                     button("Apply", &TalkView::apply);
                     button("Refuse", &TalkView::refuse);
                     break;
@@ -366,12 +364,64 @@ namespace treemd::ui::dialogs
                     break;
                 }
                 auto box = std::make_shared<VBox>(px(4), summary, reason, buttons);
+                if (const auto problem = problems_.find(index); problem != problems_.end())
+                {
+                    auto told = styledLabel(problem->second, "error-text");
+                    told->setWrapText(true);
+                    told->setMinHeight(Region::USE_PREF_SIZE);
+                    box->getChildren().add(told);
+                }
                 box->getStyleClass().add("proposal");
                 return box;
             }
 
+            std::size_t countOf(ai::Proposal::State state) const { return static_cast<std::size_t>(std::ranges::count(state_.talk->proposals(), state, &ai::Proposal::state)); }
+            /// What can be done with all proposals at once, if there are several.
+            NodePtr cardsBar()
+            {
+                using State = ai::Proposal::State;
+                auto bar = std::make_shared<HBox>(px(8));
+                bar->setAlignment(Pos::CENTER_LEFT);
+                const std::size_t open = countOf(State::Open), applied = countOf(State::Applied);
+                const auto button = [&](const std::string& text, State from, const std::function<void(std::size_t)>& action) {
+                    auto made = std::make_shared<Button>(text);
+                    made->setMinWidth(Region::USE_PREF_SIZE);
+                    made->setOnAction([this, from, action] {
+                        later([this, from, action] {
+                            // Those that build on an earlier one come after it, and go before it.
+                            const std::size_t count = state_.talk->proposals().size();
+                            for (std::size_t i = 0; i < count; ++i)
+                                if (const std::size_t at = from == State::Applied ? count - 1 - i : i; state_.talk->proposals()[at].state == from)
+                                    action(at);
+                            showCards();
+                        });
+                    });
+                    bar->getChildren().add(made);
+                };
+                if (open > 1)
+                {
+                    bar->getChildren().add(styledLabel(std::to_string(open) + " proposals wait for you", "dim"));
+                    button("Apply all", State::Open, [this](std::size_t index) { problemOf(index, ai::apply(state_.talk->proposals()[index], write_)); });
+                    button("Refuse all", State::Open, [this](std::size_t index) { state_.talk->proposals()[index].state = State::Refused; });
+                }
+                if (applied > 1)
+                    button("Take all back", State::Applied, [this](std::size_t index) { problemOf(index, ai::takeBack(state_.talk->proposals()[index], write_)); });
+                bar->setVisible(!bar->getChildren().isEmpty());
+                bar->setManaged(!bar->getChildren().isEmpty());
+                return bar;
+            }
+            /// Of several that are done at once, each says at its own place why it was not possible.
+            void problemOf(std::size_t index, const std::string& problem)
+            {
+                if (problem.empty())
+                    problems_.erase(index);
+                else
+                    problems_[index] = problem;
+            }
+
             void apply(std::size_t index)
             {
+                problems_.erase(index);
                 if (const std::string problem = ai::apply(state_.talk->proposals()[index], write_); !problem.empty())
                     showError(host_, "The change was not made.", problem);
                 else
@@ -386,6 +436,7 @@ namespace treemd::ui::dialogs
             }
             void refuse(std::size_t index)
             {
+                problems_.erase(index);
                 state_.talk->proposals()[index].state = ai::Proposal::State::Refused;
                 showCards();
             }
@@ -399,6 +450,7 @@ namespace treemd::ui::dialogs
             {
                 auto& children = entries_->getChildren();
                 const auto count = static_cast<int>(state_.talk->proposals().size());
+                children.set(children.size() - count - 1, cardsBar());
                 for (int i = 0; i < count; ++i)
                     children.set(children.size() - count + i, card(static_cast<std::size_t>(i)));
             }
@@ -420,7 +472,7 @@ namespace treemd::ui::dialogs
                 dialog.setResizable(true);
                 const ButtonType agree("Apply", ButtonBar::ButtonData::OK_DONE);
                 dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{agree, ButtonType::CLOSE});
-                auto pages = std::make_shared<TabPane>(std::make_shared<Tab>(proposal.kind == ai::Proposal::Kind::NewNote ? "The new note" : "The note", diffView(texts->first, texts->second)));
+                auto pages = std::make_shared<TabPane>(std::make_shared<Tab>(proposal.kind == ai::Proposal::Kind::NewNote ? "The new note" : proposal.kind == ai::Proposal::Kind::Merge ? "The merged note" : "The note", diffView(texts->first, texts->second)));
                 if (proposal.kind == ai::Proposal::Kind::Split)
                     for (const auto& part : proposal.passages)
                         pages->getTabs().add(std::make_shared<Tab>(part.title, diffView({}, part.after)));
@@ -437,7 +489,6 @@ namespace treemd::ui::dialogs
             ai::Ask read_, write_;
             std::function<void(const std::string&, bool)> follow_;
             std::shared_ptr<ComboBox<std::string>> where_, model_, effort_;
-            std::shared_ptr<CheckBox> proposes_;
             std::shared_ptr<Button> again_, ask_;
             std::shared_ptr<VBox> entries_;
             std::shared_ptr<ScrollPane> scroll_;
@@ -447,11 +498,12 @@ namespace treemd::ui::dialogs
             std::shared_ptr<TextArea> input_;
             std::shared_ptr<MarkdownView> partlyView_; ///< the answer that is being written
             std::string partly_;
+            std::map<std::size_t, std::string> problems_; ///< why proposals could not be applied or taken back
             std::unique_ptr<ai::Job> job_;
         };
     }
 
-    std::optional<TalkLink> showTalk(Host& host, TalkState& state, Id note, Id tree, bool proposal, const ai::Ask& read, const ai::Ask& write)
+    std::optional<TalkLink> showTalk(Host& host, TalkState& state, Id note, Id tree, const ai::Ask& read, const ai::Ask& write)
     {
         Store& store = host.vault().store();
         const auto info = note != 0 ? store.info(note) : std::nullopt;
@@ -473,8 +525,6 @@ namespace treemd::ui::dialogs
                                                    dialog.setResult(ButtonType::CLOSE);
                                                });
         dialog.getDialogPane()->setContent(view);
-        if (proposal && info)
-            view->prepare(PRESETS[0].question);
         dialog.setOnShown([view](DialogEvent&) { application::Platform::runLater([view] { view->focus(); }); });
         (void)wait(dialog);
         view->leave();

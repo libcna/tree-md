@@ -1532,7 +1532,7 @@ namespace treemd::ui
         const auto focused = std::ranges::find_if(before, [](const Field& field) { return field.node->isFocused(); });
         const Field* const present = focused == before.end() ? nullptr : &*focused;
         detailsLife_ = std::make_shared<int>(); // the fields of before lose the focus now, which does not mean that the user is done
-        details_->getChildren().setAll(std::vector<NodePtr>{contentsPart_, tasksPart(), tagsPart(), aliasesPart(), propertiesPart(), attachmentsPart(), backlinksPart(), infoPart()});
+        details_->getChildren().setAll(std::vector<NodePtr>{contentsPart_, tasksPart(), tagsPart(), aliasesPart(), propertiesPart(), sourcesPart(), attachmentsPart(), backlinksPart(), infoPart()});
         for (const auto& old : before)
         {
             const auto now = std::ranges::find_if(fields_, [name = old.name()](const Field& field) { return field.name() == name; });
@@ -1754,6 +1754,65 @@ namespace treemd::ui
         grid->add(newKey, 0, row);
         grid->add(newValue, 1, row);
         return std::make_shared<VBox>(4.0, heading("Properties"), grid);
+    }
+
+    void NotePage::editSource(const Citation& citation)
+    {
+        if (!dialogs::editCitation(host_, citation))
+            return;
+        rebuildDetails();
+        host_.notesChanged();
+    }
+
+    NodePtr NotePage::sourcesPart()
+    {
+        auto box = std::make_shared<VBox>(2.0);
+        auto add = toolButton("Add a source…", "Say from which book, page of the web or the like this note has something", [this] {
+            later([this] {
+                Citation citation;
+                citation.noteId = note_.id;
+                editSource(citation);
+            });
+        });
+        auto top = std::make_shared<HBox>(heading("Sources"), spring());
+        if (!note_.isProtected)
+            top->getChildren().add(add);
+        top->setAlignment(Pos::BOTTOM_LEFT);
+        box->getChildren().add(top);
+        const auto citations = Sources(store()).of(note_.id);
+        for (const auto& citation : citations)
+        {
+            auto name = linkButton(citation.source.title, [this, id = citation.source.id] { later([this, id] { host_.command(Host::Command::Sources, id); }); });
+            name->setTooltip(std::make_shared<Tooltip>(citation.text() + (citation.source.url.empty() ? "" : "\n" + citation.source.url)));
+            name->setMaxWidth(170);
+            auto row = std::make_shared<HBox>(2.0, name, spring());
+            if (!note_.isProtected)
+            {
+                auto change = toolButton("Edit", "Another page, chapter or remark", [this, citation] { later([this, citation] { editSource(citation); }); });
+                auto remove = std::make_shared<Button>("✕");
+                remove->getStyleClass().add("chip-remove");
+                remove->setFocusTraversable(false);
+                remove->setTooltip(std::make_shared<Tooltip>("The note does not refer to it any more; the source stays"));
+                remove->setOnAction([this, id = citation.id] {
+                    Sources(store()).removeCitation(id);
+                    later([this] {
+                        rebuildDetails();
+                        host_.notesChanged();
+                    });
+                });
+                row->getChildren().addAll(change, remove);
+            }
+            row->setAlignment(Pos::CENTER_LEFT);
+            box->getChildren().add(row);
+            if (const std::string place = citation.place(); !place.empty() || !citation.remark.empty())
+            {
+                auto detail = styledLabel(place + (place.empty() || citation.remark.empty() ? "" : "; ") + citation.remark, "dim small");
+                detail->setWrapText(true);
+                detail->setPadding(Insets(0, 0, 3, 4));
+                box->getChildren().add(detail);
+            }
+        }
+        return box;
     }
 
     NodePtr NotePage::attachmentsPart()

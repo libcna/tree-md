@@ -5,6 +5,7 @@
 #include "LocalServer.hpp"
 #include "RemovedDirectory.hpp"
 #include "core/AiTalk.hpp"
+#include "core/Sources.hpp"
 #include "core/Tasks.hpp"
 #include "core/Util.hpp"
 #include "core/Vault.hpp"
@@ -110,7 +111,7 @@ TEST_F(AiTalkTest, AQuestionIsAnsweredFromTheNotes)
     const std::string OK = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
     test::Server server({OK + begin() + thought(0, "s1") + tool(1, "a", "search_notes", R"({"query": "salt"})") + tool(2, "b", "read_note", json{{"note", uuid(soup)}}.dump()) + end("tool_use"),
                          OK + begin() + text(0, "Water and salt, see [[" + uuid(soup) + "|Soup]].") + end("end_turn"), OK + begin() + text(0, "Yes.") + end("end_turn")});
-    ai::Talk talk(reads, {}, false);
+    ai::Talk talk(reads, {});
     const auto send = [&] {
         auto request = talk.request();
         request.apiKey = "sk-test";
@@ -162,7 +163,7 @@ TEST_F(AiTalkTest, TheToolsOnlyReadWhatTheyMay)
     store.choosePassword("password");
     store.encrypt({hidden});
     ASSERT_TRUE(store.isUnlocked());
-    ai::Talk talk(reads, {}, false);
+    ai::Talk talk(reads, {});
     talk.question("?");
 
     const std::string found = use(talk, "search_notes", {{"query", "tomatoes"}});
@@ -189,7 +190,7 @@ TEST_F(AiTalkTest, TheToolsOnlyReadWhatTheyMay)
 
     // What makes no sense is told, and nothing else happens.
     for (const auto& [name, input] : std::vector<std::pair<std::string, json>>{{"search_notes", json::object()}, {"search_notes", {{"query", 5}}}, {"search_notes", {{"INVALID_JSON", "{"}}}, {"read_note", {{"note", "x"}}},
-             {"read_note", {{"note", newUuid()}}}, {"read_note", {{"note", uuid(garden)}, {"first_line", 0}}}, {"delete_note", {{"note", uuid(garden)}}}, {"propose_title", {{"note", uuid(garden)}, {"title", "x"}, {"reason", "y"}}}})
+             {"read_note", {{"note", newUuid()}}}, {"read_note", {{"note", uuid(garden)}, {"first_line", 0}}}, {"delete_note", {{"note", uuid(garden)}}}})
     {
         use(talk, name, input);
         EXPECT_TRUE(failed) << name << " " << input.dump();
@@ -197,7 +198,7 @@ TEST_F(AiTalkTest, TheToolsOnlyReadWhatTheyMay)
     EXPECT_TRUE(talk.proposals().empty());
 
     // Of one tree only.
-    ai::Talk home(reads, store.tree(tree)->uuid, false);
+    ai::Talk home(reads, store.tree(tree)->uuid);
     home.question("?", uuid(office));
     EXPECT_FALSE(has(home.request().messages, "Office")) << "not even which note is open";
     EXPECT_FALSE(has(use(home, "search_notes", {{"query", "tomatoes"}}), "ffice"));
@@ -219,7 +220,7 @@ TEST_F(AiTalkTest, TheToolsOnlyReadWhatTheyMay)
 
 TEST_F(AiTalkTest, AQuestionThatFailedCanBeAskedAgain)
 {
-    ai::Talk talk(reads, {}, false);
+    ai::Talk talk(reads, {});
     talk.question("One?");
     ai::Result broken;
     broken.error = "No connection.";
@@ -256,7 +257,7 @@ TEST_F(AiTalkTest, ProposalsChangeNothingBeforeTheUserAgrees)
     store.addTag(garden, "plants");
     store.addTag(garden, "old");
     const Id a = add("A", "[[Garden]]");
-    ai::Talk talk(reads, {}, true);
+    ai::Talk talk(reads, {});
     talk.question("?");
 
     use(talk, "propose_tags", {{"note", uuid(garden)}, {"add", {"#food", "Plants"}}, {"remove", {"OLD", "none"}}, {"reason", "Because."}});
@@ -321,10 +322,440 @@ TEST_F(AiTalkTest, ProposalsChangeNothingBeforeTheUserAgrees)
     EXPECT_EQ(talk.proposals().size(), count);
 }
 
+TEST_F(AiTalkTest, PropertiesAreProposed)
+{
+    const Id book = add("Book", "text");
+    store.setProperty(book, "Status", "reading");
+    store.setProperty(book, "author", "A");
+    store.setProperty(book, "shelf", "3");
+    ai::Talk talk(reads, {});
+    talk.question("?");
+    const auto now = [&] {
+        std::string all;
+        for (const auto& each : store.properties(book))
+            all += each.key + "=" + each.value + ";";
+        return all;
+    };
+    const std::string before = now();
+    use(talk, "propose_properties", {{"note", uuid(book)}, {"set", {{{"key", "status"}, {"value", "read"}}, {{"key", "author"}, {"value", "A"}}, {{"key", "year"}, {"value", "2013"}}}}, {"remove", {"Shelf", "none"}}, {"reason", "r"}});
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(last(talk).summary(), "Set 'status: read' and 'year: 2013' in 'Book', remove 'Shelf'");
+    EXPECT_EQ(now(), before);
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_EQ(now(), "Status=read;author=A;year=2013;");
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_EQ(now(), before);
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    store.setProperty(book, "year", "2014");
+    EXPECT_NE(ai::takeBack(last(talk), writes), "") << "what was written since is not lost";
+
+    for (const json& wrong : std::vector<json>{{{"note", uuid(book)}, {"reason", "r"}}, {{"note", uuid(book)}, {"set", {{{"key", "year"}, {"value", "2014"}}}}, {"reason", "r"}}, {{"note", uuid(book)}, {"set", {{{"key", "year"}}}}, {"reason", "r"}},
+             {{"note", uuid(book)}, {"set", {{{"key", "x"}, {"value", "1"}}, {{"key", "X"}, {"value", "2"}}}}, {"reason", "r"}}, {{"note", uuid(book)}, {"set", {{{"key", "x"}, {"value", "1"}}}}, {"remove", {"x"}}, {"reason", "r"}}})
+    {
+        use(talk, "propose_properties", wrong);
+        EXPECT_TRUE(failed) << wrong.dump();
+    }
+}
+
+TEST_F(AiTalkTest, MovingANoteIsProposed)
+{
+    const Id first = add("First"), garden = add("Garden"), tomato = add("Tomato", "red", garden), seed = add("Seed", "", tomato), last_ = add("Last");
+    ai::Talk talk(reads, {});
+    talk.question("?");
+    use(talk, "propose_move", {{"note", uuid(garden)}, {"below", uuid(last_)}, {"reason", "r"}});
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(last(talk).summary(), "Move 'Garden' below 'Last'");
+    EXPECT_EQ(last(talk).remark, "The 2 notes below it go with it.");
+    EXPECT_FALSE(store.info(garden)->parentId);
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_EQ(store.info(garden)->parentId, last_);
+    EXPECT_EQ(store.info(seed)->parentId, tomato);
+    EXPECT_NE(ai::apply(last(talk), writes), "") << "it is there already";
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    const auto roots = store.children(tree, std::nullopt);
+    ASSERT_EQ(roots.size(), 3u);
+    EXPECT_EQ(roots[1].id, garden) << "between those between which it was";
+
+    use(talk, "propose_move", {{"note", uuid(tomato)}, {"tree", store.tree(work)->uuid}, {"reason", "r"}});
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(last(talk).summary(), "Move 'Tomato' to the top of the tree 'Work'");
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_EQ(store.info(seed)->treeId, work);
+    store.moveNote(tomato, tree, first);
+    EXPECT_NE(ai::takeBack(last(talk), writes), "") << "the user has moved it since";
+    EXPECT_EQ(store.info(tomato)->parentId, first);
+
+    // Another place among those beside it.
+    use(talk, "propose_move", {{"note", uuid(last_)}, {"tree", store.tree(tree)->uuid}, {"position", 1}, {"reason", "r"}});
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(last(talk).summary(), "Move 'Last' to the top of the tree 'Home', as number 1");
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_EQ(store.children(tree, std::nullopt).front().id, last_);
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_EQ(store.children(tree, std::nullopt).back().id, last_);
+    use(talk, "propose_move", {{"note", uuid(last_)}, {"tree", store.tree(tree)->uuid}, {"position", 99}, {"reason", "r"}});
+    EXPECT_TRUE(failed) << "it is the last one already";
+
+    const Id locked = add("Locked");
+    store.setProtected(locked, true, false);
+    for (const json& wrong : std::vector<json>{{{"note", uuid(first)}, {"reason", "r"}}, {{"note", uuid(first)}, {"below", uuid(garden)}, {"tree", store.tree(work)->uuid}, {"reason", "r"}}, {{"note", uuid(first)}, {"below", uuid(first)}, {"reason", "r"}},
+             {{"note", uuid(first)}, {"below", uuid(seed)}, {"reason", "r"}}, {{"note", uuid(first)}, {"tree", store.tree(tree)->uuid}, {"reason", "r"}}, {{"note", uuid(locked)}, {"below", uuid(first)}, {"reason", "r"}},
+             {{"note", uuid(first)}, {"below", uuid(locked)}, {"reason", "r"}}, {{"note", uuid(first)}, {"tree", newUuid()}, {"reason", "r"}}})
+    {
+        use(talk, "propose_move", wrong);
+        EXPECT_TRUE(failed) << wrong.dump();
+    }
+    // Who may see one tree only does not move anything into another.
+    ai::Talk narrow(reads, store.tree(tree)->uuid);
+    narrow.question("?");
+    use(narrow, "propose_move", {{"note", uuid(first)}, {"tree", store.tree(work)->uuid}, {"reason", "r"}});
+    EXPECT_TRUE(failed);
+    use(narrow, "propose_move", {{"note", uuid(first)}, {"below", uuid(add("There", "", {}, work))}, {"reason", "r"}});
+    EXPECT_TRUE(failed);
+}
+
+TEST_F(AiTalkTest, ThrowingANoteAwayIsProposed)
+{
+    const Id old = add("Old", "nothing new\n"), part = add("Part", "", old), from = add("From", "[[Old]]");
+    ai::Talk talk(reads, {});
+    talk.question("?");
+    const json wish{{"note", uuid(old)}, {"reason", "r"}};
+    use(talk, "propose_trash", wish);
+    EXPECT_TRUE(failed) << "it has not read the note";
+    use(talk, "read_note", {{"note", uuid(old)}});
+    use(talk, "propose_trash", wish);
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(last(talk).summary(), "Put 'Old' and the note below it into the trash");
+    EXPECT_EQ(last(talk).remark, "It is linked in 'From'.");
+    std::string problem;
+    EXPECT_EQ(ai::textsOf(last(talk), reads, problem), std::pair(std::string("nothing new\n"), std::string()));
+    EXPECT_FALSE(store.info(old)->deleted);
+    EXPECT_NE(ai::apply(last(talk), reads), "");
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_TRUE(store.info(old)->deleted);
+    EXPECT_TRUE(store.info(part)->deleted);
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_FALSE(store.info(part)->deleted);
+    EXPECT_EQ(store.info(part)->parentId, old);
+    EXPECT_NE(ai::takeBack(last(talk), writes), "") << "it is not in the trash";
+
+    // What Claude has not known goes nowhere.
+    const Id later = add("Later", "", old);
+    EXPECT_NE(ai::apply(last(talk), writes), "");
+    store.trashNote(later);
+    store.setContent(old, "an idea");
+    EXPECT_NE(ai::apply(last(talk), writes), "");
+    EXPECT_FALSE(store.info(old)->deleted);
+    store.setProtected(part, true, false);
+    use(talk, "read_note", {{"note", uuid(old)}});
+    use(talk, "propose_trash", wish);
+    EXPECT_TRUE(failed) << "a protected note is below it";
+    use(talk, "read_note", {{"note", uuid(part)}});
+    use(talk, "propose_trash", {{"note", uuid(part)}, {"reason", "r"}});
+    EXPECT_TRUE(failed);
+    EXPECT_EQ(store.note(from)->content, "[[Old]]");
+}
+
+TEST_F(AiTalkTest, WhatThereIsCanBeLookedOver)
+{
+    const Id garden = add("Garden", "[[Nowhere]]"), alone = add("Alone", "one\ntwo"), office = add("Office", "[[Missing]]", {}, work);
+    store.addTag(garden, "plants");
+    store.addTag(alone, "plants");
+    store.addTag(office, "money");
+    store.setProperty(garden, "status", "open");
+    store.setProperty(alone, "Status", "done");
+    store.setProperty(office, "salary", "1");
+    Tasks tasks(store);
+    Task task;
+    task.title = "Dig";
+    task.treeId = tree;
+    task.noteId = garden;
+    (void)tasks.complete(tasks.save(task), today());
+    (void)tasks.remind(garden, 3, "look", nowMillis());
+
+    ai::Talk talk(reads, {}), home(reads, store.tree(tree)->uuid);
+    talk.question("?");
+    home.question("?");
+    EXPECT_EQ(use(talk, "list_tags", json::object()), R"([{"name":"money","notes":1},{"name":"plants","notes":2}])");
+    EXPECT_EQ(use(home, "list_tags", json::object()), R"([{"name":"plants","notes":2}])");
+    EXPECT_TRUE(has(use(talk, "list_properties", json::object()), "salary"));
+    const json properties = json::parse(use(home, "list_properties", json::object()));
+    ASSERT_EQ(properties.size(), 1u) << "capital letters make no difference";
+    EXPECT_EQ(properties[0]["notes"], 2);
+    EXPECT_EQ(properties[0]["values"].size(), 2u);
+    EXPECT_TRUE(has(use(home, "list_reminders", json::object()), "look"));
+    EXPECT_EQ(use(home, "list_tasks", json::object()), "There are no open tasks.");
+    EXPECT_TRUE(has(use(home, "list_tasks", {{"done", true}, {"note", uuid(garden)}}), "Dig"));
+    EXPECT_EQ(use(home, "list_tasks", {{"done", true}, {"note", uuid(alone)}}), "There are no tasks.");
+    const std::string links = use(home, "check_links", json::object());
+    EXPECT_TRUE(has(links, "Nowhere") && has(links, uuid(alone)));
+    EXPECT_FALSE(has(links, "Missing"));
+    EXPECT_TRUE(has(use(talk, "check_links", json::object()), "Missing"));
+
+    const std::string several = use(home, "read_notes", {{"notes", {uuid(garden), uuid(office), uuid(alone)}}});
+    EXPECT_FALSE(failed);
+    EXPECT_TRUE(has(several, "1\t[[Nowhere]]") && has(several, "2\ttwo") && has(several, "not opened to you"));
+    EXPECT_FALSE(has(several, "Missing"));
+    use(home, "propose_text", {{"note", uuid(alone)}, {"changes", {{{"old_text", "two"}, {"new_text", "2"}}}}, {"reason", "r"}});
+    EXPECT_FALSE(failed) << "it counts as read";
+}
+
+TEST_F(AiTalkTest, ClaudeIsToldWhatTheUserHasDecided)
+{
+    const Id a = add("A"), b = add("B");
+    ai::Talk talk(reads, {});
+    const auto lastWords = [&] { return json::parse(talk.request().messages).back()["content"].dump(); };
+    const auto finish = [&] {
+        ai::Result result;
+        result.text = "Done.";
+        result.content = R"([{"type":"text","text":"Done."}])";
+        EXPECT_FALSE(talk.take(result));
+    };
+    talk.question("?");
+    use(talk, "propose_title", {{"note", uuid(a)}, {"title", "X"}, {"reason", "r"}});
+    use(talk, "propose_title", {{"note", uuid(b)}, {"title", "Y"}, {"reason", "r"}});
+    use(talk, "propose_tags", {{"note", uuid(b)}, {"add", {"t"}}, {"reason", "r"}});
+    finish();
+    EXPECT_EQ(ai::apply(talk.proposals()[0], writes), "");
+    talk.proposals()[1].state = ai::Proposal::State::Refused;
+    talk.question("And now?");
+    EXPECT_TRUE(has(lastWords(), "Proposal 1 (Rename 'A' to 'X'): applied.") && has(lastWords(), "Proposal 2 (Rename 'B' to 'Y'): refused.")) << lastWords();
+    EXPECT_FALSE(has(lastWords(), "Proposal 3"));
+    finish();
+    talk.question("More?");
+    EXPECT_FALSE(has(lastWords(), "decided")) << "it is told once";
+    finish();
+    EXPECT_EQ(ai::takeBack(talk.proposals()[0], writes), "");
+    talk.question("So?");
+    EXPECT_TRUE(has(lastWords(), "Proposal 1 (Rename 'A' to 'X'): applied, but taken back again."));
+}
+
+TEST_F(AiTalkTest, NotesAreMerged)
+{
+    const Id soup = add("Soup", "Water.\n"), other = add("Broth", "# Broth\n\nSalt.\n"), child = add("Child", "c", other), second = add("Second child", "", other), third = add("Stew", "");
+    add("From", "[[Broth]] [[" + uuid(other) + "]]");
+    store.addTag(soup, "food");
+    store.addTag(other, "Food");
+    store.addTag(other, "hot");
+    store.addAlias(other, "Bouillon");
+    store.setProperty(soup, "status", "good");
+    store.setProperty(other, "Status", "bad");
+    store.setProperty(other, "time", "20");
+    Sources sources(store);
+    Source book;
+    book.title = "Cookbook";
+    Citation citation;
+    citation.source.id = sources.save(book);
+    citation.noteId = other;
+    citation.page = "7";
+    (void)sources.cite(citation);
+
+    ai::Talk talk(reads, {});
+    talk.question("?");
+    const json wish{{"notes", {uuid(soup), uuid(other), uuid(third)}}, {"reason", "The same."}};
+    use(talk, "propose_merge", wish);
+    EXPECT_TRUE(failed) << "it has not read them";
+    use(talk, "read_notes", {{"notes", {uuid(soup), uuid(other), uuid(third)}}});
+    use(talk, "propose_merge", wish);
+    ASSERT_FALSE(failed);
+    ai::Proposal& merge = last(talk);
+    EXPECT_EQ(merge.summary(), "Merge 'Broth' and 'Stew' into 'Soup'");
+    EXPECT_TRUE(has(merge.remark, "Links by the identifier do not follow; they are in 'From'.")) << merge.remark;
+    std::string problem;
+    const std::string merged = "Water.\n\n## Broth\n\nSalt.\n";
+    EXPECT_EQ(ai::textsOf(merge, reads, problem), std::pair(std::string("Water.\n"), merged));
+    EXPECT_NE(ai::apply(merge, reads), "");
+    EXPECT_EQ(store.note(soup)->content, "Water.\n");
+
+    ASSERT_EQ(ai::apply(merge, writes), "");
+    EXPECT_EQ(store.note(soup)->content, merged);
+    EXPECT_TRUE(store.info(other)->deleted && store.info(third)->deleted);
+    EXPECT_EQ(store.tags(soup), (std::vector<std::string>{"food", "hot"}));
+    EXPECT_EQ(store.aliases(soup), (std::vector<std::string>{"Broth", "Bouillon", "Stew"}));
+    EXPECT_EQ(store.properties(soup).size(), 2u);
+    ASSERT_EQ(sources.of(soup).size(), 1u);
+    EXPECT_EQ(sources.of(soup)[0].page, "7");
+    EXPECT_EQ(store.info(child)->parentId, soup);
+    EXPECT_FALSE(store.info(child)->deleted);
+    ASSERT_EQ(store.resolveLink("Broth").size(), 1u);
+    EXPECT_EQ(store.resolveLink("Broth")[0].id, soup) << "links by the name lead there";
+
+    // What the user has written since is not lost.
+    store.moveNote(child, tree, std::nullopt);
+    EXPECT_NE(ai::takeBack(merge, writes), "");
+    store.moveNote(child, tree, soup, 0);
+    store.setContent(soup, "new");
+    EXPECT_NE(ai::takeBack(merge, writes), "");
+    EXPECT_TRUE(store.info(other)->deleted) << "all of it or nothing";
+    store.setContent(soup, merged);
+    ASSERT_EQ(ai::takeBack(merge, writes), "");
+    EXPECT_EQ(store.note(soup)->content, "Water.\n");
+    EXPECT_FALSE(store.info(other)->deleted || store.info(third)->deleted);
+    EXPECT_EQ(store.tags(soup), (std::vector<std::string>{"food"}));
+    EXPECT_TRUE(store.aliases(soup).empty() && sources.of(soup).empty());
+    EXPECT_EQ(sources.of(other).size(), 1u);
+    const auto children = store.children(tree, other);
+    ASSERT_EQ(children.size(), 2u);
+    EXPECT_TRUE(children[0].id == child && children[1].id == second);
+    ASSERT_EQ(store.resolveLink("Broth").size(), 1u);
+    EXPECT_EQ(store.resolveLink("Broth")[0].id, other);
+
+    // With a text and a title of its own, and only of what Claude has seen.
+    use(talk, "propose_merge", {{"notes", {uuid(soup), uuid(other)}}, {"title", "Soups"}, {"content", "All of it."}, {"reason", "r"}});
+    ASSERT_FALSE(failed);
+    store.setContent(other, "Changed.");
+    EXPECT_NE(ai::apply(last(talk), writes), "");
+    EXPECT_FALSE(store.info(other)->deleted);
+    store.setContent(other, "# Broth\n\nSalt.\n");
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_EQ(store.info(soup)->title, "Soups");
+    EXPECT_EQ(store.note(soup)->content, "All of it.\n");
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_EQ(store.info(soup)->title, "Soup");
+
+    // What cannot go over is not lost.
+    Tasks(store).remind(third, 2, "", nowMillis());
+    store.setProtected(second, true, false);
+    for (const json& wrong : std::vector<json>{{{"notes", {uuid(soup)}}, {"reason", "r"}}, {{"notes", {uuid(soup), uuid(soup)}}, {"reason", "r"}}, {{"notes", {uuid(soup), uuid(third)}}, {"reason", "r"}}, {{"notes", {uuid(soup), uuid(other)}}, {"reason", "r"}},
+             {{"notes", {uuid(child), uuid(other)}}, {"reason", "r"}}, {{"notes", {uuid(other), uuid(soup)}}, {"content", "![](https://example.org/x.png)"}, {"reason", "r"}}})
+    {
+        use(talk, "read_notes", {{"notes", wrong["notes"]}});
+        use(talk, "propose_merge", wrong);
+        EXPECT_TRUE(failed) << wrong.dump();
+    }
+}
+
+TEST_F(AiTalkTest, TasksAndRemindersAreProposed)
+{
+    const Id garden = add("Garden");
+    Tasks tasks(store);
+    ai::Talk talk(reads, {}), narrow(reads, store.tree(work)->uuid);
+    talk.question("?");
+    narrow.question("?");
+    use(talk, "propose_task", {{"action", "add"}, {"note", uuid(garden)}, {"title", "Dig"}, {"deadline", "2099-01-31"}, {"reason", "r"}});
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(last(talk).summary(), "Add the task 'Dig' to 'Garden', until 2099-01-31");
+    EXPECT_TRUE(tasks.all(true).empty());
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    ASSERT_EQ(tasks.all(false).size(), 1u);
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_TRUE(tasks.all(true).empty());
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    Task dig = tasks.all(false).at(0);
+    EXPECT_EQ(dig.noteId, garden);
+
+    use(talk, "propose_task", {{"action", "change"}, {"task", dig.uuid}, {"title", "Dig deep"}, {"deadline", "none"}, {"reason", "r"}});
+    EXPECT_EQ(last(talk).summary(), "Change the task 'Dig', to 'Dig deep', without a deadline");
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_EQ(tasks.task(dig.id)->title + tasks.task(dig.id)->deadline, "Dig deep");
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_EQ(tasks.task(dig.id)->title + tasks.task(dig.id)->deadline, "Dig2099-01-31");
+    dig.description = "with a spade";
+    (void)tasks.save(dig);
+    EXPECT_NE(ai::apply(last(talk), writes), "") << "it is another task than Claude has seen";
+
+    use(talk, "propose_task", {{"action", "complete"}, {"task", dig.uuid}, {"reason", "r"}});
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_TRUE(tasks.task(dig.id)->done());
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_FALSE(tasks.task(dig.id)->done());
+    dig = *tasks.task(dig.id);
+    dig.repeatDays = 7;
+    (void)tasks.save(dig);
+    use(talk, "propose_task", {{"action", "complete"}, {"task", dig.uuid}, {"reason", "r"}});
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_NE(tasks.task(dig.id)->deadline, "2099-01-31");
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_EQ(tasks.task(dig.id)->deadline, "2099-01-31");
+
+    for (const json& wrong : std::vector<json>{{{"action", "add"}, {"title", "x"}, {"reason", "r"}}, {{"action", "add"}, {"note", uuid(garden)}, {"reason", "r"}}, {{"action", "add"}, {"note", uuid(garden)}, {"title", "x"}, {"deadline", "soon"}, {"reason", "r"}},
+             {{"action", "change"}, {"task", dig.uuid}, {"title", "Dig"}, {"reason", "r"}}, {{"action", "complete"}, {"task", newUuid()}, {"reason", "r"}}, {{"action", "remove"}, {"task", dig.uuid}, {"reason", "r"}}})
+    {
+        use(talk, "propose_task", wrong);
+        EXPECT_TRUE(failed) << wrong.dump();
+    }
+    use(narrow, "propose_task", {{"action", "complete"}, {"task", dig.uuid}, {"reason", "r"}});
+    EXPECT_TRUE(failed) << "it is in another tree";
+
+    use(talk, "propose_reminder", {{"note", uuid(garden)}, {"date", "2099-01-31"}, {"text", "water"}, {"reason", "r"}});
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(last(talk).summary(), "Remind you of 'Garden' on 2099-01-31: water");
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    ASSERT_EQ(tasks.remindersOf(garden).size(), 1u);
+    EXPECT_EQ(formatTime(tasks.remindersOf(garden)[0].dueAt).substr(0, 10), "2099-01-31");
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_TRUE(tasks.remindersOf(garden).empty());
+    use(talk, "propose_reminder", {{"note", uuid(garden)}, {"date", today()}, {"reason", "r"}});
+    EXPECT_TRUE(failed);
+}
+
+TEST_F(AiTalkTest, TreesAndTagsAreNamed)
+{
+    const Id a = add("A"), b = add("B"), office = add("Office", "", {}, work), locked = add("Locked");
+    for (const Id id : {a, b, office, locked})
+        store.addTag(id, "todo");
+    store.addTag(b, "later");
+    store.setProtected(locked, true, false);
+    ai::Talk talk(reads, {}), home(reads, store.tree(tree)->uuid);
+    talk.question("?");
+    home.question("?");
+
+    use(home, "propose_tag_name", {{"tag", "#ToDo"}, {"name", "later"}, {"reason", "r"}});
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(last(home).summary(), "Rename the tag 'ToDo' to 'later' in 2 notes");
+    EXPECT_EQ(last(home).remark, "It stays as it is in protected notes: 'Locked'. There is a tag 'later' already; the two become one.");
+    EXPECT_EQ(ai::apply(last(home), writes), "");
+    EXPECT_EQ(store.tags(a), std::vector<std::string>{"later"});
+    EXPECT_EQ(store.tags(b), std::vector<std::string>{"later"});
+    EXPECT_EQ(store.tags(office), std::vector<std::string>{"todo"}) << "it is in another tree";
+    EXPECT_EQ(store.tags(locked), std::vector<std::string>{"todo"});
+    store.addTag(b, "x");
+    EXPECT_NE(ai::takeBack(last(home), writes), "");
+    EXPECT_EQ(store.tags(a), std::vector<std::string>{"later"}) << "all of it or nothing";
+    store.removeTag(b, "x");
+    EXPECT_EQ(ai::takeBack(last(home), writes), "");
+    EXPECT_EQ(store.tags(b), (std::vector<std::string>{"later", "todo"}));
+    use(talk, "propose_tag_name", {{"tag", "none"}, {"name", "x"}, {"reason", "r"}});
+    EXPECT_TRUE(failed);
+    use(talk, "propose_tag_name", {{"tag", "todo"}, {"name", "TODO"}, {"reason", "r"}});
+    EXPECT_TRUE(failed);
+
+    use(home, "propose_tree", {{"name", "New"}, {"reason", "r"}});
+    EXPECT_TRUE(failed) << "it has only one";
+    use(talk, "propose_tree", {{"name", "New"}, {"reason", "r"}});
+    EXPECT_EQ(store.trees().size(), 2u);
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    ASSERT_EQ(store.trees().size(), 3u);
+    const Id fresh = store.trees().back().id, note = store.createNote(fresh, std::nullopt, "In it").id;
+    EXPECT_NE(ai::takeBack(last(talk), writes), "") << "there is a note in it";
+    store.trashNote(note);
+    EXPECT_NE(ai::takeBack(last(talk), writes), "");
+    store.purgeNote(note);
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_EQ(store.trees().size(), 2u);
+
+    use(talk, "propose_tree_name", {{"tree", store.tree(work)->uuid}, {"name", "Job"}, {"reason", "r"}});
+    EXPECT_EQ(last(talk).summary(), "Rename the tree 'Work' to 'Job'");
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_EQ(store.tree(work)->name, "Job");
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_EQ(store.tree(work)->name, "Work");
+
+    use(talk, "propose_note", {{"title", "Root"}, {"content", "x"}, {"tree", store.tree(work)->uuid}, {"reason", "r"}});
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(last(talk).summary(), "Make the note 'Root' at the top of the tree 'Work'");
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_EQ(store.children(work, std::nullopt).size(), 2u);
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_EQ(store.children(work, std::nullopt).size(), 1u);
+    use(talk, "propose_note", {{"title", "Root"}, {"content", "x"}, {"reason", "r"}});
+    EXPECT_TRUE(failed);
+}
+
 TEST_F(AiTalkTest, ALongNoteIsSplit)
 {
     const Id book = add("Book", "Intro\n\n## One\n\nfirst\n\n## Two\n\nsecond\n\nEnd");
-    ai::Talk talk(reads, {}, true);
+    ai::Talk talk(reads, {});
     talk.question("?");
     use(talk, "read_note", {{"note", uuid(book)}});
     const auto parts = [&](const json& list) { return json{{"note", uuid(book)}, {"parts", list}, {"reason", "It is long."}}; };
@@ -360,7 +791,7 @@ TEST_F(AiTalkTest, ALongNoteIsSplit)
 TEST_F(AiTalkTest, NumbersOfLinesAreThoseOfTheTextThatWasRead)
 {
     const Id book = add("Book", "Intro\nfirst\nsecond");
-    ai::Talk talk(reads, {}, true);
+    ai::Talk talk(reads, {});
     talk.question("?");
     const json reading{{"note", uuid(book)}};
     const auto split = [&](int line) { return json{{"note", uuid(book)}, {"parts", {{{"title", "New"}, {"first_line", line}, {"last_line", line}}}}, {"reason", "x"}}; };
@@ -396,7 +827,7 @@ TEST_F(AiTalkTest, NumbersOfLinesAreThoseOfTheTextThatWasRead)
 TEST_F(AiTalkTest, ASplitIsTakenBackAsAWhole)
 {
     const Id book = add("Book", "Intro\nfirst\nsecond");
-    ai::Talk talk(reads, {}, true);
+    ai::Talk talk(reads, {});
     talk.question("?");
     use(talk, "read_note", {{"note", uuid(book)}});
     use(talk, "propose_split", {{"note", uuid(book)}, {"parts", {{{"title", "One"}, {"first_line", 2}, {"last_line", 2}}, {{"title", "Two"}, {"first_line", 3}, {"last_line", 3}}}}, {"reason", "x"}});
@@ -428,7 +859,7 @@ TEST_F(AiTalkTest, ASplitIsTakenBackAsAWhole)
 TEST_F(AiTalkTest, ANewNoteStaysIfTheUserHasMadeSomethingOfIt)
 {
     const Id home = add("Home"), other = add("Other");
-    ai::Talk talk(reads, {}, true);
+    ai::Talk talk(reads, {});
     talk.question("?");
     const auto make = [&] {
         use(talk, "propose_note", {{"title", "New"}, {"content", "x"}, {"below", uuid(home)}, {"reason", "y"}});
@@ -459,7 +890,7 @@ TEST_F(AiTalkTest, WhatIsFoundInOneTreeIsNotCrowdedOutByAnother)
     for (int i = 0; i < 201; ++i)
         add("W" + std::to_string(i), "tomatoes", {}, work);
     add("Garden", "tomatoes");
-    ai::Talk talk(reads, store.tree(tree)->uuid, false);
+    ai::Talk talk(reads, store.tree(tree)->uuid);
     talk.question("?");
     const std::string found = use(talk, "search_notes", {{"query", "tomatoes"}});
     EXPECT_TRUE(has(found, "Garden") && !has(found, "W1")) << found;
@@ -468,7 +899,7 @@ TEST_F(AiTalkTest, WhatIsFoundInOneTreeIsNotCrowdedOutByAnother)
 TEST_F(AiTalkTest, ClaudeCodeGetsTheConversationAsText)
 {
     const Id soup = add("Soup", "Water and salt.\nCook it.\nEat it.");
-    ai::Talk talk(reads, {}, true);
+    ai::Talk talk(reads, {});
     talk.question("What is in the soup?", uuid(soup));
     auto request = talk.agentRequest();
     EXPECT_TRUE(has(request.message, "looking at the note 'Soup'")) << request.message;

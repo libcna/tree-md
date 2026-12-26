@@ -267,6 +267,7 @@ namespace treemd
         }
         switch (Vault::look(part.path).kind)
         {
+        case VaultState::Kind::Unreleased: throw std::runtime_error("The backup is of a version of Tree MD that was never released.");
         case VaultState::Kind::Newer: throw std::runtime_error("The backup is of a newer version of Tree MD.");
         case VaultState::Kind::Foreign:
         case VaultState::Kind::Missing: throw std::runtime_error("The database in the backup is not one of Tree MD.");

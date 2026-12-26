@@ -7,6 +7,7 @@
 #include <set>
 
 #include "core/Markdown.hpp"
+#include "core/Sources.hpp"
 #include "core/Util.hpp"
 
 namespace treemd
@@ -311,7 +312,13 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                         more += "<li>" + entry + "</li>\n";
                     more += "</ul>\n";
                 };
-                std::vector<std::string> below, files, from;
+                std::vector<std::string> below, files, from, sources;
+                for (const auto& citation : Sources(store_).of(id))
+                {
+                    const std::string name = escaped(citation.source.text()), place = citation.place();
+                    sources.push_back((citation.source.url.empty() ? name : "<a href=\"" + escaped(citation.source.url) + "\">" + name + "</a>") + (place.empty() ? "" : ", " + escaped(place)) +
+                                      (citation.remark.empty() ? "" : "; " + escaped(citation.remark)));
+                }
                 for (const Id child : page.children)
                     below.push_back(link(child, up));
                 for (const auto& [name, address] : page.files)
@@ -319,6 +326,7 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                 for (const auto& source : store_.backlinks(id))
                     if (pages_.contains(source.id))
                         from.push_back(link(source.id, up));
+                list("Sources", sources);
                 list("Notes below", below);
                 list("Attachments", files);
                 list("Linked from", from);

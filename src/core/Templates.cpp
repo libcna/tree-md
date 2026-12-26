@@ -4,6 +4,7 @@
 
 #include "core/Platform.hpp"
 #include "core/Tasks.hpp"
+#include "core/Sources.hpp"
 #include "core/Util.hpp"
 
 namespace treemd
@@ -80,6 +81,13 @@ namespace treemd
                     store.addTag(created.id, tag);
             for (const auto& property : store.properties(templateId))
                 store.setProperty(created.id, property.key, fill(property.value, title, moment).text);
+            Sources sources(store);
+            for (auto citation : sources.of(templateId))
+            {
+                citation.id = 0;
+                citation.noteId = created.id;
+                (void)sources.cite(citation);
+            }
             for (const auto& attachment : store.attachments(templateId))
             {
                 std::error_code error;

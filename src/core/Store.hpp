@@ -141,7 +141,9 @@ namespace treemd
     public:
         /// The format of the database that this version writes, and the mark of our databases ("TrMd"). Both are in the head of
         /// the file, as user_version and application_id of SQLite.
-        static constexpr int FORMAT = 6;
+        static constexpr int FORMAT = 8;
+        /// This one was never released. Vaults of it are left as they are; see tools/format_7_to_6.py.
+        static constexpr int UNRELEASED = 7;
         static constexpr std::int64_t APPLICATION = 1416777060;
 
         /// Where a note goes among its siblings: at this index, or behind the last one.
@@ -245,7 +247,15 @@ namespace treemd
         /// False if the name is empty or the note has the tag already. Tags are compared without regard to case.
         bool addTag(Id noteId, const std::string& name);
         void removeTag(Id noteId, const std::string& name);
-        [[nodiscard]] std::vector<TagCount> allTags();
+        /// Of all notes, or of those of a tree.
+        [[nodiscard]] std::vector<TagCount> allTags(Id treeId = 0);
+        struct PropertyCount
+        {
+            std::string key;
+            int notes = 0;
+            std::vector<std::string> values; ///< the most frequent ones first, at most ten
+        };
+        [[nodiscard]] std::vector<PropertyCount> allProperties(Id treeId = 0);
         [[nodiscard]] std::vector<NoteInfo> notesWithTag(const std::string& name);
         /// @}
 

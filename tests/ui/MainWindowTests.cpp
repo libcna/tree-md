@@ -1240,14 +1240,13 @@ TEST_F(WindowTest, ClaudeAnswersQuestionsAboutTheNotes)
         EXPECT_NE(find(pane, "1000 tokens in, 100 out, about $0.0060 (claude-opus-5-6)"), nullptr);
         clickText(pane, "the soup");
     });
-    menu("Ask about your notes…");
+    menu("Ask Claude about your notes…");
     frames(4);
     ASSERT_EQ(aiRequests.size(), 2u);
     EXPECT_EQ(aiRequests[0].apiKey, "sk-test");
     EXPECT_NE(aiRequests[0].messages.find("'A' (id "), std::string::npos) << "which note is open";
     EXPECT_EQ(aiRequests[0].messages.find("Water"), std::string::npos);
     EXPECT_NE(aiRequests[1].messages.find("Water and salt."), std::string::npos);
-    EXPECT_EQ(aiRequests[0].tools.find("propose"), std::string::npos);
     EXPECT_EQ(page()->noteId(), soup) << "the link leads there";
 
     // The conversation is still there, and goes on; after an error the same is asked once more.
@@ -1276,6 +1275,62 @@ TEST_F(WindowTest, ClaudeAnswersQuestionsAboutTheNotes)
     EXPECT_NE(aiRequests[2].messages.find("What is in the soup?"), std::string::npos);
 }
 
+TEST_F(WindowTest, ANoteGetsASource)
+{
+    const Id a = add("Hobbits", "They live in holes.");
+    show(a);
+    // Nothing is there yet: the source is made on the way.
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        field(pane, "Find a source by its title, author or address")->setText("The Hobbit");
+        answer([this](const std::shared_ptr<scene::Parent>& inner) {
+            EXPECT_NE(find(inner, "New source"), nullptr);
+            field(inner, "https://…")->setText("example.org");
+            press(inner, "Create");
+            frames(2);
+            EXPECT_NE(find(inner, "The address of a source begins with https:// or http:// and has no blanks."), nullptr) << "the dialog stays and says why";
+            field(inner, "https://…")->setText("https://example.org");
+            press(inner, "Create");
+        });
+        press(pane, "New source…");
+        frames(3);
+        field(pane, "42 or 12–15; may stay empty")->setText("42");
+        clickText(pane, "Add");
+    });
+    clickText(window->root(), "Add a source…");
+    frames(3);
+    Sources sources(store());
+    ASSERT_EQ(sources.of(a).size(), 1u);
+    EXPECT_EQ(sources.of(a)[0].text(), "The Hobbit, p. 42");
+    EXPECT_TRUE(shows("The Hobbit") && shows("p. 42"));
+
+    // All sources: the one that is needed stays, and its note can be opened.
+    const Id b = add("B", "text");
+    show(b);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "Choose a source."), nullptr);
+        const auto lists = pane->lookupAll(".list-view");
+        ASSERT_EQ(lists.size(), 2u);
+        const auto list = std::dynamic_pointer_cast<ListView<std::shared_ptr<Source>>>(lists[0]);
+        ASSERT_NE(list, nullptr);
+        list->getSelectionModel()->select(0);
+        frames(2);
+        EXPECT_NE(find(pane, "p. 42"), nullptr);
+        for (const char* const button : {"Remove", "OK"})
+            answer([button](const std::shared_ptr<scene::Parent>& inner) { press(inner, button); });
+        press(pane, "Remove");
+        frames(2);
+        EXPECT_EQ(list->getItems().size(), 1);
+        const auto notes = std::dynamic_pointer_cast<ListView<std::shared_ptr<Citation>>>(lists[1]);
+        ASSERT_NE(notes, nullptr);
+        notes->getSelectionModel()->select(0);
+        notes->requestFocus();
+        key(KeyCode::ENTER);
+    });
+    menu("Sources…");
+    frames(3);
+    EXPECT_EQ(page()->noteId(), a);
+}
+
 TEST_F(WindowTest, ProposalsOfClaudeAreAppliedOneByOne)
 {
     settings.aiKey = "sk-test";
@@ -1294,9 +1349,10 @@ TEST_F(WindowTest, ProposalsOfClaudeAreAppliedOneByOne)
     end.content = R"([{"type":"text","text":"Two proposals."}])";
     aiResults = {wish, end};
     answer([this, a](const std::shared_ptr<scene::Parent>& pane) {
-        EXPECT_NE(fieldArea(pane)->getText().find("Propose tags"), std::string::npos) << "a question is there already";
+        type("Propose something.");
         clickText(pane, "Ask");
         frames(12);
+        EXPECT_NE(find(pane, "2 proposals wait for you"), nullptr);
         EXPECT_NE(find(pane, "It is about plants."), nullptr);
         EXPECT_TRUE(store().tags(a).empty());
         clickText(pane, "Refuse");
@@ -1312,13 +1368,23 @@ TEST_F(WindowTest, ProposalsOfClaudeAreAppliedOneByOne)
         clickText(pane, "Consider it again");
         frames(3);
         EXPECT_EQ(find(pane, "Refused"), nullptr);
+        clickText(pane, "Consider it again"); // the second one, which was taken back
+        frames(3);
+        clickText(pane, "Apply all");
+        frames(3);
+        EXPECT_EQ(editor()->getText(), "[[Tomatoes]] need water.");
+        EXPECT_FALSE(store().tags(a).empty());
+        clickText(pane, "Take all back");
+        frames(3);
+        EXPECT_EQ(editor()->getText(), "Tomatoes need water.");
+        EXPECT_TRUE(store().tags(a).empty());
+        clickText(pane, "Consider it again"); // the first one
+        frames(3);
         clickText(pane, "Apply");
         frames(3);
         clickText(pane, "Close");
     });
-    Modifiers shifted;
-    shifted.shift = true;
-    key(KeyCode::F12, shifted);
+    key(KeyCode::F12);
     frames(4);
     EXPECT_NE(aiRequests.at(0).tools.find("propose_split"), std::string::npos);
     EXPECT_EQ(store().tags(a), (std::vector<std::string>{"plants"}));

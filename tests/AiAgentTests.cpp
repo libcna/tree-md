@@ -206,7 +206,7 @@ TEST_F(AgentTest, AProgramCorrectsAText)
     EXPECT_EQ(result.error, "");
     EXPECT_EQ(result.text, "Hello wörld");
     EXPECT_EQ(told.back(), "Hello wörld");
-    EXPECT_EQ(result.usage.text(), "1200 tokens in, 40 out, from your Claude plan (claude-opus-5-6)");
+    EXPECT_EQ(result.usage.text(), "1200 tokens in (1000 of them from the cache), 40 out, from your Claude plan (claude-opus-5-6)");
 
     EXPECT_EQ(record["prompt"], request.message) << "over the input, where other users of the computer do not see it";
     EXPECT_EQ(record["system"], request.system);
