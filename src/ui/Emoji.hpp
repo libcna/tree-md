@@ -22,6 +22,16 @@ namespace treemd::ui
     /// or does not have it. CNAUI cannot draw such fonts itself.
     [[nodiscard]] std::shared_ptr<scene::image::Image> emojiPicture(const std::string& emoji);
 
+    /// A text that is under the mouse only where its letters are. For CNAUI that is all of its bounds, and a text that is broken
+    /// into several lines would lie over what stands beside it in the first and in the last one, such as a link.
+    class LineText : public Text
+    {
+    public:
+        explicit LineText(const std::string& text) : Text(text) { setPickOnBounds(false); }
+        using Text::contains;
+        [[nodiscard]] bool contains(double x, double y) const override;
+    };
+
     /// A paragraph of text with emoji in colours: a transparent letter keeps the place of each picture in the line. A part
     /// of it can be shown as selected. Places in it are bytes of what is laid out, with that letter for an emoji.
     class EmojiFlow : public TextFlow

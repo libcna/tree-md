@@ -476,7 +476,7 @@ namespace treemd::ui
         {
             const auto picture = piece.emoji ? emojiPicture(piece.text) : nullptr;
             // An em dash is as wide as the letters are high, which is the room that the picture needs.
-            auto text = std::make_shared<Text>(picture ? std::string("—") : piece.text);
+            auto text = std::make_shared<LineText>(picture ? std::string("—") : piece.text);
             text->setFont(Font::font(style.code && !picture ? monospaceFamily() : std::string("System"), style.bold && !picture ? FontWeight::BOLD : FontWeight::NORMAL,
                                      style.italic && !picture ? FontPosture::ITALIC : FontPosture::REGULAR, style.code ? std::round(style.size * 0.93) : style.size));
             text->setFill(picture ? Color::TRANSPARENT : style.color);

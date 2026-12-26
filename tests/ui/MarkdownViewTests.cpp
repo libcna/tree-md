@@ -451,3 +451,26 @@ TEST_F(ViewTest, APictureOfTheWebIsKeptAsAnAttachment)
     frames(3);
     EXPECT_EQ(store().attachments(id).size(), 1u);
 }
+
+TEST_F(ViewTest, LinksAreClickedWhereTheLinesAreBroken)
+{
+    std::string words;
+    for (int i = 0; i < 40; ++i)
+        words += " word" + std::to_string(i);
+    show(add("A", "[first](https://example.org/1) and" + words + " [" + words.substr(1) + "](https://example.org/2) the end"));
+    const auto text = [this](const std::string& what) { return std::dynamic_pointer_cast<Text>(find(view(), what)); };
+    const auto first = text("first"), behind = text(" and" + words + " "), last = text(" the end");
+    ASSERT_TRUE(first && behind && last);
+    ASSERT_GT(behind->getLayoutBounds().getHeight(), 3 * first->getLayoutBounds().getHeight()) << "it takes several lines, the first one beside the link";
+    click(*first);
+    EXPECT_EQ(opened, std::vector<std::string>{"https://example.org/1"});
+    opened.clear();
+    const auto lines = behind->localToScreen(behind->getLayoutBounds());
+    click(geometry::Point2D(lines.getMinX() + 5, lines.getMaxY() - 5));
+    click(*last);
+    EXPECT_TRUE(opened.empty()) << "the long link is on the same lines, but not there";
+    const auto link = text(words.substr(1));
+    ASSERT_NE(link, nullptr);
+    click(*link);
+    EXPECT_EQ(opened, std::vector<std::string>{"https://example.org/2"});
+}

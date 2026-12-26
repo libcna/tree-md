@@ -109,6 +109,17 @@ namespace treemd::ui
         return found != known.end() ? found->second : known.emplace(emoji, font.picture(emoji)).first->second;
     }
 
+    bool LineText::contains(double x, double y) const
+    {
+        if (!Text::contains(x, y))
+            return false;
+        scene::shape::Path lines;
+        lines.setFill(Color::BLACK); // only what is filled counts as inside
+        lines.setStroke(nullptr);
+        lines.getElements().setAll(rangeShape(0, static_cast<int>(getText().size())));
+        return lines.contains(x, y);
+    }
+
     void EmojiFlow::addText(const std::shared_ptr<Text>& text)
     {
         getChildren().add(text);
