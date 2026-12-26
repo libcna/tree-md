@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <fstream>
+#include <thread>
 
 #include "RemovedDirectory.hpp"
 #include "core/Calendar.hpp"
@@ -100,6 +101,8 @@ TEST_F(DailyTest, IdeasGoToTheInbox)
 
     // From another program.
     leaveForInbox(root, "from outside");
+    for (const auto then = nowMillis(); nowMillis() == then;) // the names of the files, and so their order, begin with the time
+        std::this_thread::yield();
     leaveForInbox(root, "and another");
     std::ofstream(root / "inbox" / "half.part") << "half";
     const auto made = takeInbox(vault, tree).notes;
