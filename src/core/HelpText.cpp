@@ -498,6 +498,13 @@ When a note gets another title, links to it are changed in all other notes, but 
 
 *Linked from* in the details at the right lists the notes that have a link to this one. This page, for example, is linked from [[Links between notes]]. *Linked to* below it lists the notes that this one has a link to, in the order of the text.
 
+**Unlinked mentions** and **Similar notes** are below that. A click on the heading opens them:
+
+- *Unlinked mentions* are places where a text has the title or an alias of a note but no link to it: names of other notes in this one, and the name of this one in others. **Link** makes a link of the words, and the text before is kept in the history. Case and diacritics do not count, but other forms of a word are not found; an alias helps there. A single ordinary word that many notes have is not looked for.
+- *Similar notes* have the same seldom words or tags as this one and are not linked with it yet. The tooltip tells what both have.
+
+Both look only at notes of the same tree, not at the texts of encrypted notes, and nothing leaves your computer.
+
 So a note can be a meeting point: write `[[Peter]]` wherever you mention him, and the note *Peter* shows all these places by itself.
 )md"},
 

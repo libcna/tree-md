@@ -128,8 +128,9 @@ namespace treemd::ui
         [[nodiscard]] bool isModified() const { return modified_ || titlePending_; }
         /// Makes the part at the right anew. What is being typed there stays, and so does the caret.
         void rebuildDetails();
-        /// The notes that this one links to, after its text was saved; nothing else in the details is touched.
-        void refreshLinkedNotes();
+        /// What depends on the text of this note, after it was saved: the notes that it links to, mentions and similar notes. The
+        /// other parts of the details are not touched.
+        void refreshConnections();
 
     private:
         /// The headings that can be meant by what is typed behind the "#" of a link.
@@ -204,6 +205,11 @@ namespace treemd::ui
         [[nodiscard]] NodePtr notesPart(const std::string& name, const std::vector<NoteInfo>& notes, const std::string& none);
         [[nodiscard]] NodePtr backlinksPart();
         [[nodiscard]] NodePtr linkedNotesPart();
+        /// These two are closed at first, and nothing is looked for until they are opened. The vault remembers which are open.
+        [[nodiscard]] NodePtr mentionsPart();
+        [[nodiscard]] NodePtr similarPart();
+        /// The heading of such a part; a click opens or closes it.
+        [[nodiscard]] NodePtr opener(const std::string& name, const std::string& setting, const std::string& tooltip);
         [[nodiscard]] NodePtr infoPart();
         [[nodiscard]] Store& store() { return host_.vault().store(); }
 
@@ -227,7 +233,7 @@ namespace treemd::ui
         std::shared_ptr<StackPane> source_; ///< the editor with the marks over it
         std::shared_ptr<VBox> contents_ = std::make_shared<VBox>(); ///< the headings
         std::shared_ptr<VBox> contentsPart_;
-        NodePtr linkedNotesPart_; ///< in the details now
+        NodePtr linkedNotesPart_, mentionsPart_, similarPart_; ///< in the details now
         std::optional<std::vector<md::Heading>> headings_; ///< those that are listed
         bool previewLeads_ = false; ///< the user has scrolled in the preview last, not in the source
         bool aligning_ = false, alignAsked_ = false;

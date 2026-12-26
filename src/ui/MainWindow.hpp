@@ -104,6 +104,7 @@ namespace treemd::ui
         void searchFor(const std::string& query) override;
         [[nodiscard]] std::optional<Id> chooseNote(const std::string& prompt) override;
         void renameNote(Id noteId, const std::string& title) override;
+        void linkMention(Id source, Id target) override;
         void nameGiven(Id noteId, const std::string& name) override;
         void pageChanged() override;
         void tasksChanged() override;

@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "core/Backup.hpp"
+#include "core/Connections.hpp"
 #include "core/Inbox.hpp"
 #include "core/MarkdownExport.hpp"
 #include "core/Templates.hpp"
@@ -1396,7 +1397,7 @@ namespace treemd::ui
                 if (open->page->noteId() != noteId)
                     open->page->rebuildDetails(); // the notes that link to it
                 else
-                    open->page->refreshLinkedNotes();
+                    open->page->refreshConnections();
             }
 
         if (side_->getSelectionModel()->getSelectedItem() == searchTab_)
@@ -1481,6 +1482,26 @@ namespace treemd::ui
             open->page->refresh();
         notesChanged();
         nameGiven(noteId, title);
+    }
+
+    void MainWindow::linkMention(Id source, Id target)
+    {
+        try
+        {
+            // The place is looked for in the stored text, so that must be the newest one.
+            for (const auto& open : pages_)
+                if (!open->page->save())
+                    throw ModelError("the text of '" + open->page->title() + "' could not be saved.");
+            const auto words = treemd::linkMention(vault_->store(), source, target);
+            showStatus(!words ? "The text does not mention the note any more." : "'" + *words + "' is a link now." + (vault_->store().keepsHistory() ? " The text before is in the history." : ""));
+        }
+        catch (const std::exception& error)
+        {
+            showStatus(std::string("No link was made: ") + error.what());
+        }
+        for (const auto& open : pages_)
+            open->page->refresh();
+        contentSaved(source);
     }
 
     void MainWindow::nameGiven(Id noteId, const std::string& name)

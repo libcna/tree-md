@@ -9,6 +9,7 @@
 
 #include <CNAUI/scene/control/skin/TextAreaSkin.hpp>
 
+#include "core/Connections.hpp"
 #include "core/HtmlToMarkdown.hpp"
 #include "core/NoteTable.hpp"
 #include "core/Picture.hpp"
@@ -16,6 +17,7 @@
 #include "core/TableText.hpp"
 #include "core/WikiLink.hpp"
 #include "ui/Dialogs.hpp"
+#include "ui/SidePanels.hpp"
 #include "ui/TaskViews.hpp"
 #include "ui/WebPictures.hpp"
 
@@ -1550,7 +1552,7 @@ namespace treemd::ui
         const auto focused = std::ranges::find_if(before, [](const Field& field) { return field.node->isFocused(); });
         const Field* const present = focused == before.end() ? nullptr : &*focused;
         detailsLife_ = std::make_shared<int>(); // the fields of before lose the focus now, which does not mean that the user is done
-        details_->getChildren().setAll(std::vector<NodePtr>{contentsPart_, tasksPart(), tagsPart(), aliasesPart(), propertiesPart(), sourcesPart(), attachmentsPart(), backlinksPart(), linkedNotesPart_ = linkedNotesPart(), infoPart()});
+        details_->getChildren().setAll(std::vector<NodePtr>{contentsPart_, tasksPart(), tagsPart(), aliasesPart(), propertiesPart(), sourcesPart(), attachmentsPart(), backlinksPart(), linkedNotesPart_ = linkedNotesPart(), mentionsPart_ = mentionsPart(), similarPart_ = similarPart(), infoPart()});
         for (const auto& old : before)
         {
             const auto now = std::ranges::find_if(fields_, [name = old.name()](const Field& field) { return field.name() == name; });
@@ -1911,17 +1913,114 @@ namespace treemd::ui
 
     NodePtr NotePage::backlinksPart() { return notesPart("Linked from", store().backlinks(note_.id), "No other note links here."); }
 
-    NodePtr NotePage::linkedNotesPart() { return notesPart("Linked to", store().linkedNotes(note_.id), "This note has no link to another one."); }
+    NodePtr NotePage::linkedNotesPart() { return notesPart("Linked to", store().linkedNotes(note_.id), "No links to other notes."); }
 
-    void NotePage::refreshLinkedNotes()
+    namespace
+    {
+        constexpr const char* MENTIONS_OPEN = "details.mentions";
+        constexpr const char* SIMILAR_OPEN = "details.similar";
+    }
+
+    NodePtr NotePage::opener(const std::string& name, const std::string& setting, const std::string& tooltip)
+    {
+        const bool isOpen = !store().setting(setting).empty();
+        auto button = std::make_shared<Button>((isOpen ? "▾ " : "▸ ") + name);
+        button->getStyleClass().add("side-toggle");
+        button->setFocusTraversable(false);
+        button->setTooltip(std::make_shared<Tooltip>(tooltip));
+        button->setOnAction([this, setting, isOpen] {
+            store().setSetting(setting, isOpen ? "" : "open");
+            later([this] { refreshConnections(); }); // the button is a part of it
+        });
+        return button;
+    }
+
+    NodePtr NotePage::mentionsPart()
+    {
+        auto box = std::make_shared<VBox>(1.0, opener("Unlinked mentions", MENTIONS_OPEN, "Places where a text has the name of a note but no link to it"));
+        if (store().setting(MENTIONS_OPEN).empty())
+            return box;
+        const Mentions found = unlinkedMentions(store(), note_.id);
+        const auto add = [&](const std::string& title, const std::vector<Mention>& mentions, bool isHere, bool more) {
+            if (mentions.empty())
+                return;
+            box->getChildren().add(styledLabel(title, "dim small"));
+            for (const auto& mention : mentions)
+            {
+                auto name = linkButton(mention.note.title, [this, id = mention.note.id] { host_.openNote(id, false); });
+                name->setTooltip(std::make_shared<Tooltip>(store().pathText(mention.note.id)));
+                name->setMaxWidth(px(150));
+                auto row = std::make_shared<HBox>(2.0, name, spring());
+                if (mention.canLink)
+                    row->getChildren().add(toolButton("Link", isHere ? "Make a link of these words" : "Make a link to this note of these words, in the other one", [this, isHere, id = mention.note.id] {
+                        later([this, isHere, id] { host_.linkMention(isHere ? note_.id : id, isHere ? id : note_.id); });
+                    }));
+                else if (!isHere)
+                {
+                    auto lock = lockIcon();
+                    Tooltip::install(*lock, std::make_shared<Tooltip>("This note is protected."));
+                    row->getChildren().add(lock);
+                }
+                row->setAlignment(Pos::CENTER_LEFT);
+                auto words = std::make_shared<TextFlow>();
+                words->getChildren().setAll(snippetParts(mention.before + "\x01" + mention.phrase + "\x02" + mention.after));
+                box->getChildren().addAll(std::vector<NodePtr>{row, words});
+            }
+            if (more)
+                box->getChildren().add(styledLabel("There may be more.", "dim small"));
+        };
+        add("In this note", found.here, true, found.moreHere);
+        add("In other notes", found.elsewhere, false, found.moreElsewhere);
+        std::string rest;
+        if (found.here.empty() && found.elsewhere.empty())
+            rest = "None in this tree.";
+        for (const auto& name : found.tooCommon)
+            rest += (rest.empty() ? "" : " ") + ("'" + name + "' is in too many notes to be looked for.");
+        if (note_.isEncrypted)
+            rest += (rest.empty() ? std::string() : " ") + "The text of this note is encrypted and was not looked at.";
+        if (!rest.empty())
+        {
+            auto label = styledLabel(rest, "dim small");
+            label->setWrapText(true);
+            box->getChildren().add(label);
+        }
+        return box;
+    }
+
+    NodePtr NotePage::similarPart()
+    {
+        auto box = std::make_shared<VBox>(1.0, opener("Similar notes", SIMILAR_OPEN, "Notes with the same seldom words or tags, without those that a link connects with this one"));
+        if (store().setting(SIMILAR_OPEN).empty())
+            return box;
+        const auto notes = similarNotes(store(), note_.id);
+        for (const auto& similar : notes)
+        {
+            auto link = linkButton(similar.note.title, [this, id = similar.note.id] { host_.openNote(id, false); });
+            std::string both;
+            if (!similar.words.empty())
+                both += "\nBoth have: " + join(similar.words, ", ");
+            if (!similar.tags.empty())
+                both += "\nTags of both: " + join(similar.tags, ", ");
+            link->setTooltip(std::make_shared<Tooltip>(store().pathText(similar.note.id) + both));
+            box->getChildren().add(link);
+        }
+        if (notes.empty())
+            box->getChildren().add(styledLabel("None in this tree.", "dim small"));
+        return box;
+    }
+
+    void NotePage::refreshConnections()
     {
         auto& parts = details_->getChildren();
-        for (int i = 0; i < static_cast<int>(parts.size()); ++i)
-            if (parts.get(i) == linkedNotesPart_)
-            {
-                parts.set(i, linkedNotesPart_ = linkedNotesPart());
-                return;
-            }
+        const auto renew = [&parts](NodePtr& part, const NodePtr& now) {
+            for (int i = 0; i < static_cast<int>(parts.size()); ++i)
+                if (parts.get(i) == part)
+                    parts.set(i, now);
+            part = now;
+        };
+        renew(linkedNotesPart_, linkedNotesPart());
+        renew(mentionsPart_, mentionsPart());
+        renew(similarPart_, similarPart());
     }
 
     NodePtr NotePage::infoPart()

@@ -34,7 +34,7 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 - **Calendar** (`Ctrl+Shift+C`): a month with the daily notes, the deadlines and the reminders.
 - **Inbox**: `Ctrl+Shift+A` writes an idea down as a note below "Inbox". `tree-md --capture` opens a small window for it from anywhere, so give it a key in the settings of your desktop;
   `tree-md --capture some words` and `… | tree-md --capture -` need no window at all. Tree MD may be open meanwhile.
-- **Links** between notes, suggested while you type `[[`, with a list of the notes that link to the one you read. `Ctrl+Shift+W` shows
+- **Links** between notes, suggested while you type `[[`, with a list of the notes that link to the one you read. Names of notes that stand in a text without a link are found, too, and a click makes links of them; so are similar notes. `Ctrl+Shift+W` shows
   them as a graph, up to 600 notes at once, those with the most links; a click on a note opens it.
 - **Aliases**: other names of a note. A link by one leads to the note, and searches find it.
 - **Wanted notes**: names of notes that you want to make one day, for each tree. You add them, or a link to a note that is not there does.

@@ -966,20 +966,55 @@ TEST_F(WindowTest, TheDetailsShowTheNotesThatThisOneLinksTo)
     show(a);
     const auto details = [&] { return lookup<Region>(page(), ".details"); };
     EXPECT_NE(find(details(), "Linked to"), nullptr);
-    EXPECT_NE(find(details(), "This note has no link to another one."), nullptr);
+    EXPECT_NE(find(details(), "No links to other notes."), nullptr);
 
     editor()->appendText("[[C]], [[B]], [[B]] and [[A]]");
     window->saveAll();
     frames(3);
     EXPECT_EQ(titlesOf(store().linkedNotes(a)), (Titles{"C", "B"}));
     EXPECT_NE(find(details(), "B"), nullptr); // though the note itself was changed
-    EXPECT_EQ(find(details(), "This note has no link to another one."), nullptr);
+    EXPECT_EQ(find(details(), "No links to other notes."), nullptr);
 
     clickText(details(), "C");
     frames(3);
     EXPECT_EQ(page()->noteId(), c);
     EXPECT_NE(find(details(), "A"), nullptr); // linked from
     EXPECT_TRUE(store().linkedNotes(b).empty());
+}
+
+TEST_F(WindowTest, MentionsBecomeLinks)
+{
+    const Id soup = add("Red soup", "Basil, garlic and tomatoes. See the garden."), garden = add("Garden", "Here grows what red soup needs."), pizza = add("Pizza", "Basil, garlic and tomatoes.");
+    show(soup);
+    const auto details = [&] { return lookup<Region>(page(), ".details"); };
+    EXPECT_EQ(find(details(), "Garden"), nullptr) << "closed at first";
+    clickText(details(), "▸ Unlinked mentions");
+    frames(3);
+    EXPECT_NE(find(details(), "In this note"), nullptr);
+    EXPECT_NE(find(details(), "In other notes"), nullptr);
+    clickText(details(), "▸ Similar notes");
+    frames(3);
+    EXPECT_NE(find(details(), "Pizza"), nullptr);
+
+    editor()->positionCaret(0);
+    editor()->insertText(0, "New. "); // not stored yet
+    clickText(details(), "Link");
+    frames(4);
+    EXPECT_EQ(editor()->getText(), "New. Basil, garlic and tomatoes. See the [[garden]].");
+    EXPECT_EQ(titlesOf(store().linkedNotes(soup)), (Titles{"Garden"}));
+    EXPECT_EQ(find(details(), "In this note"), nullptr);
+    EXPECT_NE(find(details(), "In other notes"), nullptr);
+
+    clickText(details(), "Link");
+    frames(4);
+    EXPECT_EQ(store().note(garden)->content, "Here grows what [[red soup]] needs.");
+    EXPECT_EQ(titlesOf(store().backlinks(soup)), (Titles{"Garden"}));
+    EXPECT_NE(find(details(), "None in this tree."), nullptr);
+
+    show(pizza);
+    frames(3);
+    EXPECT_NE(find(details(), "▾ Similar notes"), nullptr) << "what was opened stays open";
+    EXPECT_NE(find(details(), "Red soup"), nullptr);
 }
 
 TEST_F(WindowTest, TheTrashIsEmptied)

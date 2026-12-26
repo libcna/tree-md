@@ -6,35 +6,6 @@ namespace treemd::ui
 {
     namespace
     {
-        /// The piece of text that the search gives, on one line and with the words that were found in bold letters.
-        std::vector<NodePtr> snippetParts(const std::string& snippet)
-        {
-            std::vector<NodePtr> parts;
-            std::string run;
-            bool found = false;
-            const auto flush = [&] {
-                if (run.empty())
-                    return;
-                auto text = std::make_shared<Text>(run);
-                text->setFont(Font::font("System", found ? FontWeight::BOLD : FontWeight::NORMAL, px(11)));
-                text->getStyleClass().add("snippet");
-                parts.push_back(text);
-                run.clear();
-            };
-            for (const char c : snippet)
-            {
-                if (c == '\x01' || c == '\x02')
-                {
-                    flush();
-                    found = c == '\x01';
-                }
-                else
-                    run += c == '\n' || c == '\r' || c == '\t' ? ' ' : c;
-            }
-            flush();
-            return parts;
-        }
-
         class RowCell : public ListCell<NoteRowPtr>
         {
         public:
@@ -99,6 +70,34 @@ namespace treemd::ui
             if (event.getCode() == KeyCode::ENTER && openSelected(event.isShortcutDown()))
                 event.consume();
         });
+    }
+
+    std::vector<NodePtr> snippetParts(const std::string& snippet)
+    {
+        std::vector<NodePtr> parts;
+        std::string run;
+        bool found = false;
+        const auto flush = [&] {
+            if (run.empty())
+                return;
+            auto text = std::make_shared<Text>(run);
+            text->setFont(Font::font("System", found ? FontWeight::BOLD : FontWeight::NORMAL, px(11)));
+            text->getStyleClass().add("snippet");
+            parts.push_back(text);
+            run.clear();
+        };
+        for (const char c : snippet)
+        {
+            if (c == '\x01' || c == '\x02')
+            {
+                flush();
+                found = c == '\x01';
+            }
+            else
+                run += c == '\n' || c == '\r' || c == '\t' ? ' ' : c;
+        }
+        flush();
+        return parts;
     }
 
     NoteRowPtr NoteList::row(const NoteInfo& note, const std::string& snippet)

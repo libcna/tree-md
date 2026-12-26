@@ -79,6 +79,7 @@ target_compile_options(treemd_hunspell PRIVATE -w)
 # --- core: storage, links, markdown model; no user interface ---------------------------------
 add_library(treemd_core STATIC
     src/core/CodeRun.cpp
+    src/core/Connections.cpp
     src/core/Ai.cpp
     src/core/AiAgent.cpp
     src/core/AiHttp.cpp
@@ -364,6 +365,7 @@ if(TREEMD_BUILD_TESTS)
         tests/CalendarTests.cpp
         tests/CodeColorsTests.cpp
         tests/CodeRunTests.cpp
+        tests/ConnectionsTests.cpp
         tests/DiffTests.cpp
         tests/FullBackupTests.cpp
         tests/GraphTests.cpp

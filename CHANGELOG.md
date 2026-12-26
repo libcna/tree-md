@@ -8,6 +8,8 @@
   stands below and can be written there as before; each follows the other. A name keeps the search, and **✎** beside a kept one changes its conditions or its name.
 - **Linked to** in the details, behind *Linked from*, lists the notes that the note has a link to.
 - *Find in the note* works in the preview, too: it stays there and marks the place in the text that is read. In *Split* both sides show it.
+- **Unlinked mentions** in the details: where a text has the title or an alias of another note but no link to it, in this note and in others. **Link** makes a link of the words; the text before is in the history.
+- **Similar notes** in the details: notes of the same tree that share seldom words or tags with this one and are not linked with it. Everything is found on your computer.
 
 ## 0.6.0 (2026-12-26)
 

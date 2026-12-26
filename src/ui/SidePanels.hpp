@@ -13,6 +13,8 @@ namespace treemd::ui
         std::string snippet; ///< as SearchHit::snippet; may be empty
     };
     using NoteRowPtr = std::shared_ptr<NoteRow>;
+    /// A piece of text as the search gives it, on one line and with what stands between \x01 and \x02 in bold letters.
+    [[nodiscard]] std::vector<NodePtr> snippetParts(const std::string& snippet);
 
     /// A list of notes. A click or Enter opens a note, Ctrl or the middle button in a tab of its own.
     class NoteList : public ListView<NoteRowPtr>

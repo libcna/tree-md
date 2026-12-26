@@ -167,6 +167,8 @@ namespace treemd::ui
         [[nodiscard]] virtual std::optional<Id> chooseNote(const std::string& prompt) = 0;
         /// Gives a note another title; links to it in other notes follow.
         virtual void renameNote(Id noteId, const std::string& title) = 0;
+        /// Makes a link of the first place where the text of @p source mentions the note @p target.
+        virtual void linkMention(Id source, Id target) = 0;
         /// A note was made with this title, or has got it or an alias: asks whether a wanted note of this name goes off the list.
         virtual void nameGiven(Id noteId, const std::string& name) = 0;
         /// The text of the page that is shown was edited or saved: the status line tells it.

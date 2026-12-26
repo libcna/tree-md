@@ -130,6 +130,8 @@ namespace treemd::ui
 .tag-button:hover { -fx-background-color: -tm-tag-hover; }
 .link-button { -fx-background-color: transparent; -fx-background-insets: 0; -fx-border-color: transparent; -fx-padding: 1 0 1 0; -fx-text-fill: -tm-link; }
 .link-button:hover { -fx-underline: true; }
+.side-toggle { -fx-background-color: transparent; -fx-background-insets: 0; -fx-border-color: transparent; -fx-padding: 8 0 2 0; -fx-font-weight: bold; -fx-text-fill: -tm-soft; }
+.side-toggle:hover { -fx-underline: true; }
 .snippet { -fx-fill: -tm-soft; }
 .list-view:focused .list-cell:selected .dim { -fx-text-fill: -tm-on-accent; }
 .list-view:focused .list-cell:selected .snippet { -fx-fill: white; }

@@ -12,6 +12,10 @@ class Hunspell;
 
 namespace treemd
 {
+    /// The text with blanks in place of its markup: code, links in brackets, addresses, tags of HTML. Code inside of a line becomes
+    /// digits, so that what hangs on it is no word either. All bytes keep their places.
+    [[nodiscard]] std::string withoutMarkup(std::string_view markdown);
+
     struct WordPlace
     {
         std::size_t at = 0, length = 0;

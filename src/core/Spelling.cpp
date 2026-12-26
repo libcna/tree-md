@@ -31,105 +31,6 @@ namespace treemd
             return code < 0xC0 || (code >= 0x2000 && code <= 0x2BFF) || (code >= 0x3000 && code <= 0x303F) ? Sign::Between : Sign::Other;
         }
 
-        /// The text with blanks in place of what is not checked. Code becomes digits, so that what hangs on it is not checked
-        /// either. All bytes keep their places.
-        std::string withoutMarkup(std::string_view markdown)
-        {
-            std::string text(markdown);
-            const auto blank = [&text](std::size_t from, std::size_t to, char with = ' ') {
-                for (std::size_t i = from; i < std::min(to, text.size()); ++i)
-                    if (text[i] != '\n')
-                        text[i] = with;
-            };
-            std::string fence; // that of the block of code which is open
-            bool indented = false, blankBefore = true, inList = false;
-            for (std::size_t begin = 0; begin < text.size();)
-            {
-                const std::size_t end = std::min(text.find('\n', begin), text.size());
-                const std::string_view line(text.data() + begin, end - begin);
-                const std::size_t start = std::min(line.find_first_not_of(" \t>"), line.size());
-                const std::string_view content = line.substr(start);
-                const bool empty = content.empty();
-                if (!fence.empty())
-                {
-                    if (startsWith(content, fence) && trim(content).find_first_not_of(fence[0]) == std::string::npos)
-                        fence.clear();
-                    blank(begin, end);
-                }
-                else if (startsWith(content, "```") || startsWith(content, "~~~"))
-                {
-                    fence = std::string(content.substr(0, std::min(content.find_first_not_of(content[0]), content.size())));
-                    blank(begin, end);
-                }
-                else if (!empty && !inList && (startsWith(line, "    ") || startsWith(line, "\t")) && (blankBefore || indented))
-                {
-                    indented = true;
-                    blank(begin, end);
-                }
-                else if (!empty)
-                {
-                    indented = false;
-                    const bool item = content.size() > 1 && ((std::string_view("-*+").find(content[0]) != std::string_view::npos && content[1] == ' ') || (content[0] >= '0' && content[0] <= '9'));
-                    inList = item || (inList && start > 0);
-                }
-                blankBefore = empty;
-                begin = end + 1;
-            }
-            for (std::size_t i = 0; i < text.size(); ++i)
-            {
-                if (text[i] == '\\')
-                {
-                    ++i;
-                    continue;
-                }
-                if (text[i] == '`')
-                {
-                    std::size_t count = 1;
-                    while (i + count < text.size() && text[i + count] == '`')
-                        ++count;
-                    // A run of the same length ends the code; without one the signs are only signs.
-                    std::size_t close = i + count;
-                    for (;;)
-                    {
-                        close = text.find('`', close);
-                        if (close == std::string::npos)
-                            break;
-                        std::size_t length = 1;
-                        while (close + length < text.size() && text[close + length] == '`')
-                            ++length;
-                        if (length == count)
-                            break;
-                        close += length;
-                    }
-                    if (close != std::string::npos)
-                        blank(i, close + count, '0');
-                    i = (close == std::string::npos ? i : close) + count - 1;
-                    continue;
-                }
-                const auto until = [&](std::string_view sign) -> std::size_t {
-                    const auto found = text.find(sign, i);
-                    return found == std::string::npos || text.find('\n', i) < found ? 0 : found + sign.size();
-                };
-                std::size_t end = 0;
-                if (text.compare(i, 4, "<!--") == 0)
-                    end = std::min(text.find("-->", i), text.size());
-                else if (text[i] == '<' && i + 1 < text.size() && (text[i + 1] == '/' || signAt(text, i + 1) == Sign::Letter))
-                    end = until(">");
-                else if (text.compare(i, 2, "[[") == 0)
-                    end = until("]]");
-                else if (text.compare(i, 2, "](") == 0)
-                    end = until(")");
-                else if (text.compare(i, 2, "{{") == 0)
-                    end = until("}}");
-                if (end > i)
-                {
-                    blank(i, end);
-                    i = end - 1;
-                }
-            }
-            return text;
-        }
-
         /// The apostrophe of typographers as that of the dictionaries.
         std::string plain(const std::string& word)
         {
@@ -148,6 +49,103 @@ namespace treemd
             return file.string();
 #endif
         }
+    }
+
+    std::string withoutMarkup(std::string_view markdown)
+    {
+        std::string text(markdown);
+        const auto blank = [&text](std::size_t from, std::size_t to, char with = ' ') {
+            for (std::size_t i = from; i < std::min(to, text.size()); ++i)
+                if (text[i] != '\n')
+                    text[i] = with;
+        };
+        std::string fence; // that of the block of code which is open
+        bool indented = false, blankBefore = true, inList = false;
+        for (std::size_t begin = 0; begin < text.size();)
+        {
+            const std::size_t end = std::min(text.find('\n', begin), text.size());
+            const std::string_view line(text.data() + begin, end - begin);
+            const std::size_t start = std::min(line.find_first_not_of(" \t>"), line.size());
+            const std::string_view content = line.substr(start);
+            const bool empty = content.empty();
+            if (!fence.empty())
+            {
+                if (startsWith(content, fence) && trim(content).find_first_not_of(fence[0]) == std::string::npos)
+                    fence.clear();
+                blank(begin, end);
+            }
+            else if (startsWith(content, "```") || startsWith(content, "~~~"))
+            {
+                fence = std::string(content.substr(0, std::min(content.find_first_not_of(content[0]), content.size())));
+                blank(begin, end);
+            }
+            else if (!empty && !inList && (startsWith(line, "    ") || startsWith(line, "\t")) && (blankBefore || indented))
+            {
+                indented = true;
+                blank(begin, end);
+            }
+            else if (!empty)
+            {
+                indented = false;
+                const bool item = content.size() > 1 && ((std::string_view("-*+").find(content[0]) != std::string_view::npos && content[1] == ' ') || (content[0] >= '0' && content[0] <= '9'));
+                inList = item || (inList && start > 0);
+            }
+            blankBefore = empty;
+            begin = end + 1;
+        }
+        for (std::size_t i = 0; i < text.size(); ++i)
+        {
+            if (text[i] == '\\')
+            {
+                ++i;
+                continue;
+            }
+            if (text[i] == '`')
+            {
+                std::size_t count = 1;
+                while (i + count < text.size() && text[i + count] == '`')
+                    ++count;
+                // A run of the same length ends the code; without one the signs are only signs.
+                std::size_t close = i + count;
+                for (;;)
+                {
+                    close = text.find('`', close);
+                    if (close == std::string::npos)
+                        break;
+                    std::size_t length = 1;
+                    while (close + length < text.size() && text[close + length] == '`')
+                        ++length;
+                    if (length == count)
+                        break;
+                    close += length;
+                }
+                if (close != std::string::npos)
+                    blank(i, close + count, '0');
+                i = (close == std::string::npos ? i : close) + count - 1;
+                continue;
+            }
+            const auto until = [&](std::string_view sign) -> std::size_t {
+                const auto found = text.find(sign, i);
+                return found == std::string::npos || text.find('\n', i) < found ? 0 : found + sign.size();
+            };
+            std::size_t end = 0;
+            if (text.compare(i, 4, "<!--") == 0)
+                end = std::min(text.find("-->", i), text.size());
+            else if (text[i] == '<' && i + 1 < text.size() && (text[i + 1] == '/' || signAt(text, i + 1) == Sign::Letter))
+                end = until(">");
+            else if (text.compare(i, 2, "[[") == 0)
+                end = until("]]");
+            else if (text.compare(i, 2, "](") == 0)
+                end = until(")");
+            else if (text.compare(i, 2, "{{") == 0)
+                end = until("}}");
+            if (end > i)
+            {
+                blank(i, end);
+                i = end - 1;
+            }
+        }
+        return text;
     }
 
     std::vector<WordPlace> wordsToCheck(std::string_view markdown)
