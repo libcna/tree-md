@@ -301,6 +301,46 @@ TEST(Pdf, OnlyTheSignsThatAreShownComeAlong)
     EXPECT_EQ(signs(picked("/T 1 Tf (A\\240) Tj", "/Encoding /WinAnsiEncoding ")), "A") << "there is no other sign";
 }
 
+TEST(Pdf, OfTwoEntriesWithOneNameTheLastCounts)
+{
+    const auto picked = [](const std::string& resources) {
+        return pdf::Document(file({"<</Type /Catalog /Pages 2 0 R>>", "<</Kids [3 0 R 5 0 R]>>", "<</Type /Page /Contents 4 0 R /Resources <<" + resources + ">>>>", stream("/B gs /B 1 Tf"), "<</Type /Page>>"})).pick({1});
+    };
+    const std::string first = "/ExtGState <</A <</CA 1>> /B <</CA 2>>>> ", last = "/ExtGState <</B <</CA 3>>>> ";
+    std::string page = picked(first + "/Font <</B <</Name (font)>>>> " + last);
+    EXPECT_TRUE(has(page, "/CA 3") && has(page, "(font)")) << page;
+    EXPECT_FALSE(has(page, "/CA 1") || has(page, "/CA 2")) << page;
+    page = picked(last + first);
+    EXPECT_TRUE(has(page, "/CA 2")) << page;
+    EXPECT_FALSE(has(page, "/CA 1") || has(page, "/CA 3")) << page;
+    page = picked("/Font <</B <</Name (one)>> /#42 <</Name (two)>>>>");
+    EXPECT_TRUE(has(page, "(two)")) << page;
+    EXPECT_FALSE(has(page, "(one)")) << page;
+}
+
+TEST(Pdf, PartsThatLeadToThemselvesAreWrittenOnce)
+{
+    const auto picked = [](const std::string& resources, const std::string& glyphs) {
+        return pdf::Document(file({"<</Type /Catalog /Pages 2 0 R>>", "<</Kids [3 0 R 8 0 R]>>", "<</Type /Page /Contents 4 0 R /Resources 5 0 R>>", stream("/T 1 Tf (A) Tj"), resources, stream("/T 1 Tf (sign A)"), glyphs, "<</Type /Page>>"})).pick({1});
+    };
+    const auto count = [](const std::string& text, const std::string& part) {
+        int found = 0;
+        for (auto at = text.find(part); at != std::string::npos; at = text.find(part, at + 1))
+            ++found;
+        return found;
+    };
+    // The signs of a font use the resources that the font itself is in.
+    const std::string page = picked("<</Font <</T <</Type /Font /Subtype /Type3 /Resources 5 0 R /CharProcs <</A 6 0 R>>>>>>>>", "null");
+    EXPECT_EQ(count(page, "(sign A)"), 1) << page;
+    EXPECT_EQ(count(page, "/Type3"), 2) << page; // in the page, and in the resources of the signs
+    EXPECT_EQ(pdf::Document(page).pages(), 1u);
+    EXPECT_EQ(count(pdf::Document(page).pick({1}), "(sign A)"), 1);
+    // Damaged: a sign that is a font with these signs.
+    const std::string font = "<</Subtype /Type3 /CharProcs 7 0 R>>";
+    EXPECT_LT(picked("<</Font <</T " + font + ">>>>", "<</A " + font + " /#41 6 0 R /B " + font + ">>").size(), 3000u);
+    EXPECT_LT(picked("<</Font <</T " + font + ">>>>", "<</A " + font + ">>").size(), 3000u);
+}
+
 TEST(Pdf, NoPasswordComesAlong)
 {
     const std::string look = "/Tx BMC /Span <</ActualText (secret)>> BDC (***) Tj EMC EMC";

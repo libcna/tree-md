@@ -412,6 +412,41 @@ namespace treemd::pdf
         bool isRegular(char c) { return !isSpace(c) && std::string_view("()<>[]{}/%").find(c) == std::string_view::npos; }
         bool isDigit(char c) { return c >= '0' && c <= '9'; }
 
+        /// "#41" in a name stands for "A".
+        std::string plainName(std::string_view name)
+        {
+            std::string plain;
+            for (std::size_t i = 0; i < name.size(); ++i)
+                if (const std::string sign = name[i] == '#' && i + 2 < name.size() ? fromHex(name.substr(i + 1, 2)) : ""; !sign.empty())
+                {
+                    plain += sign;
+                    i += 2;
+                }
+                else
+                    plain += name[i];
+            return plain;
+        }
+        /// Of entries with the same name the last one counts. The standard leaves it open, and most programs do so; some programs of
+        /// TeX add to the resources of a page by writing them once more.
+        void keepLast(std::vector<std::pair<std::string, Value>>& entries)
+        {
+            std::set<std::string> names;
+            std::vector<bool> isKept(entries.size());
+            for (std::size_t i = entries.size(); i-- > 0;)
+                isKept[i] = names.insert(plainName(entries[i].first)).second;
+            if (names.size() == entries.size())
+                return;
+            std::size_t kept = 0;
+            for (std::size_t i = 0; i < entries.size(); ++i)
+                if (isKept[i])
+                {
+                    if (kept != i)
+                        entries[kept] = std::move(entries[i]);
+                    ++kept;
+                }
+            entries.resize(kept);
+        }
+
         class Parser
         {
         public:
@@ -499,6 +534,7 @@ namespace treemd::pdf
                             Value of = value(depth + 1);
                             result.entries.emplace_back(key.text, std::move(of));
                         }
+                        keepLast(result.entries);
                         return result;
                     }
                     at_ = text_.find('>', at_);
@@ -938,20 +974,6 @@ namespace treemd::pdf
 
         /// The names that a content uses, each with the operator that gets it.
         using Uses = std::set<std::pair<std::string, std::string>>;
-        /// "#41" in a name stands for "A".
-        [[nodiscard]] static std::string plainName(std::string_view name)
-        {
-            std::string plain;
-            for (std::size_t i = 0; i < name.size(); ++i)
-                if (const std::string sign = name[i] == '#' && i + 2 < name.size() ? fromHex(name.substr(i + 1, 2)) : ""; !sign.empty())
-                {
-                    plain += sign;
-                    i += 2;
-                }
-                else
-                    plain += name[i];
-            return plain;
-        }
         /// How many numbers a color has.
         [[nodiscard]] std::optional<std::size_t> partsOf(const Value& colors, const Value& resources, int depth = 0) const
         {
@@ -1665,7 +1687,21 @@ namespace treemd::pdf
             reference.number = number;
             return file.look(reference);
         };
-        const std::function<void(const Value&)> write = [&](const Value& value) {
+        std::map<int, Value> changed; // objects that are not written as they are in the file
+        std::map<std::pair<int, File::Uses>, int> parts;
+        std::function<void(const Value&)> write;
+        // A part of a dictionary of which only some is kept. If a reference leads to it, it is an object here, too, one for each
+        // choice: a font can be in the very resources that its signs use, and in its place the part would be written without an end.
+        const auto writePart = [&](const Value& part, const File::Uses& uses, const auto& chosen) {
+            if (part.kind != Value::Kind::Reference)
+                return write(chosen());
+            constexpr int FIRST = -1'000'000'000; // no object of the file, and none of the pages
+            const auto [found, isNew] = parts.emplace(std::pair(part.number, uses), FIRST - static_cast<int>(parts.size()));
+            if (isNew)
+                changed.emplace(found->second, chosen());
+            writer.out() += std::to_string(writer.numberOf(found->second)) + " 0 R";
+        };
+        write = [&](const Value& value) {
             std::string& out = writer.out();
             switch (value.kind)
             {
@@ -1696,13 +1732,13 @@ namespace treemd::pdf
                         continue;
                     out += '/' + key + ' ';
                     if (const Value* kind = value.find("Subtype"); key == "CharProcs" && kind != nullptr && file.look(*kind).isName("Type3"))
-                        write(file.shownGlyphs(value));
+                        writePart(each, {}, [&] { return file.shownGlyphs(value); });
                     else if (key == "Resources")
                     {
                         File::Uses uses;
                         file.addUsesOf(uses, value, file.look(each));
                         file.addGlyphs(uses, value, file.look(each));
-                        write(file.needed(each, std::move(uses)));
+                        writePart(each, uses, [&] { return file.needed(each, uses); });
                     }
                     else
                         write(each);
@@ -1729,13 +1765,12 @@ namespace treemd::pdf
             }
         };
 
-        std::map<int, Value> notes; // as they are written
         const auto writeWaiting = [&] {
             while (const auto old = writer.waiting())
             {
                 writer.begin(writer.numberOf(*old));
-                const auto note = notes.find(*old);
-                write(note != notes.end() ? note->second : get(*old));
+                const auto other = changed.find(*old);
+                write(other != changed.end() ? other->second : get(*old));
                 writer.end();
             }
         };
@@ -1772,7 +1807,7 @@ namespace treemd::pdf
                 if (!file.isShown(target))
                     continue;
                 if (note.kind == Value::Kind::Reference)
-                    notes.emplace(note.number, file.shownNote(target));
+                    changed.emplace(note.number, file.shownNote(target));
                 seen.items.push_back(note.kind == Value::Kind::Reference ? note : file.shownNote(target));
             }
             if (!seen.items.empty())
