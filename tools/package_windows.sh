@@ -36,7 +36,7 @@ if [ ! -e "$prefix/lib/libsqlite3.a" ]; then
     cp "$deps/sqlite-amalgamation-3550000/sqlite3.h" "$prefix/include/"
 fi
 if [ ! -d "$prefix/include/nlohmann" ]; then
-    cmake -S "$deps/nlohmann_json-v3.11.3" -B "$deps/nlohmann_json-v3.11.3/build" -DJSON_BuildTests=OFF -DCMAKE_INSTALL_PREFIX="$prefix" > /dev/null
+    cmake -S "$deps/nlohmann_json-v3.11.3" -B "$deps/nlohmann_json-v3.11.3/build" -G Ninja -DJSON_BuildTests=OFF -DCMAKE_INSTALL_PREFIX="$prefix" > /dev/null
     cmake --install "$deps/nlohmann_json-v3.11.3/build" > /dev/null
 fi
 
