@@ -22,6 +22,7 @@ namespace treemd::api
     };
 
     inline constexpr std::size_t MOST_JSON = 16 * 1024 * 1024; ///< bytes of a request
+    inline constexpr std::size_t MOST_TOGETHER = 1000;         ///< requests in one POST /together
 
     struct Request
     {

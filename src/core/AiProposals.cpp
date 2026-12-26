@@ -674,7 +674,10 @@ namespace treemd::ai
                 proposal.kind = Kind::Split;
                 const auto lines = linesOf(content);
                 std::set<std::size_t> taken;
-                for (const auto& each : list(input, "parts"))
+                const auto& parts = list(input, "parts");
+                if (parts.size() > MOST_PARTS)
+                    throw Problem("A note can be split into at most " + std::to_string(MOST_PARTS) + " parts at once.");
+                for (const auto& each : parts)
                 {
                     const std::size_t first = numberOf(each, "first_line"), last = numberOf(each, "last_line");
                     if (first > last || last > lines.size())

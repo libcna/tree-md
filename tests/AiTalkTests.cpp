@@ -824,6 +824,34 @@ TEST_F(AiTalkTest, NumbersOfLinesAreThoseOfTheTextThatWasRead)
     EXPECT_EQ(last(talk).passages[0].before, "line 1001");
 }
 
+TEST_F(AiTalkTest, WhatIsSplitIntoTheMostPartsCanBeTakenBack)
+{
+    std::string text = "Intro";
+    for (std::size_t i = 1; i <= api::MOST_TOGETHER; ++i)
+        text += "\nline " + std::to_string(i) + "."; // none of them is a part of another one
+    const Id book = add("Book", text);
+    ai::Talk talk(reads, {});
+    talk.question("?");
+    use(talk, "read_note", {{"note", uuid(book)}});
+    use(talk, "read_note", {{"note", uuid(book)}, {"first_line", 1001}});
+    const auto split = [&](std::size_t count) {
+        json parts = json::array();
+        for (std::size_t i = 1; i <= count; ++i)
+            parts.push_back({{"title", "Part " + std::to_string(i)}, {"first_line", i + 1}, {"last_line", i + 1}});
+        use(talk, "propose_split", {{"note", uuid(book)}, {"parts", parts}, {"reason", "x"}});
+    };
+    split(api::MOST_TOGETHER);
+    EXPECT_TRUE(failed) << "it could be done, but not taken back";
+    EXPECT_TRUE(talk.proposals().empty());
+    split(api::MOST_TOGETHER - 1);
+    ASSERT_FALSE(failed);
+    ASSERT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_EQ(store.children(tree, book).size(), api::MOST_TOGETHER - 1);
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_EQ(store.note(book)->content, text);
+    EXPECT_TRUE(store.children(tree, book).empty());
+}
+
 TEST_F(AiTalkTest, ASplitIsTakenBackAsAWhole)
 {
     const Id book = add("Book", "Intro\nfirst\nsecond");

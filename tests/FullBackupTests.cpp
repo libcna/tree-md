@@ -5,8 +5,34 @@
 
 #include "RemovedDirectory.hpp"
 #include "core/FullBackup.hpp"
+#include "core/Platform.hpp"
 #include "core/Util.hpp"
 #include "core/Zip.hpp"
+
+#if defined(__linux__)
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+// These take the place of those of the system in this program, so that a test can have a file system that knows neither.
+namespace
+{
+    bool knowsNoSafeRenaming = false;
+}
+extern "C" int renameat2(int fromFolder, const char* from, int toFolder, const char* to, unsigned flags) noexcept
+{
+    if (knowsNoSafeRenaming && flags != 0)
+        return errno = EINVAL, -1;
+    return static_cast<int>(syscall(SYS_renameat2, fromFolder, from, toFolder, to, flags));
+}
+extern "C" int link(const char* from, const char* to) noexcept
+{
+    if (knowsNoSafeRenaming)
+        return errno = EPERM, -1;
+    return static_cast<int>(syscall(SYS_linkat, AT_FDCWD, from, AT_FDCWD, to, 0));
+}
+#endif
 
 using namespace treemd;
 namespace fs = std::filesystem;
@@ -257,6 +283,78 @@ TEST(FullBackup, WhatLiesBesideTheArchiveIsLeftAlone)
     EXPECT_NE(failureOf([&] { (void)restoreFullBackup(file, root / "disk" / "vault", {}, GO); }), "");
     EXPECT_EQ(read(root / "disk" / "vault.restoring" / "mine.txt"), "mine");
 }
+
+TEST(FullBackup, WhatComesToTheTargetMeanwhileIsLeftAlone)
+{
+    RemovedDirectory root{fs::temp_directory_path() / ("treemd-full-" + newUuid())};
+    {
+        Vault vault(root / "vault");
+        (void)vault.store().createTree("T");
+        FullBackup backup(vault, root / "backup.zip");
+        ASSERT_TRUE(backup.write({}, GO));
+    }
+    const auto target = root / "disk" / "vault";
+    // Something is put there while the archive is unpacked.
+    const auto restoring = [&](const std::function<void()>& meanwhile) {
+        bool isDone = false;
+        return failureOf([&] {
+            (void)restoreFullBackup(root / "backup.zip", target, [&](auto&&...) {
+                if (!std::exchange(isDone, true))
+                    meanwhile();
+            }, GO);
+        });
+    };
+    EXPECT_NE(restoring([&] { write(target, "mine"); }), "");
+    EXPECT_TRUE(fs::is_regular_file(target));
+    EXPECT_EQ(read(target), "mine");
+    EXPECT_EQ(count(root / "disk"), 1) << "nothing unfinished is left";
+    fs::remove(target);
+    EXPECT_NE(restoring([&] { write(target / "mine.txt", "mine"); }), "");
+    EXPECT_EQ(read(target / "mine.txt"), "mine");
+    EXPECT_EQ(count(target), 1);
+    fs::remove_all(target);
+    // An empty folder is what may be there, before and meanwhile.
+    EXPECT_EQ(restoring([&] { fs::create_directory(target); }), "");
+    EXPECT_TRUE(fs::exists(target / Vault::DATABASE_FILE));
+    fs::remove_all(target);
+    fs::create_directory(target);
+    EXPECT_EQ(restoring([] {}), "");
+    EXPECT_TRUE(fs::exists(target / Vault::DATABASE_FILE));
+#if !defined(_WIN32)
+    fs::remove_all(target);
+    fs::create_directory(root / "disk" / "real");
+    fs::create_directory_symlink("real", target);
+    EXPECT_EQ(restoring([] {}), "");
+    EXPECT_TRUE(fs::is_symlink(target));
+    EXPECT_TRUE(fs::exists(root / "disk" / "real" / Vault::DATABASE_FILE));
+    fs::remove(target);
+    EXPECT_NE(restoring([&] { fs::create_directory_symlink("real", target); }), "");
+    EXPECT_TRUE(fs::is_symlink(target));
+#endif
+}
+
+#if defined(__linux__)
+TEST(FullBackup, NothingIsWrittenWhereAFileCouldBeReplaced)
+{
+    RemovedDirectory root{fs::temp_directory_path() / ("treemd-full-" + newUuid())};
+    Vault vault(root / "vault");
+    (void)vault.store().createTree("T");
+    fs::create_directory(root / "disk");
+    {
+        FullBackup backup(vault, root / "disk" / "backup.zip");
+        knowsNoSafeRenaming = true;
+        EXPECT_NE(failureOf([&] { (void)backup.write({}, GO); }), "");
+    }
+    const std::string why = failureOf([&] { FullBackup backup(vault, root / "disk" / "backup.zip"); });
+    write(root / "from", "x");
+    EXPECT_THROW((void)platform::renameToNew(root / "from", root / "to"), fs::filesystem_error);
+    knowsNoSafeRenaming = false;
+    EXPECT_NE(why.find("another disk"), std::string::npos) << why;
+    EXPECT_EQ(count(root / "disk"), 0);
+    EXPECT_TRUE(fs::exists(root / "from"));
+    EXPECT_FALSE(fs::exists(root / "to"));
+}
+#endif
 
 TEST(FullBackup, AnArchiveCannotWriteToAnotherPlace)
 {

@@ -778,8 +778,8 @@ namespace treemd::api
             [[nodiscard]] Response together()
             {
                 const auto parts = partsOf(request_);
-                if (parts.empty() || parts.size() > 1000)
-                    throw Refusal{400, "bad_request", "'requests' has to be a list of 1 to 1000 objects with 'method', 'path' and, if you like, 'if_match' and 'body'."};
+                if (parts.empty() || parts.size() > MOST_TOGETHER)
+                    throw Refusal{400, "bad_request", "'requests' has to be a list of 1 to " + std::to_string(MOST_TOGETHER) + " objects with 'method', 'path' and, if you like, 'if_match' and 'body'."};
                 Transaction transaction(store_.database());
                 json answers = json::array();
                 for (const auto& part : parts)

@@ -1,6 +1,7 @@
 #include "core/FullBackup.hpp"
 
 #include <algorithm>
+#include <fstream>
 #include <set>
 
 #include "core/Platform.hpp"
@@ -129,8 +130,27 @@ namespace treemd
         fs::remove_all(path, ignored);
     }
 
+    void FullBackup::tryRenaming() const
+    {
+        const fs::path from = workshop_.path / "trial", to = workshop_.path / "renamed";
+        if (!(std::ofstream(from) << "x").flush())
+            throw std::runtime_error("The folder " + file_.parent_path().string() + " cannot be written to.");
+        try
+        {
+            if (!platform::renameToNew(from, to))
+                throw std::runtime_error(to.string() + " is there already.");
+        }
+        catch (const fs::filesystem_error& failure)
+        {
+            throw std::runtime_error("The backup cannot be saved in " + file_.parent_path().string() + ": the file system there cannot make sure that no other file is replaced (" + failure.code().message() +
+                                     "). Choose a folder on another disk, and copy the backup from there.");
+        }
+        fs::remove(to);
+    }
+
     FullBackup::FullBackup(Vault& vault, fs::path file) : file_(std::move(file)), workshop_(file_.parent_path())
     {
+        tryRenaming();
         const fs::path database = workshop_.path / Vault::DATABASE_FILE;
         std::vector<Source> files;
         const auto collect = [&](const fs::path& folder, const std::string& name) {
@@ -233,11 +253,12 @@ namespace treemd
         }
     }
 
-    bool restoreFullBackup(const fs::path& file, const fs::path& directory, const WorkProgress& progress, const std::atomic<bool>& cancelled)
+    bool restoreFullBackup(const fs::path& file, const fs::path& wanted, const WorkProgress& progress, const std::atomic<bool>& cancelled)
     {
-        std::error_code error;
-        if (fs::exists(fs::symlink_status(directory)) && !(fs::is_directory(directory) && fs::is_empty(directory)))
-            throw std::runtime_error(directory.string() + " is there already, and it is not empty.");
+        if (fs::exists(fs::symlink_status(wanted)) && !(fs::is_directory(wanted) && fs::is_empty(wanted)))
+            throw std::runtime_error(wanted.string() + " is there already, and it is not empty.");
+        // A link to an empty folder stays, and the vault comes to where it leads.
+        const fs::path directory = fs::is_symlink(wanted) ? fs::canonical(wanted) : wanted;
         zip::Reader archive(file);
         const auto files = filesOf(archive);
         std::uint64_t all = 0, done = 0;
@@ -274,9 +295,9 @@ namespace treemd
         case VaultState::Kind::Ready:
         case VaultState::Kind::Older: break;
         }
-        // An empty folder may be there, and Windows does not put another one in its place.
-        fs::remove(directory, error);
-        fs::rename(part.path, directory);
+        // An empty folder may be there. What came meanwhile belongs to somebody else.
+        if (!platform::moveFolder(part.path, directory))
+            throw std::runtime_error(directory.string() + " is there now, and it is no empty folder. It was left as it is, and nothing was restored.");
         part.finished = true;
         return true;
     }

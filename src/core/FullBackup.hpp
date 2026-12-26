@@ -56,6 +56,8 @@ namespace treemd
             Workshop& operator=(const Workshop&) = delete;
             std::filesystem::path path;
         };
+        /// Throws if the archive could not get its name there without the danger of replacing something: better now than when all is written.
+        void tryRenaming() const;
         std::filesystem::path file_;
         Workshop workshop_;
         std::vector<Source> sources_;

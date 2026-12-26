@@ -108,6 +108,7 @@ work. These copies stay until you delete them. It has everything but the files o
 
 *File, Back up the whole vault…* writes **one ZIP archive with the database, the files of all attachments and the ideas that wait in `inbox`**, also while Tree MD is open. It asks for
 the folder, reads the archive once more to check it, and calls it `tree-md-full-<vault>-<date>-<time>.zip`. The files are not compressed in it, so it is as large as the vault.
+No file is ever replaced by it; where the file system cannot make sure of that, as some for disks of other computers, it is refused, and you choose a folder on another disk.
 The texts of encrypted notes are as encrypted in it as in the vault; attachments are never encrypted.
 
 *File, Restore a full backup…*, or *Restore a backup…* in the list of vaults at the start, makes a new vault of such an archive, in a folder that must be empty or not there yet. No vault

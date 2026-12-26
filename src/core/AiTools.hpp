@@ -13,6 +13,9 @@ namespace treemd::ai::tools
 {
     using json = nlohmann::ordered_json; // the same bytes each time, so that what was sent before is read from the cache
 
+    /// The most parts that a note is split into: to take it back is one request for each new note and one for the note itself, done together.
+    inline constexpr std::size_t MOST_PARTS = api::MOST_TOGETHER - 1;
+
     /// What Claude, or the user, is told when something cannot be done.
     struct Problem : std::runtime_error
     {

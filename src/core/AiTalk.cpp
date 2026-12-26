@@ -70,7 +70,7 @@ namespace treemd::ai
             tools.push_back(tool("propose_split",
                                  "Proposes to split a long note: passages of its text, given by their lines, are moved as they are into new notes below it, and a link takes the place of each. You need not repeat the text.",
                                  {{"note", note},
-                                  {"parts", {{"type", "array"}, {"description", "The passages, which must not overlap."}, {"items", {{"type", "object"}, {"additionalProperties", false}, {"required", {"title", "first_line", "last_line"}},
+                                  {"parts", {{"type", "array"}, {"description", "The passages, at most " + std::to_string(MOST_PARTS) + ", which must not overlap."}, {"items", {{"type", "object"}, {"additionalProperties", false}, {"required", {"title", "first_line", "last_line"}},
                                       {"properties", {{"title", property("string", "The title of the new note.")}, {"first_line", property("integer", "The number of the first line.")}, {"last_line", property("integer", "The number of the last line.")}}}}}}},
                                   {"reason", reason}},
                                  {"note", "parts", "reason"}));
