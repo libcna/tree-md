@@ -61,6 +61,9 @@ namespace treemd::ai
             tools.push_back(tool("check_links", "Finds links that lead nowhere, and notes that have no link to or from another one.", json::object(), {}));
             tools.push_back(tool("propose_tags", "Proposes to add tags to a note or to remove some. Use tags that the user has already where they fit.",
                                  {{"note", note}, {"add", texts("Tags to add, without #.")}, {"remove", texts("Tags to remove.")}, {"reason", reason}}, {"note", "reason"}));
+            tools.push_back(tool("propose_aliases", "Proposes to remove aliases, which are other names of a note, for example one that is misleading, superfluous or belongs to another note. Links that are written with such a name do not lead to the note any more; "
+                                                    "if there are some, propose to change them, too.",
+                                 {{"note", note}, {"remove", texts("The aliases to remove, as read_note gives them.")}, {"reason", reason}}, {"note", "remove", "reason"}));
             tools.push_back(tool("propose_title", "Proposes another title for a note. Links to it follow by themselves.", {{"note", note}, {"title", property("string", "The new title.")}, {"reason", reason}}, {"note", "title", "reason"}));
             tools.push_back(tool("propose_text",
                                  "Proposes to change passages of the text of a note, for example to turn a word into a link [[Title]] to another note, or to correct a mistake. The changes of one call are agreed to together, so "

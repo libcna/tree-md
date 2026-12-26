@@ -37,7 +37,8 @@ namespace treemd::ai
             Reminder,
             NewTree,
             TreeName,
-            TagName     ///< another name for a tag, in all notes that have it
+            TagName,    ///< another name for a tag, in all notes that have it
+            Aliases     ///< removes aliases
         };
         enum class State
         {
@@ -85,7 +86,7 @@ namespace treemd::ai
         /// @name What was there before, to take the change back
         /// @{
         std::string revision, formerTitle, formerContent;
-        std::vector<std::string> formerTags;
+        std::vector<std::string> formerTags, formerAliases;
         std::vector<std::pair<std::string, std::string>> formerProperties;
         std::string formerTree, formerParent;
         std::size_t formerPosition = 0;

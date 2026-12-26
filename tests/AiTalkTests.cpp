@@ -530,6 +530,37 @@ TEST_F(AiTalkTest, ClaudeIsToldWhatTheUserHasDecided)
     EXPECT_TRUE(has(lastWords(), "Proposal 1 (Rename 'A' to 'X'): applied, but taken back again."));
 }
 
+TEST_F(AiTalkTest, AliasesAreRemovedWhenTheUserAgrees)
+{
+    const Id soup = add("Soup", "Water."), locked = add("Locked", "x");
+    for (const char* name : {"Broth", "Bouillon", "Stew"})
+        store.addAlias(soup, name);
+    store.addAlias(locked, "Shut");
+    store.setProtected(locked, true, false);
+    add("From", "[[bouillon#Salt|x]]");
+    add("Other", "[[Soup]] and `[[Bouillon]]`");
+    ai::Talk talk(reads, {});
+    talk.question("?");
+    use(talk, "propose_aliases", {{"note", uuid(soup)}, {"remove", {"Sauce"}}, {"reason", "r"}});
+    EXPECT_TRUE(failed);
+    use(talk, "propose_aliases", {{"note", uuid(locked)}, {"remove", {"Shut"}}, {"reason", "r"}});
+    EXPECT_TRUE(failed);
+    use(talk, "propose_aliases", {{"note", uuid(soup)}, {"remove", {"BOUILLON", "Sauce"}}, {"reason", "Nobody says so."}});
+    ASSERT_FALSE(failed);
+    ai::Proposal& proposal = last(talk);
+    EXPECT_EQ(proposal.summary(), "Remove the alias 'Bouillon' from 'Soup'");
+    EXPECT_EQ(proposal.remark, "Links by this name will not lead to it any more; they are in 'From'.");
+    EXPECT_FALSE(proposal.hasText());
+    EXPECT_EQ(store.aliases(soup).size(), 3u) << "nothing happens before the user agrees";
+
+    ASSERT_EQ(ai::apply(proposal, writes), "");
+    EXPECT_EQ(store.aliases(soup), (std::vector<std::string>{"Broth", "Stew"}));
+    ASSERT_EQ(ai::takeBack(proposal, writes), "");
+    EXPECT_EQ(store.aliases(soup), (std::vector<std::string>{"Broth", "Bouillon", "Stew"})) << "in the same order";
+    store.removeAlias(soup, "Bouillon");
+    EXPECT_NE(ai::apply(proposal, writes), "");
+}
+
 TEST_F(AiTalkTest, NotesAreMerged)
 {
     const Id soup = add("Soup", "Water.\n"), other = add("Broth", "# Broth\n\nSalt.\n"), child = add("Child", "c", other), second = add("Second child", "", other), third = add("Stew", "");

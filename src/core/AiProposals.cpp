@@ -661,6 +661,33 @@ namespace treemd::ai
                 if (proposal.add.empty() && proposal.remove.empty())
                     throw Problem("The note has these tags already, or has none of those that are to be removed.");
             }
+            else if (tool == "propose_aliases")
+            {
+                proposal.kind = Kind::Aliases;
+                const auto wanted = texts(input, "remove");
+                std::set<std::string> going;
+                for (const auto& alias : note.at("aliases")) // written as the note has it
+                    if (const std::string name = alias.get<std::string>(); std::ranges::any_of(wanted, [&](const std::string& each) { return foldCase(trim(each)) == foldCase(name); }))
+                    {
+                        proposal.remove.push_back(name);
+                        going.insert(foldCase(name));
+                    }
+                if (proposal.remove.empty())
+                    throw Problem("The note has none of these aliases.");
+                std::vector<std::string> titles;
+                std::size_t links = 0;
+                for (const auto& each : note.at("linked_from"))
+                {
+                    const json from = getNote(sight.ask, textOf(each, "id")).note;
+                    if (!from.at("content").is_string())
+                        continue;
+                    const auto isByAlias = [&going](const WikiLink& link) { return std::ranges::any_of(linkReadings(link.target), [&](const LinkReading& reading) { return going.contains(foldCase(reading.note)); }); };
+                    if (std::ranges::any_of(scanWikiLinks(textOf(from, "content")), isByAlias) && ++links <= 5)
+                        titles.push_back(textOf(each, "title"));
+                }
+                if (links > 0)
+                    proposal.remark = std::string("Links by ") + (going.size() == 1 ? "this name" : "these names") + " will not lead to it any more; they are in " + quotedList(titles) + (links > 5 ? " and " + std::to_string(links - 5) + " more" : "") + ".";
+            }
             else if (tool == "propose_title")
             {
                 proposal.kind = Kind::Title;
@@ -825,6 +852,7 @@ namespace treemd::ai
         case Kind::Tags:
             return (add.empty() ? std::string() : (add.size() == 1 ? "Add the tag " : "Add the tags ") + quotedList(add) + " to " + of) +
                    (remove.empty() ? std::string() : (add.empty() ? (remove.size() == 1 ? "Remove the tag " : "Remove the tags ") : ", remove ") + quotedList(remove) + (add.empty() ? " from " + of : std::string()));
+        case Kind::Aliases: return (remove.size() == 1 ? "Remove the alias " : "Remove the aliases ") + quotedList(remove) + " from " + of;
         case Kind::Title: return "Rename " + of + " to '" + title + "'";
         case Kind::Text: return "Change the text of " + of;
         case Kind::Split:
@@ -935,6 +963,7 @@ namespace treemd::ai
                 return {};
             }
             const auto properties = propertiesOf(note);
+            const auto aliases = note.at("aliases").get<std::vector<std::string>>();
             json body = json::object();
             if (proposal.kind == Proposal::Kind::Properties)
                 body["properties"] = objectOf(changed(properties, proposal));
@@ -949,6 +978,16 @@ namespace treemd::ai
                         if (!without.contains(foldCase(tag)) && present.insert(foldCase(tag)).second)
                             wanted.push_back(tag);
                 body["tags"] = wanted;
+            }
+            else if (proposal.kind == Proposal::Kind::Aliases)
+            {
+                std::vector<std::string> wanted;
+                for (const auto& alias : aliases)
+                    if (std::ranges::none_of(proposal.remove, [&](const std::string& each) { return foldCase(each) == foldCase(alias); }))
+                        wanted.push_back(alias);
+                if (wanted.size() == aliases.size())
+                    throw Problem("The note has none of these aliases any more.");
+                body["aliases"] = wanted;
             }
             else if (proposal.kind == Proposal::Kind::Title)
             {
@@ -974,6 +1013,7 @@ namespace treemd::ai
             proposal.formerTitle = title;
             proposal.formerContent = content;
             proposal.formerTags = tags;
+            proposal.formerAliases = aliases;
             proposal.formerProperties = properties;
             proposal.revision = after.revision;
             proposal.made = std::move(made);
@@ -1050,6 +1090,8 @@ namespace treemd::ai
                 json body = json::object();
                 if (proposal.kind == Proposal::Kind::Tags)
                     body["tags"] = proposal.formerTags;
+                else if (proposal.kind == Proposal::Kind::Aliases)
+                    body["aliases"] = proposal.formerAliases;
                 else if (proposal.kind == Proposal::Kind::Properties)
                     body["properties"] = objectOf(proposal.formerProperties);
                 else if (proposal.kind == Proposal::Kind::Title)

@@ -930,7 +930,7 @@ The model and the effort can be chosen where you write the instruction. They hol
 
 You can ask on: Claude knows what was said before. *New conversation* forgets it. A long conversation costs more with every question.
 
-**What is sent:** what Claude finds and reads: titles, paths, tags, properties, sources, texts of notes, your tasks and reminders, and which note is open. *Only the tree* keeps all others from it. The text of an encrypted note is never sent, also while the notes are unlocked; its title and tags can be. What Claude looks up is only read.
+**What is sent:** what Claude finds and reads: titles, paths, tags, aliases, properties, sources, texts of notes, your tasks and reminders, and which note is open. *Only the tree* keeps all others from it. The text of an encrypted note is never sent, also while the notes are unlocked; its title and tags can be. What Claude looks up is only read.
 
 ## Pages of a PDF
 
@@ -942,7 +942,7 @@ The pages are counted from the first one of the file. A conversation can have 10
 
 Ask for changes, and Claude proposes them. It can propose
 
-- tags and properties for a note, or another title,
+- tags and properties for a note, another title, or to remove aliases,
 - changes to its text, such as links to other notes,
 - to move a note, to split a long one, or to merge several,
 - to put a note into the trash,
