@@ -108,6 +108,7 @@ namespace treemd
                     settings.spelling.push_back(trim(language));
         }
         settings.graphParents = config.get("graph.parents") == "on";
+        settings.graphScope = config.get("graph.scope") == "all" ? 1 : config.get("graph.scope") == "around" ? 2 : 0;
         settings.aiByProgram = config.get("ai.by") == "program";
         settings.aiProgram = config.get("ai.program");
         settings.aiKey = config.get("ai.key");
@@ -151,6 +152,7 @@ namespace treemd
         config.set("runners", runners == code::defaultRunners() ? std::string() : runners.empty() ? "-" : escaped(code::writeRunners(runners)));
         config.set("spelling", join(spelling, ","));
         config.set("graph.parents", graphParents ? "on" : "off");
+        config.set("graph.scope", graphScope == 1 ? "all" : graphScope == 2 ? "around" : "tree");
         config.set("ai.by", aiByProgram ? "program" : "api");
         config.set("ai.program", aiProgram);
         config.set("ai.key", aiKey);

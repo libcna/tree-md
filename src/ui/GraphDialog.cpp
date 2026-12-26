@@ -258,8 +258,16 @@ namespace treemd::ui::dialogs
             counts->setText(std::to_string(notes) + (notes == 1 ? " note, " : " notes, ") + std::to_string(links) + (links == 1 ? " link" : " links") + (graph.leftOut > 0 ? ", " + std::to_string(graph.leftOut) + (index == 2 ? " more are farther away" : " with fewer links are left out") : ""));
             view->set(std::move(graph), note);
         };
-        scope->getSelectionModel()->select(0);
-        scope->getSelectionModel()->selectedIndexProperty().addListener([update](const auto&, const int&, const int&) { update(); });
+        // Without a note there is nothing around it; the choice stays for the next time then.
+        scope->getSelectionModel()->select(host.settings().graphScope < static_cast<int>(scope->getItems().size()) ? host.settings().graphScope : 0);
+        scope->getSelectionModel()->selectedIndexProperty().addListener([update, &host](const auto&, const int&, const int& index) {
+            if (index < 0)
+                return;
+            Settings settings = host.settings();
+            settings.graphScope = index;
+            host.setSettings(settings);
+            update();
+        });
         parents->selectedProperty().addListener([update, &host](const auto&, const bool&, const bool& isOn) {
             Settings settings = host.settings();
             settings.graphParents = isOn;

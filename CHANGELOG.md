@@ -11,6 +11,7 @@
 - **Unlinked mentions** in the details: where a text has the title or an alias of another note but no link to it, in this note and in others. **Link** makes a link of the words; the text before is in the history.
 - **Similar notes** in the details: notes of the same tree that share seldom words or tags with this one and are not linked with it. Everything is found on your computer.
 - Claude can propose to remove aliases of a note. The proposal tells in which notes links are written with such a name.
+- The graph remembers what it shows: this tree, all trees, or what is around the note.
 
 ## 0.6.0 (2026-12-26)
 

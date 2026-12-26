@@ -348,6 +348,7 @@ TEST_F(AgentTest, TheSettingsSayWhoIsAsked)
     settings.aiByProgram = true;
     settings.aiProgram = platform::programFile().string();
     settings.graphParents = true;
+    settings.graphScope = 2;
     EXPECT_TRUE(settings.hasClaude());
     request = {};
     settings.address(request);

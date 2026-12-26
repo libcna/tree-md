@@ -42,6 +42,7 @@ namespace treemd
         int updatesChecked = 0; ///< the day when that was done last, counted from 1970
 
         bool graphParents = false; ///< the graph shows parents and children, too
+        int graphScope = 0;        ///< what the graph shows: 0 the tree, 1 all trees, 2 what is around the note
 
         int lockMinutes = 10; ///< encrypted notes are locked when nothing was typed or clicked for so long; 0: never
 

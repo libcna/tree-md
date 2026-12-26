@@ -1653,6 +1653,32 @@ TEST_F(WindowTest, TheGraphRemembersParentsAndChildren)
     look(false, false);
 }
 
+TEST_F(WindowTest, TheGraphRemembersWhatItShows)
+{
+    const Id note = add("A");
+    show(note);
+    const auto look = [this](int wanted, int next) {
+        answer([this, wanted, next](const std::shared_ptr<scene::Parent>& pane) {
+            const auto scope = lookup<ComboBox<std::string>>(pane, ".combo-box");
+            EXPECT_EQ(scope->getSelectionModel()->getSelectedIndex(), wanted);
+            scope->getSelectionModel()->select(next);
+            clickText(pane, "Close");
+        });
+        menu("Graph of notes…");
+        frames(3);
+    };
+    look(0, 1);
+    EXPECT_EQ(settings.graphScope, 1) << "it is stored";
+    look(1, 2);
+    look(2, 2);
+    EXPECT_EQ(settings.graphScope, 2);
+    store().trashNote(note); // now there is nothing to be around
+    window->notesChanged();
+    frames(3);
+    look(0, 0);
+    EXPECT_EQ(settings.graphScope, 2) << "the choice waits for the next note";
+}
+
 TEST_F(WindowTest, ClaudeAsksForItsKey)
 {
     show(add("A", "text"));
