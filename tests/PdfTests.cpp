@@ -183,9 +183,9 @@ TEST(Pdf, NothingOfOtherPagesComesAlong)
 {
     const pdf::Document document(file(shared()));
     const std::string first = document.pick({1});
-    for (const char* wanted : {"(one)", "(inner)", "(own)", "(pattern)", "(mask)", "(glyph)", "(layer)", "(value)", "/OFF ["})
+    for (const char* wanted : {"(one)", "(inner)", "(own)", "(pattern)", "(mask)", "(glyph)", "(layer)", "/OFF ["})
         EXPECT_TRUE(has(first, wanted)) << wanted << "\n" << first;
-    EXPECT_FALSE(has(first, "of page 2") || has(first, "script")) << first;
+    EXPECT_FALSE(has(first, "of page 2") || has(first, "script") || has(first, "(value)")) << first;
     EXPECT_EQ(pdf::Document(first).pick({1}).size(), first.size()) << "nothing more can be left out";
     const std::string second = document.pick({2});
     EXPECT_TRUE(has(second, "words of page 2") && has(second, "pattern of page 2") && has(second, "text of page 2") && has(second, "field of page 2") && has(second, "value of page 2") && !has(second, "(one)")) << second;
@@ -201,7 +201,7 @@ TEST(Pdf, WhatStandsInATextIsNoUse)
     };
     for (const std::string& text : std::vector<std::string>{
              "(the words /F2 Do in a text) Tj", "(one (in /F2 Do another\\) /F2 Do) /F2 Do) Tj", "(\\\\) Tj (/F2 Do) Tj", "% /F2 Do\n", "[(/F2 Do) -20 (/F2 sh)] TJ", "/Span <</ActualText (/F2 Do) /F2 (x)>> BDC EMC", "<2F4632> Tj", "/F2 pop 1 Do",
-             "BI /W 9 /H 1 /CS /C1 /BPC 8 ID ( /F2 Do EI \x01( /F2 cs\nEI", "BI /W 1 /H 1 ID \x80(\x02 EI Q (\x80\x81) Tj"})
+             "BI /W 21 /H 1 /CS /C1 /BPC 8 ID ( /F2 Do EI \x01( /F2 cs\nEI", "BI /W 1 /H 1 ID \x80(\x02 EI Q (\x80\x81) Tj"})
     {
         const std::string page = picked("q " + text + " /F1 Do Q");
         EXPECT_TRUE(has(page, "(shown)")) << text;
@@ -214,6 +214,56 @@ TEST(Pdf, WhatStandsInATextIsNoUse)
     EXPECT_TRUE(has(picked("(\\(/F1 Do) Tj/F2 Do"), "(other 1)"));
     for (const std::string& damaged : std::vector<std::string>{"(/F2 Do", "(\\", "<", "/", "BI ID", "BI ID EI BI /CS ID", "<<", "%"})
         (void)picked(damaged);
+}
+
+TEST(Pdf, PicturesInAContentEndWhereTheirDataEnd)
+{
+    const auto picked = [](const std::string& content) {
+        return pdf::Document(file({"<</Type /Catalog /Pages 2 0 R>>", "<</Kids [3 0 R]>>", "<</Type /Page /Contents 4 0 R /Resources <</XObject <</F1 5 0 R /F2 6 0 R>> /ColorSpace <</C1 [/Indexed /DeviceRGB 0 (colors)] /C3 [/ICCBased 7 0 R] /C5 [/DeviceN [/A /B /C /D /E] /DeviceCMYK 7 0 R]>>>>>>",
+                                   stream(content), stream("(shown)"), stream("(other)"), "<</N 3 /Length 0>>\nstream\n\nendstream"}))
+            .pick({1});
+    };
+    // The data look like the end of the picture and the content after it.
+    const std::string trap = "\x01 EI /F2 Do q Q q Q q Q q Q \x02(", filler(60 - trap.size(), '\x03'), data = trap + filler; // 60 bytes
+    const std::string stored = std::string("\x78\x01\x01\x3C\x00\xC3\xFF", 7) + data + "sum4";
+    const std::string jpeg = std::string("\xFF\xD8\xFF\xFE\x00\x3E", 6) + data + std::string("\xFF\xDA\x00\x03\x01", 5) + data + std::string("\xFF\x00\xFF\xD3\x05\xFF\xD9", 7);
+    const std::vector<std::pair<std::string, std::string>> pictures{
+        {"/W 60 /H 1 /CS /G /BPC 8", data}, {"/W 5 /H 4 /CS /RGB /BPC 8", data}, {"/Width 5 /Height 3 /ColorSpace /DeviceCMYK /BitsPerComponent 8", data}, {"/W 60 /H 1 /CS /C1 /BPC 8", data}, {"/W 20 /H 1 /CS /C3 /BPC 8", data},
+        {"/W 12 /H 1 /CS /C5 /BPC 8", data}, {"/W 60 /H 1 /CS [/Indexed /RGB 1 <000000FFFFFF>] /BPC 8", data}, {"/W 47 /H 10 /IM true", data}, {"/W 9 /H 9 /L 60 /CS /Nowhere", data}, {"/W 9 /H 9 /BPC 8 /CS /Nowhere", data},
+        {"/F /Fl", stored}, {"/F [/FlateDecode]", stored}, {"/F /RL", std::string(1, '\x3B') + data + '\x80'}, {"/F /DCT", jpeg}, {"/F /A85", "9jq EI /F2 Do q Q q Q q Q ~>"},
+        {"/F /CCF /DP <</K -1 /Columns 9>>", data + std::string("\x00\x10\x01", 3)}, {"/F /CCF", data + std::string("\x00\x10\x01\x00\x10\x01\x00\x10\x01", 9)}, {"/F /CCF /DP [<</K 4>>]", data + std::string("\x00\x18\x00\x80", 4)}};
+    for (const auto& [about, bytes] : pictures)
+        for (const char* gap : {" ", "\n", "\r\n"})
+        {
+            const std::string page = picked("BI " + about + " ID" + gap + bytes + "\nEI Q /F1 Do");
+            EXPECT_TRUE(has(page, "(shown)")) << about;
+            EXPECT_FALSE(has(page, "(other)")) << about;
+        }
+    EXPECT_TRUE(has(picked("BI /W 60 /H 1 /CS /C1 /BPC 8 ID " + data + " EI"), "(colors)"));
+    // What is damaged does not take away what comes after it.
+    for (const std::string& damaged : std::vector<std::string>{"/W 99 /H 99 /CS /G /BPC 8 ID \x01\x02", "/F /Fl ID \x01\x02", "/F /DCT ID \xFF\xD8\xFF\xFE", "/F /CCF ID \x01\x02", "(what) /W ID \x01", "/W 9"})
+        EXPECT_TRUE(has(picked("BI " + damaged + "\nEI Q /F1 Do Q BI /W 1 /H 1 /CS /Nowhere /BPC 8 ID \x01\nEI /F2 Do"), "(shown)")) << damaged;
+}
+
+TEST(Pdf, OnlyThePresentLookOfAFieldComesAlong)
+{
+    const auto picked = [](const std::string& field) {
+        return pdf::Document(file({"<</Type /Catalog /Pages 2 0 R>>", "<</Kids [3 0 R]>>", "<</Type /Page /Contents 4 0 R /Annots [5 0 R]>>", stream(""), "<</Subtype /Widget /Rect [0 0 9 9] /Parent 8 0 R " + field + ">>", stream("(look 1)"), stream("(look 2)"), "<</FT /Tx /V (value) /Opt [(choice)]>>", "<</Yes 6 0 R /Off 7 0 R>>"}))
+            .pick({1});
+    };
+    const auto isOnly = [&](const std::string& field, const char* wanted) {
+        const std::string page = picked(field);
+        for (const char* each : {"(look 1)", "(look 2)", "(value)"})
+            EXPECT_EQ(has(page, each), std::string(each) == wanted) << field << " " << each;
+    };
+    isOnly("/AP <</N <</Yes 6 0 R /Off 7 0 R>>>> /AS /Yes", "(look 1)");
+    isOnly("/AP <</N 9 0 R>> /AS /Y#65s", "(look 1)");
+    isOnly("/AP <</N 9 0 R>> /AS /Off", "(look 2)");
+    isOnly("/AP <</N 9 0 R>>", "(look 2)");
+    isOnly("/AP <</N 9 0 R>> /AS /Other", "");
+    isOnly("/AP <</N 6 0 R /D 7 0 R>>", "(look 1)");
+    isOnly("", "(value)");
+    isOnly("/Ff 8192", ""); // a password
 }
 
 TEST(Pdf, FilesOfNotesStayAtHome)

@@ -24,7 +24,7 @@ namespace treemd::pdf
             Bad() : std::runtime_error("The PDF is damaged and cannot be read.") {}
         };
         constexpr int DEEPEST = 200;
-        constexpr std::size_t MOST_UNPACKED = 256 * 1024 * 1024, MOST_PAGES = 200'000;
+        constexpr std::size_t MOST_UNPACKED = 256 * 1024 * 1024, MOST_IN_CONTENT = 32 * 1024 * 1024, MOST_PAGES = 200'000;
         constexpr int HIGHEST = 8'388'607; ///< number of an object, by the standard
 
         // --- inflate ------------------------------------------------------------------------------------------------------------
@@ -50,6 +50,7 @@ namespace treemd::pdf
                         default: throw Bad();
                         }
                     }
+                    end_ = at_ - static_cast<std::size_t>(held_ / 8);
                 }
                 catch (const Bad&)
                 {
@@ -57,6 +58,8 @@ namespace treemd::pdf
                 }
                 return std::move(out_);
             }
+            /// Where the data end, without the sum that may follow; none before run(), or if they are damaged.
+            [[nodiscard]] std::optional<std::size_t> end() const { return end_; }
 
         private:
             struct Code
@@ -196,6 +199,7 @@ namespace treemd::pdf
             std::size_t most_, at_ = 0;
             std::uint32_t hold_ = 0;
             int held_ = 0;
+            std::optional<std::size_t> end_;
             std::string out_;
         };
 
@@ -253,12 +257,15 @@ namespace treemd::pdf
             return out;
         }
 
-        std::string fromRunLength(std::string_view data, std::size_t most)
+        /// @p end: gets the place after the sign for the end, if there is one.
+        std::string fromRunLength(std::string_view data, std::size_t most, std::optional<std::size_t>* end = nullptr)
         {
             std::string out;
             for (std::size_t at = 0; at < data.size() && out.size() < most;)
             {
                 const std::size_t length = static_cast<unsigned char>(data[at++]);
+                if (length == 128 && end != nullptr)
+                    *end = at;
                 if (length == 128 || at == data.size())
                     break;
                 if (length < 128)
@@ -272,15 +279,15 @@ namespace treemd::pdf
             return out;
         }
 
-        /// @p early: 1 if codes get longer one code before they have to, which is usual.
-        std::string fromLzw(std::string_view data, std::size_t early, std::size_t most)
+        /// @p early: 1 if codes get longer one code before they have to, which is usual. @p end: as for fromRunLength().
+        std::string fromLzw(std::string_view data, std::size_t early, std::size_t most, std::optional<std::size_t>* end = nullptr)
         {
             std::string out;
             std::vector<std::pair<std::size_t, std::size_t>> words; // where they stand in what has come out, and how long they are; from 258
             std::pair<std::size_t, std::size_t> before{0, 0};
             std::uint32_t hold = 0;
             unsigned held = 0, width = 9;
-            for (const char c : data)
+            for (const char& c : data)
             {
                 hold = (hold << 8) | static_cast<unsigned char>(c);
                 held += 8;
@@ -288,6 +295,8 @@ namespace treemd::pdf
                     continue;
                 held -= width;
                 const std::size_t code = (hold >> held) & ((1U << width) - 1);
+                if (code == 257 && end != nullptr)
+                    *end = static_cast<std::size_t>(&c - data.data()) + 1;
                 if (code == 257 || out.size() >= most)
                     break;
                 if (code == 256)
@@ -315,6 +324,50 @@ namespace treemd::pdf
                 width = next >= 2048 ? 12 : next >= 1024 ? 11 : next >= 512 ? 10 : 9;
             }
             return out;
+        }
+
+        // --- where packed data end, for those that are not unpacked here -----------------------------------------------------------
+
+        std::optional<std::size_t> endOfJpeg(std::string_view data)
+        {
+            const auto byte = [data](std::size_t at) { return static_cast<unsigned char>(data[at]); };
+            if (!data.starts_with("\xFF\xD8"))
+                return std::nullopt;
+            for (std::size_t at = 2; at + 3 < data.size() || (at + 1 < data.size() && byte(at + 1) == 0xD9);)
+            {
+                if (byte(at) != 0xFF)
+                    return std::nullopt;
+                const unsigned kind = byte(at + 1);
+                if (kind == 0xD9)
+                    return at + 2;
+                if (kind == 0xFF)
+                    ++at;
+                else if (kind == 0x01 || (kind >= 0xD0 && kind <= 0xD7))
+                    at += 2;
+                else
+                {
+                    at += 2 + (std::size_t{byte(at + 2)} << 8) + byte(at + 3);
+                    if (kind == 0xDA) // what comes until the next mark is the picture
+                        while (at + 1 < data.size() && (byte(at) != 0xFF || byte(at + 1) == 0 || (byte(at + 1) >= 0xD0 && byte(at + 1) <= 0xD7)))
+                            ++at;
+                }
+            }
+            return std::nullopt;
+        }
+
+        /// Two signs for the end of a line, one after the other: no picture has them before its end.
+        std::optional<std::size_t> endOfFax(std::string_view data, bool isMixed)
+        {
+            const std::uint32_t wanted = isMixed ? 0x3001 : 0x1001, all = isMixed ? 0x1FFFFFF : 0xFFFFFF; // with a bit between them, or without
+            std::uint32_t hold = all;
+            for (std::size_t at = 0; at < data.size(); ++at)
+                for (int bit = 7; bit >= 0; --bit)
+                {
+                    hold = ((hold << 1) | ((static_cast<unsigned char>(data[at]) >> bit) & 1U)) & all;
+                    if (hold == wanted)
+                        return at + 1;
+                }
+            return std::nullopt;
         }
 
         // --- the language of the files ----------------------------------------------------------------------------------------------
@@ -891,8 +944,98 @@ namespace treemd::pdf
                     plain += name[i];
             return plain;
         }
-        /// Where the bytes of a picture within a content end. They may look like anything, also like the "EI" after them.
-        [[nodiscard]] static std::size_t endOfPicture(std::string_view content, std::size_t at)
+        /// How many numbers a color has.
+        [[nodiscard]] std::optional<std::size_t> partsOf(const Value& colors, const Value& resources, int depth = 0) const
+        {
+            static const std::map<std::string, std::size_t, std::less<>> KNOWN{{"G", 1}, {"DeviceGray", 1}, {"CalGray", 1}, {"I", 1}, {"Indexed", 1}, {"Separation", 1}, {"RGB", 3}, {"DeviceRGB", 3}, {"CalRGB", 3}, {"Lab", 3}, {"CMYK", 4}, {"DeviceCMYK", 4}};
+            const bool isList = colors.kind == Value::Kind::List && !colors.items.empty();
+            const Value& name = isList ? look(colors.items[0]) : colors;
+            if (name.kind != Value::Kind::Name || depth > 3)
+                return std::nullopt;
+            if (const auto known = KNOWN.find(name.text); known != KNOWN.end())
+                return known->second;
+            if (isList && colors.items.size() > 1 && name.isName("ICCBased"))
+                return look(look(colors.items[1]), "N").size();
+            if (isList && colors.items.size() > 1 && name.isName("DeviceN"))
+                return look(colors.items[1]).items.size();
+            for (const auto& [key, value] : look(resources, "ColorSpace").entries)
+                if (plainName(key) == plainName(name.text))
+                    return partsOf(look(value), resources, depth + 1);
+            return std::nullopt;
+        }
+        /// How long the data of a picture within a content are, by its size or by the way they are packed.
+        [[nodiscard]] std::optional<std::size_t> lengthOfPicture(const Value& picture, std::string_view data, const Value& resources) const
+        {
+            const auto of = [&picture](const char* brief, const char* name) -> const Value& {
+                static const Value NONE;
+                const Value* found = picture.find(brief) != nullptr ? picture.find(brief) : picture.find(name);
+                return found != nullptr ? *found : NONE;
+            };
+            const auto first = [](const Value& value) -> const Value& { return value.kind == Value::Kind::List && !value.items.empty() ? value.items[0] : value; };
+            const Value &filter = first(of("F", "Filter")), &parameters = first(of("DP", "DecodeParms"));
+            std::optional<std::size_t> end;
+            if (filter.kind != Value::Kind::Name)
+            {
+                constexpr std::size_t MOST = 1 << 20;
+                const bool isMask = of("IM", "ImageMask").text == "true";
+                const auto width = of("W", "Width").size(), height = of("H", "Height").size(), bits = isMask ? 1 : of("BPC", "BitsPerComponent").size(), parts = isMask ? 1 : partsOf(of("CS", "ColorSpace"), resources);
+                if (width && height && bits && parts && *width <= MOST && *height <= MOST && *bits <= 16 && *parts <= 32)
+                    end = (*width * *bits * *parts + 7) / 8 * *height;
+            }
+            else if (const std::string& name = filter.text; name == "Fl" || name == "FlateDecode")
+            {
+                Inflater inflater(data, MOST_IN_CONTENT);
+                (void)inflater.run();
+                end = inflater.end();
+            }
+            else if (name == "LZW" || name == "LZWDecode")
+                (void)fromLzw(data, look(parameters, "EarlyChange").size().value_or(1), MOST_IN_CONTENT, &end);
+            else if (name == "RL" || name == "RunLengthDecode")
+                (void)fromRunLength(data, MOST_IN_CONTENT, &end);
+            else if (name == "DCT" || name == "DCTDecode")
+                end = endOfJpeg(data);
+            else if (name == "CCF" || name == "CCITTFaxDecode")
+            {
+                const std::string& kind = look(parameters, "K").text;
+                if (look(parameters, "EndOfBlock").text != "false")
+                    end = endOfFax(data, kind != "null" && !kind.starts_with('-') && kind != "0");
+            }
+            else if (const bool isHex = name == "AHx" || name == "ASCIIHexDecode"; isHex || name == "A85" || name == "ASCII85Decode")
+                if (const std::size_t sign = data.find(isHex ? ">" : "~>"); sign != std::string_view::npos)
+                    end = sign + (isHex ? 1 : 2);
+            return end && *end <= data.size() ? end : std::nullopt;
+        }
+        /// The place after the "EI" of a picture whose data begin after @p at.
+        [[nodiscard]] std::optional<std::size_t> endOfPicture(const Value& picture, std::string_view content, std::size_t at, const Value& resources) const
+        {
+            std::vector<std::size_t> begins{at + 1};
+            if (content.substr(at).starts_with("\r\n"))
+                begins.push_back(at + 2);
+            std::optional<std::size_t> least;
+            for (const std::size_t begin : begins)
+            {
+                if (begin >= content.size())
+                    break;
+                const Value* said = picture.find("L") != nullptr ? picture.find("L") : picture.find("Length");
+                for (const auto& length : {said != nullptr ? said->size() : std::nullopt, lengthOfPicture(picture, content.substr(begin), resources)})
+                {
+                    if (!length || *length > content.size() - begin)
+                        continue;
+                    std::size_t end = begin + *length;
+                    while (end < content.size() && isSpace(content[end]))
+                        ++end;
+                    if (content.substr(end).starts_with("EI") && (end + 2 == content.size() || !isRegular(content[end + 2])))
+                        return end + 2;
+                }
+                if (const bool isPacked = picture.find("F") != nullptr || picture.find("Filter") != nullptr; isPacked && !least) // a sum, or lines without anything, may come after it
+                    if (const auto length = lengthOfPicture(picture, content.substr(begin), resources))
+                        least = begin + *length;
+            }
+            const std::size_t end = least ? guessedEnd(content, *least) : std::string_view::npos;
+            return end != std::string_view::npos ? std::optional(end) : std::nullopt;
+        }
+        /// Where a picture may end that does not tell it. Its data may look like anything, also like the "EI" after them.
+        [[nodiscard]] static std::size_t guessedEnd(std::string_view content, std::size_t at)
         {
             for (std::size_t end = content.find("EI", at); end != std::string_view::npos; end = content.find("EI", end + 1))
             {
@@ -904,10 +1047,14 @@ namespace treemd::pdf
             return std::string_view::npos;
         }
         /// Reads a content as who draws it does: what stands in a text, a remark or a picture is no name and no operator.
-        static void addUses(Uses& uses, std::string_view content)
+        void addUses(Uses& uses, std::string_view content, const Value& resources) const
         {
-            std::string_view name;              // what comes last before an operator, but for numbers
-            bool isInPicture = false, hasEnds = true;
+            std::vector<std::pair<std::string, std::string>> found;
+            std::string_view name;           // what comes last before an operator, but for numbers
+            std::optional<std::size_t> sure; // how many were found when the end of a picture was guessed
+            constexpr int MOST_GUESSES = 200; // a damaged content shall not take forever
+            int guesses = 0;
+            bool hasEnds = true;
             for (std::size_t at = 0; at < content.size();)
             {
                 const char c = content[at];
@@ -915,6 +1062,7 @@ namespace treemd::pdf
                     at = std::min(content.find_first_of("\r\n", at), content.size());
                 else if (c == '(')
                 {
+                    const std::size_t begin = at;
                     int depth = 0;
                     do
                     {
@@ -926,6 +1074,11 @@ namespace treemd::pdf
                             --depth;
                         ++at;
                     } while (depth > 0 && at < content.size());
+                    if (depth > 0 && sure && guesses < MOST_GUESSES) // a part of a picture whose end was guessed, and no text
+                    {
+                        ++guesses;
+                        at = begin + 1;
+                    }
                     name = {};
                 }
                 else if (c == '<' && !content.substr(at).starts_with("<<"))
@@ -947,36 +1100,69 @@ namespace treemd::pdf
                     const std::string_view word = content.substr(begin, at - begin);
                     if (c == '/')
                     {
-                        if (isInPicture && (name == "CS" || name == "ColorSpace"))
-                            uses.emplace(plainName(word), "");
                         name = word;
+                        continue;
                     }
-                    else if (word.find_first_not_of("+-.0123456789") != std::string_view::npos) // no number, such as the size of a font
-                    {
-                        if (word == "BI")
-                            isInPicture = true;
-                        else if (word == "ID" && isInPicture)
+                    if (word.find_first_not_of("+-.0123456789") == std::string_view::npos)
+                        continue; // a number, such as the size of a font
+                    const auto guess = [&] {
+                        ++guesses;
+                        sure = found.size();
+                        if (const std::size_t end = hasEnds ? guessedEnd(content, at) : std::string_view::npos; end != std::string_view::npos)
+                            at = end;
+                        else
+                            hasEnds = false;
+                    };
+                    if (word == "BI" && guesses < MOST_GUESSES)
+                        try
                         {
-                            isInPicture = false;
-                            if (const std::size_t end = hasEnds ? endOfPicture(content, at) : std::string_view::npos; end != std::string_view::npos)
-                                at = end;
+                            constexpr std::size_t LONGEST = 8192; // of what is said about a picture
+                            Parser parser(content.substr(0, std::min(content.size(), at + LONGEST)), at);
+                            Value picture;
+                            picture.kind = Value::Kind::Dictionary;
+                            while (!parser.word("ID"))
+                            {
+                                const Value key = parser.value();
+                                if (key.kind != Value::Kind::Name)
+                                    throw Bad();
+                                picture.entries.emplace_back(key.text, parser.value());
+                            }
+                            at = parser.at();
+                            for (const char* key : {"CS", "ColorSpace"})
+                                if (const Value* colors = picture.find(key))
+                                    for (const Value* each : {colors, colors->items.size() > 1 ? &colors->items[1] : colors}) // also those from which some are taken
+                                        if (each->kind == Value::Kind::Name)
+                                            found.emplace_back(plainName(each->text), "");
+                            if (const auto end = endOfPicture(picture, content, at, resources))
+                            {
+                                at = *end;
+                                sure.reset();
+                            }
                             else
-                                hasEnds = false;
+                                guess();
                         }
-                        else if (!name.empty() && !isInPicture)
-                            uses.emplace(plainName(name), word);
-                        name = {};
-                    }
+                        catch (const Bad&)
+                        {
+                            ++guesses;
+                        }
+                    else if (word == "ID") // of a picture that cannot be read
+                        guess();
+                    else if (word == "EI" && sure) // this is the end of the picture, and what was found since the guess was a part of it
+                        found.resize(*sure);
+                    else if (!name.empty())
+                        found.emplace_back(plainName(name), word);
+                    name = {};
                 }
             }
+            uses.insert(found.begin(), found.end());
         }
-        void addUsesOf(Uses& uses, const Value& stream) const
+        void addUsesOf(Uses& uses, const Value& stream, const Value& resources) const
         {
             if (!stream.stream)
                 return;
             try
             {
-                addUses(uses, unpacked(stream));
+                addUses(uses, unpacked(stream), resources);
             }
             catch (const Bad&)
             {
@@ -984,26 +1170,26 @@ namespace treemd::pdf
             }
         }
         /// What draws with a part of the resources that has none of its own uses those of the one who uses it.
-        void addBorrowed(Uses& uses, const Value& part) const
+        void addBorrowed(Uses& uses, const Value& part, const Value& resources) const
         {
             if (part.find("Resources") != nullptr)
                 return;
             if (const Value& mask = look(look(part, "SMask"), "G"); mask.stream && mask.find("Resources") == nullptr)
-                addUsesOf(uses, mask);
+                addUsesOf(uses, mask, resources);
             if (look(part, "Subtype").isName("Type3"))
-                addGlyphs(uses, part);
+                addGlyphs(uses, part, resources);
             if (look(part, "Subtype").isName("Image"))
             {
                 if (const Value& colors = look(part, "ColorSpace"); colors.kind == Value::Kind::Name)
                     uses.emplace(plainName(colors.text), "");
             }
             else
-                addUsesOf(uses, part);
+                addUsesOf(uses, part, resources);
         }
-        void addGlyphs(Uses& uses, const Value& font) const
+        void addGlyphs(Uses& uses, const Value& font, const Value& resources) const
         {
             for (const auto& [name, glyph] : look(font, "CharProcs").entries)
-                addUsesOf(uses, look(glyph));
+                addUsesOf(uses, look(glyph), resources);
         }
 
         /// Those of the resources that are used. Some programs give all pages, and all that is drawn on them, the resources of the whole
@@ -1029,7 +1215,7 @@ namespace treemd::pdf
                         if (!isUsed || !kept[kind].insert(i).second)
                             continue;
                         const std::size_t before = uses.size();
-                        addBorrowed(uses, look(entries[i].second));
+                        addBorrowed(uses, look(entries[i].second), all);
                         isMore = isMore || uses.size() > before;
                     }
                 }
@@ -1064,11 +1250,23 @@ namespace treemd::pdf
             static const std::set<std::string> SEEN{"Type", "Subtype", "Rect", "Contents", "Name", "F", "AP", "AS", "Border", "BS", "BE", "RD", "C", "IC", "CA", "ca", "BM", "OC", "QuadPoints", "Vertices", "InkList", "Path", "L", "LE", "LL", "LLE",
                                                     "LLO", "CL", "Cap", "CP", "CO", "IT", "Sy", "Rotate", "DA", "DS", "RC", "Q", "FT", "Ff", "V", "MaxLen", "Opt", "TI", "I", "MK", "Parent"};
             std::erase_if(note.entries, [](const auto& entry) { return !SEEN.contains(entry.first); });
+            const std::string state = look(note, "AS").kind == Value::Kind::Name ? plainName(look(note, "AS").text) : "Off";
+            bool hasLook = false;
             for (auto& [key, value] : note.entries)
-                if (key == "AP") // not how it looks below the mouse
+                if (key == "AP") // how it looks now: not below the mouse, and not if it was ticked
                 {
                     Value looks = look(value);
                     std::erase_if(looks.entries, [](const auto& entry) { return entry.first != "N"; });
+                    for (auto& [normal, each] : looks.entries)
+                        if (const Value& states = look(each); states.kind == Value::Kind::Dictionary)
+                        {
+                            hasLook = true;
+                            if (states.stream)
+                                continue;
+                            Value one = states;
+                            std::erase_if(one.entries, [&](const auto& entry) { return plainName(entry.first) != state; });
+                            each = std::move(one);
+                        }
                     value = std::move(looks);
                 }
             if (!look(note, "Subtype").isName("Widget"))
@@ -1082,8 +1280,12 @@ namespace treemd::pdf
                     if (const Value* value = above->find(key); value != nullptr && note.find(key) == nullptr)
                         note.entries.emplace_back(key, *value);
             std::erase_if(note.entries, [](const auto& entry) { return entry.first == "Parent"; });
-            if (look(note, "FT").isName("Sig")) // who has signed, and with what
-                std::erase_if(note.entries, [](const auto& entry) { return entry.first == "V"; });
+            // What is written in a field, if nothing else shows it: no password, not who has signed, and not what else could be chosen.
+            constexpr int PASSWORD = 1 << 13;
+            if (hasLook)
+                std::erase_if(note.entries, [](const auto& entry) { return std::set<std::string>{"V", "Opt", "DA", "DS", "RC", "TI", "I", "MK", "MaxLen"}.contains(entry.first); });
+            else if (look(note, "FT").isName("Sig") || (look(note, "Ff").kind == Value::Kind::Plain && (std::atoi(look(note, "Ff").text.c_str()) & PASSWORD) != 0))
+                std::erase_if(note.entries, [](const auto& entry) { return entry.first == "V" || entry.first == "RC"; });
             return note;
         }
 
@@ -1248,8 +1450,8 @@ namespace treemd::pdf
                     if (key == "Resources")
                     {
                         File::Uses uses;
-                        file.addUsesOf(uses, value);
-                        file.addGlyphs(uses, value);
+                        file.addUsesOf(uses, value, file.look(each));
+                        file.addGlyphs(uses, value, file.look(each));
                         write(file.needed(each, std::move(uses)));
                     }
                     else
@@ -1322,10 +1524,10 @@ namespace treemd::pdf
                             {
                                 file.isIncomplete = true;
                             }
-                        File::addUses(uses, all);
+                        file.addUses(uses, all, file.look(value));
                     }
                     else
-                        file.addUsesOf(uses, contents);
+                        file.addUsesOf(uses, contents, file.look(value));
                     copy.entries.emplace_back(key, file.needed(value, std::move(uses)));
                 }
             Value seen;
