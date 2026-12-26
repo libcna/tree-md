@@ -1,7 +1,7 @@
 # The commits of the repositories beside this one that the tests on GitHub build with. A commit and not a branch, so that a
 # failure comes from a change here. After a change there that Tree MD needs: git -C ../cna-ui rev-parse HEAD
 cna           3f4b52eb4759334b1822023ea67f35f041268a3c
-cna-ui        a17754d28ecce14c40d45f9f2175ff7dc41b99f0
+cna-ui        46b883a15c0f0ef7ab07b504e92eb6833c19edfe
 sharp-runtime 6f59d3933417be69bfcc62159734a0ffef8a7f40
 easy-gl       6fde799a878298a19a5c25866a8b5e1e4db5f9fb
 meta-gl       90273513dc4962a1597b8e0a47bfccdbc6b79222
