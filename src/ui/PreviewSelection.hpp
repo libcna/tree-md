@@ -21,6 +21,18 @@ namespace treemd::ui
         /// The selected text without marks of markdown: paragraphs have an empty line between them, the items of a list
         /// and the rows of a table a line each, and the cells a tab.
         [[nodiscard]] std::string text() const;
+        /// Which of the places that were found is selected, from 1, and how many there are.
+        struct Found
+        {
+            int index = 0, count = 0;
+        };
+        /// Selects the next place of a text behind what is selected, or the one before it, and goes on at the other end. Case does
+        /// not count; a place lies in one paragraph. Nothing if the text is nowhere; what is selected stays then.
+        std::optional<Found> find(const std::string& wanted, bool forward);
+        /// Selects the place of this number, from 1, but only if there are @p count of them; else nothing is selected.
+        void findSame(const std::string& wanted, Found place);
+        /// Scrolls so that the beginning of what is selected can be seen, if it cannot be.
+        void reveal();
         /// Puts the selected text on the clipboard. Returns whether there was any.
         bool copy() const;
 
@@ -52,6 +64,7 @@ namespace treemd::ui
         [[nodiscard]] Range around(Place place) const;
         void extendTo(geometry::Point2D scene);
         void select(Place start, Place end);
+        [[nodiscard]] std::vector<Range> placesOf(const std::string& wanted);
         /// Scrolls on as long as the mouse is held above or below what is in sight.
         void scroll();
         [[nodiscard]] ScrollPane* scrollPane() const;

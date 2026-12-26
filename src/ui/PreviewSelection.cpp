@@ -6,6 +6,8 @@
 
 #include <CNAUI/detail/text/Unicode.hpp>
 
+#include "core/MarkdownEdit.hpp"
+
 namespace treemd::ui
 {
     namespace
@@ -234,6 +236,83 @@ namespace treemd::ui
                 result += flow->text(i == range_.start.paragraph ? range_.start.at : 0, i == range_.end.paragraph ? range_.end.at : flow->length());
         }
         return result;
+    }
+
+    std::vector<PreviewSelection::Range> PreviewSelection::placesOf(const std::string& wanted)
+    {
+        collect();
+        std::vector<Range> places;
+        for (std::size_t i = 0; i < paragraphs_.size(); ++i)
+        {
+            const auto flow = paragraphs_[i].flow.lock();
+            if (!flow)
+                continue;
+            const std::string text = flow->text(0, flow->length());
+            const bool hasPictures = text != flow->text(0, flow->length(), false);
+            // A picture of an emoji takes other bytes in the line than in the text.
+            const auto placeOf = [&](std::size_t at) {
+                int low = 0, high = flow->length();
+                while (hasPictures && low < high)
+                {
+                    const int middle = (low + high) / 2;
+                    if (flow->text(0, middle).size() < at)
+                        low = middle + 1;
+                    else
+                        high = middle;
+                }
+                return Place{i, hasPictures ? low : static_cast<int>(at)};
+            };
+            for (const std::size_t at : edit::placesOf(text, wanted))
+                places.push_back({placeOf(at), placeOf(at + wanted.size())});
+        }
+        return places;
+    }
+
+    std::optional<PreviewSelection::Found> PreviewSelection::find(const std::string& wanted, bool forward)
+    {
+        const auto places = placesOf(wanted);
+        if (places.empty())
+            return std::nullopt;
+        std::size_t index = forward ? 0 : places.size() - 1;
+        if (range_.start != range_.end && forward)
+        {
+            const auto next = std::ranges::find_if(places, [this](const Range& each) { return each.start >= range_.end; });
+            index = next == places.end() ? 0 : static_cast<std::size_t>(next - places.begin());
+        }
+        else if (range_.start != range_.end)
+        {
+            const auto before = std::ranges::count_if(places, [this](const Range& each) { return each.start < range_.start; });
+            index = before == 0 ? places.size() - 1 : static_cast<std::size_t>(before - 1);
+        }
+        anchor_ = places[index];
+        select(anchor_.start, anchor_.end);
+        reveal();
+        return Found{static_cast<int>(index) + 1, static_cast<int>(places.size())};
+    }
+
+    void PreviewSelection::findSame(const std::string& wanted, Found place)
+    {
+        const auto places = placesOf(wanted);
+        const bool isSame = place.index > 0 && static_cast<int>(places.size()) == place.count;
+        anchor_ = isSame ? places[static_cast<std::size_t>(place.index - 1)] : Range{};
+        select(anchor_.start, anchor_.end);
+    }
+
+    void PreviewSelection::reveal()
+    {
+        auto* pane = scrollPane();
+        const auto flow = range_.start.paragraph < paragraphs_.size() ? paragraphs_[range_.start.paragraph].flow.lock() : nullptr;
+        if (pane == nullptr || !flow)
+            return;
+        pane->layout();
+        const auto place = flow->selectionBounds();
+        if (!place)
+            return;
+        const auto box = page_.sceneToLocal(flow->localToScene(*place));
+        const double shown = pane->getViewportBounds().getHeight(), hidden = page_.getLayoutBounds().getHeight() - shown;
+        const double top = pane->getVvalue() * hidden, margin = std::min(shown / 4, px(40));
+        if (hidden > 0 && (box.getMinY() < top + margin || box.getMaxY() > top + shown - margin))
+            pane->setVvalue(std::clamp((box.getMinY() - shown / 3) / hidden, 0.0, 1.0));
     }
 
     bool PreviewSelection::copy() const

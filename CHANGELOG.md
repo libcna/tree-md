@@ -7,6 +7,7 @@
 - **Search with conditions**: *Conditions…* in the panel *Search* (`Shift+F3`) puts a search together from conditions that you choose, groups of them with *or* between, and shows how many notes fit. The text of the search
   stands below and can be written there as before; each follows the other. A name keeps the search, and **✎** beside a kept one changes its conditions or its name.
 - **Linked to** in the details, behind *Linked from*, lists the notes that the note has a link to.
+- *Find in the note* works in the preview, too: it stays there and marks the place in the text that is read. In *Split* both sides show it.
 
 ## 0.6.0 (2026-12-26)
 

@@ -439,7 +439,10 @@ namespace treemd::ui
     {
         findBar_->setVisible(false);
         findBar_->setManaged(false);
-        focusEditor();
+        if (mode_ == Mode::Preview)
+            previewScroll_->requestFocus();
+        else
+            focusEditor();
     }
 
     void NotePage::load(Id noteId)
@@ -589,6 +592,16 @@ namespace treemd::ui
             previewScroll_->requestFocus();
         else
             focusEditor();
+        if (findBar_->isVisible() && !findField_->getText().empty())
+            later([this] { showFound(); }); // when the preview has its size
+    }
+
+    void NotePage::showFound()
+    {
+        if (mode_ == Mode::Preview && !preview_->selection().text().empty())
+            preview_->selection().reveal();
+        else if (mode_ == Mode::Preview || editor_->getSelection().getLength() == 0)
+            find(true);
     }
 
     void NotePage::setDetailsShown(bool shown)
@@ -1423,11 +1436,9 @@ namespace treemd::ui
 
     void NotePage::showFind()
     {
-        if (mode_ == Mode::Preview)
-            setMode(Mode::Split);
         findBar_->setVisible(true);
         findBar_->setManaged(true);
-        if (const std::string selected = editor_->getSelectedText(); !selected.empty() && selected.find('\n') == std::string::npos)
+        if (const std::string selected = mode_ == Mode::Preview ? preview_->selection().text() : editor_->getSelectedText(); !selected.empty() && selected.find('\n') == std::string::npos)
             findField_->setText(selected);
         findField_->requestFocus();
         findField_->selectAll();
@@ -1435,46 +1446,40 @@ namespace treemd::ui
 
     void NotePage::find(bool forward)
     {
-        std::string wanted = foldCase(findField_->getText()), text = foldCase(editor_->getText());
-        if (text.size() != editor_->getText().size()) // places would not be those of the text; then the case counts
-        {
-            wanted = findField_->getText();
-            text = editor_->getText();
-        }
+        const std::string wanted = findField_->getText();
         if (wanted.empty())
         {
             findStatus_->setText("");
             return;
         }
-        const auto selection = editor_->getSelection();
-        std::size_t at;
-        if (forward)
+        const auto tell = [this](PreviewSelection::Found found) { findStatus_->setText(std::to_string(found.index) + " of " + std::to_string(found.count)); };
+        if (mode_ == Mode::Preview) // what the reader sees, which is not all that is in the source
         {
-            at = text.find(wanted, static_cast<std::size_t>(selection.getEnd()));
-            if (at == std::string::npos)
-                at = text.find(wanted);
+            updatePreview();
+            if (const auto found = preview_->selection().find(wanted, forward))
+                tell(*found);
+            else
+                findStatus_->setText("Not found");
+            return;
         }
-        else
-        {
-            at = selection.getStart() > 0 ? text.rfind(wanted, static_cast<std::size_t>(selection.getStart() - 1)) : std::string::npos;
-            if (at == std::string::npos)
-                at = text.rfind(wanted);
-        }
-        if (at == std::string::npos)
+        const auto places = edit::placesOf(editor_->getText(), wanted);
+        if (places.empty())
         {
             findStatus_->setText("Not found");
             return;
         }
-        int count = 0, index = 0;
-        for (auto each = text.find(wanted); each != std::string::npos; each = text.find(wanted, each + wanted.size()))
-        {
-            ++count;
-            if (each <= at)
-                index = count;
-        }
-        findStatus_->setText(std::to_string(index) + " of " + std::to_string(count));
+        const auto selection = editor_->getSelection();
+        const auto next = std::ranges::lower_bound(places, static_cast<std::size_t>(forward ? selection.getEnd() : selection.getStart()));
+        const auto chosen = forward ? (next == places.end() ? places.begin() : next) : std::prev(next == places.begin() ? places.end() : next);
+        const PreviewSelection::Found found{static_cast<int>(chosen - places.begin()) + 1, static_cast<int>(places.size())};
+        tell(found);
         previewLeads_ = false;
-        editor_->selectRange(static_cast<int>(at), static_cast<int>(at + wanted.size()));
+        editor_->selectRange(static_cast<int>(*chosen), static_cast<int>(*chosen + wanted.size()));
+        if (mode_ == Mode::Split)
+        {
+            updatePreview();
+            preview_->selection().findSame(wanted, found);
+        }
     }
 
     void NotePage::attachFiles(const dialogs::Given& files)

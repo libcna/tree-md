@@ -45,6 +45,8 @@ namespace treemd::ui
         /// The text between two places, with the emoji or with the letters that keep their places.
         [[nodiscard]] std::string text(int start, int end, bool emoji = true) const;
         void select(int start, int end);
+        /// Where the selected letters are, in this node; nothing if there are none.
+        [[nodiscard]] std::optional<geometry::Bounds> selectionBounds() const;
         void setSelectionColor(const Color& color) { selectionColor_ = color; }
 
     protected:

@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 /// What the buttons of the markdown tool bar do to a text and its selection. The functions change nothing: they
 /// describe the change, so that the editor can apply it as one step that can be undone.
@@ -63,6 +64,9 @@ namespace treemd::edit
     /// Moves the lines of the selection four blanks to the right, or to the left with @p outdent. Without a selection
     /// and outside of a list, blanks are inserted at the caret.
     [[nodiscard]] Change indent(std::string_view text, int start, int end, bool outdent);
+
+    /// Where a text stands in another one, without regard to case; the places do not overlap.
+    [[nodiscard]] std::vector<std::size_t> placesOf(const std::string& text, const std::string& wanted);
 
     /// Sets or clears the check box of a task whose mark is at @p markOffset, as md::Block::taskOffset tells.
     [[nodiscard]] std::optional<Change> toggleTask(std::string_view text, std::size_t markOffset);

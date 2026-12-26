@@ -181,6 +181,8 @@ namespace treemd::ui
             selection_->getElements().setAll(start_ < end_ ? rangeShape(start_, end_) : scene::text::PathElements());
     }
 
+    std::optional<geometry::Bounds> EmojiFlow::selectionBounds() const { return selection_ && start_ < end_ ? std::optional(selection_->getBoundsInParent()) : std::nullopt; }
+
     void EmojiFlow::layoutChildren()
     {
         TextFlow::layoutChildren();

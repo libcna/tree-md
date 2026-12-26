@@ -192,6 +192,8 @@ namespace treemd::ui
         /// Takes over what stands in the fields for properties.
         void commitFields();
         void find(bool forward);
+        /// After the view was changed: what was found is shown there, too.
+        void showFound();
         [[nodiscard]] NodePtr tagsPart();
         [[nodiscard]] NodePtr aliasesPart();
         [[nodiscard]] NodePtr propertiesPart();

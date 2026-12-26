@@ -504,6 +504,61 @@ TEST_F(WindowTest, FindGoesForwardAndBack)
     EXPECT_EQ(editor()->getSelection().getStart(), 0);
 }
 
+TEST_F(WindowTest, FindMarksThePlaceInThePreview)
+{
+    std::string text = "# One\n\n**one** and [one](https://example.org/one)\n\n- [ ] \xF0\x9F\x98\x80 one\n";
+    for (int i = 0; i < 80; ++i)
+        text += "\nParagraph " + std::to_string(i) + ".\n";
+    text += "\nThe last ONE.\n";
+    show(add("A", text));
+    editor()->positionCaret(0);
+    const auto view = lookup<MarkdownView>(page(), ".md-view");
+    const auto scroll = lookup<ScrollPane>(page(), ".preview-scroll");
+    page()->setMode(NotePage::Mode::Preview);
+    frames(3);
+    key(KeyCode::F, ctrl());
+    frames(3);
+    EXPECT_EQ(page()->mode(), NotePage::Mode::Preview) << "the reader stays where they read";
+    type("one");
+    key(KeyCode::ENTER);
+    EXPECT_EQ(view->selection().text(), "One");
+    EXPECT_NE(find(page(), "1 of 5"), nullptr) << "the address of the link is not among them";
+    for (const char* expected : {"one", "one", "one", "ONE"})
+    {
+        EXPECT_EQ(scroll->getVvalue(), 0);
+        key(KeyCode::ENTER);
+        EXPECT_EQ(view->selection().text(), expected);
+    }
+    EXPECT_NE(find(page(), "5 of 5"), nullptr);
+    EXPECT_GT(scroll->getVvalue(), 0.8) << "the place is in sight";
+    key(KeyCode::ENTER);
+    EXPECT_NE(find(page(), "1 of 5"), nullptr);
+    EXPECT_LT(scroll->getVvalue(), 0.1);
+    Modifiers shift;
+    shift.shift = true;
+    key(KeyCode::ENTER, shift);
+    EXPECT_NE(find(page(), "5 of 5"), nullptr);
+    type("x");
+    key(KeyCode::ENTER);
+    EXPECT_NE(find(page(), "Not found"), nullptr);
+}
+
+TEST_F(WindowTest, FindMarksThePlaceOnBothSides)
+{
+    show(add("A", "*one* two\n\none"));
+    editor()->positionCaret(0);
+    const auto view = lookup<MarkdownView>(page(), ".md-view");
+    key(KeyCode::F, ctrl());
+    type("one");
+    key(KeyCode::ENTER);
+    key(KeyCode::ENTER);
+    EXPECT_EQ(editor()->getSelection().getStart(), 11);
+    EXPECT_EQ(view->selection().text(), "one");
+    page()->setMode(NotePage::Mode::Preview);
+    frames(3);
+    EXPECT_EQ(view->selection().text(), "one") << "it stays when the source goes away";
+}
+
 TEST_F(WindowTest, KeysFormatTheText)
 {
     show(add("A", "word"));

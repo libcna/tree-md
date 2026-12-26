@@ -687,7 +687,7 @@ Some useful ones:
 
 {1, "Find and replace", "♻️", R"md(# Find and replace
 
-`Ctrl+F` finds in the note that is shown. `Enter` goes to the next place, `Shift+Enter` to the one before, `Esc` closes the line.
+`Ctrl+F` finds in the note that is shown. `Enter` goes to the next place, `Shift+Enter` to the one before, `Esc` closes the line. In the preview it finds in what is shown there; when the source stands beside it, both show the place.
 
 `Ctrl+R`, *Replace in many notes…*, changes a text in many notes at once. It shows every change first, and you choose which notes get it. Protected and encrypted notes are left alone.
 

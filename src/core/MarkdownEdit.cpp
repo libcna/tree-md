@@ -342,6 +342,21 @@ namespace treemd::edit
         return replaceLines(old, lines, start, end, oldContent, newContent);
     }
 
+    std::vector<std::size_t> placesOf(const std::string& text, const std::string& wanted)
+    {
+        std::string in = foldCase(text), what = foldCase(wanted);
+        if (in.size() != text.size() || what.size() != wanted.size()) // places would not be those of the text; then the case counts
+        {
+            in = text;
+            what = wanted;
+        }
+        std::vector<std::size_t> places;
+        if (!what.empty())
+            for (auto at = in.find(what); at != std::string::npos; at = in.find(what, at + what.size()))
+                places.push_back(at);
+        return places;
+    }
+
     int headingLevel(std::string_view text, int at)
     {
         const int start = lineStart(text, at);
