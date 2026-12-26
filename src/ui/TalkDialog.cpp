@@ -181,9 +181,14 @@ namespace treemd::ui::dialogs
 
             void send()
             {
-                ai::Request request = state_.talk->request();
+                ai::Request request = host_.settings().aiByProgram ? state_.talk->agentRequest() : state_.talk->request();
                 const ai::Choice choice = host_.aiChoice();
-                request.apiKey = host_.settings().effectiveAiKey();
+                host_.settings().address(request);
+                request.useTool = [this](int turn, const std::string& tool, const std::string& input) {
+                    ai::ToolAnswer answer = state_.talk->use(turn, tool, input);
+                    showState();
+                    return answer;
+                };
                 request.model = choice.model;
                 request.effort = choice.effort;
                 partly_.clear();

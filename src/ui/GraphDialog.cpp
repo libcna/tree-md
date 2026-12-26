@@ -247,6 +247,7 @@ namespace treemd::ui::dialogs
         if (note != 0)
             scope->getItems().add("Around this note");
         auto parents = std::make_shared<CheckBox>("Parents and children");
+        parents->setSelected(host.settings().graphParents);
         auto counts = styledLabel("", "dim");
         const auto update = [&host, note, tree, view = view.get(), scope = scope.get(), parents = parents.get(), counts = counts.get()] {
             using Wanted = GraphWish::Scope;
@@ -259,7 +260,12 @@ namespace treemd::ui::dialogs
         };
         scope->getSelectionModel()->select(0);
         scope->getSelectionModel()->selectedIndexProperty().addListener([update](const auto&, const int&, const int&) { update(); });
-        parents->selectedProperty().addListener([update](const auto&, const bool&, const bool&) { update(); });
+        parents->selectedProperty().addListener([update, &host](const auto&, const bool&, const bool& isOn) {
+            Settings settings = host.settings();
+            settings.graphParents = isOn;
+            host.setSettings(settings);
+            update();
+        });
         auto all = toolButton("Show all of it", "Fits the graph into the window", [view = view.get()] { view->fit(); });
         auto bar = std::make_shared<HBox>(10.0, scope, parents, all, spring(), counts);
         bar->setAlignment(Pos::CENTER_LEFT);

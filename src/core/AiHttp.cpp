@@ -2,12 +2,14 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <future>
 #include <mutex>
 #include <thread>
 
 #include <curl/curl.h>
 
 #include "core/Ai.hpp"
+#include "core/AiAgent.hpp"
 #include "core/Util.hpp"
 
 namespace treemd::ai
@@ -150,19 +152,30 @@ namespace treemd::ai
         // The thread shares nothing with the job but the mark, so it may end later than everything else.
         std::thread([state = job->state_, request, post = std::move(post), progress = std::move(progress), done = std::move(done)] {
             auto told = std::chrono::steady_clock::now();
-            const Result result = run(
-                request,
-                [&](const std::string& text) {
-                    if (const auto now = std::chrono::steady_clock::now(); now - told > std::chrono::milliseconds(100))
-                    {
-                        told = now;
-                        post([state, progress, text] {
-                            if (!state->cancelled)
-                                progress(text);
-                        });
-                    }
-                },
-                state->cancelled);
+            const auto tell = [&](const std::string& text) {
+                if (const auto now = std::chrono::steady_clock::now(); now - told > std::chrono::milliseconds(100))
+                {
+                    told = now;
+                    post([state, progress, text] {
+                        if (!state->cancelled)
+                            progress(text);
+                    });
+                }
+            };
+            // Tools are used in the thread of the user interface. If that does not come to it any more, the job is cancelled.
+            const auto useTool = [&](int turn, const std::string& tool, const std::string& input) -> ToolAnswer {
+                const auto answer = std::make_shared<std::promise<ToolAnswer>>();
+                auto future = answer->get_future();
+                post([state, answer, use = request.useTool, turn, tool, input] {
+                    if (!state->cancelled)
+                        answer->set_value(use(turn, tool, input));
+                });
+                while (future.wait_for(std::chrono::milliseconds(20)) != std::future_status::ready)
+                    if (state->cancelled)
+                        return {"Cancelled.", true};
+                return future.get();
+            };
+            const Result result = request.program.empty() ? run(request, tell, state->cancelled) : runAgent(request, useTool, tell, state->cancelled);
             post([state, done, result] {
                 if (!state->cancelled)
                     done(result);

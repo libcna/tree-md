@@ -35,6 +35,7 @@ namespace treemd::test
 
         void SetUp() override
         {
+            setVariable("ANTHROPIC_API_KEY", ""); // the key of whoever runs the tests is none of their business
             dialogs::workPatience = std::chrono::minutes(1); // what takes a moment comes without a dialog, however busy the computer is
             detail::UiThread::instance().attach();
             stage = std::make_unique<stage::Stage>();
@@ -87,7 +88,9 @@ namespace treemd::test
                     next = aiResults.front();
                     aiResults.pop_front();
                 }
-                application::Platform::runLater([progress, done, result = next] {
+                application::Platform::runLater([this, request, progress, done, result = next] {
+                    if (whileAi)
+                        whileAi(request);
                     progress(result.text.substr(0, 3));
                     done(result);
                 });
@@ -443,6 +446,7 @@ namespace treemd::test
         int sounds = 0;
         std::vector<std::string> notified; ///< how often something was heard
         Host::Pasted pasted;             ///< what the clipboard has besides text
+        std::function<void(const ai::Request&)> whileAi; ///< done before the answer comes
         std::vector<ai::Request> aiRequests;
         ai::Result aiResult;             ///< what "Claude" answers
         std::deque<ai::Result> aiResults; ///< the same, one after the other; then comes aiResult

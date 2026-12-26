@@ -297,6 +297,8 @@ Write the resulting passage, whole and once, between <tree-md-result> and </tree
         double sum = 0;
         for (const auto& attempt : attempts)
         {
+            if (attempt.byPlan)
+                continue;
             // Also with a date behind the name, as "claude-haiku-4-5-20251001".
             const auto price = std::ranges::find_if(prices, [&](const Price& each) { return attempt.model == each.model || startsWith(attempt.model, std::string(each.model) + "-20"); });
             if (price == std::end(prices))
@@ -322,7 +324,10 @@ Write the resulting passage, whole and once, between <tree-md-result> and </tree
                 models.push_back(attempt.model);
         }
         std::string result = std::to_string(in) + " tokens in, " + std::to_string(out) + " out, ";
-        if (const auto price = cost())
+        const auto byPlan = std::ranges::count(attempts, true, &Usage::Attempt::byPlan);
+        if (byPlan == static_cast<std::ptrdiff_t>(attempts.size()))
+            result += "from your Claude plan";
+        else if (const auto price = cost())
         {
             char number[32];
             std::snprintf(number, sizeof number, "%.4f", *price);
@@ -330,6 +335,8 @@ Write the resulting passage, whole and once, between <tree-md-result> and </tree
         }
         else
             result += "price not known";
+        if (byPlan > 0 && byPlan < static_cast<std::ptrdiff_t>(attempts.size()))
+            result += " and the rest from your Claude plan";
         return result + " (" + join(models, ", ") + ")";
     }
 

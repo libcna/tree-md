@@ -2,6 +2,12 @@
 #include <iostream>
 #include <string_view>
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+#include "core/AiAgent.hpp"
 #include "core/Inbox.hpp"
 #include "core/Util.hpp"
 #include "ui/App.hpp"
@@ -21,6 +27,16 @@ int main(int argc, char** argv)
         if (option == "--version")
         {
             std::cout << "tree-md " << treemd::appVersion() << '\n';
+            return 0;
+        }
+        if (option == treemd::ai::TOOLS_OPTION && argc == 3)
+        {
+            // Claude Code has started this, for a conversation in the Tree MD that runs already.
+#ifdef _WIN32
+            _setmode(_fileno(stdin), _O_BINARY);
+            _setmode(_fileno(stdout), _O_BINARY);
+#endif
+            treemd::ai::serveTools(argv[2], std::cin, std::cout);
             return 0;
         }
         if (option == "--capture")

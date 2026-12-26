@@ -525,7 +525,7 @@ The list can be ordered by name or by the time.
 
 `Ctrl+Shift+W` draws the notes as circles and the links as lines. Choose this tree, all trees, or what is **around** the note that is shown.
 
-*Parents and children* draws the tree itself, too. The notes at the top hang on a point called *Root*.
+*Parents and children* draws the tree itself, too. The notes at the top hang on a point called *Root*. Tree MD remembers whether it is ticked.
 
 - Drag to move the picture, turn the wheel to come nearer.
 - A click on a note opens it.
@@ -796,15 +796,20 @@ It changes nothing by itself.
 
 {0, "Claude", "✨", R"md(# Claude
 
-With your own key of the Claude API, Claude helps you with writing, answers questions about your notes and proposes changes to them. Without a key this part sleeps, and nothing is sent anywhere.
+Claude helps you with writing, answers questions about your notes and proposes changes to them. Until you choose one of the two ways to it, this part sleeps, and nothing is sent anywhere.
 
-Put the key into *Settings, Claude*. The use is billed by Anthropic.
+*Settings, Claude, Claude is asked by* has them:
+
+- **The Claude API, with a key.** Put your key in there. Anthropic bills each request.
+- **Claude Code on this computer.** Install Claude Code, start `claude` in a terminal once and sign in there. No key is needed. With a plan such as Pro or Max there is no bill for each request, but it takes from the limits of your plan. Claude Code gets no access to your files, only to the tools with which it reads the notes. It begins a little slower.
+
+What it can do is the same:
 
 - `Ctrl+G` writes a **new text** where the caret is, by your instruction.
 - `Ctrl+Shift+G` **corrects** the text that you have selected.
 - `Ctrl+Shift+J` does with the selected text what you write.
 
-You see the result first and can edit it. Nothing changes before you press *Apply*. Below it stand the tokens that were used and what they cost.
+You see the result first and can edit it. Nothing changes before you press *Apply*. Below it stand the tokens that were used and what they cost, or that they came from your plan.
 
 **What is sent:** only the selected text and your instruction. For a new text it is the instruction alone, and the language of the code if the caret is in a block of code, unless you tick *Let Claude read this note*.
 
@@ -927,7 +932,7 @@ You may have several vaults, for example for work and for home. To move one, clo
 - **Backups**: how often, how many, where
 - **Encryption**: after how many minutes the notes are locked
 - **Code**: the commands that run code
-- **Claude**: the key, the model, your own instructions
+- **Claude**: the key or Claude Code, the model, your own instructions
 )md"},
 
 {1, "New versions", "🚀", R"md(# New versions

@@ -54,6 +54,7 @@ target_compile_options(treemd_hunspell PRIVATE -w)
 add_library(treemd_core STATIC
     src/core/CodeRun.cpp
     src/core/Ai.cpp
+    src/core/AiAgent.cpp
     src/core/AiHttp.cpp
     src/core/AiTalk.cpp
     src/core/Api.cpp
@@ -291,6 +292,8 @@ if(TREEMD_BUILD_TESTS)
         endif()
     endif()
     add_executable(treemd_tests
+        tests/Main.cpp
+        tests/AiAgentTests.cpp
         tests/AiTalkTests.cpp
         tests/AiTests.cpp
         tests/ApiTests.cpp

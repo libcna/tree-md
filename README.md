@@ -178,7 +178,8 @@ only some of the notes, and a minus before one (`-tag:old`) keeps the others:
 
 ## Claude
 
-With a key of the [Claude API](https://platform.claude.com) in the settings (or in `ANTHROPIC_API_KEY`), the menu *AI* has Claude
+Claude can be asked in two ways, which *Settings, Claude* lets you choose between: with a key of the [Claude API](https://platform.claude.com) (there or in `ANTHROPIC_API_KEY`), or through
+[Claude Code](https://code.claude.com/docs) on this computer, see below. The menu *AI* has Claude
 
 - write a new text where the caret is in the source, by your instruction: *Write a new text here* (`Ctrl+G`). It gets the empty lines or blanks that
   it needs there, and in a block of code it is code;
@@ -202,6 +203,18 @@ properties, texts and open tasks, and which note is open. It can be kept to one 
 
 If you allow it, or with *Propose changes to this note* (`Shift+F12`), Claude can also propose tags, titles, changes to a text, splitting a note, and new notes. Nothing changes by itself: you look at
 each proposal and apply or refuse it, and an applied one can be taken back as long as the note was not changed since.
+
+### Through Claude Code
+
+If Claude Code is installed and you have signed in to it, choose *Claude Code* at *Settings, Claude, Claude is asked by*. Tree MD then runs the program `claude` for each question, in an empty
+folder of its own, and needs no key. Everything in the menu *AI* works as with the key, and the same is sent.
+
+- What Claude does then is paid as everything else that you do with Claude Code. With a plan such as Pro or Max there is no bill for each request, but it takes from the limits of your plan, which you share with
+  Claude Code and claude.ai. If you have signed in with a key or a Console account, it is billed as with the API; Tree MD shows the price then.
+- Tree MD does not see how you have signed in and does not sign in for you. A key in `ANTHROPIC_API_KEY` is not handed on to Claude Code.
+- Claude Code gets none of its own tools: it cannot read or write files or run commands. For *Ask about your notes* it gets those of Tree MD only, which it reaches by a second `tree-md` that hands the
+  requests on through files in the folder. Your settings, hooks, `CLAUDE.md` and other servers for Claude Code are not loaded, and no session is kept.
+- It is slower to begin than the API, as a program has to start each time.
 
 ## Settings
 

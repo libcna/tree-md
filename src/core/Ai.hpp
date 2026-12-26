@@ -32,6 +32,14 @@ namespace treemd::ai
     /// The instructions for correcting a text; the user can replace them in the settings.
     extern const char* const CORRECTION_PROMPT;
 
+    struct ToolAnswer
+    {
+        std::string text;
+        bool isError = false;
+    };
+    /// Uses a tool; its input is JSON. What has the same @p turn was asked for at once, before Claude saw any of the answers.
+    using ToolUse = std::function<ToolAnswer(int turn, const std::string& tool, const std::string& input)>;
+
     struct Request
     {
         std::string apiKey, model = DEFAULT_MODEL, effort = DEFAULT_EFFORT;
@@ -41,6 +49,13 @@ namespace treemd::ai
         /// answer is not looked through for marks then, and may be the wish to use tools.
         std::string messages, tools;
         std::string url = "https://api.anthropic.com/v1/messages";
+
+        /// Claude Code, a program on this computer, that works on the request in place of the API. It keeps the conversation
+        /// with its tools itself: @p message has what was said before, @p messages is not used, and each use of one of the
+        /// @p tools comes here, in the thread of the user interface. See AiAgent.hpp.
+        std::string program;
+        ToolUse useTool;
+        int mostTurns = 0; ///< of a conversation
     };
     /// Corrects the language of @p text by the instructions @p prompt; those of CORRECTION_PROMPT if it is empty.
     [[nodiscard]] Request correction(const std::string& text, const std::string& prompt = {});
@@ -67,10 +82,11 @@ namespace treemd::ai
             std::string model;
             std::int64_t input = 0, output = 0;          ///< tokens; what the model thinks counts as output
             std::int64_t cacheWritten = 0, cacheRead = 0; ///< further tokens of the input, with prices of their own
+            bool byPlan = false; ///< it counts towards the limits of a Claude plan and has no price of its own
         };
         std::vector<Attempt> attempts;
 
-        /// In US dollars by the list of prices of 2026-12-23; nothing if a model is not in it.
+        /// In US dollars by the list of prices of 2026-12-23, without what goes by a plan; nothing if a model is not in it.
         [[nodiscard]] std::optional<double> cost() const;
         /// "1234 tokens in, 567 out, about $0.0163 (claude-opus-5-6)"; empty if nothing is known.
         [[nodiscard]] std::string text() const;
@@ -136,7 +152,7 @@ namespace treemd::ai
     /// A new text with the blanks or line breaks that it needs at its place: paragraphs, lists and the like get lines of their own.
     [[nodiscard]] std::string placed(const std::string& text, const Place& place);
 
-    /// Sends the request and waits. @p progress gets the text so far; @p cancelled ends the work when it becomes true.
+    /// Sends the request to the API and waits. @p progress gets the text so far; @p cancelled ends the work when it becomes true.
     [[nodiscard]] Result run(const Request& request, const std::function<void(const std::string& text)>& progress, const std::atomic<bool>& cancelled);
 
     /// Work that goes on in a thread of its own. Destroying the object cancels it.
@@ -145,7 +161,7 @@ namespace treemd::ai
     public:
         virtual ~Job() = default;
     };
-    /// Runs a request without waiting. @p post carries the calls of @p progress and @p done over to the thread of the user
+    /// Runs a request without waiting, by the API or by the program that it names. @p post carries the calls of @p progress and @p done over to the thread of the user
     /// interface; none of them comes any more after the job was destroyed there.
     [[nodiscard]] std::unique_ptr<Job> start(const Request& request, std::function<void(std::function<void()>)> post, std::function<void(const std::string& text)> progress,
                                              std::function<void(const Result&)> done);

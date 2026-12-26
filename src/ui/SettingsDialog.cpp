@@ -5,6 +5,7 @@
 #include <CNAUI/scene/control/PasswordField.hpp>
 #include <CNAUI/scene/control/Spinner.hpp>
 
+#include "core/AiAgent.hpp"
 #include "core/Backup.hpp"
 #include "core/CodeColors.hpp"
 #include "core/Platform.hpp"
@@ -274,6 +275,12 @@ namespace treemd::ui::dialogs
 
         // --- Claude
         auto claude = form();
+        auto by = std::make_shared<ComboBox<std::string>>();
+        by->getItems().addAll(std::vector<std::string>{"The Claude API, with a key", "Claude Code on this computer, with your Claude plan"});
+        by->getSelectionModel()->select(before.aiByProgram ? 1 : 0);
+        auto program = std::make_shared<TextField>(before.aiProgram);
+        const std::string found = ai::findAgent({});
+        program->setPromptText(found.empty() ? "It was not found. Where is the program 'claude'?" : found);
         auto key = std::make_shared<PasswordField>();
         key->setText(before.aiKey);
         key->setPromptText(before.aiKey.empty() && !before.effectiveAiKey().empty() ? "Taken from ANTHROPIC_API_KEY" : "sk-ant-…");
@@ -284,22 +291,37 @@ namespace treemd::ui::dialogs
         prompt->setPrefSize(px(360), px(170));
         auto usual = std::make_shared<Button>("Default instructions");
         usual->setOnAction([prompt = prompt.get()] { prompt->setText(ai::CORRECTION_PROMPT); });
-        auto note = styledLabel("The text that you select is sent to Anthropic when you use this. The key is kept in " + AppConfig::defaultFile().string() + ", which only you can read. "
-                                "Its use is billed by Anthropic; models and effort differ in price.", "dim small");
+        auto note = styledLabel("", "dim small");
+        const auto choose = [by = by.get(), key = key.get(), program = program.get(), note = note.get()] {
+            const bool byProgram = by->getSelectionModel()->getSelectedIndex() == 1;
+            key->setDisable(byProgram);
+            program->setDisable(!byProgram);
+            note->setText(byProgram ? "Tree MD starts Claude Code for each request. Install it from claude.com/claude-code, start 'claude' in a terminal once and sign in there: Tree MD does not see the sign-in. "
+                                      "What Claude does counts towards the limits of your plan, which you share with all else that you do with it. What you ask about is sent to Anthropic, as with a key."
+                                    : "The text that you select is sent to Anthropic when you use this. The key is kept in " + AppConfig::defaultFile().string() + ", which only you can read. "
+                                      "Its use is billed by Anthropic; models and effort differ in price.");
+        };
+        by->getSelectionModel()->selectedIndexProperty().addListener([choose](const auto&, const int&, const int&) { choose(); });
+        choose();
+        note->setMinHeight(px(64)); // of the longer one
         note->setWrapText(true);
         note->setPrefWidth(px(520));
-        claude->add(std::make_shared<Label>("API key"), 0, 0);
-        claude->add(key, 1, 0);
-        claude->add(std::make_shared<Label>("Model"), 0, 1);
-        claude->add(model, 1, 1);
-        claude->add(std::make_shared<Label>("Effort"), 0, 2);
-        claude->add(effort, 1, 2);
+        claude->add(std::make_shared<Label>("Claude is asked by"), 0, 0);
+        claude->add(by, 1, 0);
+        claude->add(std::make_shared<Label>("API key"), 0, 1);
+        claude->add(key, 1, 1);
+        claude->add(std::make_shared<Label>("Claude Code"), 0, 2);
+        claude->add(program, 1, 2);
+        claude->add(std::make_shared<Label>("Model"), 0, 3);
+        claude->add(model, 1, 3);
+        claude->add(std::make_shared<Label>("Effort"), 0, 4);
+        claude->add(effort, 1, 4);
         auto promptLabel = std::make_shared<Label>("Instructions\nfor corrections");
         promptLabel->setMinWidth(Region::USE_PREF_SIZE);
-        claude->add(promptLabel, 0, 3);
-        claude->add(prompt, 1, 3);
-        claude->add(usual, 1, 4);
-        claude->add(note, 0, 5, 2, 1);
+        claude->add(promptLabel, 0, 5);
+        claude->add(prompt, 1, 5);
+        claude->add(usual, 1, 6);
+        claude->add(note, 0, 7, 2, 1);
 
         auto claudeTab = std::make_shared<Tab>("Claude", claude);
         auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Appearance", look), std::make_shared<Tab>("Spelling", languages), std::make_shared<Tab>("History", history), std::make_shared<Tab>("Backups", backups), std::make_shared<Tab>("Encryption", encryption), std::make_shared<Tab>("Code", running), claudeTab);
@@ -337,6 +359,8 @@ namespace treemd::ui::dialogs
         after.backupDays = backupDays->getValue();
         after.backupKeep = backupKeep->getValue();
         after.backupFolder = trim(backupFolder->getText());
+        after.aiByProgram = by->getSelectionModel()->getSelectedIndex() == 1;
+        after.aiProgram = trim(program->getText());
         after.aiKey = trim(key->getText());
         if (const std::string chosen = trim(model->getEditor()->getText()); !chosen.empty())
             after.aiModel = chosen;

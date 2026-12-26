@@ -124,7 +124,7 @@ namespace treemd::ui
         /// The headings that can be meant by what is typed behind the "#" of a link.
         void addHeadings(const std::string& query, std::vector<Completion::Choice>& choices);
         /// False if there is no key of the Claude API, also after the user was asked for one.
-        bool hasClaudeKey();
+        bool hasClaude();
         /// With the key of the settings and the model and the effort that hold now. Nothing if the user does not want the answer.
         std::optional<std::string> askedClaude(ai::Request request, const std::string& header, const std::string& text, const std::function<std::string(const std::string&)>& fit);
         /// Puts an answer into the text and selects it; the state before is in the history.

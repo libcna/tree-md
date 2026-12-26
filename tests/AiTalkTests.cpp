@@ -465,6 +465,56 @@ TEST_F(AiTalkTest, WhatIsFoundInOneTreeIsNotCrowdedOutByAnother)
     EXPECT_TRUE(has(found, "Garden") && !has(found, "W1")) << found;
 }
 
+TEST_F(AiTalkTest, ClaudeCodeGetsTheConversationAsText)
+{
+    const Id soup = add("Soup", "Water and salt.\nCook it.\nEat it.");
+    ai::Talk talk(reads, {}, true);
+    talk.question("What is in the soup?", uuid(soup));
+    auto request = talk.agentRequest();
+    EXPECT_TRUE(has(request.message, "looking at the note 'Soup'")) << request.message;
+    EXPECT_TRUE(request.message.ends_with("What is in the soup?"));
+    EXPECT_FALSE(has(request.message, "<conversation>"));
+    EXPECT_TRUE(has(request.tools, "propose_split"));
+    EXPECT_TRUE(request.messages.empty());
+    EXPECT_EQ(request.mostTurns, ai::Talk::MOST_STEPS);
+
+    const json split{{"note", uuid(soup)}, {"reason", "R"}, {"parts", {{{"title", "Cooking"}, {"first_line", 2}, {"last_line", 3}}}}};
+    const std::string note = json{{"note", uuid(soup)}}.dump();
+    EXPECT_FALSE(talk.use(1, "read_note", note).isError);
+    EXPECT_TRUE(talk.use(1, "propose_split", split.dump()).isError) << "it was asked for before the text was seen";
+    EXPECT_EQ(talk.steps(), std::vector<std::string>{"Read 'Soup'"});
+    const auto accepted = talk.use(2, "propose_split", split.dump());
+    EXPECT_FALSE(accepted.isError) << accepted.text;
+    EXPECT_EQ(talk.proposals().size(), 1u);
+    EXPECT_TRUE(talk.use(2, "delete_note", note).isError);
+
+    ai::Result answer;
+    answer.text = "Water and salt.";
+    answer.content = json::array({{{"type", "text"}, {"text", answer.text}}}).dump();
+    EXPECT_FALSE(talk.take(answer));
+    EXPECT_EQ(talk.error(), "");
+    ASSERT_EQ(talk.entries().size(), 2u);
+
+    // The next run has not seen the text.
+    talk.question("And <b>how</b>?");
+    request = talk.agentRequest();
+    EXPECT_TRUE(request.message.starts_with("<conversation>\n<user>\n")) << request.message;
+    EXPECT_TRUE(request.message.ends_with("What is in the soup?\n</user>\n<you>\nWater and salt.\n</you>\n</conversation>\n\nAnd <b>how</b>?")) << request.message;
+    EXPECT_TRUE(has(request.system, "<conversation>"));
+    EXPECT_TRUE(talk.use(1, "propose_split", split.dump()).isError);
+
+    // After an error the question is asked again, with the next one or alone.
+    ai::Result broken;
+    broken.error = "The limit is reached.";
+    EXPECT_FALSE(talk.take(broken));
+    ASSERT_TRUE(talk.again());
+    EXPECT_TRUE(talk.agentRequest().message.ends_with("</conversation>\n\nAnd <b>how</b>?"));
+    // The API can go on with the same conversation.
+    const json messages = json::parse(talk.request().messages);
+    ASSERT_EQ(messages.size(), 3u);
+    EXPECT_EQ(messages[1]["role"], "assistant");
+}
+
 TEST(AiConversation, PicturesOfTheWebAreLinksInAnAnswer)
 {
     EXPECT_EQ(ai::withoutWebPictures("a ![x](https://example.org/a.png) b!"), "a [x](https://example.org/a.png) b!");

@@ -17,6 +17,8 @@ namespace treemd::platform
     [[nodiscard]] std::filesystem::path configDirectory();
     /// Where the first vault is made: $XDG_DATA_HOME/tree-md or ~/.local/share/tree-md; %LOCALAPPDATA%\tree-md.
     [[nodiscard]] std::filesystem::path dataDirectory();
+    /// The file of the running program. It may be gone, if another version was installed meanwhile.
+    [[nodiscard]] std::filesystem::path programFile();
     /// The directory of the running program.
     [[nodiscard]] std::filesystem::path programDirectory();
 

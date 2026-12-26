@@ -9,6 +9,10 @@
 namespace treemd
 {
     class AppConfig;
+    namespace ai
+    {
+        struct Request;
+    }
 
     /// What the user can set. It holds for all vaults and is kept in the file of AppConfig.
     struct Settings
@@ -37,6 +41,8 @@ namespace treemd
         bool updates = false;   ///< look for a new version once a day
         int updatesChecked = 0; ///< the day when that was done last, counted from 1970
 
+        bool graphParents = false; ///< the graph shows parents and children, too
+
         int lockMinutes = 10; ///< encrypted notes are locked when nothing was typed or clicked for so long; 0: never
 
         std::vector<code::Runner> runners = code::defaultRunners(); ///< how blocks of code are run
@@ -46,6 +52,8 @@ namespace treemd
 
         /// @name Claude; see ai::Request
         /// @{
+        bool aiByProgram = false; ///< Claude Code works on the requests, with the plan of the user, and not the API with the key
+        std::string aiProgram;    ///< where that is; empty: ai::findAgent() looks for it
         std::string aiKey; ///< without one, that of the environment variable ANTHROPIC_API_KEY is used, if it is set
         std::string aiModel = "claude-opus-5-6", aiEffort = "medium";
         std::string aiCorrectionPrompt; ///< empty: ai::CORRECTION_PROMPT
@@ -54,6 +62,10 @@ namespace treemd
         bool aiReadsNote = false;                ///< for a new text, the note is sent too
         /// @}
         [[nodiscard]] std::string effectiveAiKey() const;
+        /// Whether Claude can be asked at all: there is a key, or the program.
+        [[nodiscard]] bool hasClaude() const;
+        /// Fills in who works on a request.
+        void address(ai::Request& request) const;
         /// Puts an instruction at the front of a list, which keeps the last ten.
         void rememberInstruction(const std::string& instruction) { remember(aiInstructions, instruction); }
         void rememberNewText(const std::string& instruction) { remember(aiNewTexts, instruction); }

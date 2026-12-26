@@ -22,6 +22,7 @@ namespace
             setVariable("XDG_CONFIG_HOME", (directory / "config").string());
             setVariable("XDG_DATA_HOME", (directory / "data").string());
 #endif
+            setVariable("ANTHROPIC_API_KEY", "");
             detail::UiThread::instance().attach();
             stage = std::make_unique<stage::Stage>();
             stage->makePrimary(host);

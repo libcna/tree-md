@@ -300,6 +300,7 @@ You can also propose changes with the tools whose names begin with "propose_". A
         };
         std::map<std::string, Read> read; ///< the notes that Claude has read in this conversation
         std::map<std::string, Read> known; ///< the same when it wrote its present answer: it uses several tools at once before it sees what they give
+        int turn = -1;                     ///< the one that use() was called for last
     };
 
     std::string withoutWebPictures(const std::string& markdown)
@@ -363,6 +364,60 @@ You can also propose changes with the tools whose names begin with "propose_". A
         return request;
     }
 
+    Request Talk::agentRequest()
+    {
+        // The words of both, without what Claude has looked at.
+        std::vector<std::pair<bool, std::string>> said;
+        for (const auto& message : conversation_->messages)
+        {
+            const bool isUser = message.at("role") == "user";
+            for (const auto& block : message.at("content"))
+            {
+                if (block.value("type", "") != "text")
+                    continue;
+                const std::string words = trim(block.at("text").get<std::string>());
+                if (!said.empty() && said.back().first == isUser)
+                    said.back().second += "\n\n" + words;
+                else
+                    said.emplace_back(isUser, words);
+            }
+        }
+        Request request;
+        request.system = system_;
+        request.tools = tools_;
+        request.mostTurns = MOST_STEPS;
+        if (said.size() > 1)
+        {
+            request.system += "\n\nWhat you and the user have said before stands between <conversation> and </conversation>. What your tools gave you then is not there: look again if you need it.";
+            request.message = "<conversation>\n";
+            for (std::size_t i = 0; i + 1 < said.size(); ++i)
+                request.message += (said[i].first ? "<user>\n" + said[i].second + "\n</user>\n" : "<you>\n" + said[i].second + "\n</you>\n");
+            request.message += "</conversation>\n\n";
+        }
+        if (!said.empty())
+            request.message += said.back().second;
+        // It has not seen any text yet.
+        conversation_->read.clear();
+        conversation_->known.clear();
+        conversation_->turn = -1;
+        return request;
+    }
+
+    ToolAnswer Talk::use(int turn, const std::string& tool, const std::string& input)
+    {
+        if (turn != conversation_->turn)
+            conversation_->known = conversation_->read;
+        conversation_->turn = turn;
+        try
+        {
+            return {resultOf(tool, input), false};
+        }
+        catch (const std::exception& problem)
+        {
+            return {problem.what(), true};
+        }
+    }
+
     bool Talk::take(const Result& result)
     {
         usage_.attempts.insert(usage_.attempts.end(), result.usage.attempts.begin(), result.usage.attempts.end());
@@ -403,7 +458,7 @@ You can also propose changes with the tools whose names begin with "propose_". A
             {
                 if (isTooMuch)
                     throw Problem("The user has to agree before you go on.");
-                answer["content"] = use(block.at("name").get<std::string>(), dump(block.at("input")));
+                answer["content"] = resultOf(block.at("name").get<std::string>(), dump(block.at("input")));
             }
             catch (const std::exception& problem) // of the request itself, or an answer that has not the form it should have
             {
@@ -424,7 +479,7 @@ You can also propose changes with the tools whose names begin with "propose_". A
         return !isTooMuch;
     }
 
-    std::string Talk::use(const std::string& tool, const std::string& given)
+    std::string Talk::resultOf(const std::string& tool, const std::string& given)
     {
         const json input = json::parse(given, nullptr, false);
         if (!input.is_object() || input.contains("INVALID_JSON"))

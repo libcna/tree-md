@@ -92,6 +92,9 @@ namespace treemd::ai
         [[nodiscard]] bool again();
         /// What has to be sent now. The key and the model are to be filled in.
         [[nodiscard]] Request request() const;
+        /// The same for Claude Code, which keeps to one question and gets what was said before as text. It uses the tools by use().
+        [[nodiscard]] Request agentRequest();
+        [[nodiscard]] ToolAnswer use(int turn, const std::string& tool, const std::string& input);
         /// Takes an answer. True if Claude wants to see something, or was given it: then request() has to be sent again.
         [[nodiscard]] bool take(const Result& result);
 
@@ -113,7 +116,7 @@ namespace treemd::ai
 
     private:
         struct Conversation;
-        [[nodiscard]] std::string use(const std::string& tool, const std::string& input); ///< throws what Claude has to be told
+        [[nodiscard]] std::string resultOf(const std::string& tool, const std::string& input); ///< throws what Claude has to be told
         Ask ask_;
         std::string tree_;
         bool proposes_;

@@ -5,6 +5,7 @@
 #include <cstdlib>
 
 #include "core/Ai.hpp"
+#include "core/AiAgent.hpp"
 #include "core/Util.hpp"
 #include "core/Vault.hpp"
 
@@ -54,6 +55,16 @@ namespace treemd
         return key != nullptr ? key : std::string();
     }
 
+    bool Settings::hasClaude() const { return aiByProgram ? !ai::findAgent(aiProgram).empty() : !effectiveAiKey().empty(); }
+
+    void Settings::address(ai::Request& request) const
+    {
+        if (aiByProgram)
+            request.program = ai::findAgent(aiProgram);
+        else
+            request.apiKey = effectiveAiKey();
+    }
+
     void Settings::remember(std::vector<std::string>& list, const std::string& instruction)
     {
         std::erase(list, instruction);
@@ -96,6 +107,9 @@ namespace treemd
                 if (!trim(language).empty())
                     settings.spelling.push_back(trim(language));
         }
+        settings.graphParents = config.get("graph.parents") == "on";
+        settings.aiByProgram = config.get("ai.by") == "program";
+        settings.aiProgram = config.get("ai.program");
         settings.aiKey = config.get("ai.key");
         if (const std::string model = config.get("ai.model"); !model.empty())
             settings.aiModel = model;
@@ -136,6 +150,9 @@ namespace treemd
         config.set("lock.minutes", std::to_string(lockMinutes));
         config.set("runners", runners == code::defaultRunners() ? std::string() : runners.empty() ? "-" : escaped(code::writeRunners(runners)));
         config.set("spelling", join(spelling, ","));
+        config.set("graph.parents", graphParents ? "on" : "off");
+        config.set("ai.by", aiByProgram ? "program" : "api");
+        config.set("ai.program", aiProgram);
         config.set("ai.key", aiKey);
         config.set("ai.model", aiModel);
         config.set("ai.effort", aiEffort);

@@ -10,6 +10,9 @@
 - **Questions about your notes**: *AI, Ask about your notes…* (`F12`). Claude searches and reads the notes itself and answers with links to them; you can ask on. It can only read, sees no text of an encrypted note,
   and can be kept to one tree. What it finds and reads is sent to Anthropic.
 - **Changes that Claude proposes**: tags, a title, links and other changes to a text, splitting a long note, a new note. You see what each would change and apply or refuse it; an applied one can be taken back.
+- **Claude through Claude Code**: *Settings, Claude, Claude is asked by* can be the program Claude Code on this computer instead of the API with a key. What Claude does then takes from the limits of your plan,
+  without a bill for each request, or is billed if you have signed in to Claude Code with a key. It works for everything in the menu *AI*. Claude Code gets no tools but those that read your notes.
+- The graph of notes remembers whether *Parents and children* is ticked.
 - The prices of Claude count what is read from the cache with the discount of each model.
 - Internal API: `linked_from` of a note says in which `tree` each note is, `GET /search` can be kept to one `tree`, and `POST /together` changes several notes or none.
 

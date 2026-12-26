@@ -66,12 +66,13 @@ namespace treemd::platform
         return (local.empty() ? home() : local) / "tree-md";
     }
 
-    std::filesystem::path programDirectory()
+    std::filesystem::path programFile()
     {
         std::wstring name(32768, L'\0');
         name.resize(GetModuleFileNameW(nullptr, name.data(), static_cast<DWORD>(name.size())));
-        return std::filesystem::path(name).parent_path();
+        return name;
     }
+    std::filesystem::path programDirectory() { return programFile().parent_path(); }
 
     std::filesystem::path pathOfFileAddress(const std::string& decoded)
     {
@@ -258,11 +259,12 @@ namespace treemd::platform
         return (value.is_absolute() ? value : home() / ".local/share") / "tree-md";
     }
 
-    std::filesystem::path programDirectory()
+    std::filesystem::path programFile()
     {
         std::error_code error;
-        return std::filesystem::read_symlink("/proc/self/exe", error).parent_path();
+        return std::filesystem::read_symlink("/proc/self/exe", error);
     }
+    std::filesystem::path programDirectory() { return programFile().parent_path(); }
 
     std::filesystem::path pathOfFileAddress(const std::string& decoded) { return decoded.substr(std::min<std::size_t>(7, decoded.size())); }
     bool isOnThisComputer(const std::filesystem::path&) { return true; }

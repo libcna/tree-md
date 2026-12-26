@@ -1252,7 +1252,7 @@ namespace treemd::ui
         }
         if (note_.isEncrypted && !dialogs::confirm(host_, "Send a part of an encrypted note to Claude?", "The selected text leaves this computer. Only the selection is sent.", "Send"))
             return;
-        if (!hasClaudeKey())
+        if (!hasClaude())
             return;
 
         ai::Request request;
@@ -1284,7 +1284,7 @@ namespace treemd::ui
             host_.showStatus("Show the source first (Ctrl+E) and put the caret where the text is to stand.");
             return;
         }
-        if (!hasClaudeKey())
+        if (!hasClaude())
             return;
         // Nothing is replaced: a selection stays, and the new text comes behind it.
         const std::string text = editor_->getText();
@@ -1316,18 +1316,23 @@ namespace treemd::ui
             takeAnswer(at, at, ai::placed(*answer, place));
     }
 
-    bool NotePage::hasClaudeKey()
+    bool NotePage::hasClaude()
     {
-        if (!host_.settings().effectiveAiKey().empty())
+        if (host_.settings().hasClaude())
             return true;
-        if (dialogs::confirm(host_, "Claude needs an API key.", "The key of the Claude API is put into the settings. It is made at platform.claude.com, and its use is billed there.", "Settings…"))
+        const bool byProgram = host_.settings().aiByProgram;
+        if (dialogs::confirm(host_, byProgram ? "Claude Code was not found." : "Claude needs an API key.",
+                             byProgram ? "The settings say that Claude Code works for Tree MD, but the program is not there. Install it, or write into the settings where it is."
+                                       : "The key of the Claude API is put into the settings. It is made at platform.claude.com, and its use is billed there. "
+                                         "If you have a Claude plan, Claude Code on this computer can do the work in its place.",
+                             "Settings…"))
             dialogs::showSettings(host_, "Claude");
-        return !host_.settings().effectiveAiKey().empty();
+        return host_.settings().hasClaude();
     }
 
     std::optional<std::string> NotePage::askedClaude(ai::Request request, const std::string& header, const std::string& text, const std::function<std::string(const std::string&)>& fit)
     {
-        request.apiKey = host_.settings().effectiveAiKey();
+        host_.settings().address(request);
         const ai::Choice choice = host_.aiChoice();
         request.model = choice.model;
         request.effort = choice.effort;

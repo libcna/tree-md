@@ -16,6 +16,7 @@
 #include "core/Help.hpp"
 #include "core/Query.hpp"
 #include "core/Inbox.hpp"
+#include "core/Platform.hpp"
 #include "ui/Dialogs.hpp"
 
 using namespace treemd;
@@ -1323,9 +1324,106 @@ TEST_F(WindowTest, ProposalsOfClaudeAreAppliedOneByOne)
     EXPECT_EQ(store().tags(a), (std::vector<std::string>{"plants"}));
 }
 
+TEST_F(WindowTest, ClaudeCodeWorksInPlaceOfTheApi)
+{
+    settings.aiKey = "sk-test";
+    settings.aiByProgram = true;
+    settings.aiProgram = platform::programFile().string(); // any program: it is not started here
+    restart();
+    show(add("A", "text"));
+    editor()->selectAll();
+    aiResult.text = "Text.";
+    answerWith("Apply");
+    key(KeyCode::G, ctrl(true));
+    ASSERT_EQ(aiRequests.size(), 1u);
+    EXPECT_EQ(aiRequests[0].program, settings.aiProgram);
+    EXPECT_EQ(aiRequests[0].apiKey, "");
+    EXPECT_EQ(editor()->getText(), "Text.");
+
+    // A question: the program uses the tools while it works.
+    aiResult.text = "It is there.";
+    aiResult.content = R"([{"type":"text","text":"It is there."}])";
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        whileAi = [this, pane](const ai::Request& request) {
+            const auto found = request.useTool(1, "find_notes", "{}");
+            EXPECT_FALSE(found.isError);
+            EXPECT_NE(found.text.find("\"title\":\"A\""), std::string::npos) << found.text;
+            EXPECT_NE(find(pane, "Looked at the notes that were changed last…"), nullptr);
+        };
+        lookup<TextArea>(pane, ".text-area")->setText("Where?");
+        clickText(pane, "Ask");
+        ASSERT_EQ(aiRequests.size(), 2u);
+        EXPECT_EQ(aiRequests[1].program, settings.aiProgram);
+        EXPECT_NE(aiRequests[1].message.find("Where?"), std::string::npos);
+        frames(5);
+        EXPECT_NE(find(pane, "It is there."), nullptr);
+        clickText(pane, "Close");
+    });
+    key(KeyCode::F12);
+    EXPECT_EQ(aiRequests.size(), 2u);
+}
+
+TEST_F(WindowTest, TheSettingsLetClaudeCodeWork)
+{
+    settings.aiByProgram = true;
+    settings.aiProgram = (directory / "nothing").string();
+    restart();
+    show(add("A", "text"));
+    editor()->selectAll();
+    aiResult.text = "Text.";
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(find(pane, "Claude Code was not found."), nullptr);
+        clickText(pane, "Settings…");
+    });
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        const auto key = field(pane, "sk-ant-…");
+        EXPECT_TRUE(key->isDisabled());
+        std::shared_ptr<ComboBox<std::string>> by;
+        for (const auto& each : pane->lookupAll(".combo-box"))
+            if (const auto box = std::dynamic_pointer_cast<ComboBox<std::string>>(each); box && box->getItems().size() == 2 && box->getItems().get(0).starts_with("The Claude API"))
+                by = box;
+        ASSERT_NE(by, nullptr);
+        EXPECT_EQ(by->getSelectionModel()->getSelectedIndex(), 1);
+        by->getSelectionModel()->select(0);
+        EXPECT_FALSE(key->isDisabled());
+        key->setText("sk-new");
+        clickText(pane, "OK");
+    });
+    answerWith("Apply");
+    key(KeyCode::G, ctrl(true));
+    EXPECT_FALSE(settings.aiByProgram);
+    EXPECT_EQ(settings.aiKey, "sk-new");
+    ASSERT_EQ(aiRequests.size(), 1u);
+    EXPECT_EQ(aiRequests[0].program, "");
+}
+
+TEST_F(WindowTest, TheGraphRemembersParentsAndChildren)
+{
+    const Id parent = add("Parent");
+    add("Child", {}, parent);
+    show(parent);
+    const auto look = [this](bool wanted, bool changes) {
+        answer([this, wanted, changes](const std::shared_ptr<scene::Parent>& pane) {
+            const auto box = lookup<CheckBox>(pane, ".check-box");
+            EXPECT_EQ(box->isSelected(), wanted);
+            if (changes)
+                clickText(pane, "Parents and children");
+            clickText(pane, "Close");
+        });
+        menu("Graph of notes…");
+        frames(3);
+    };
+    EXPECT_FALSE(settings.graphParents);
+    look(false, true);
+    EXPECT_TRUE(settings.graphParents) << "it is stored";
+    look(true, false);
+    look(true, true);
+    EXPECT_FALSE(settings.graphParents);
+    look(false, false);
+}
+
 TEST_F(WindowTest, ClaudeAsksForItsKey)
 {
-    setVariable("ANTHROPIC_API_KEY", "");
     show(add("A", "text"));
     editor()->selectAll();
     aiResult.text = "Text.";

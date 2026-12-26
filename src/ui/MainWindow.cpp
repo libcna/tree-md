@@ -255,9 +255,9 @@ namespace treemd::ui
 
     void MainWindow::showTalk(bool proposal)
     {
-        if (environment_.settings.effectiveAiKey().empty())
+        if (!environment_.settings.hasClaude())
             dialogs::showSettings(*this, "Claude");
-        if (environment_.settings.effectiveAiKey().empty() || !finishPages())
+        if (!environment_.settings.hasClaude() || !finishPages())
             return;
         const auto open = current();
         const auto link = dialogs::showTalk(*this, talk_, open ? open->page->noteId() : 0, tree_->treeId(), proposal, [this](const api::Request& each) { return request(each, api::Access::Read); },
