@@ -113,6 +113,7 @@ add_library(treemd_core STATIC
     src/core/Process.cpp
     src/core/NoteTable.cpp
     src/core/Query.cpp
+    src/core/QueryParts.cpp
     src/core/Secrets.cpp
     src/core/Settings.cpp
     src/core/Sources.cpp
@@ -195,6 +196,7 @@ if(TREEMD_BUILD_APP)
         src/ui/RunPane.cpp
         src/ui/SecretDialogs.cpp
         src/ui/SettingsDialog.cpp
+        src/ui/QueryDialog.cpp
         src/ui/SidePanels.cpp
         src/ui/WantedPanel.cpp
         src/ui/TaskDialogs.cpp

@@ -2326,6 +2326,87 @@ TEST_F(WindowTest, ASearchCanBeKept)
     EXPECT_TRUE(shows("1 note"));
 }
 
+TEST_F(WindowTest, ASearchIsPutTogetherFromConditions)
+{
+    const Id carrots = add("Carrots", "roots"), beans = add("Beans", "green roots");
+    store().addTag(carrots, "garden");
+    store().addTag(beans, "garden");
+    store().setProperty(carrots, "status", "done");
+    const auto root = window->root();
+    const auto boxWith = [](const NodePtr& in, const std::string& item, const std::string& value) {
+        const std::function<std::shared_ptr<ComboBox<std::string>>(const NodePtr&)> search = [&](const NodePtr& node) -> std::shared_ptr<ComboBox<std::string>> {
+            if (const auto box = std::dynamic_pointer_cast<ComboBox<std::string>>(node); box && box->getValue() == value && std::ranges::any_of(box->getItems().asVector(), [&](const auto& each) { return each == item; }))
+                return box;
+            for (const auto& child : node->childNodes())
+                if (auto found = search(child))
+                    return found;
+            return nullptr;
+        };
+        return search(in);
+    };
+    answer([&](const std::shared_ptr<scene::Parent>& pane) {
+        const auto text = field(pane, "Conditions as text");
+        press(pane, "+ Condition");
+        frames(3);
+        const auto tag = boxWith(pane, "garden", "");
+        ASSERT_NE(tag, nullptr);
+        tag->getEditor()->setText("garden");
+        EXPECT_EQ(text->getText(), "tag:garden");
+        // Another kind: the property has its values to choose from.
+        press(pane, "+ Condition");
+        frames(3);
+        const std::function<int(const NodePtr&)> kindsIn = [&](const NodePtr& node) {
+            const auto box = std::dynamic_pointer_cast<ComboBox<std::string>>(node);
+            int count = box && box->getValue() == "Tag" ? 1 : 0;
+            for (const auto& child : node->childNodes())
+                count += kindsIn(child);
+            return count;
+        };
+        EXPECT_EQ(kindsIn(pane), 2);
+        text->setText("tag:garden -status:done roots");
+        wait(300);
+        EXPECT_NE(find(pane, "1 note fits."), nullptr) << textsIn(pane);
+        const auto way = boxWith(pane, "is there", "is");
+        ASSERT_NE(way, nullptr);
+        way->getSelectionModel()->select(2);
+        frames(3);
+        EXPECT_EQ(text->getText(), "roots tag:garden -status:*");
+        press(pane, "+ Or");
+        frames(3);
+        const auto other = boxWith(pane, "garden", "");
+        ASSERT_NE(other, nullptr);
+        other->getEditor()->setText("two words");
+        EXPECT_EQ(text->getText(), "roots tag:garden -status:* OR tag:\"two words\"");
+        EXPECT_EQ(field(pane, "A name, to keep this search")->getText(), "");
+        field(pane, "A name, to keep this search")->setText("Open");
+        press(pane, "Search");
+    });
+    Modifiers shift;
+    shift.shift = true;
+    key(KeyCode::F3, shift);
+    frames(5);
+    EXPECT_EQ(field(root, "Search all notes")->getText(), "roots tag:garden -status:* OR tag:\"two words\"");
+    EXPECT_TRUE(shows("1 note"));
+    ASSERT_EQ(store().savedSearches().size(), 1u);
+    EXPECT_EQ(store().savedSearches()[0].name, "Open");
+
+    // The kept one is changed, and gets another name.
+    window->searchFor("");
+    frames(3);
+    answer([&](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(boxWith(pane, "Tag", "Words"), nullptr);
+        field(pane, "Conditions as text")->setText("tag:garden");
+        field(pane, "A name, to keep this search")->setText("Garden");
+        press(pane, "Search");
+    });
+    press(root, "✎");
+    frames(5);
+    ASSERT_EQ(store().savedSearches().size(), 1u);
+    EXPECT_EQ(store().savedSearches()[0].name, "Garden");
+    EXPECT_EQ(store().savedSearches()[0].query, "tag:garden");
+    EXPECT_TRUE(shows("2 notes"));
+}
+
 TEST_F(WindowTest, ATextIsReplacedInTheChosenNotes)
 {
     const Id a = add("A", "one colour"), b = add("B", "two colours"), c = add("C", "nothing");

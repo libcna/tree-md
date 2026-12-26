@@ -4,6 +4,8 @@
 
 - **Duplicate a note**: *Note, Duplicate…* (`Shift+F2`), also in the menu of the tree, asks for a title and puts a note with the same text right behind the present one. The files that the text shows or links to come along;
   tags, properties and sources do if you tick it. The copy of an encrypted note is encrypted, too.
+- **Search with conditions**: *Conditions…* in the panel *Search* (`Shift+F3`) puts a search together from conditions that you choose, groups of them with *or* between, and shows how many notes fit. The text of the search
+  stands below and can be written there as before; each follows the other. A name keeps the search, and **✎** beside a kept one changes its conditions or its name.
 
 ## 0.6.0 (2026-12-26)
 

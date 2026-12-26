@@ -84,7 +84,7 @@ For an idea that has no place yet there is the [[Inbox]].
 |---|---|
 | `Ctrl+P` | open a note by its title |
 | `Ctrl+J` | the notes that were opened last |
-| `Ctrl+Shift+F` | search all notes |
+| `Ctrl+Shift+F`, `Shift+F3` | search all notes, put a search together from conditions |
 | `Ctrl+F` | find in this note |
 | `Ctrl+Shift+O` | go to a heading |
 | `Alt+Left`, `Alt+Right` | back, forward |
@@ -570,10 +570,14 @@ Notes can also be sorted by what they are: [[Tags]] and [[Properties]]. [[Source
 
 Notes in the trash are not found, and neither are encrypted texts.
 
+*Conditions…* in the panel, or `Shift+F3`, puts a search together without writing it: choose what a note has to fit, and see at once how many notes do. The same search stands there **as text**, too, and you can write in it; both follow each other.
+
 Make it precise with [[Conditions of a search]], and keep a good one as one of your [[Kept searches]].
 )md"},
 
 {1, "Conditions of a search", "🎚️", R"md(# Conditions of a search
+
+*Conditions…* in the panel (`Shift+F3`) lets you choose them. This is how they are written:
 
 | You write | It keeps |
 |---|---|
@@ -672,7 +676,7 @@ Notes that nobody has put in order yet: `-has:tags -has:parent`. Notes that no o
 
 {1, "Kept searches", "📌", R"md(# Kept searches
 
-*Keep…* in the panel *Search* gives the present search a name. When the field is empty, the kept ones are listed there, one click away.
+*Keep…* in the panel *Search* gives the present search a name, and so does *Keep as* in the window of the conditions. When the field is empty, the kept ones are listed there, one click away. **✎** changes the conditions or the name of one, **✕** forgets it.
 
 Some useful ones:
 

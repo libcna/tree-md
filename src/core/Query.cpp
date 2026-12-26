@@ -276,6 +276,8 @@ namespace treemd
                 if (auto found = condition(name, trim(value), isProperty, now))
                 {
                     found->negated = negated;
+                    found->writtenName = name;
+                    found->writtenValue = value;
                     result.conditions.push_back(std::move(*found));
                     at = next;
                     continue;

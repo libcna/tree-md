@@ -52,6 +52,14 @@ namespace treemd::ui::dialogs
     /// Asks which of several notes is meant. @p question tells what they have in common.
     [[nodiscard]] std::optional<Id> chooseAmong(Host& host, const std::string& question, const std::vector<NoteInfo>& notes);
 
+    struct QueryChoice
+    {
+        std::string name; ///< under which the search is to be kept; may be empty
+        std::string query;
+    };
+    /// Lets the user put a search together from conditions, or write it as a text. It begins with @p present.
+    [[nodiscard]] std::optional<QueryChoice> askQuery(Host& host, const QueryChoice& present);
+
     struct CopyChoice
     {
         std::string title;

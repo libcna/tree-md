@@ -66,6 +66,7 @@ namespace treemd
             bool prefix = false; ///< the value of a property need only begin so
             std::string comparison; ///< of a property: "<", ">", "<=" or ">="; empty for the same value
             std::int64_t from = 0, to = 0;
+            std::string writtenName, writtenValue; ///< as they stand in the text
         };
         std::vector<Term> terms;
         std::vector<Condition> conditions;

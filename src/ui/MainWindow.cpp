@@ -645,6 +645,11 @@ namespace treemd::ui
                                                 side_->getSelectionModel()->select(searchTab_);
                                                 later([this] { search_->focusField(); });
                                             }),
+                                       item("Search with conditions…", "Shift+F3",
+                                            [this] {
+                                                side_->getSelectionModel()->select(searchTab_);
+                                                later([this] { search_->compose(); });
+                                            }),
                                        item("Next spelling mistake", "Shift+F7",
                                             [this] {
                                                 if (const auto open = current())

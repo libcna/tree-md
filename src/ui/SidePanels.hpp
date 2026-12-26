@@ -36,6 +36,8 @@ namespace treemd::ui
         explicit SearchPanel(Host& host);
         void setQuery(const std::string& query);
         void focusField();
+        /// Lets the user put the search together from conditions; one that is kept already, or the present one.
+        void compose(const std::optional<SavedSearch>& kept = std::nullopt);
         /// Searches again, after notes have changed.
         void refresh();
 

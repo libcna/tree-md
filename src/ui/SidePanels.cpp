@@ -170,7 +170,7 @@ namespace treemd::ui
         timer_.setOnFinished([this] { refresh(); });
         keep_ = toolButton("Keep…", "Give this search a name, to find it here again", [this] { keepSearch(); });
         saved_ = std::make_shared<VBox>(1.0);
-        auto line = std::make_shared<HBox>(count_, spring(), keep_);
+        auto line = std::make_shared<HBox>(count_, spring(), toolButton("Conditions…", "Put the search together from conditions (Shift+F3)", [this] { host_.later([this] { compose(); }); }), keep_);
         line->setAlignment(Pos::CENTER_LEFT);
         auto top = std::make_shared<VBox>(3.0, field_, line, saved_);
         top->getStyleClass().add("side-tools");
@@ -186,6 +186,21 @@ namespace treemd::ui
             return;
         host_.vault().store().saveSearch(*name, query);
         host_.showStatus("The search is kept. It is listed here when the field is empty.");
+    }
+
+    void SearchPanel::compose(const std::optional<SavedSearch>& kept)
+    {
+        const auto chosen = dialogs::askQuery(host_, kept ? dialogs::QueryChoice{kept->name, kept->query} : dialogs::QueryChoice{{}, trim(field_->getText())});
+        if (!chosen)
+            return;
+        if (Store& store = host_.vault().store(); !chosen->name.empty())
+        {
+            store.saveSearch(chosen->name, chosen->query);
+            if (kept && kept->name != chosen->name)
+                store.removeSavedSearch(kept->id); // it has another name now
+            host_.showStatus("The search is kept. It is listed here when the field is empty.");
+        }
+        setQuery(chosen->query);
     }
 
     void SearchPanel::showSaved()
@@ -206,7 +221,12 @@ namespace treemd::ui
                 host_.vault().store().removeSavedSearch(search.id);
                 host_.later([this] { refresh(); });
             });
-            auto row = std::make_shared<HBox>(2.0, name, spring(), remove);
+            auto change = std::make_shared<Button>("✎");
+            change->getStyleClass().add("chip-remove");
+            change->setFocusTraversable(false);
+            change->setTooltip(std::make_shared<Tooltip>("Change its conditions or its name"));
+            change->setOnAction([this, search] { host_.later([this, search] { compose(search); }); });
+            auto row = std::make_shared<HBox>(2.0, name, spring(), change, remove);
             row->setAlignment(Pos::CENTER_LEFT);
             rows.push_back(row);
         }
