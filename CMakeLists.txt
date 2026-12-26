@@ -406,6 +406,7 @@ if(TREEMD_BUILD_TESTS)
         target_link_libraries(treemd_ui_tests PRIVATE treemd_ui GTest::gtest_main treemd_flags)
         if(MINGW)
             target_link_options(treemd_ui_tests PRIVATE -static)
+            target_link_libraries(treemd_ui_tests PRIVATE ws2_32) # tests/LocalServer.hpp
         endif()
         add_test(NAME treemd_ui_tests COMMAND treemd_ui_tests)
     endif()

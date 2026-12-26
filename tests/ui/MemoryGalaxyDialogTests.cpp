@@ -1,6 +1,7 @@
 // The import from Memory Galaxy as the user does it. To be removed with core/MemoryGalaxy.hpp.
-#include "../LocalServer.hpp"
 #include "WindowFixture.hpp"
+
+#include "../LocalServer.hpp" // last: the headers of Windows give words such as TRANSPARENT another meaning
 
 using namespace treemd;
 using namespace treemd::test;
