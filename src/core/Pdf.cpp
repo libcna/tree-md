@@ -891,30 +891,83 @@ namespace treemd::pdf
                     plain += name[i];
             return plain;
         }
+        /// Where the bytes of a picture within a content end. They may look like anything, also like the "EI" after them.
+        [[nodiscard]] static std::size_t endOfPicture(std::string_view content, std::size_t at)
+        {
+            for (std::size_t end = content.find("EI", at); end != std::string_view::npos; end = content.find("EI", end + 1))
+            {
+                const std::string_view after = content.substr(end + 2, 16);
+                const std::size_t text = std::min(after.find_first_of("(<"), after.size()); // a text may have any bytes again
+                if ((after.empty() || !isRegular(after[0])) && std::ranges::all_of(after.substr(0, text), [](char c) { return isSpace(c) ? c != '\0' : c > ' ' && c < 127; }))
+                    return end + 2;
+            }
+            return std::string_view::npos;
+        }
+        /// Reads a content as who draws it does: what stands in a text, a remark or a picture is no name and no operator.
         static void addUses(Uses& uses, std::string_view content)
         {
-            const auto word = [content](std::size_t at) {
-                std::size_t end = at;
-                while (end < content.size() && isRegular(content[end]))
-                    ++end;
-                return content.substr(at, end - at);
-            };
-            // Remarks and blanks are short; without a limit a file full of "/%" would take forever.
-            const auto pastSpace = [content](std::size_t at) {
-                const std::string_view near = content.substr(0, std::min(content.size(), at + 1024));
-                while (at < near.size() && (isSpace(near[at]) || near[at] == '%'))
-                    at = near[at] == '%' ? std::min(near.find_first_of("\r\n", at), near.size()) : at + 1;
-                return at;
-            };
-            // What only looks like a name, in a text or a picture, does no harm unless an operator comes after it, too.
-            for (std::size_t at = content.find('/'); at != std::string_view::npos; at = content.find('/', at + 1))
+            std::string_view name;              // what comes last before an operator, but for numbers
+            bool isInPicture = false, hasEnds = true;
+            for (std::size_t at = 0; at < content.size();)
             {
-                const std::string_view name = word(at + 1);
-                std::size_t next = pastSpace(at + 1 + name.size());
-                std::string_view sign = word(next);
-                if (!sign.empty() && sign.find_first_not_of("+-.0123456789") == std::string_view::npos) // the size of a font
-                    sign = word(next = pastSpace(next + sign.size()));
-                uses.emplace(plainName(name), sign);
+                const char c = content[at];
+                if (c == '%')
+                    at = std::min(content.find_first_of("\r\n", at), content.size());
+                else if (c == '(')
+                {
+                    int depth = 0;
+                    do
+                    {
+                        if (content[at] == '\\')
+                            ++at;
+                        else if (content[at] == '(')
+                            ++depth;
+                        else if (content[at] == ')')
+                            --depth;
+                        ++at;
+                    } while (depth > 0 && at < content.size());
+                    name = {};
+                }
+                else if (c == '<' && !content.substr(at).starts_with("<<"))
+                {
+                    at = std::min(content.find('>', at), content.size() - 1) + 1;
+                    name = {};
+                }
+                else if (!isRegular(c) && c != '/')
+                {
+                    if (!isSpace(c))
+                        name = {};
+                    at += c == '<' ? 2 : 1;
+                }
+                else
+                {
+                    const std::size_t begin = c == '/' ? at + 1 : at;
+                    for (at = begin; at < content.size() && isRegular(content[at]);)
+                        ++at;
+                    const std::string_view word = content.substr(begin, at - begin);
+                    if (c == '/')
+                    {
+                        if (isInPicture && (name == "CS" || name == "ColorSpace"))
+                            uses.emplace(plainName(word), "");
+                        name = word;
+                    }
+                    else if (word.find_first_not_of("+-.0123456789") != std::string_view::npos) // no number, such as the size of a font
+                    {
+                        if (word == "BI")
+                            isInPicture = true;
+                        else if (word == "ID" && isInPicture)
+                        {
+                            isInPicture = false;
+                            if (const std::size_t end = hasEnds ? endOfPicture(content, at) : std::string_view::npos; end != std::string_view::npos)
+                                at = end;
+                            else
+                                hasEnds = false;
+                        }
+                        else if (!name.empty() && !isInPicture)
+                            uses.emplace(plainName(name), word);
+                        name = {};
+                    }
+                }
             }
         }
         void addUsesOf(Uses& uses, const Value& stream) const
@@ -958,7 +1011,7 @@ namespace treemd::pdf
         [[nodiscard]] Value needed(const Value& resources, Uses uses) const
         {
             static const std::vector<std::pair<std::string, std::set<std::string>>> KINDS{
-                {"XObject", {"Do"}}, {"Pattern", {"scn", "SCN"}}, {"ExtGState", {"gs"}}, {"Properties", {"BDC", "DP"}}, {"Font", {}}, {"ColorSpace", {}}, {"Shading", {}}};
+                {"XObject", {"Do"}}, {"Pattern", {"scn", "SCN"}}, {"ExtGState", {"gs"}}, {"Properties", {"BDC", "DP"}}, {"Font", {"Tf"}}, {"ColorSpace", {"cs", "CS", ""}}, {"Shading", {"sh"}}};
             const Value& all = look(resources);
             std::map<std::string, std::set<std::size_t>> kept;
             for (bool isMore = true; isMore;)
@@ -972,7 +1025,7 @@ namespace treemd::pdf
                         const std::string name = plainName(entries[i].first);
                         bool isUsed = kind == "ColorSpace" && startsWith(name, "Default"); // for all colors
                         for (auto use = uses.lower_bound({name, ""}); use != uses.end() && use->first == name && !isUsed; ++use)
-                            isUsed = operators.empty() || operators.contains(use->second);
+                            isUsed = operators.contains(use->second);
                         if (!isUsed || !kept[kind].insert(i).second)
                             continue;
                         const std::size_t before = uses.size();
@@ -997,18 +1050,40 @@ namespace treemd::pdf
             return result;
         }
 
-        /// A note, a stamp or a field of a form as it is seen: without what happens when it is clicked and without the rest of the form.
+        /// Whether a note is seen on its page.
+        [[nodiscard]] bool isShown(const Value& note) const
+        {
+            constexpr int HIDDEN = 2;
+            const Value &kind = look(note, "Subtype"), &flags = look(note, "F");
+            return kind.kind == Value::Kind::Name && !kind.isName("Link") && !kind.isName("Popup") && (flags.kind != Value::Kind::Plain || (std::atoi(flags.text.c_str()) & HIDDEN) == 0);
+        }
+        /// A note, a stamp or a field of a form as it is seen: without what happens when it is clicked, without the file, the sound or
+        /// the film that belongs to it, without the notes that answer it and without the rest of the form.
         [[nodiscard]] Value shownNote(Value note) const
         {
-            std::erase_if(note.entries, [](const auto& entry) { return std::set<std::string>{"A", "AA", "P", "Dest", "PA", "StructParent"}.contains(entry.first); });
+            static const std::set<std::string> SEEN{"Type", "Subtype", "Rect", "Contents", "Name", "F", "AP", "AS", "Border", "BS", "BE", "RD", "C", "IC", "CA", "ca", "BM", "OC", "QuadPoints", "Vertices", "InkList", "Path", "L", "LE", "LL", "LLE",
+                                                    "LLO", "CL", "Cap", "CP", "CO", "IT", "Sy", "Rotate", "DA", "DS", "RC", "Q", "FT", "Ff", "V", "MaxLen", "Opt", "TI", "I", "MK", "Parent"};
+            std::erase_if(note.entries, [](const auto& entry) { return !SEEN.contains(entry.first); });
+            for (auto& [key, value] : note.entries)
+                if (key == "AP") // not how it looks below the mouse
+                {
+                    Value looks = look(value);
+                    std::erase_if(looks.entries, [](const auto& entry) { return entry.first != "N"; });
+                    value = std::move(looks);
+                }
             if (!look(note, "Subtype").isName("Widget"))
+            {
+                std::erase_if(note.entries, [](const auto& entry) { return entry.first == "Parent"; });
                 return note;
+            }
             const Value* above = &look(note, "Parent");
             for (int depth = 0; depth < DEEPEST && above->kind == Value::Kind::Dictionary; ++depth, above = &look(*above, "Parent"))
                 for (const char* key : {"FT", "Ff", "V", "DA", "Q", "MaxLen", "Opt"})
                     if (const Value* value = above->find(key); value != nullptr && note.find(key) == nullptr)
                         note.entries.emplace_back(key, *value);
-            std::erase_if(note.entries, [](const auto& entry) { return entry.first == "Parent" || entry.first == "Kids"; });
+            std::erase_if(note.entries, [](const auto& entry) { return entry.first == "Parent"; });
+            if (look(note, "FT").isName("Sig")) // who has signed, and with what
+                std::erase_if(note.entries, [](const auto& entry) { return entry.first == "V"; });
             return note;
         }
 
@@ -1164,6 +1239,11 @@ namespace treemd::pdf
                     // Private data of other programs can be larger than all the rest.
                     if ((value.stream && key == "Length") || key == "PieceInfo" || key == "Metadata")
                         continue;
+                    if (const Value* type = value.find("Type"); key == "EF" && type != nullptr && (type->isName("Filespec") || type->isName("F")))
+                        continue; // the file itself
+                    // Files that belong to a picture or a form, and other pictures in its place.
+                    if (value.stream && (key == "AF" || key == "Alternates" || key == "OPI" || key == "Ref"))
+                        continue;
                     out += '/' + key + ' ';
                     if (key == "Resources")
                     {
@@ -1190,7 +1270,7 @@ namespace treemd::pdf
                 // A link to another page, or into the outline of the whole text, would take all of the file along.
                 const Value& target = get(value.number);
                 const Value* type = target.find("Type");
-                const bool isAway = target.isNull() || file.tree.contains(value.number) || (type != nullptr && (type->isName("Page") || type->isName("Pages") || type->isName("StructElem") || type->isName("StructTreeRoot") || type->isName("Catalog")));
+                const bool isAway = target.isNull() || file.tree.contains(value.number) || (type != nullptr && (type->isName("Page") || type->isName("Pages") || type->isName("StructElem") || type->isName("StructTreeRoot") || type->isName("Catalog") || type->isName("Filespec") || type->isName("EmbeddedFile")));
                 out += isAway ? "null" : std::to_string(writer.numberOf(value.number)) + " 0 R";
                 break;
             }
@@ -1253,7 +1333,7 @@ namespace treemd::pdf
             for (const auto& note : file.look(own, "Annots").items)
             {
                 const Value& target = file.look(note);
-                if (const Value* kind = target.find("Subtype"); kind == nullptr || kind->isName("Link"))
+                if (!file.isShown(target))
                     continue;
                 if (note.kind == Value::Kind::Reference)
                     notes.emplace(note.number, file.shownNote(target));

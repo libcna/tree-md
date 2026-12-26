@@ -191,6 +191,44 @@ TEST(Pdf, NothingOfOtherPagesComesAlong)
     EXPECT_TRUE(has(second, "words of page 2") && has(second, "pattern of page 2") && has(second, "text of page 2") && has(second, "field of page 2") && has(second, "value of page 2") && !has(second, "(one)")) << second;
 }
 
+TEST(Pdf, WhatStandsInATextIsNoUse)
+{
+    const auto picked = [](const std::string& content) {
+        return pdf::Document(file({"<</Type /Catalog /Pages 2 0 R>>", "<</Kids [3 0 R]>>",
+                                   "<</Type /Page /Contents 4 0 R /Resources <</XObject <</F1 5 0 R /F2 6 0 R>> /ColorSpace <</F2 7 0 R /C1 8 0 R>> /Font <</F2 9 0 R>> /Shading <</F2 10 0 R>>>>>>", stream(content), stream("(shown)"), stream("(other 1)"),
+                                   "[/Indexed /DeviceRGB 0 (other 2)]", "[/Indexed /DeviceRGB 0 (colors)]", "<</Name (other 3)>>", "<</Name (other 4)>>"}))
+            .pick({1});
+    };
+    for (const std::string& text : std::vector<std::string>{
+             "(the words /F2 Do in a text) Tj", "(one (in /F2 Do another\\) /F2 Do) /F2 Do) Tj", "(\\\\) Tj (/F2 Do) Tj", "% /F2 Do\n", "[(/F2 Do) -20 (/F2 sh)] TJ", "/Span <</ActualText (/F2 Do) /F2 (x)>> BDC EMC", "<2F4632> Tj", "/F2 pop 1 Do",
+             "BI /W 9 /H 1 /CS /C1 /BPC 8 ID ( /F2 Do EI \x01( /F2 cs\nEI", "BI /W 1 /H 1 ID \x80(\x02 EI Q (\x80\x81) Tj"})
+    {
+        const std::string page = picked("q " + text + " /F1 Do Q");
+        EXPECT_TRUE(has(page, "(shown)")) << text;
+        EXPECT_FALSE(has(page, "(other")) << text << "\n" << page.substr(0, 1500);
+        EXPECT_EQ(has(page, "(colors)"), has(text, "/C1")) << text;
+    }
+    EXPECT_TRUE(has(picked("/F2 9 Tf"), "(other 3)"));
+    EXPECT_TRUE(has(picked("/F2 sh"), "(other 4)"));
+    EXPECT_TRUE(has(picked("/F2 cs"), "(other 2)"));
+    EXPECT_TRUE(has(picked("(\\(/F1 Do) Tj/F2 Do"), "(other 1)"));
+    for (const std::string& damaged : std::vector<std::string>{"(/F2 Do", "(\\", "<", "/", "BI ID", "BI ID EI BI /CS ID", "<<", "%"})
+        (void)picked(damaged);
+}
+
+TEST(Pdf, FilesOfNotesStayAtHome)
+{
+    const std::string note = "/Rect [0 0 9 9] /AP <</N 7 0 R /D 8 0 R>> ";
+    const std::string picked = pdf::Document(file({"<</Type /Catalog /Pages 2 0 R>>", "<</Kids [3 0 R]>>", "<</Type /Page /Contents 4 0 R /Annots [5 0 R <</Subtype /FileAttachment " + note + "/FS 6 0 R>> 9 0 R 10 0 R 11 0 R 12 0 R 13 0 R]>>", stream(""),
+                                                   "<</Type /Annot /Subtype /FileAttachment /Contents (a plan) /Name /Paperclip " + note + "/FS 6 0 R /AF [6 0 R]>>", "<</Type /Filespec /F (secret.txt) /EF <</F 14 0 R>>>>", "<</Subtype /Form /AF [6 0 R] /Length 7>>\nstream\n(icon) \nendstream", stream("(secret look)"),
+                                                   "<</Subtype /Sound " + note + "/Sound 14 0 R>>", "<</Subtype /RichMedia " + note + "/RichMediaContent <</Assets <</Names [(a) 6 0 R]>>>>>>", "<</Subtype /Text /F 2 /Contents (secret note)>>",
+                                                   "<</Subtype /Popup /Parent 11 0 R /Open true>>", "<</Subtype /Widget /FT /Sig /V <</Contents (secret signature)>> " + note + ">>", stream("(secret file)")}))
+                                   .pick({1});
+    for (const char* wanted : {"/FileAttachment", "(a plan)", "/Paperclip", "(icon)", "/Sound", "/RichMedia", "/Widget"})
+        EXPECT_TRUE(has(picked, wanted)) << wanted << "\n" << picked;
+    EXPECT_FALSE(has(picked, "secret") || has(picked, "/Popup")) << picked;
+}
+
 TEST(Pdf, ContentsAreReadHoweverTheyArePacked)
 {
     const auto isRight = [](const std::string& filter, const std::string& content) {
