@@ -75,7 +75,7 @@ namespace treemd::ai
             std::string note, revision;
         };
         std::vector<Version> merged; ///< Merge: the note itself and the others, with the fingerprints of their texts
-        std::set<std::string> scope; ///< Move, Trash, Merge, TagName: what else is concerned, such as the notes below; the user agrees to no more than this
+        std::set<std::string> scope; ///< Move, Trash, Merge, TagName: what else is concerned, such as the notes below; the user agrees to no more than this, and no more is taken back
 
         /// "Add the tags 'garden' and 'food'": what it does, in a line.
         [[nodiscard]] std::string summary() const;

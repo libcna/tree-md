@@ -683,6 +683,23 @@ TEST_F(AiTalkTest, NothingMoreIsDoneThanWasAgreedTo)
     EXPECT_EQ(ai::apply(merge, writes), "");
     EXPECT_EQ(store.info(child)->parentId, soup);
 
+    // Taking it back moves nothing either that has come there since.
+    const Id beside = add("Beside", "", soup);
+    store.moveNote(late, tree, child);
+    EXPECT_TRUE(has(ai::takeBack(merge, writes), "'Late' was put there since"));
+    EXPECT_TRUE(store.info(broth)->deleted);
+    EXPECT_EQ(store.info(late)->parentId, child);
+    EXPECT_EQ(store.info(child)->parentId, soup);
+    store.moveNote(late, tree, std::nullopt);
+    EXPECT_EQ(ai::takeBack(merge, writes), "");
+    EXPECT_EQ(store.info(child)->parentId, broth);
+    EXPECT_EQ(store.info(beside)->parentId, soup) << "it stays";
+    store.trashNote(beside);
+    use(talk, "read_notes", {{"notes", {uuid(soup), uuid(broth)}}});
+    use(talk, "propose_merge", {{"notes", {uuid(soup), uuid(broth)}}, {"reason", "r"}});
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+
     use(talk, "propose_move", {{"note", uuid(soup)}, {"below", uuid(other)}, {"reason", "r"}});
     ASSERT_FALSE(failed);
     ai::Proposal move = last(talk);
@@ -692,6 +709,13 @@ TEST_F(AiTalkTest, NothingMoreIsDoneThanWasAgreedTo)
     store.moveNote(late, tree, std::nullopt);
     EXPECT_EQ(ai::apply(move, writes), "");
     EXPECT_EQ(store.info(soup)->parentId, other);
+    store.moveNote(late, tree, child);
+    EXPECT_TRUE(has(ai::takeBack(move, writes), "'Late' was put there since"));
+    EXPECT_EQ(store.info(soup)->parentId, other);
+    store.moveNote(late, tree, std::nullopt);
+    store.moveNote(child, tree, std::nullopt); // less is no harm
+    EXPECT_EQ(ai::takeBack(move, writes), "");
+    EXPECT_FALSE(store.info(soup)->parentId);
 
     store.addTag(soup, "todo");
     store.addTag(late, "todo");

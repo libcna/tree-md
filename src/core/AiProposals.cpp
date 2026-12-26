@@ -462,6 +462,18 @@ namespace treemd::ai
             proposal.made.clear();
         }
 
+        /// Whether nothing has come below these notes, which go back to where they were, since the user has agreed to moving them.
+        void requireNoOthers(const Proposal& proposal, std::set<std::string> back, const std::vector<json>& below)
+        {
+            for (const auto& each : below) // those above come first
+                if (back.contains(parentOf(each)))
+                {
+                    if (!proposal.scope.contains(textOf(each, "id")))
+                        throw Problem("'" + textOf(each, "title") + "' was put there since and would go along. Move it to another place first.");
+                    back.insert(textOf(each, "id"));
+                }
+        }
+
         /// Those that are not a change of one note. False: it is none of them.
         bool applyOther(Proposal& proposal, const Ask& ask)
         {
@@ -494,10 +506,18 @@ namespace treemd::ai
             switch (proposal.kind)
             {
             case Kind::Merge:
+            {
+                std::set<std::string> back;
                 for (const auto& each : proposal.undo)
                     if (each.path.ends_with("/move"))
-                        if (const json note = getNote(ask, split(each.path, '/').at(2)).note; parentOf(note) != proposal.note)
+                    {
+                        const json note = getNote(ask, split(each.path, '/').at(2)).note;
+                        if (parentOf(note) != proposal.note)
                             throw Problem("'" + textOf(note, "title") + "' was moved since.");
+                        back.insert(textOf(note, "id"));
+                    }
+                requireNoOthers(proposal, back, notesBelow(ask, getNote(ask, proposal.note).note));
+            }
                 [[fallthrough]];
             case Kind::TagName:
                 (void)together(ask, proposal.undo);
@@ -998,6 +1018,8 @@ namespace treemd::ai
                 const json note = getNote(ask, proposal.note).note;
                 if (note.at("tree") != proposal.tree || parentOf(note) != proposal.parent)
                     throw Problem("The note was moved since.");
+                if (proposal.formerTree != proposal.tree || proposal.formerParent != proposal.parent)
+                    requireNoOthers(proposal, {proposal.note}, notesBelow(ask, note));
                 (void)change(ask, "POST", "/notes/" + proposal.note + "/move",
                              {{"tree", proposal.formerTree}, {"parent", idOrNull(proposal.formerParent)}, {"position", proposal.formerPosition}}, {});
                 proposal.state = Proposal::State::TakenBack;
