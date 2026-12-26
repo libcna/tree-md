@@ -1545,7 +1545,7 @@ namespace treemd::ui
         const auto focused = std::ranges::find_if(before, [](const Field& field) { return field.node->isFocused(); });
         const Field* const present = focused == before.end() ? nullptr : &*focused;
         detailsLife_ = std::make_shared<int>(); // the fields of before lose the focus now, which does not mean that the user is done
-        details_->getChildren().setAll(std::vector<NodePtr>{contentsPart_, tasksPart(), tagsPart(), aliasesPart(), propertiesPart(), sourcesPart(), attachmentsPart(), backlinksPart(), infoPart()});
+        details_->getChildren().setAll(std::vector<NodePtr>{contentsPart_, tasksPart(), tagsPart(), aliasesPart(), propertiesPart(), sourcesPart(), attachmentsPart(), backlinksPart(), linkedNotesPart_ = linkedNotesPart(), infoPart()});
         for (const auto& old : before)
         {
             const auto now = std::ranges::find_if(fields_, [name = old.name()](const Field& field) { return field.name() == name; });
@@ -1890,19 +1890,33 @@ namespace treemd::ui
         return box;
     }
 
-    NodePtr NotePage::backlinksPart()
+    NodePtr NotePage::notesPart(const std::string& name, const std::vector<NoteInfo>& notes, const std::string& none)
     {
-        auto box = std::make_shared<VBox>(1.0, heading("Linked from"));
-        const auto sources = store().backlinks(note_.id);
-        for (const auto& source : sources)
+        auto box = std::make_shared<VBox>(1.0, heading(name));
+        for (const auto& note : notes)
         {
-            auto link = linkButton(source.title, [this, id = source.id] { host_.openNote(id, false); });
-            link->setTooltip(std::make_shared<Tooltip>(store().pathText(source.id)));
+            auto link = linkButton(note.title, [this, id = note.id] { host_.openNote(id, false); });
+            link->setTooltip(std::make_shared<Tooltip>(store().pathText(note.id)));
             box->getChildren().add(link);
         }
-        if (sources.empty())
-            box->getChildren().add(styledLabel("No other note links here.", "dim small"));
+        if (notes.empty())
+            box->getChildren().add(styledLabel(none, "dim small"));
         return box;
+    }
+
+    NodePtr NotePage::backlinksPart() { return notesPart("Linked from", store().backlinks(note_.id), "No other note links here."); }
+
+    NodePtr NotePage::linkedNotesPart() { return notesPart("Linked to", store().linkedNotes(note_.id), "This note has no link to another one."); }
+
+    void NotePage::refreshLinkedNotes()
+    {
+        auto& parts = details_->getChildren();
+        for (int i = 0; i < static_cast<int>(parts.size()); ++i)
+            if (parts.get(i) == linkedNotesPart_)
+            {
+                parts.set(i, linkedNotesPart_ = linkedNotesPart());
+                return;
+            }
     }
 
     NodePtr NotePage::infoPart()

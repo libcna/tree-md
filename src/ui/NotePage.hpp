@@ -128,6 +128,8 @@ namespace treemd::ui
         [[nodiscard]] bool isModified() const { return modified_ || titlePending_; }
         /// Makes the part at the right anew. What is being typed there stays, and so does the caret.
         void rebuildDetails();
+        /// The notes that this one links to, after its text was saved; nothing else in the details is touched.
+        void refreshLinkedNotes();
 
     private:
         /// The headings that can be meant by what is typed behind the "#" of a link.
@@ -196,7 +198,10 @@ namespace treemd::ui
         [[nodiscard]] NodePtr sourcesPart();
         void editSource(const Citation& citation);
         [[nodiscard]] NodePtr attachmentsPart();
+        /// Notes one below the other, under a heading; or @p none if there are none.
+        [[nodiscard]] NodePtr notesPart(const std::string& name, const std::vector<NoteInfo>& notes, const std::string& none);
         [[nodiscard]] NodePtr backlinksPart();
+        [[nodiscard]] NodePtr linkedNotesPart();
         [[nodiscard]] NodePtr infoPart();
         [[nodiscard]] Store& store() { return host_.vault().store(); }
 
@@ -220,6 +225,7 @@ namespace treemd::ui
         std::shared_ptr<StackPane> source_; ///< the editor with the marks over it
         std::shared_ptr<VBox> contents_ = std::make_shared<VBox>(); ///< the headings
         std::shared_ptr<VBox> contentsPart_;
+        NodePtr linkedNotesPart_; ///< in the details now
         std::optional<std::vector<md::Heading>> headings_; ///< those that are listed
         bool previewLeads_ = false; ///< the user has scrolled in the preview last, not in the source
         bool aligning_ = false, alignAsked_ = false;

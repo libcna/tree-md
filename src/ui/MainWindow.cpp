@@ -1392,8 +1392,12 @@ namespace treemd::ui
     {
         if (!restoring_)
             for (const auto& open : visiblePages())
+            {
                 if (open->page->noteId() != noteId)
                     open->page->rebuildDetails(); // the notes that link to it
+                else
+                    open->page->refreshLinkedNotes();
+            }
 
         if (side_->getSelectionModel()->getSelectedItem() == searchTab_)
             search_->refresh();

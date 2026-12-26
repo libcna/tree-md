@@ -905,6 +905,28 @@ TEST_F(WindowTest, BacklinksKnowTheTextOfOtherTabs)
     EXPECT_NE(find(lookup<Region>(page(), ".details"), "A"), nullptr);
 }
 
+TEST_F(WindowTest, TheDetailsShowTheNotesThatThisOneLinksTo)
+{
+    const Id a = add("A"), b = add("B"), c = add("C");
+    show(a);
+    const auto details = [&] { return lookup<Region>(page(), ".details"); };
+    EXPECT_NE(find(details(), "Linked to"), nullptr);
+    EXPECT_NE(find(details(), "This note has no link to another one."), nullptr);
+
+    editor()->appendText("[[C]], [[B]], [[B]] and [[A]]");
+    window->saveAll();
+    frames(3);
+    EXPECT_EQ(titlesOf(store().linkedNotes(a)), (Titles{"C", "B"}));
+    EXPECT_NE(find(details(), "B"), nullptr); // though the note itself was changed
+    EXPECT_EQ(find(details(), "This note has no link to another one."), nullptr);
+
+    clickText(details(), "C");
+    frames(3);
+    EXPECT_EQ(page()->noteId(), c);
+    EXPECT_NE(find(details(), "A"), nullptr); // linked from
+    EXPECT_TRUE(store().linkedNotes(b).empty());
+}
+
 TEST_F(WindowTest, TheTrashIsEmptied)
 {
     const Id a = add("A"), b = add("B"), kept = add("Kept");

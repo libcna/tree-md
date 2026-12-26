@@ -496,7 +496,7 @@ When a note gets another title, links to it are changed in all other notes, but 
 
 {1, "Links in both directions", "🔁", R"md(# Links in both directions
 
-*Linked from* in the details at the right lists the notes that have a link to this one. This page, for example, is linked from [[Links between notes]].
+*Linked from* in the details at the right lists the notes that have a link to this one. This page, for example, is linked from [[Links between notes]]. *Linked to* below it lists the notes that this one has a link to, in the order of the text.
 
 So a note can be a meeting point: write `[[Peter]]` wherever you mention him, and the note *Peter* shows all these places by itself.
 )md"},
