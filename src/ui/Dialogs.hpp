@@ -9,6 +9,7 @@
 #include "core/Api.hpp"
 #include "core/FullBackup.hpp"
 #include "core/Markdown.hpp"
+#include "core/MemoryGalaxy.hpp"
 #include "core/Sources.hpp"
 #include "core/Tasks.hpp"
 #include "ui/Ui.hpp"
@@ -94,6 +95,16 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<std::filesystem::path> askNewVault(stage::Window& window, const std::string& header, const std::string& explanation, const std::string& action, const std::string& name);
     /// Lets the user choose a full backup and makes a vault of it. Its folder, or nothing if there is no new vault.
     [[nodiscard]] std::optional<std::filesystem::path> restoreVault(stage::Window& window);
+    struct GalaxyChoice
+    {
+        galaxy::Server server; ///< without the token, which nobody needs any more
+        std::string space;
+        galaxy::Cards cards;
+    };
+    /// Asks where Memory Galaxy is and which space of it is wanted, and reads its cards.
+    [[nodiscard]] std::optional<GalaxyChoice> chooseGalaxy(Host& host, const std::string& noteTitle);
+    /// Tells something with a list of names that can be copied.
+    void showNames(Host& host, const std::string& header, const std::string& words, const std::vector<std::string>& names);
     struct TemplateChoice
     {
         Id templateId = 0;

@@ -104,6 +104,7 @@ add_library(treemd_core STATIC
     src/core/MarkdownEdit.cpp
     src/core/MarkdownExport.cpp
     src/core/HtmlToMarkdown.cpp
+    src/core/MemoryGalaxy.cpp
     src/core/Picture.cpp
     src/core/PictureEdit.cpp
     src/core/TableText.cpp
@@ -183,6 +184,7 @@ if(TREEMD_BUILD_APP)
         src/ui/LookDialog.cpp
         src/ui/MainWindow.cpp
         src/ui/MarkdownView.cpp
+        src/ui/MemoryGalaxyDialog.cpp
         src/ui/PictureViewer.cpp
         src/ui/PreviewSelection.cpp
         src/ui/NotePage.cpp
@@ -365,6 +367,7 @@ if(TREEMD_BUILD_TESTS)
         tests/MarkdownEditTests.cpp
         tests/MarkdownExportTests.cpp
         tests/MarkdownTests.cpp
+        tests/MemoryGalaxyTests.cpp
         tests/NameTests.cpp
         tests/PictureTests.cpp
         tests/QueryTests.cpp
@@ -393,7 +396,7 @@ if(TREEMD_BUILD_TESTS)
 
     if(TREEMD_BUILD_APP)
         # The whole window in a host of CNAUI that has no display; the test plays the user.
-        add_executable(treemd_ui_tests src/ui/App.cpp tests/ui/AppTests.cpp tests/ui/MainWindowTests.cpp tests/ui/MarkdownViewTests.cpp)
+        add_executable(treemd_ui_tests src/ui/App.cpp tests/ui/AppTests.cpp tests/ui/MainWindowTests.cpp tests/ui/MarkdownViewTests.cpp tests/ui/MemoryGalaxyDialogTests.cpp)
         target_compile_definitions(treemd_ui_tests PRIVATE TREEMD_DICTIONARIES="${TREEMD_TEST_ROOT}/third_party/dictionaries" TREEMD_TEST_DATA="${TREEMD_TEST_ROOT}/tests/data")
         target_link_libraries(treemd_ui_tests PRIVATE treemd_ui GTest::gtest_main treemd_flags)
         if(MINGW)

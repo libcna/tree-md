@@ -586,7 +586,7 @@ namespace treemd::ui
                                                 closePage(open->tab);
                                         }),
                                    separator(), item("Back up the database", "", [this] { backUp(); }), item("Back up the whole vault…", "", [this] { later([this] { backUpFully(); }); }),
-                                   item("Restore a full backup…", "", [this] { later([this] { restoreBackup(); }); }), item("Open another vault…", "", [this] { chooseVault(); }), platform::IN_BROWSER ? nullptr : item("Show the folder of the vault", "", [this] { openExternally(vault_->directory().string()); }),
+                                   item("Restore a full backup…", "", [this] { later([this] { restoreBackup(); }); }), platform::IN_BROWSER ? nullptr : item("Import from Memory Galaxy…", "", [this] { later([this] { importFromMemoryGalaxy(); }); }), item("Open another vault…", "", [this] { chooseVault(); }), platform::IN_BROWSER ? nullptr : item("Show the folder of the vault", "", [this] { openExternally(vault_->directory().string()); }),
                                    item("Trash…", "",
                                         [this] {
                                             if (dialogs::showTrash(*this))
@@ -1715,6 +1715,45 @@ namespace treemd::ui
         const auto directory = dialogs::restoreVault(stage_);
         if (directory && dialogs::confirm(*this, "The backup is restored.", "The vault is in " + directory->string() + ". Do you want to open it now?", "Open it") && mayClose())
             environment_.switchVault(*directory);
+    }
+
+    void MainWindow::importFromMemoryGalaxy()
+    {
+        const auto open = current();
+        if (!open || !saveAll())
+            return showStatus("Open the note first that the cards are to come below.");
+        Store& store = vault_->store();
+        const auto below = store.info(open->page->noteId());
+        if (!below || below->deleted || below->isProtected)
+            return dialogs::showError(*this, "Nothing can be put below this note.", "It is protected or in the trash. Open another one.");
+        const auto choice = dialogs::chooseGalaxy(*this, below->title);
+        if (!choice)
+            return;
+        try
+        {
+            const auto plan = galaxy::look(store, choice->cards);
+            const std::string there = plan.there == 0 ? std::string() : "\n\n" + std::to_string(plan.there) + " cards are here already and are left out.";
+            if (plan.made == 0)
+                return dialogs::inform(*this, "There is nothing to import.", "The space '" + choice->space + "' has no cards that are not here." + there);
+            if (!dialogs::confirm(*this, "Import " + std::to_string(plan.made) + " cards of '" + choice->space + "'?",
+                                  "They come below '" + below->title + "', by their first signs in " + std::to_string(plan.groups) + " notes such as 'cIMPORTMG'. " +
+                                      (plan.twice.empty() ? std::string("No other note has one of their names.") : std::to_string(plan.twice.size()) + " of the names are those of other notes, too; you get a list of them.") + there +
+                                      "\n\nBefore that, a copy of the database is written into the folder of the vault.",
+                                  "Import"))
+                return;
+            std::string time = formatTime(nowMillis());
+            std::erase(time, ':');
+            std::ranges::replace(time, ' ', '-');
+            const auto copy = store.backUpInto(vault_->directory(), "tree-md-" + time + "-before-import");
+            const auto done = galaxy::bring(store, below->id, choice->cards);
+            notesChanged();
+            dialogs::showNames(*this, std::to_string(done.made) + " cards were imported.",
+                               "The vault as it was before is in " + copy.string() + "." + (done.twice.empty() ? std::string() : "\n\nThese names belong to other notes, too. A link by one of them asks which note you mean."), done.twice);
+        }
+        catch (const std::exception& failure)
+        {
+            dialogs::showError(*this, "The cards could not be imported. Nothing was changed.", failure.what());
+        }
     }
 
     void MainWindow::runCommand(Command which, Id id)

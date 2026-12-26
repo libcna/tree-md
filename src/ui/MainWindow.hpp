@@ -66,6 +66,7 @@ namespace treemd::ui
         /// A backup with the attachments, in a folder that the user chooses.
         void backUpFully();
         void restoreBackup();
+        void importFromMemoryGalaxy();
         /// Writes a note and all below it as web pages into a new folder and offers to open them.
         /// Looks for a new version if the settings say so and it was not done today.
         void lookForUpdateIfDue();
