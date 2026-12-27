@@ -142,7 +142,7 @@ namespace treemd
     public:
         /// The format of the database that this version writes, and the mark of our databases ("TrMd"). Both are in the head of
         /// the file, as user_version and application_id of SQLite.
-        static constexpr int FORMAT = 8;
+        static constexpr int FORMAT = 9;
         /// This one was never released. Vaults of it are left as they are; see tools/format_7_to_6.py.
         static constexpr int UNRELEASED = 7;
         static constexpr std::int64_t APPLICATION = 1416777060;

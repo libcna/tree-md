@@ -117,6 +117,8 @@ add_library(treemd_core STATIC
     src/core/QueryParts.cpp
     src/core/Secrets.cpp
     src/core/Settings.cpp
+    src/core/SheetValue.cpp
+    src/core/Sheets.cpp
     src/core/Sources.cpp
     src/core/Spelling.cpp
     src/core/Store.cpp
@@ -383,6 +385,7 @@ if(TREEMD_BUILD_TESTS)
         tests/ReleasedVaultTests.cpp
         tests/SecretTests.cpp
         tests/SettingsTests.cpp
+        tests/SheetTests.cpp
         tests/SourceTests.cpp
         tests/SpellingTests.cpp
         tests/StoreTests.cpp

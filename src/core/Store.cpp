@@ -231,6 +231,58 @@ CREATE TABLE note_source (
 CREATE INDEX note_source_source ON note_source(source_id);
 )sql";
 
+        // The sheets of a tree. Rows and columns are counted from 0; the row 0 is the heading. filter has the values that are shown, each with a line end
+        // behind it, or NULL if there is no filter. value_columns are numbers with commas between them. last_row is -1 for all rows to the end.
+        constexpr const char* SCHEMA_9 = R"sql(
+CREATE TABLE sheet (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    uuid TEXT NOT NULL UNIQUE,
+    tree_id INTEGER NOT NULL REFERENCES tree(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    row_count INTEGER NOT NULL,
+    frozen_columns INTEGER NOT NULL DEFAULT 0,
+    sort_column INTEGER,
+    sort_descending INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX sheet_tree ON sheet(tree_id, position);
+CREATE TABLE sheet_column (
+    sheet_id INTEGER NOT NULL REFERENCES sheet(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    width INTEGER NOT NULL,
+    rule_kind TEXT NOT NULL DEFAULT 'any',
+    rule_test TEXT NOT NULL DEFAULT 'none',
+    rule_first TEXT NOT NULL DEFAULT '',
+    rule_second TEXT NOT NULL DEFAULT '',
+    allow_empty INTEGER NOT NULL DEFAULT 1,
+    filter TEXT,
+    PRIMARY KEY (sheet_id, position)
+) WITHOUT ROWID;
+CREATE TABLE sheet_cell (
+    sheet_id INTEGER NOT NULL REFERENCES sheet(id) ON DELETE CASCADE,
+    row INTEGER NOT NULL,
+    col INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    style INTEGER NOT NULL DEFAULT 0, -- 1 bold, 2 italic, 4 strikethrough, added
+    PRIMARY KEY (sheet_id, row, col)
+) WITHOUT ROWID;
+CREATE TABLE sheet_chart (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    uuid TEXT NOT NULL UNIQUE,
+    sheet_id INTEGER NOT NULL REFERENCES sheet(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    label_column INTEGER NOT NULL,
+    value_columns TEXT NOT NULL,
+    first_row INTEGER NOT NULL,
+    last_row INTEGER NOT NULL
+);
+CREATE INDEX sheet_chart_sheet ON sheet_chart(sheet_id);
+)sql";
+
         const std::string COLUMNS = "n.id, n.uuid, n.tree_id, n.parent_id, n.position, n.title, n.expanded, n.favorite_at, n.deleted_at, n.created_at, n.updated_at, "
                                     "(SELECT count(*) FROM note c WHERE c.parent_id = n.id AND c.deleted_at IS NULL), n.protected, n.secret IS NOT NULL, ifnull(n.secret LIKE 'old:%', 0)";
         constexpr int COLUMN_COUNT = 15;
@@ -457,6 +509,8 @@ CREATE INDEX note_source_source ON note_source(source_id);
             database_.execute(SCHEMA_6);
         if (found < 8)
             database_.execute(SCHEMA_8);
+        if (found < 9)
+            database_.execute(SCHEMA_9);
         database_.execute("PRAGMA user_version = " + std::to_string(SCHEMA_VERSION));
         checkFormat();
         transaction.commit();
@@ -474,7 +528,11 @@ CREATE INDEX note_source_source ON note_source(source_id);
                                            std::string("SELECT id, uuid, note_id, text, days, due_at, created_at FROM reminder"), std::string("SELECT id, name, query FROM saved_search"),
                                            std::string("SELECT note_id, name, key, position FROM note_alias"), std::string("SELECT id, tree_id, title, title_key, by_link, created_at FROM wanted_note"),
                                            std::string("SELECT id, uuid, title, kind, author, year, url, description, created_at, updated_at FROM source"),
-                                           std::string("SELECT id, uuid, note_id, source_id, page, chapter, remark, created_at FROM note_source")})
+                                           std::string("SELECT id, uuid, note_id, source_id, page, chapter, remark, created_at FROM note_source"),
+                                           std::string("SELECT id, uuid, tree_id, name, position, row_count, frozen_columns, sort_column, sort_descending, created_at, updated_at FROM sheet"),
+                                           std::string("SELECT sheet_id, position, width, rule_kind, rule_test, rule_first, rule_second, allow_empty, filter FROM sheet_column"),
+                                           std::string("SELECT sheet_id, row, col, text, style FROM sheet_cell"),
+                                           std::string("SELECT id, uuid, sheet_id, position, kind, title, label_column, value_columns, first_row, last_row FROM sheet_chart")})
                 (void)database_.prepare(sql);
         }
         catch (const SqlError& error)

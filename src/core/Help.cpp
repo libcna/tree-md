@@ -56,6 +56,8 @@ namespace treemd
         {
             // Last, as the numbers of what is gone may be given anew: a tab must not show another note all at once.
             store.moveTree(tree.id, before->position);
+            // Sheets are always the user's own: the help has none.
+            store.database().run("UPDATE sheet SET tree_id = ? WHERE tree_id = ?", tree.id, before->id);
             removed = store.deleteTree(before->id);
         }
         transaction.commit();

@@ -1,0 +1,215 @@
+#pragma once
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "core/SheetValue.hpp"
+#include "core/Store.hpp"
+
+/// The sheets of a tree: tables with columns A, B, C and rows 1, 2, 3, as the sheets of one file of a spreadsheet.
+namespace treemd::sheet
+{
+    /// How a whole cell is written; parts of its text have no style of their own.
+    enum Style : int
+    {
+        PLAIN = 0,
+        BOLD = 1,
+        ITALIC = 2,
+        STRIKETHROUGH = 4
+    };
+
+    struct Cell
+    {
+        std::string text; ///< as the user has written it; a formula begins with "="
+        int style = PLAIN;
+        [[nodiscard]] bool isEmpty() const { return text.empty() && style == PLAIN; }
+        friend bool operator==(const Cell&, const Cell&) = default;
+    };
+    using Row = std::vector<Cell>; ///< as long as it has cells; those behind are empty
+    /// Rows are never changed but exchanged, so states of a sheet share them; nullptr is an empty one.
+    using RowPtr = std::shared_ptr<const Row>;
+
+    /// What may stand in a column below the heading.
+    struct Rule
+    {
+        enum class Kind
+        {
+            Any,
+            Integer,
+            Decimal,
+            Date,
+            Time,
+            List,   ///< one of the lines of first
+            Length, ///< of the text
+            Custom  ///< the formula in first, written for the row 2, is true
+        };
+        enum class Test
+        {
+            None, ///< any one of the kind
+            Between,
+            NotBetween,
+            Equal,
+            NotEqual,
+            Greater,
+            Less,
+            AtLeast,
+            AtMost
+        };
+        Kind kind = Kind::Any;
+        Test test = Test::None;
+        std::string first, second;
+        bool allowsEmpty = true;
+        [[nodiscard]] bool isNone() const { return kind == Kind::Any && allowsEmpty; }
+        /// The lines of a list.
+        [[nodiscard]] std::vector<std::string> choices() const;
+        friend bool operator==(const Rule&, const Rule&) = default;
+    };
+    /// What is wrong with a rule itself, as a sentence for the user; empty if it can be used.
+    [[nodiscard]] std::string problemOf(const Rule& rule);
+    /// "a whole number between 1 and 10".
+    [[nodiscard]] std::string describe(const Rule& rule);
+
+    inline constexpr int USUAL_WIDTH = 110, LEAST_WIDTH = 24, MOST_WIDTH = 1200;
+
+    struct Column
+    {
+        int width = USUAL_WIDTH;
+        Rule rule;
+        /// What the cells of the rows that are shown may have, as they show it; nothing if all rows are.
+        std::optional<std::set<std::string>> filter;
+        friend bool operator==(const Column&, const Column&) = default;
+    };
+
+    /// By which column the rows are shown. Their places in the sheet stay as they are.
+    struct Sort
+    {
+        int column = 0;
+        bool isDescending = false;
+        friend bool operator==(const Sort&, const Sort&) = default;
+    };
+
+    struct Chart
+    {
+        enum class Kind
+        {
+            Bars,
+            StackedBars,
+            Lines,
+            Areas,
+            Pie,
+            Points
+        };
+        std::string uuid;
+        Kind kind = Kind::Bars;
+        std::string title;
+        int labels = 0;          ///< the column with the names, or with the x of points; -1: the numbers of the rows
+        std::vector<int> values; ///< the columns that are drawn
+        int firstRow = 1, lastRow = -1; ///< -1: to the end of the sheet
+        friend bool operator==(const Chart&, const Chart&) = default;
+    };
+
+    struct Sheet
+    {
+        std::string uuid, name;
+        std::vector<Column> columns;
+        std::vector<RowPtr> rows; ///< the first one is the heading
+        int frozen = 0;           ///< so many columns at the left stay in sight
+        std::optional<Sort> sort;
+        std::vector<Chart> charts;
+
+        [[nodiscard]] int rowCount() const { return static_cast<int>(rows.size()); }
+        [[nodiscard]] int columnCount() const { return static_cast<int>(columns.size()); }
+        [[nodiscard]] const Cell& cell(const Place& place) const;
+        [[nodiscard]] bool hasContent() const;
+        /// The text of the heading of a column, or its letters if there is none.
+        [[nodiscard]] std::string nameOf(int column) const;
+    };
+    using SheetPtr = std::shared_ptr<const Sheet>;
+    using Book = std::vector<SheetPtr>;
+
+    /// The new text or style of a cell.
+    struct Change
+    {
+        Place place;
+        std::optional<std::string> text;
+        std::optional<int> style;
+    };
+
+    /// The sheets of one tree and what the user does with them. Every change is stored at once and can be undone as long as the
+    /// workbook is there. All functions that change something throw ModelError if it cannot be, and nothing is changed then.
+    class Workbook
+    {
+    public:
+        static constexpr int NEW_ROWS = 10, NEW_COLUMNS = 10;
+        static constexpr std::size_t MOST_STEPS = 200; ///< that can be undone
+
+        Workbook(Store& store, Id treeId);
+
+        [[nodiscard]] Id treeId() const { return treeId_; }
+        [[nodiscard]] const Book& sheets() const { return book_; }
+        [[nodiscard]] int count() const { return static_cast<int>(book_.size()); }
+        [[nodiscard]] const Sheet& sheet(int index) const { return *book_.at(static_cast<std::size_t>(index)); }
+
+        /// @name Sheets
+        /// @{
+        /// An empty one behind the others; its index. Without a name it is "Sheet 1" or the next number.
+        int addSheet(const std::string& name = {});
+        void renameSheet(int index, const std::string& name);
+        void moveSheet(int from, int to);
+        /// A copy behind it; its index.
+        int copySheet(int index);
+        void removeSheet(int index);
+        /// @}
+
+        /// @name Cells, rows and columns
+        /// @{
+        void change(int index, const std::vector<Change>& changes);
+        void insertRows(int index, int before, int count);
+        /// The heading cannot be removed, and one row below it stays.
+        void removeRows(int index, const std::set<int>& rows);
+        void insertColumns(int index, int before, int count);
+        void removeColumns(int index, const std::set<int>& columns);
+        /// @}
+
+        /// @name What belongs to a column or to the whole sheet
+        /// @{
+        void setWidths(int index, const std::map<int, int>& widths);
+        void setRule(int index, int column, const Rule& rule);
+        void setFilter(int index, int column, const std::optional<std::set<std::string>>& shown);
+        void clearFilters(int index);
+        void setSort(int index, const std::optional<Sort>& sort);
+        void setFrozen(int index, int columns);
+        /// Adds a chart, or changes the one with its UUID.
+        void saveChart(int index, Chart chart);
+        void removeChart(int index, const std::string& uuid);
+        /// @}
+
+        [[nodiscard]] bool canUndo() const { return !undone_.empty(); }
+        [[nodiscard]] bool canRedo() const { return !redone_.empty(); }
+        /// Takes the last change back. The sheet that it was in, or -1 if there is nothing to be undone.
+        int undo();
+        int redo();
+
+    private:
+        [[nodiscard]] Sheet copyOf(int index) const;
+        [[nodiscard]] std::string freeName(const std::string& wanted) const;
+        [[nodiscard]] std::string checkedName(const std::string& name, int except) const;
+        /// Stores the next state and makes it the present one.
+        void take(Book next);
+        void replace(int index, Sheet sheet);
+        void store(const Book& before, const Book& after);
+        int step(std::vector<Book>& from, std::vector<Book>& to);
+
+        Store& store_;
+        Id treeId_;
+        Book book_;
+        std::vector<Book> undone_, redone_;
+    };
+
+    /// How many sheets a tree has with something in them.
+    [[nodiscard]] int sheetsWithContent(Store& store, Id treeId);
+}

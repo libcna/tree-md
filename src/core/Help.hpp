@@ -14,7 +14,7 @@ namespace treemd
     /// The tree of this name, if there is one. It may be one that the user has made for something else.
     [[nodiscard]] std::optional<Tree> helpTree(Store& store);
     /// Makes the tree and returns its first note. A tree of this name is replaced: all its notes are removed for good, also those
-    /// that the user has added. The new one takes its place in the list. All or nothing: throws ModelError if one of the notes
+    /// that the user has added; its sheets stay. The new one takes its place in the list. All or nothing: throws ModelError if one of the notes
     /// is protected.
     Id writeHelp(Vault& vault);
 

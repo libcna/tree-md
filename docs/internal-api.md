@@ -19,7 +19,7 @@ It has two uses:
 | `POST /trees` | makes a tree: `name` |
 | `GET /trees/{id}` | one tree |
 | `PATCH /trees/{id}` | `name`, `position` |
-| `DELETE /trees/{id}` | removes an empty tree; `409` if there are notes in it, also in the trash, tasks or wanted names |
+| `DELETE /trees/{id}` | removes an empty tree; `409` if there are notes in it, also in the trash, tasks, wanted names or sheets |
 | `GET /trees/{id}/notes` | all notes of a tree without their texts, each parent with its children in their order |
 | `POST /trees/{id}/notes` | makes a note: `title`, and if you like `content`, `parent`, `position`, `tags`, `aliases`, `properties`, `favorite`; or `template`, the id of a note that it is made of |
 | `GET /notes` | the notes that were changed last; or those with `?title=` (what a link of this name means, also with `#` and a heading; with `&from=` in that note), `?find=` (words in titles), `?tag=` or `?favorite=true`. `&tree=` keeps one tree, `&limit=` says how many (100, at most 1000) |

@@ -14,6 +14,7 @@
 #include "core/Help.hpp"
 #include "core/Inbox.hpp"
 #include "core/Secrets.hpp"
+#include "core/Sheets.hpp"
 #include "core/Sources.hpp"
 #include "core/Tasks.hpp"
 #include "core/Templates.hpp"
@@ -624,8 +625,8 @@ namespace treemd::api
                 Transaction transaction(store_.database());
                 const auto trashed = store_.trash();
                 if (!store_.children(tree.id, std::nullopt).empty() || !store_.wantedNotes(tree.id).empty() || std::ranges::any_of(trashed, [&](const NoteInfo& note) { return note.treeId == tree.id; }) ||
-                    std::ranges::any_of(tasks_.all(true), [&](const Task& task) { return task.treeId == tree.id; }))
-                    throw Refusal{409, "not_empty", "The tree '" + tree.name + "' is not empty. Notes, also those in the trash, tasks and wanted names would be lost with it."};
+                    std::ranges::any_of(tasks_.all(true), [&](const Task& task) { return task.treeId == tree.id; }) || sheet::sheetsWithContent(store_, tree.id) > 0)
+                    throw Refusal{409, "not_empty", "The tree '" + tree.name + "' is not empty. Notes, also those in the trash, tasks, wanted names and sheets would be lost with it."};
                 (void)store_.deleteTree(tree.id);
                 transaction.commit();
                 return removed();
