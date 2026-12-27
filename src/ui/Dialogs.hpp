@@ -1,10 +1,10 @@
 #pragma once
 
-#include <CNAUI/scene/control/ComboBox.hpp>
-
 #include <atomic>
 #include <chrono>
 #include <utility>
+
+#include <QDialog>
 
 #include "core/AiTalk.hpp"
 #include "core/Api.hpp"
@@ -14,16 +14,18 @@
 #include "core/Tasks.hpp"
 #include "ui/Ui.hpp"
 
+class QComboBox;
+class QHBoxLayout;
+class QVBoxLayout;
+class QPlainTextEdit;
+
 namespace treemd::ui::dialogs
 {
-    /// Exists while a dialog waits for its answer. A dialog that opens above another one must belong to that one: two
-    /// modal windows of the same owner would keep the mouse and the keys away from each other, and neither could be
-    /// closed.
+    /// Exists while a dialog waits for its answer. A dialog that opens above another one belongs to that one.
     class Scope
     {
     public:
-        /// Without a pane for a window that is not made here, such as that of a file chooser.
-        explicit Scope(DialogPane* pane = nullptr);
+        explicit Scope(QDialog* dialog);
         ~Scope();
         Scope(const Scope&) = delete;
         Scope& operator=(const Scope&) = delete;
@@ -31,9 +33,64 @@ namespace treemd::ui::dialogs
     /// Whether a dialog is waiting. The window must not be replaced then.
     [[nodiscard]] bool isOpen();
     /// The window that a new dialog belongs to: that of the dialog above all others, else that of the application.
-    [[nodiscard]] stage::Window* owner(Host& host);
-    /// The same without a Host, before a vault is open: @p window if no dialog is open.
-    [[nodiscard]] stage::Window* owner(stage::Window& window);
+    [[nodiscard]] QWidget* owner(Host& host);
+    /// The same without a Host, before a vault is open: the window of @p widget if no dialog is open.
+    [[nodiscard]] QWidget* owner(QWidget* widget);
+
+    /// A dialog as all of tree-md have it: a heading, what is asked, and the buttons at the bottom.
+    class Box : public QDialog
+    {
+    public:
+        /// The place of a button: from left to right in this order, the first one at the left edge.
+        enum class Place
+        {
+            Left,
+            Other,
+            No,
+            Yes,
+            Cancel,
+            Accept ///< also what Enter presses
+        };
+        enum class Icon
+        {
+            None,
+            Information,
+            Question,
+            Error
+        };
+        Box(QWidget* owner, const std::string& title, const std::string& heading, Icon icon = Icon::None);
+
+        /// A button that ends the dialog; wait() gives it then.
+        QPushButton* addButton(const std::string& text, Place place);
+        /// The buttons that most dialogs have. Escape and the closing of the window mean the button that cancels or closes.
+        QPushButton* addCancel() { return addButton("Cancel", Place::Cancel); }
+        QPushButton* addClose() { return addButton("Close", Place::Cancel); }
+        /// What is asked. The dialog takes it over.
+        void setContent(QWidget* content);
+        void setHeading(const std::string& text);
+        /// What has the keys at first.
+        void setFirst(QWidget* widget) { first_ = widget; }
+        /// Asked when a button is pressed that ends the dialog; false keeps it open.
+        void setCheck(std::function<bool(QPushButton*)> check) { check_ = std::move(check); }
+        /// Ends the dialog as if this button had been pressed, without asking setCheck().
+        void finish(QPushButton* button);
+
+        /// Shows the dialog and waits for its end. The button that ended it; nullptr if it was closed or cancelled with Escape.
+        QPushButton* wait();
+
+    protected:
+        void keyPressEvent(QKeyEvent* event) override;
+        void showEvent(QShowEvent* event) override;
+
+    private:
+        QLabel* heading_;
+        QVBoxLayout* middle_;
+        QHBoxLayout* buttons_;
+        std::vector<std::pair<Place, QPushButton*>> placed_;
+        QPointer<QWidget> first_;
+        std::function<bool(QPushButton*)> check_;
+        QPushButton* pressed_ = nullptr;
+    };
 
     /// Lets the user find a note by its title; the list follows the typing.
     [[nodiscard]] std::optional<Id> quickOpen(Host& host, const std::string& header);
@@ -79,7 +136,7 @@ namespace treemd::ui::dialogs
     bool showTrash(Host& host);
 
     [[nodiscard]] std::optional<std::string> askText(Host& host, const std::string& header, const std::string& label, const std::string& initial = {});
-    [[nodiscard]] std::optional<std::string> askText(stage::Window& window, const std::string& header, const std::string& label, const std::string& initial = {});
+    [[nodiscard]] std::optional<std::string> askText(QWidget* window, const std::string& header, const std::string& label, const std::string& initial = {});
     /// @p action is the text of the button that agrees.
     [[nodiscard]] bool confirm(Host& host, const std::string& header, const std::string& text, const std::string& action);
     /// A question with two answers: true for @p yes, false for @p no. Nothing if the user gave up, which can be done only
@@ -90,11 +147,11 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<bool> askWithDescendants(Host& host, const std::string& header, const std::string& text, int descendants);
     void inform(Host& host, const std::string& header, const std::string& text);
     void showError(Host& host, const std::string& header, const std::string& text);
-    void showError(stage::Window& window, const std::string& header, const std::string& text);
+    void showError(QWidget* window, const std::string& header, const std::string& text);
     void showHelp(Host& host);
     /// Asks for a folder, or for files. @p start is where the user begins to look; empty for the home folder.
     [[nodiscard]] std::optional<std::filesystem::path> chooseFolder(Host& host, const std::string& title, const std::filesystem::path& start = {});
-    [[nodiscard]] std::optional<std::filesystem::path> chooseFolder(stage::Window& window, const std::string& title, const std::filesystem::path& start = {});
+    [[nodiscard]] std::optional<std::filesystem::path> chooseFolder(QWidget* window, const std::string& title, const std::filesystem::path& start = {});
     /// Files that the user has given, or the folder that something is written into for them. In a browser these are copies in the
     /// memory of the page, which are removed with this. So it has to live as long as they are used.
     class Given
@@ -124,16 +181,16 @@ namespace treemd::ui::dialogs
     /// Does nothing but in a browser, where it lets the user save what was written there.
     void handOver(const std::filesystem::path& path);
     [[nodiscard]] Given chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start = {});
-    [[nodiscard]] Given chooseFiles(stage::Window& window, const std::string& title, const std::filesystem::path& start = {});
+    [[nodiscard]] Given chooseFiles(QWidget* window, const std::string& title, const std::filesystem::path& start = {});
     /// Does something that may take long in a thread of its own, behind a dialog that shows how far it is and can cancel it.
     /// What the task gives; what it throws comes out here.
-    bool work(stage::Window& window, const std::string& header, const std::function<bool(const WorkProgress&, const std::atomic<bool>&)>& task);
+    bool work(QWidget* window, const std::string& header, const std::function<bool(const WorkProgress&, const std::atomic<bool>&)>& task);
     /// How long work() waits before it shows the dialog, so that a short task does without one.
     extern std::chrono::milliseconds workPatience;
     /// Asks for the name and the place of a new vault until they can be used. The folder, which is not made yet.
-    [[nodiscard]] std::optional<std::filesystem::path> askNewVault(stage::Window& window, const std::string& header, const std::string& explanation, const std::string& action, const std::string& name);
+    [[nodiscard]] std::optional<std::filesystem::path> askNewVault(QWidget* window, const std::string& header, const std::string& explanation, const std::string& action, const std::string& name);
     /// Lets the user choose a full backup and makes a vault of it. Its folder, or nothing if there is no new vault.
-    [[nodiscard]] std::optional<std::filesystem::path> restoreVault(stage::Window& window);
+    [[nodiscard]] std::optional<std::filesystem::path> restoreVault(QWidget* window);
     struct TemplateChoice
     {
         Id templateId = 0;
@@ -180,7 +237,7 @@ namespace treemd::ui::dialogs
     void showApiConsole(Host& host, Id note, Id tree, RequestDraft& draft, const std::function<api::Response(const api::Request&)>& ask);
 
     /// The lines that differ between two texts, with some of those around them.
-    [[nodiscard]] NodePtr diffView(const std::string& before, const std::string& after);
+    [[nodiscard]] QWidget* diffView(const std::string& before, const std::string& after);
     /// The conversation with Claude, which goes on when the dialog is opened again, as long as the vault is open.
     struct TalkState
     {
@@ -212,7 +269,7 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<CalendarChoice> showCalendar(Host& host);
     /// Asks for an idea for the Inbox.
     [[nodiscard]] std::optional<std::string> capture(Host& host);
-    [[nodiscard]] std::shared_ptr<TextArea> captureField();
+    [[nodiscard]] QPlainTextEdit* captureField();
     /// Shows links that lead nowhere, notes without links and attachments that no text shows. The user can go to one of
     /// the notes: its id.
     [[nodiscard]] std::optional<Id> showLinkCheck(Host& host);
@@ -221,8 +278,8 @@ namespace treemd::ui::dialogs
     /// Lets the user replace a text in many notes, after showing what would change. True if notes were changed.
     bool replaceInNotes(Host& host, Id treeId);
     /// The fields for the model of Claude, whose name can be typed, and for the effort.
-    [[nodiscard]] std::shared_ptr<ComboBox<std::string>> aiModelBox(const std::string& model);
-    [[nodiscard]] std::shared_ptr<ComboBox<std::string>> aiEffortBox(const std::string& effort);
+    [[nodiscard]] QComboBox* aiModelBox(const std::string& model);
+    [[nodiscard]] QComboBox* aiEffortBox(const std::string& effort);
     /// Asks what is to be done with a text.
     [[nodiscard]] std::optional<std::string> askInstruction(Host& host, const std::string& text);
     /// Asks what is to be written, and whether the note is sent too (@p readsNote; not if it cannot be: @p canRead).
@@ -233,12 +290,4 @@ namespace treemd::ui::dialogs
                                                    const std::function<std::string(const std::string&)>& fit);
     /// Shows the earlier states of a note and what has changed since. The version that the user wants back, if any.
     [[nodiscard]] std::optional<Id> showHistory(Host& host, const NoteInfo& note);
-
-    /// Shows a dialog and waits for its answer, as part of the chain of owners.
-    template <typename D>
-    auto wait(D& dialog)
-    {
-        const Scope scope(dialog.getDialogPane().get());
-        return dialog.showAndWait();
-    }
 }

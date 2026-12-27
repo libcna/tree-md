@@ -1,5 +1,15 @@
 #include "ui/RunPane.hpp"
 
+#include <algorithm>
+
+#include <QBoxLayout>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QScrollBar>
+
+#include "ui/EditorText.hpp"
+#include "ui/Widgets.hpp"
+
 namespace treemd::ui
 {
     namespace
@@ -8,54 +18,46 @@ namespace treemd::ui
         constexpr const char* CUT = "[The beginning is not shown.]\n";
     }
 
-    RunPane::RunPane(Host& host) : VBox(4.0), host_(host)
+    RunPane::RunPane(Host& host) : host_(host)
     {
-        getStyleClass().add("run-pane");
+        setClass(this, "run-pane");
         title_ = styledLabel("", "run-title");
         state_ = styledLabel("", "dim");
-        stop_ = std::make_shared<Button>("Stop");
-        stop_->setOnAction([this] {
+        stop_ = button("Stop", [this] {
             if (run_)
                 run_->stop();
         });
-        again_ = std::make_shared<Button>("Run again");
-        again_->setOnAction([this] { run(code::Runner(runner_), std::string(code_)); });
-        auto close = std::make_shared<Button>("Close");
-        close->setTooltip(std::make_shared<Tooltip>("Ends the program and hides its output"));
-        close->setOnAction([this] { end(); });
-        for (const auto& button : {stop_, again_, close})
-            button->setMinWidth(Region::USE_PREF_SIZE);
-        auto head = std::make_shared<HBox>(8.0, title_, state_, spring(), stop_, again_, close);
-        head->setAlignment(Pos::CENTER_LEFT);
+        again_ = button("Run again", [this] { run(code::Runner(runner_), std::string(code_)); });
+        auto* const close = button("Close", [this] { end(); });
+        setTip(close, "Ends the program and hides its output");
+        auto* const head = row(8, {title_, state_, spring(), stop_, again_, close});
 
-        output_ = std::make_shared<TextArea>();
-        output_->setEditable(false);
-        output_->setWrapText(true);
-        output_->getStyleClass().add("run-output");
-        output_->setPrefHeight(px(170));
-        VBox::setVgrow(output_, Priority::ALWAYS);
+        output_ = new TextArea;
+        output_->setReadOnly(true);
+        output_->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        output_->setUndoRedoEnabled(false);
+        setClass(output_, "run-output");
 
-        input_ = std::make_shared<TextField>();
-        input_->setPromptText("Input for the program, Enter sends the line");
-        input_->setOnAction([this] { send(); });
-        HBox::setHgrow(input_, Priority::ALWAYS);
-        send_ = std::make_shared<Button>("Send");
-        send_->setOnAction([this] { send(); });
-        finish_ = std::make_shared<Button>("End of input");
-        finish_->setTooltip(std::make_shared<Tooltip>("Tells the program that nothing more comes, as Ctrl+D does in a terminal"));
-        finish_->setOnAction([this] {
+        input_ = new QLineEdit;
+        input_->setPlaceholderText("Input for the program, Enter sends the line");
+        connect(input_, &QLineEdit::returnPressed, this, &RunPane::send);
+        send_ = button("Send", [this] { send(); });
+        finish_ = button("End of input", [this] {
             if (run_)
                 run_->closeInput();
         });
-        for (const auto& button : {send_, finish_})
-            button->setMinWidth(Region::USE_PREF_SIZE);
-        auto line = std::make_shared<HBox>(6.0, input_, send_, finish_);
-        line->setAlignment(Pos::CENTER_LEFT);
+        setTip(finish_, "Tells the program that nothing more comes, as Ctrl+D does in a terminal");
+        auto* const line = row(6, {input_, send_, finish_});
 
-        getChildren().addAll(head, output_, line);
-        setVisible(false);
-        setManaged(false);
-        timer_.setOnFinished([this] { poll(); });
+        auto* const all = new QVBoxLayout(this);
+        all->setSpacing(4);
+        all->addWidget(head);
+        all->addWidget(output_, 1);
+        all->addWidget(line);
+        hide();
+        timer_.setSingleShot(true);
+        timer_.setInterval(40);
+        connect(&timer_, &QTimer::timeout, this, &RunPane::poll);
         applySettings();
     }
 
@@ -63,9 +65,13 @@ namespace treemd::ui
 
     void RunPane::applySettings()
     {
-        const auto font = Font::font(monospaceFamily(), px(std::max(8, host_.settings().editorFontSize - 1)));
+        QFont font = this->font();
+        font.setFamilies({monospaceFamily(), "Noto Emoji"});
+        font.setPixelSize(px(std::max(8, host_.settings().editorFontSize - 1)));
         output_->setFont(font);
         input_->setFont(font);
+        output_->setFixedHeight(px(170));
+        layout()->setContentsMargins(px(8), px(6), px(8), px(6));
     }
 
     void RunPane::run(const code::Runner& runner, const std::string& code)
@@ -75,11 +81,11 @@ namespace treemd::ui
         runner_ = runner;
         code_ = code;
         cut_ = false;
+        shown_ = 0;
         output_->clear();
         input_->clear();
-        title_->setText(runner.language);
+        title_->setText(qs(runner.language));
         setVisible(true);
-        setManaged(true);
         try
         {
             run_ = std::make_unique<code::Run>(runner, code);
@@ -90,7 +96,7 @@ namespace treemd::ui
         }
         showState();
         if (run_)
-            timer_.playFromStart();
+            timer_.start();
     }
 
     void RunPane::end()
@@ -98,10 +104,10 @@ namespace treemd::ui
         timer_.stop();
         run_.reset();
         code_.clear();
+        shown_ = 0;
         output_->clear();
         input_->clear();
         setVisible(false);
-        setManaged(false);
     }
 
     void RunPane::poll()
@@ -113,18 +119,23 @@ namespace treemd::ui
         if (run_->phase() != before)
             showState();
         if (run_->phase() != code::Run::Phase::Ended)
-            timer_.playFromStart();
+            timer_.start();
     }
 
     void RunPane::show(std::string text)
     {
         if (text.empty())
             return;
-        if (text.size() + output_->getText().size() <= MOST_SHOWN)
-            output_->appendText(text);
+        if (text.size() + shown_ <= MOST_SHOWN)
+        {
+            QTextCursor end(output_->document());
+            end.movePosition(QTextCursor::End);
+            end.insertText(qs(text));
+            shown_ += text.size();
+        }
         else
         {
-            std::string whole = output_->getText();
+            std::string whole = textOf(*output_);
             if (cut_)
                 whole.erase(0, std::string_view(CUT).size());
             whole += text;
@@ -137,31 +148,33 @@ namespace treemd::ui
                 while (!whole.empty() && (static_cast<unsigned char>(whole.front()) & 0xC0) == 0x80)
                     whole.erase(whole.begin());
             cut_ = true;
-            output_->setText(CUT + whole);
+            whole.insert(0, CUT);
+            output_->setPlainText(qs(whole));
+            shown_ = whole.size();
         }
-        output_->positionCaret(output_->getLength()); // the end stays in sight
+        output_->moveCursor(QTextCursor::End); // the end stays in sight
     }
 
     void RunPane::showState()
     {
-        const bool running = run_ && run_->phase() == code::Run::Phase::Running;
-        state_->setText(run_ ? run_->state() : "Not started");
-        state_->getStyleClass().setAll(std::vector<std::string>{"label", !run_ || (run_->phase() == code::Run::Phase::Ended && !run_->succeeded()) ? "overdue" : "dim"});
-        stop_->setDisable(!run_ || run_->phase() == code::Run::Phase::Ended);
-        const bool typing = input_->isFocused();
-        for (const NodePtr& each : {NodePtr(input_), NodePtr(send_), NodePtr(finish_)})
-            each->setDisable(!running);
-        if (running)
-            input_->requestFocus(); // who runs a program that asks wants to answer
-        else if (typing)
-            again_->requestFocus();
+        const bool isRunning = run_ && run_->phase() == code::Run::Phase::Running;
+        state_->setText(qs(run_ ? run_->state() : "Not started"));
+        setClass(state_, !run_ || (run_->phase() == code::Run::Phase::Ended && !run_->succeeded()) ? "overdue" : "dim");
+        stop_->setEnabled(run_ && run_->phase() != code::Run::Phase::Ended);
+        const bool isTyping = input_->hasFocus();
+        for (QWidget* const each : {static_cast<QWidget*>(input_), static_cast<QWidget*>(send_), static_cast<QWidget*>(finish_)})
+            each->setEnabled(isRunning);
+        if (isRunning)
+            input_->setFocus(); // who runs a program that asks wants to answer
+        else if (isTyping)
+            again_->setFocus();
     }
 
     void RunPane::send()
     {
         if (!run_ || run_->phase() != code::Run::Phase::Running)
             return;
-        run_->write(input_->getText() + "\n");
+        run_->write(str(input_->text()) + "\n");
         input_->clear();
     }
 }

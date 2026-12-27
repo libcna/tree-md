@@ -1,38 +1,32 @@
 #pragma once
 
-#include "ui/Ui.hpp"
+#include "ui/Widgets.hpp"
+
+class QLineEdit;
 
 namespace treemd::ui
 {
-    /// A line of a list of notes: the title, where the note is, and a piece of its text.
-    struct NoteRow
-    {
-        Id id = 0;
-        std::string title;
-        std::string path;    ///< "Tree / Parent"
-        std::string snippet; ///< as SearchHit::snippet; may be empty
-    };
-    using NoteRowPtr = std::shared_ptr<NoteRow>;
-    /// A piece of text as the search gives it, on one line and with what stands between \x01 and \x02 in bold letters.
-    [[nodiscard]] std::vector<NodePtr> snippetParts(const std::string& snippet);
-
     /// A list of notes. A click or Enter opens a note, Ctrl or the middle button in a tab of its own.
-    class NoteList : public ListView<NoteRowPtr>
+    class NoteList : public RowList
     {
     public:
-        explicit NoteList(Host& host);
+        NoteList(Host& host, const std::string& placeholder);
         void show(const std::vector<NoteInfo>& notes);
         void show(const std::vector<SearchHit>& hits);
         /// Opens the selected note, if there is one.
         bool openSelected(bool newTab);
 
+    protected:
+        void keyPressEvent(QKeyEvent* event) override;
+        void mouseReleaseEvent(QMouseEvent* event) override;
+
     private:
-        [[nodiscard]] NoteRowPtr row(const NoteInfo& note, const std::string& snippet);
+        void addNote(const NoteInfo& note, const std::string& snippet);
         Host& host_;
     };
 
     /// Full-text search: the results follow the typing. Without a query it shows the searches that the user has kept.
-    class SearchPanel : public VBox
+    class SearchPanel : public QFrame
     {
     public:
         explicit SearchPanel(Host& host);
@@ -47,16 +41,16 @@ namespace treemd::ui
         void keepSearch();
         void showSaved();
         Host& host_;
-        std::shared_ptr<Button> keep_;
-        std::shared_ptr<VBox> saved_;
-        std::shared_ptr<TextField> field_;
-        std::shared_ptr<Label> count_;
-        std::shared_ptr<NoteList> results_;
-        animation::PauseTransition timer_{util::Duration::millis(140)};
+        QPushButton* keep_ = nullptr;
+        QFrame* saved_ = nullptr;
+        QLineEdit* field_ = nullptr;
+        QLabel* count_ = nullptr;
+        NoteList* results_ = nullptr;
+        QTimer timer_;
     };
 
     /// The notes with a star, in the order in which they got it.
-    class FavoritesPanel : public VBox
+    class FavoritesPanel : public QFrame
     {
     public:
         explicit FavoritesPanel(Host& host);
@@ -64,11 +58,11 @@ namespace treemd::ui
 
     private:
         Host& host_;
-        std::shared_ptr<NoteList> list_;
+        NoteList* list_ = nullptr;
     };
 
     /// All tags with the number of their notes; a click shows the notes of a tag below.
-    class TagsPanel : public VBox
+    class TagsPanel : public QFrame
     {
     public:
         explicit TagsPanel(Host& host);
@@ -78,8 +72,8 @@ namespace treemd::ui
         void showTag(const std::string& name);
         Host& host_;
         std::string shown_;
-        std::shared_ptr<FlowPane> tags_;
-        std::shared_ptr<Label> heading_;
-        std::shared_ptr<NoteList> notes_;
+        FlowLayout* tags_ = nullptr;
+        QLabel* heading_ = nullptr;
+        NoteList* notes_ = nullptr;
     };
 }

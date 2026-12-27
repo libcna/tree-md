@@ -1,10 +1,15 @@
 #include "ui/WebPictures.hpp"
 
 #include <algorithm>
-#include <span>
 
 namespace treemd::ui
 {
+    QImage imageOf(const picture::Pixels& pixels)
+    {
+        const QImage rows(pixels.rgba.data(), pixels.width, pixels.height, static_cast<qsizetype>(pixels.width) * 4, QImage::Format_RGBA8888);
+        return rows.convertToFormat(QImage::Format_ARGB32_Premultiplied); // a copy, and the form that is painted at once
+    }
+
     std::shared_ptr<void> WebPicture::watch(std::function<void()> changed)
     {
         auto watcher = std::make_shared<std::function<void()>>(std::move(changed));
@@ -18,20 +23,16 @@ namespace treemd::ui
         error_ = loaded.error;
         if (error_.empty())
         {
-            image_ = loaded.pixels ? std::make_shared<scene::image::Image>(loaded.pixels->width, loaded.pixels->height, loaded.pixels->rgba)
-                                   : std::make_shared<scene::image::Image>(std::span(reinterpret_cast<const unsigned char*>(loaded.bytes.data()), loaded.bytes.size()));
-            if (image_->isError())
-            {
+            image_ = loaded.pixels ? imageOf(*loaded.pixels) : QImage::fromData(QByteArrayView(loaded.bytes));
+            if (image_.isNull())
                 error_ = "The file is damaged.";
-                image_.reset();
-            }
             else
             {
-                width_ = image_->getWidth() / (loaded.pixels ? loaded.pixels->scale : 1);
+                width_ = image_.width() / (loaded.pixels ? loaded.pixels->scale : 1);
                 bytes_ = loaded.bytes;
             }
         }
-        state_ = image_ ? State::Shown : State::Failed;
+        state_ = image_.isNull() ? State::Failed : State::Shown;
         for (const auto& each : std::vector(watchers_))
             if (const auto watcher = each.lock())
                 (*watcher)();
@@ -41,9 +42,11 @@ namespace treemd::ui
     {
         if (!load_)
             load_ = [](const std::string& address, std::function<void(const web::Loaded&)> done) {
-                return web::load(address, [](std::function<void()> action) { application::Platform::runLater(std::move(action)); }, std::move(done));
+                return web::load(address, [](std::function<void()> action) { post(std::move(action)); }, std::move(done));
             };
-        timer_.setOnFinished([this](event::ActionEvent&) { work(); });
+        timer_.setSingleShot(true);
+        timer_.setInterval(400);
+        QObject::connect(&timer_, &QTimer::timeout, &timer_, [this] { work(); });
     }
 
     std::shared_ptr<WebPicture> WebPictures::at(const std::string& address)
@@ -55,7 +58,7 @@ namespace treemd::ui
         {
             picture = std::make_shared<WebPicture>();
             waiting_.push_back(address);
-            timer_.playFromStart();
+            timer_.start();
         }
         picture->asked_ = ++count_;
         return picture;
@@ -95,19 +98,19 @@ namespace treemd::ui
     {
         std::vector<std::pair<std::uint64_t, std::string>> unused;
         double pixels = 0;
+        const auto sizeOf = [](const QImage& image) { return static_cast<double>(image.width()) * image.height(); };
         for (const auto& [address, picture] : pictures_)
-            if (picture.use_count() == 1 && picture->image())
+            if (picture.use_count() == 1 && !picture->image().isNull())
             {
                 unused.emplace_back(picture->asked_, address);
-                pixels += picture->image()->getWidth() * picture->image()->getHeight();
+                pixels += sizeOf(picture->image());
             }
         std::ranges::sort(unused);
         for (const auto& [asked, address] : unused)
         {
             if (pixels <= MOST_PIXELS)
                 return;
-            const auto& image = pictures_[address]->image();
-            pixels -= image->getWidth() * image->getHeight();
+            pixels -= sizeOf(pictures_[address]->image());
             pictures_.erase(address);
         }
     }

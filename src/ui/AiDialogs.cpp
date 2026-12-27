@@ -1,25 +1,31 @@
-#include <CNAUI/scene/control/ProgressIndicator.hpp>
+// What Claude does with one text: asking for it, and looking at the result.
+#include <QCheckBox>
+#include <QComboBox>
+#include <QHBoxLayout>
 
 #include "ui/Dialogs.hpp"
+#include "ui/Widgets.hpp"
 
 namespace treemd::ui::dialogs
 {
-    std::shared_ptr<ComboBox<std::string>> aiModelBox(const std::string& model)
+    QComboBox* aiModelBox(const std::string& model)
     {
-        auto box = std::make_shared<ComboBox<std::string>>();
+        auto* box = new QComboBox;
         for (const auto& each : ai::MODELS)
-            box->getItems().add(each.id);
+            box->addItem(each.id);
         box->setEditable(true); // for models that are newer than this program
-        box->setValue(model);
+        box->setInsertPolicy(QComboBox::NoInsert);
+        box->setCompleter(nullptr);
+        box->setCurrentText(qs(model));
         return box;
     }
 
-    std::shared_ptr<ComboBox<std::string>> aiEffortBox(const std::string& effort)
+    QComboBox* aiEffortBox(const std::string& effort)
     {
-        auto box = std::make_shared<ComboBox<std::string>>();
+        auto* box = new QComboBox;
         for (const char* each : ai::EFFORTS)
-            box->getItems().add(each);
-        box->setValue(effort);
+            box->addItem(each);
+        box->setCurrentText(qs(effort));
         return box;
     }
 
@@ -27,153 +33,122 @@ namespace treemd::ui::dialogs
     {
         /// A field for an instruction with the earlier ones below it, @p more, and the model and the effort, which hold for
         /// what comes later too.
-        std::optional<std::string> askFor(Host& host, const std::string& header, const std::string& examples, const std::vector<std::string>& known, const std::vector<std::shared_ptr<scene::Node>>& more)
+        std::optional<std::string> askFor(Host& host, const std::string& header, const std::string& examples, const std::vector<std::string>& known, std::initializer_list<QWidget*> more)
         {
-            Dialog<std::string> dialog;
-            dialog.initOwner(owner(host));
-            dialog.setTitle("Claude");
-            dialog.setHeaderText(header);
-            dialog.setResizable(true);
-            const ButtonType run("Run", ButtonBar::ButtonData::OK_DONE);
-            dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{run, ButtonType::CANCEL});
+            Box dialog(owner(host), "Claude", header);
+            dialog.addCancel();
+            auto* run = dialog.addButton("Run", Box::Place::Accept);
 
-            auto instruction = std::make_shared<TextArea>();
-            instruction->setPromptText(examples);
-            instruction->setWrapText(true);
-            instruction->setPrefSize(px(520), px(90));
-            auto content = std::make_shared<VBox>(8.0, instruction);
+            auto* instruction = new Sized<TextArea>(QSize(px(520), px(90)), examples);
+            auto* content = column(8, {instruction});
             if (!known.empty())
             {
-                auto earlier = std::make_shared<ListView<std::string>>();
-                earlier->getItems().setAll(known);
-                earlier->setPrefSize(px(520), px(110));
-                earlier->getSelectionModel()->selectedIndexProperty().addListener([list = earlier.get(), field = instruction.get()](const auto&, const int&, const int& index) {
-                    if (index >= 0 && index < list->getItems().size())
-                        field->setText(list->getItems().get(index));
+                auto* earlier = new Sized<RowList>(QSize(px(520), px(110)));
+                for (const auto& each : known)
+                    earlier->add(Row{{{{each}}}});
+                QObject::connect(earlier, &QListWidget::itemSelectionChanged, instruction, [earlier, instruction, known] {
+                    if (const auto chosen = earlier->selectedItems(); !chosen.isEmpty())
+                        instruction->setPlainText(qs(known[static_cast<std::size_t>(earlier->row(chosen.front()))]));
                 });
-                content->getChildren().addAll(styledLabel("Earlier instructions", "dim small"), earlier);
+                content->layout()->addWidget(styledLabel("Earlier instructions", "dim small"));
+                content->layout()->addWidget(earlier);
             }
-            for (const auto& each : more)
-                content->getChildren().add(each);
+            for (QWidget* each : more)
+                content->layout()->addWidget(each);
             const ai::Choice before = host.aiChoice();
-            auto model = aiModelBox(before.model), effort = aiEffortBox(before.effort);
-            auto choice = std::make_shared<HBox>(8.0, std::make_shared<Label>("Model"), model, std::make_shared<Label>("Effort"), effort);
-            choice->setAlignment(Pos::CENTER_LEFT);
-            content->getChildren().addAll(choice, styledLabel("Another model or effort holds until Tree MD ends; then those of the settings are used again.", "dim small"));
-            dialog.getDialogPane()->setContent(content);
+            auto *model = aiModelBox(before.model), *effort = aiEffortBox(before.effort);
+            content->layout()->addWidget(row(8, {label("Model"), model, label("Effort"), effort, spring()}));
+            content->layout()->addWidget(styledLabel("Another model or effort holds until Tree MD ends; then those of the settings are used again.", "dim small"));
+            dialog.setContent(content);
+            dialog.setFirst(instruction);
 
+            const auto wanted = [instruction] { return trim(str(instruction->toPlainText())); };
             // Ctrl+Enter runs it, as Enter is a new line here.
-            instruction->addEventFilter(KeyEvent::KEY_PRESSED, [&dialog, field = instruction.get()](KeyEvent& event) {
-                if (event.getCode() != KeyCode::ENTER || !event.isShortcutDown())
-                    return;
-                event.consume();
-                if (!trim(field->getText()).empty())
-                    dialog.setResult(trim(field->getText()));
+            filterKeys(instruction, [&](QKeyEvent& event) {
+                if ((event.key() != Qt::Key_Return && event.key() != Qt::Key_Enter) || !(event.modifiers() & Qt::ControlModifier))
+                    return false;
+                if (!wanted().empty())
+                    dialog.finish(run);
+                return true;
             });
-            dialog.setResultConverter([run, field = instruction.get()](const std::optional<ButtonType>& button) -> std::optional<std::string> {
-                const std::string wanted = trim(field->getText());
-                return button == run && !wanted.empty() ? std::optional(wanted) : std::nullopt;
-            });
-            dialog.setOnShown([instruction](DialogEvent&) { application::Platform::runLater([instruction] { instruction->requestFocus(); }); });
-            auto wanted = wait(dialog);
-            if (wanted)
-            {
-                const std::string chosen = trim(model->getEditor()->getText());
-                if (const ai::Choice after{chosen.empty() ? before.model : chosen, effort->getValue()}; after != before)
-                    host.setAiChoice(after);
-            }
-            return wanted;
+            if (dialog.wait() != run || wanted().empty())
+                return std::nullopt;
+            const std::string chosen = trim(str(model->currentText()));
+            if (const ai::Choice after{chosen.empty() ? before.model : chosen, str(effort->currentText())}; after != before)
+                host.setAiChoice(after);
+            return wanted();
         }
     }
 
     std::optional<std::string> askInstruction(Host& host, const std::string& text)
     {
-        auto shown = std::make_shared<TextArea>(text);
-        shown->setEditable(false);
-        shown->setWrapText(true);
-        shown->setPrefSize(px(520), px(110));
+        auto* shown = new Sized<TextArea>(QSize(px(520), px(110)));
+        shown->setPlainText(qs(text));
+        shown->setReadOnly(true);
         return askFor(host, "What should Claude do with the selected text?", "For example: Translate to English. Make it shorter. Turn it into a list.", host.settings().aiInstructions,
                       {styledLabel("The selected text", "dim small"), shown});
     }
 
     std::optional<std::string> askNewText(Host& host, bool canRead, bool& readsNote)
     {
-        auto reads = std::make_shared<CheckBox>("Let Claude read this note, so that the text fits in");
-        reads->setSelected(canRead && readsNote);
-        reads->setDisable(!canRead);
-        const auto wanted = askFor(host, "What should Claude write where the caret is?", "For example: Explain copy on write in one paragraph. A table of the planets. A list of what to pack for a week in the mountains.",
-                                   host.settings().aiNewTexts, {reads, styledLabel("Without it, only the instruction is sent, and the language of the code if the caret is in a block of code.", "dim small")});
-        if (canRead)
-            readsNote = reads->isSelected();
-        return wanted;
+        auto* reads = new QCheckBox("Let Claude read this note, so that the text fits in");
+        reads->setChecked(canRead && readsNote);
+        reads->setEnabled(canRead);
+        QObject::connect(reads, &QCheckBox::toggled, reads, [&readsNote](bool isOn) { readsNote = isOn; });
+        return askFor(host, "What should Claude write where the caret is?", "For example: Explain copy on write in one paragraph. A table of the planets. A list of what to pack for a week in the mountains.",
+                      host.settings().aiNewTexts, {reads, styledLabel("Without it, only the instruction is sent, and the language of the code if the caret is in a block of code.", "dim small")});
     }
 
     std::optional<std::string> runAi(Host& host, const std::string& header, const ai::Request& request, const std::string& text, const std::function<std::string(const std::string&)>& fit)
     {
-        Dialog<ButtonType> dialog;
-        dialog.initOwner(owner(host));
-        dialog.setTitle("Claude");
-        dialog.setHeaderText(header);
-        dialog.setResizable(true);
-        const ButtonType apply("Apply", ButtonBar::ButtonData::OK_DONE);
-        dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{apply, ButtonType::CANCEL});
-        const auto enable = [pane = dialog.getDialogPane().get(), apply](bool on) {
-            if (const auto button = pane->lookupButton(apply))
-                button->setDisable(!on);
-        };
-        enable(false);
+        Box dialog(owner(host), "Claude", header);
+        dialog.addCancel();
+        auto* apply = dialog.addButton("Apply", Box::Place::Accept);
+        apply->setEnabled(false);
 
-        auto busy = std::make_shared<ProgressIndicator>();
-        busy->setMaxSize(px(22), px(22));
-        auto state = std::make_shared<Label>("Claude is working…");
-        state->setWrapText(true);
-        state->setMinHeight(Region::USE_PREF_SIZE); // an error may have several lines
-        HBox::setHgrow(state, Priority::ALWAYS);
-        auto line = std::make_shared<HBox>(8.0, busy, state);
-        line->setAlignment(Pos::CENTER_LEFT);
+        auto* busy = new Spinner(px(22));
+        auto* state = wrappedLabel("Claude is working…"); // an error may have several lines
+        auto* line = row(8, {busy, state});
+        static_cast<QHBoxLayout*>(line->layout())->setStretchFactor(state, 1);
         // The answer can still be edited before it is used.
-        auto answer = std::make_shared<TextArea>();
-        answer->setWrapText(true);
-        answer->setEditable(false);
-        auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("Result", answer));
+        auto* answer = new TextArea;
+        answer->setReadOnly(true);
+        auto* pages = new Sized<TabWidget>(QSize(px(640), px(360)));
+        pages->addTab(answer, "Result");
         if (!text.empty())
         {
-            auto before = std::make_shared<TextArea>(text);
-            before->setWrapText(true);
-            before->setEditable(false);
-            pages->getTabs().add(std::make_shared<Tab>("Text before", before));
+            auto* before = new TextArea;
+            before->setPlainText(qs(text));
+            before->setReadOnly(true);
+            pages->addTab(before, "Text before");
         }
-        pages->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
-        pages->setPrefSize(px(640), px(360));
-        auto cost = styledLabel("", "dim small");
-        auto content = std::make_shared<VBox>(8.0, line, pages, cost);
-        VBox::setVgrow(pages, Priority::ALWAYS);
-        dialog.getDialogPane()->setContent(content);
+        auto* cost = styledLabel("", "dim small");
+        dialog.setContent(column(8, {line, pages, cost}));
+        dialog.setFirst(pages->tabBar());
 
         std::string used;
         // The job goes with this function; its calls stop then.
         const auto job = host.startAi(
-            request, [answer = answer.get()](const std::string& partly) { answer->setText(partly); },
-            [&text, &fit, enable, answer = answer.get(), busy = busy.get(), state = state.get(), cost = cost.get(), used = &used](const ai::Result& result) {
-                *used = result.usage.text();
-                cost->setText(*used);
-                busy->setVisible(false);
-                busy->setManaged(false);
+            request, [answer](const std::string& partly) { answer->setPlainText(qs(partly)); },
+            [&](const ai::Result& result) {
+                used = result.usage.text();
+                cost->setText(qs(used));
+                busy->hide();
                 if (!result.ok())
                 {
-                    state->setText(result.error);
-                    state->getStyleClass().add("error-text");
+                    state->setText(qs(result.error));
+                    setClass(state, "error-text");
                     return;
                 }
                 const std::string fitting = fit(result.text);
-                answer->setText(fitting);
-                answer->setEditable(true);
+                answer->setPlainText(qs(fitting));
+                answer->setReadOnly(false);
                 state->setText(fitting == text ? "Claude has found nothing to change." : "Check the result. Nothing is changed until you apply it.");
-                enable(true);
+                apply->setEnabled(true);
             });
-        const auto button = wait(dialog);
+        const bool isWanted = dialog.wait() == apply;
         if (!used.empty())
             host.showStatus("Claude: " + used); // also when the answer was not used: it was paid for
-        return button == apply ? std::optional(answer->getText()) : std::nullopt;
+        return isWanted ? std::optional(str(answer->toPlainText())) : std::nullopt;
     }
 }

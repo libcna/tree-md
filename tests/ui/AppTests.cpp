@@ -22,34 +22,32 @@ namespace
             setVariable("XDG_CONFIG_HOME", (directory / "config").string());
             setVariable("XDG_DATA_HOME", (directory / "data").string());
 #endif
-            setVariable("ANTHROPIC_API_KEY", "");
-            detail::UiThread::instance().attach();
-            stage = std::make_unique<stage::Stage>();
-            stage->makePrimary(host);
+            UserTest::SetUp();
         }
         /// Starts the program, which asks for the vault.
         void launch()
         {
             app = std::make_unique<App>();
-            app->start(*stage);
-            host.resize(1240, 780);
-            host.setFocused(true);
-            frames(3);
+            app->resize(1240, 780);
+            app->start(std::nullopt);
+            app->activateWindow();
+            (void)QTest::qWaitForWindowActive(app.get());
+            settle();
         }
         /// The same, and opens the vault that is chosen already, or makes the usual one.
         void start()
         {
             launch();
-            ASSERT_EQ(app->window(), nullptr);
+            ASSERT_EQ(app->content(), nullptr);
             if (AppConfig().vaults().empty())
                 app->openVault(AppConfig::defaultVaultDirectory());
             else
                 press("Open");
-            frames(4);
+            settle();
         }
-        std::shared_ptr<scene::Parent> page() { return stage->getScene()->getRoot(); }
+        QWidget* page() { return app.get(); }
         void press(const std::string& button) { clickText(page(), button); }
-        bool has(const std::string& text) { return find(page(), text) != nullptr; }
+        bool has(const std::string& text) { return static_cast<bool>(find(page(), text)); }
         static std::string bytes(const std::filesystem::path& file)
         {
             std::ifstream in(file, std::ios::binary);
@@ -58,9 +56,8 @@ namespace
         void end()
         {
             app->stop();
-            stage->hide();
-            stage->setScene(nullptr);
             app.reset();
+            settle();
         }
         std::unique_ptr<App> app;
     };
@@ -69,32 +66,31 @@ namespace
 TEST_F(AppTest, RemembersItsVault)
 {
     start();
-    EXPECT_EQ(app->window()->vault().directory(), std::filesystem::canonical(AppConfig::defaultVaultDirectory()));
-    EXPECT_EQ(app->window()->currentPage()->title(), "Welcome");
+    EXPECT_EQ(app->content()->vault().directory(), std::filesystem::canonical(AppConfig::defaultVaultDirectory()));
+    EXPECT_EQ(app->content()->currentPage()->title(), "Welcome");
     app->openVault(directory / "other");
-    frames(3);
-    EXPECT_EQ(app->window()->vault().directory().filename(), "other");
+    settle();
+    EXPECT_EQ(app->content()->vault().directory().filename(), "other");
     end();
     start();
-    EXPECT_EQ(app->window()->vault().directory().filename(), "other");
+    EXPECT_EQ(app->content()->vault().directory().filename(), "other");
     app->openVault(directory / "other");
-    EXPECT_NE(app->window()->currentPage(), nullptr) << "opening it again changes nothing";
+    EXPECT_NE(app->content()->currentPage(), nullptr) << "opening it again changes nothing";
     end();
 }
 
 TEST_F(AppTest, KeepsItsVaultWhenAnotherOneIsBroken)
 {
     start();
-    auto* before = app->window();
+    auto* before = app->content();
     {
         Vault broken(directory / "broken");
         broken.store().database().execute("DROP TABLE note_property");
     }
     answerWith("OK");
     app->openVault(directory / "broken");
-    frames(4);
-    EXPECT_EQ(app->window(), before);
-    EXPECT_EQ(app->window()->root()->getScene(), stage->getScene().get());
+    settle();
+    EXPECT_EQ(app->content(), before);
     EXPECT_NE(AppConfig().get("vault"), (directory / "broken").string());
 
     // Not even as the vault of the last time does it keep the program from starting: the list is still there.
@@ -107,16 +103,16 @@ TEST_F(AppTest, KeepsItsVaultWhenAnotherOneIsBroken)
     answerWith("OK");
     launch();
     press("Open");
-    frames(6);
-    EXPECT_EQ(app->window(), nullptr);
+    settle();
+    EXPECT_EQ(app->content(), nullptr);
     ASSERT_TRUE(has("Which vault do you want to open?"));
     app->chooser()->focus();
-    frames(2);
-    key(KeyCode::DOWN);
-    key(KeyCode::ENTER);
-    frames(4);
-    ASSERT_NE(app->window(), nullptr);
-    EXPECT_EQ(app->window()->currentPage()->title(), "Welcome");
+    settle();
+    key(Qt::Key_Down);
+    key(Qt::Key_Return);
+    settle();
+    ASSERT_NE(app->content(), nullptr);
+    EXPECT_EQ(app->content()->currentPage()->title(), "Welcome");
     end();
 }
 
@@ -129,9 +125,9 @@ TEST_F(AppTest, AMissingVaultIsNotReplacedByAnEmptyOne)
     }
     launch();
     EXPECT_TRUE(has("Not there now"));
-    key(KeyCode::ENTER);
-    frames(4);
-    EXPECT_EQ(app->window(), nullptr);
+    key(Qt::Key_Return);
+    settle();
+    EXPECT_EQ(app->content(), nullptr);
     EXPECT_FALSE(std::filesystem::exists(directory / "unplugged"));
     press("Remove from the list");
     EXPECT_FALSE(has("Not there now"));
@@ -144,20 +140,20 @@ TEST_F(AppTest, NothingIsOpenedBeforeTheUserSaysWhat)
     // The first start makes nothing by itself.
     launch();
     EXPECT_FALSE(std::filesystem::exists(directory / "data"));
-    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+    answer([this](QWidget* pane) {
         const auto name = field(pane, "Name");
         ASSERT_NE(name, nullptr);
         name->setText("a/b");
         WindowTest::press(pane, "Make the vault");
-        frames(2);
-        EXPECT_NE(find(pane, "A folder cannot have this name."), nullptr);
+        settle();
+        EXPECT_TRUE(find(pane, "A folder cannot have this name."));
         name->setText("mine");
         WindowTest::press(pane, "Make the vault");
     });
     press("New vault…");
-    frames(4);
-    ASSERT_NE(app->window(), nullptr);
-    EXPECT_EQ(app->window()->vault().directory(), std::filesystem::canonical(directory / "data" / "tree-md" / "mine"));
+    settle();
+    ASSERT_NE(app->content(), nullptr);
+    EXPECT_EQ(app->content()->vault().directory(), std::filesystem::canonical(directory / "data" / "tree-md" / "mine"));
     end();
 
     // A vault of an older version, as of the program that is in daily use, stays as it is until it is chosen.
@@ -172,20 +168,20 @@ TEST_F(AppTest, NothingIsOpenedBeforeTheUserSaysWhat)
     const std::string before = bytes(file);
     launch();
     wait(500);
-    EXPECT_EQ(app->window(), nullptr);
+    EXPECT_EQ(app->content(), nullptr);
     EXPECT_TRUE(has("Of an older version; opening upgrades it"));
     EXPECT_FALSE(has("Open"));
-    key(KeyCode::ENTER);
-    frames(4);
-    EXPECT_EQ(app->window(), nullptr) << "the enter key alone upgrades nothing";
+    key(Qt::Key_Return);
+    settle();
+    EXPECT_EQ(app->content(), nullptr) << "the enter key alone upgrades nothing";
     end();
     EXPECT_EQ(bytes(file), before);
     EXPECT_EQ(std::distance(std::filesystem::directory_iterator(old), {}), 1) << "no lock, no journal, no copy";
 
     launch();
     press("Upgrade and open");
-    frames(4);
-    ASSERT_NE(app->window(), nullptr);
+    settle();
+    ASSERT_NE(app->content(), nullptr);
     end();
     EXPECT_EQ(Vault::look(old).kind, VaultState::Kind::Ready);
     EXPECT_EQ(AppConfig().vaults().size(), 2u);
@@ -202,25 +198,27 @@ TEST_F(AppTest, AFullBackupIsRestoredBeforeAnyVaultIsOpen)
     }
     launch();
     answerWithPath(directory / "all.zip");
-    answer([this](const std::shared_ptr<scene::Parent>& pane) {
-        EXPECT_EQ(field(pane, "Name")->getText(), "all");
+    answer([this](QWidget* pane) {
+        EXPECT_EQ(str(field(pane, "Name")->text()), "all");
         WindowTest::press(pane, "Restore");
     });
     press("Restore a backup…");
-    frames(6);
-    ASSERT_NE(app->window(), nullptr);
-    EXPECT_EQ(app->window()->vault().directory(), std::filesystem::canonical(AppConfig::defaultVaultDirectory().parent_path() / "all"));
-    EXPECT_EQ(app->window()->vault().store().quickFind("Kept").size(), 1u);
+    settle();
+    ASSERT_NE(app->content(), nullptr);
+    EXPECT_EQ(app->content()->vault().directory(), std::filesystem::canonical(AppConfig::defaultVaultDirectory().parent_path() / "all"));
+    EXPECT_EQ(app->content()->vault().store().quickFind("Kept").size(), 1u);
     end();
 }
 
 TEST_F(AppTest, TextsAreSavedWhenTheVaultChangesAndAtTheEnd)
 {
     start();
-    const auto open = [this] { return app->window()->currentPage(); };
-    lookup<TextArea>(std::static_pointer_cast<NotePage>(open()->shared_from_this()), ".editor")->appendText("last words");
+    const auto open = [this] { return app->content()->currentPage(); };
+    auto* const text = styled<QPlainTextEdit>(open(), "editor");
+    text->moveCursor(QTextCursor::End);
+    text->insertPlainText("last words");
     end();
     start();
-    EXPECT_NE(app->window()->vault().store().note(open()->noteId())->content.find("last words"), std::string::npos);
+    EXPECT_NE(app->content()->vault().store().note(open()->noteId())->content.find("last words"), std::string::npos);
     end();
 }

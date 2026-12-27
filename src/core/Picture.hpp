@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-/// The files of pictures: what they are, and reading those that CNAUI cannot read by itself.
+/// The files of pictures: what they are, and reading those that Qt does not read everywhere.
 namespace treemd::picture
 {
     /// Whether a file of this name is a picture that can be shown: PNG, JPEG, GIF, BMP, WebP or SVG.

@@ -1,244 +1,209 @@
-#include <CNAUI/scene/control/ComboBox.hpp>
-#include <CNAUI/scene/control/DatePicker.hpp>
-#include <CNAUI/scene/control/Spinner.hpp>
+#include <algorithm>
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QGridLayout>
+#include <QLineEdit>
+#include <QSpinBox>
 
 #include "ui/Dialogs.hpp"
+#include "ui/Pickers.hpp"
+#include "ui/Widgets.hpp"
 
 namespace treemd::ui::dialogs
 {
     namespace
     {
-        using Date = std::chrono::year_month_day;
-        Date toDate(const std::string& text)
+        QSpinBox* daysBox(int days, int width)
         {
-            if (!isDate(text))
-                return {};
-            return {std::chrono::year(std::stoi(text.substr(0, 4))), std::chrono::month(static_cast<unsigned>(std::stoi(text.substr(5, 2)))), std::chrono::day(static_cast<unsigned>(std::stoi(text.substr(8, 2))))};
-        }
-        std::string toText(const Date& date)
-        {
-            if (!date.ok())
-                return {};
-            char text[32];
-            std::snprintf(text, sizeof text, "%04d-%02u-%02u", static_cast<int>(date.year()), static_cast<unsigned>(date.month()), static_cast<unsigned>(date.day()));
-            return text;
+            auto* box = new QSpinBox;
+            box->setRange(1, Tasks::MAX_DAYS);
+            box->setValue(days);
+            box->setFixedWidth(width);
+            return box;
         }
 
         /// 30, 60, ... or any other number of days.
-        struct DaysChoice
+        class DaysChoice : public QWidget
         {
-            std::shared_ptr<ComboBox<std::string>> usual = std::make_shared<ComboBox<std::string>>();
-            std::shared_ptr<Spinner<int>> own;
-            std::vector<int> days;
-
+        public:
             /// 0 stands for never, if it is offered.
-            DaysChoice(std::vector<int> offered, int value) : own(std::make_shared<Spinner<int>>(1, Tasks::MAX_DAYS, value > 0 ? value : 14)), days(std::move(offered))
+            DaysChoice(std::vector<int> offered, int value) : days_(std::move(offered)), usual_(new QComboBox), own_(daysBox(value > 0 ? value : 14, px(90)))
             {
-                for (const int each : days)
-                    usual->getItems().add(each == 0 ? "Never" : each == 1 ? "1 day" : std::to_string(each) + " days");
-                usual->getItems().add("Other…");
-                own->setEditable(true);
-                own->setPrefWidth(px(90));
-                const auto found = std::ranges::find(days, value);
-                usual->getSelectionModel()->select(static_cast<int>(found - days.begin()));
-                own->visibleProperty().bind(beans::binding::Bindings::createBooleanBinding([this] { return isOwn(); }, usual->getSelectionModel()->selectedIndexProperty()));
+                for (const int each : days_)
+                    usual_->addItem(each == 0 ? "Never" : each == 1 ? "1 day" : QString::number(each) + " days");
+                usual_->addItem("Other…");
+                auto* line = new QHBoxLayout(this);
+                line->setContentsMargins(0, 0, 0, 0);
+                line->setSpacing(6);
+                line->addWidget(usual_);
+                line->addWidget(own_);
+                line->addStretch(1);
+                // The room for the number is always there, so that nothing moves.
+                QSizePolicy policy = own_->sizePolicy();
+                policy.setRetainSizeWhenHidden(true);
+                own_->setSizePolicy(policy);
+                const auto show = [this] { own_->setVisible(isOwn()); };
+                connect(usual_, &QComboBox::currentIndexChanged, this, show);
+                usual_->setCurrentIndex(static_cast<int>(std::ranges::find(days_, value) - days_.begin()));
+                show();
             }
-            [[nodiscard]] bool isOwn() const { return usual->getSelectionModel()->getSelectedIndex() == static_cast<int>(days.size()); }
-            [[nodiscard]] int value() const { return isOwn() ? own->getValue() : days[static_cast<std::size_t>(std::max(0, usual->getSelectionModel()->getSelectedIndex()))]; }
-            [[nodiscard]] NodePtr node() const
-            {
-                auto line = std::make_shared<HBox>(6.0, usual, own);
-                line->setAlignment(Pos::CENTER_LEFT);
-                return line;
-            }
+            [[nodiscard]] int value() const { return isOwn() ? own_->value() : days_[static_cast<std::size_t>(std::max(0, usual_->currentIndex()))]; }
+
+        private:
+            [[nodiscard]] bool isOwn() const { return usual_->currentIndex() == static_cast<int>(days_.size()); }
+            std::vector<int> days_;
+            QComboBox* usual_;
+            QSpinBox* own_;
         };
 
-        std::shared_ptr<GridPane> form()
+        /// The names at the left and the fields at the right.
+        QGridLayout* form(QWidget* content)
         {
-            auto grid = std::make_shared<GridPane>();
-            grid->setHgap(10);
-            grid->setVgap(8);
+            auto* grid = new QGridLayout(content);
+            grid->setContentsMargins(0, 0, 0, 0);
+            grid->setHorizontalSpacing(10);
+            grid->setVerticalSpacing(8);
+            grid->setColumnStretch(1, 1);
             return grid;
-        }
-
-        /// Text that is typed into a spinner counts without Enter, too.
-        void takeOver(Spinner<int>& spinner)
-        {
-            try
-            {
-                spinner.getValueFactory()->setValue(std::clamp(std::stoi(spinner.getEditor()->getText()), 1, Tasks::MAX_DAYS));
-            }
-            catch (const std::exception&)
-            {
-                // Not a number: the value before stays.
-            }
         }
     }
 
     std::optional<Task> editTask(Host& host, const Task& task)
     {
         Store& store = host.vault().store();
-        Dialog<ButtonType> dialog;
-        dialog.initOwner(owner(host));
-        dialog.setTitle("Task");
-        dialog.setHeaderText(task.id == 0 ? "New task" : "Task");
-        dialog.setResizable(true);
-        const ButtonType accept(task.id == 0 ? "Create" : "Save", ButtonBar::ButtonData::OK_DONE);
-        dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{accept, ButtonType::CANCEL});
+        Box dialog(owner(host), "Task", task.id == 0 ? "New task" : "Task");
+        dialog.addCancel();
+        auto* accept = dialog.addButton(task.id == 0 ? "Create" : "Save", Box::Place::Accept);
 
-        auto grid = form();
-        int row = 0;
-        const auto field = [&](const std::string& name, const NodePtr& node) {
-            auto label = std::make_shared<Label>(name);
-            label->setMinWidth(Region::USE_PREF_SIZE);
-            grid->add(label, 0, row);
-            grid->add(node, 1, row++);
-            GridPane::setHgrow(node, Priority::ALWAYS);
+        auto* content = new QWidget;
+        auto* grid = form(content);
+        int count = 0;
+        const auto field = [&](const std::string& name, QWidget* widget) {
+            grid->addWidget(label(name), count, 0);
+            grid->addWidget(widget, count++, 1, qobject_cast<QCheckBox*>(widget) != nullptr || qobject_cast<QComboBox*>(widget) != nullptr ? Qt::AlignLeft | Qt::AlignVCenter : Qt::Alignment());
         };
-        auto title = std::make_shared<TextField>(task.title);
-        title->setPrefWidth(px(400));
+        auto* title = new QLineEdit(qs(task.title));
+        title->setMinimumWidth(px(400));
         field("Title", title);
-        auto deadline = std::make_shared<DatePicker>(toDate(task.deadline));
-        deadline->setPromptText("none");
-        deadline->setPrefWidth(px(150));
-        auto message = styledLabel("", "error-text");
-        const auto setDay = [deadline](int days) { return [deadline, days] { deadline->setValue(toDate(addDays(today(), days))); }; };
-        auto when = std::make_shared<HBox>(3.0, deadline, toolButton("Today", "", setDay(0)), toolButton("+7", "In a week", setDay(7)), toolButton("+30", "In 30 days", setDay(30)),
-                                           toolButton("None", "Without a deadline", [deadline] { deadline->setValue(Date{}); }));
-        when->setAlignment(Pos::CENTER_LEFT);
-        field("Deadline", when);
-        const DaysChoice repeat({0, 30, 60, 90, 180, 360}, task.repeatDays);
-        field("Repeats every", repeat.node());
-        auto asap = std::make_shared<CheckBox>("ASAP: as soon as possible");
-        asap->setSelected(task.asap);
+        auto* deadline = new DateField(task.deadline);
+        deadline->setPlaceholderText("none");
+        deadline->setFixedWidth(px(150));
+        const auto setDay = [deadline](int days) { return [deadline, days] { deadline->setDate(addDays(today(), days)); }; };
+        field("Deadline", row(3, {deadline, toolButton("Today", "", setDay(0)), toolButton("+7", "In a week", setDay(7)), toolButton("+30", "In 30 days", setDay(30)),
+                                  toolButton("None", "Without a deadline", [deadline] { deadline->clear(); }), spring()}));
+        auto* repeat = new DaysChoice({0, 30, 60, 90, 180, 360}, task.repeatDays);
+        field("Repeats every", repeat);
+        auto* asap = new QCheckBox("ASAP: as soon as possible");
+        asap->setChecked(task.asap);
         field("", asap);
-        auto group = std::make_shared<ComboBox<std::string>>();
+        auto* group = new QComboBox;
         group->setEditable(true);
-        group->getItems().setAll(Tasks(store).groups());
-        group->setValue(task.group);
-        group->setPrefWidth(px(220));
+        group->setInsertPolicy(QComboBox::NoInsert);
+        group->setCompleter(nullptr); // a new group may begin as another one does
+        for (const auto& each : Tasks(store).groups())
+            group->addItem(qs(each));
+        group->setEditText(qs(task.group));
+        group->setFixedWidth(px(220));
         field("Group", group);
 
         // The task belongs to a tree, and with a note to the tree of that note.
-        auto noteId = std::make_shared<std::optional<Id>>(task.noteId);
+        std::optional<Id> noteId = task.noteId;
         const auto trees = store.trees();
-        auto tree = std::make_shared<ComboBox<std::string>>();
+        auto* tree = new QComboBox;
         for (const auto& each : trees)
-            tree->getItems().add(each.name);
-        const auto selectTree = [tree = tree.get(), trees](Id id) {
+            tree->addItem(qs(each.name));
+        const auto selectTree = [&](Id id) {
             for (std::size_t i = 0; i < trees.size(); ++i)
                 if (trees[i].id == id)
-                    tree->getSelectionModel()->select(static_cast<int>(i));
+                    tree->setCurrentIndex(static_cast<int>(i));
         };
-        auto noteName = std::make_shared<Label>();
-        noteName->setMinWidth(0);
-        const auto showNote = [&store, noteId, selectTree, tree = tree.get(), noteName = noteName.get()] {
-            const auto info = *noteId ? store.info(**noteId) : std::nullopt;
-            noteName->setText(info ? info->title + (info->deleted ? " (in the trash)" : "") : "none");
-            tree->setDisable(info.has_value());
+        auto* noteName = cutLabel("");
+        const auto showNote = [&] {
+            const auto info = noteId ? store.info(*noteId) : std::nullopt;
+            noteName->setText(qs(info ? info->title + (info->deleted ? " (in the trash)" : "") : "none"));
+            tree->setDisabled(info.has_value());
             if (info)
                 selectTree(info->treeId);
         };
         selectTree(task.treeId);
         showNote();
         field("Tree", tree);
-        auto noteLine = std::make_shared<HBox>(3.0, noteName, toolButton("Choose…", "Bind the task to a note", [&host, noteId, showNote] {
-                                                   if (const auto chosen = host.chooseNote("Which note does the task belong to?"))
-                                                   {
-                                                       *noteId = chosen;
-                                                       showNote();
-                                                   }
-                                               }),
-                                               toolButton("None", "Only the tree", [noteId, showNote] {
-                                                   noteId->reset();
-                                                   showNote();
-                                               }));
-        noteLine->setAlignment(Pos::CENTER_LEFT);
-        field("Note", noteLine);
-        auto description = std::make_shared<TextArea>(task.description);
-        description->setWrapText(true);
-        description->setPrefRowCount(5);
-        description->setPrefWidth(px(400));
+        field("Note", row(3, {noteName, toolButton("Choose…", "Bind the task to a note", [&] {
+                                  if (const auto chosen = host.chooseNote("Which note does the task belong to?"))
+                                  {
+                                      noteId = chosen;
+                                      showNote();
+                                  }
+                              }),
+                              toolButton("None", "Only the tree", [&] {
+                                  noteId.reset();
+                                  showNote();
+                              }),
+                              spring()}));
+        auto* description = new TextArea;
+        description->setPlainText(qs(task.description));
+        description->setMinimumSize(px(400), 5 * description->fontMetrics().lineSpacing() + px(9));
+        grid->setRowStretch(count, 1);
         field("Description", description);
-        GridPane::setVgrow(description, Priority::ALWAYS);
-        grid->add(message, 1, row);
-        dialog.getDialogPane()->setContent(grid);
+        auto* message = styledLabel("", "error-text");
+        grid->addWidget(message, count, 1);
+        dialog.setContent(content);
 
-        if (const auto button = dialog.getDialogPane()->lookupButton(accept))
-        {
-            const auto check = [button = button.get(), title = title.get()] { button->setDisable(trim(title->getText()).empty()); };
-            check();
-            title->textProperty().addListener([check](const auto&, const std::string&, const std::string&) { check(); });
-            button->addEventFilter(event::ActionEvent::ACTION, [deadline = deadline.get(), message = message.get()](event::ActionEvent& event) {
-                try
-                {
-                    deadline->commitValue();
-                }
-                catch (const std::exception&)
-                {
-                    message->setText("The deadline is not a date. Choose one from the calendar.");
-                    event.consume();
-                }
-            });
-        }
-        dialog.setOnShown([title](DialogEvent&) { application::Platform::runLater([title] { title->requestFocus(); }); });
-        if (wait(dialog) != accept)
+        const auto check = [accept, title] { accept->setEnabled(!trim(str(title->text())).empty()); };
+        check();
+        QObject::connect(title, &QLineEdit::textChanged, accept, check);
+        dialog.setCheck([&](QPushButton* pressed) {
+            const bool isRight = pressed != accept || deadline->date();
+            if (!isRight)
+                message->setText("The deadline is not a date. Choose one from the calendar.");
+            return isRight;
+        });
+        dialog.setFirst(title);
+        if (dialog.wait() != accept)
             return std::nullopt;
-        takeOver(*repeat.own);
         Task result = task;
-        result.title = trim(title->getText());
-        result.deadline = toText(deadline->getValue());
-        result.repeatDays = repeat.value();
-        result.asap = asap->isSelected();
-        result.group = trim(group->getEditor()->getText());
-        result.description = description->getText();
-        result.noteId = *noteId;
-        if (const int index = tree->getSelectionModel()->getSelectedIndex(); index >= 0)
+        result.title = trim(str(title->text()));
+        result.deadline = deadline->date().value_or("");
+        result.repeatDays = repeat->value();
+        result.asap = asap->isChecked();
+        result.group = trim(str(group->currentText()));
+        result.description = str(description->toPlainText());
+        result.noteId = noteId;
+        if (const int index = tree->currentIndex(); index >= 0)
             result.treeId = trees[static_cast<std::size_t>(index)].id;
         return result;
     }
 
     std::optional<ReminderChoice> askReminder(Host& host, const std::string& noteTitle)
     {
-        Dialog<ButtonType> dialog;
-        dialog.initOwner(owner(host));
-        dialog.setTitle("Reminder");
-        dialog.setHeaderText("Remind me of '" + noteTitle + "'");
-        const ButtonType accept("Remind me", ButtonBar::ButtonData::OK_DONE);
-        dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{accept, ButtonType::CANCEL});
-        auto grid = form();
-        const DaysChoice days({1, 3, 7, 14, 30, 60, 90, 180, 360}, 7);
-        auto text = std::make_shared<TextField>();
-        text->setPromptText("why, if you want");
-        text->setPrefWidth(px(320));
-        grid->add(std::make_shared<Label>("After"), 0, 0);
-        grid->add(days.node(), 1, 0);
-        grid->add(std::make_shared<Label>("Text"), 0, 1);
-        grid->add(text, 1, 1);
-        dialog.getDialogPane()->setContent(grid);
-        dialog.setOnShown([text](DialogEvent&) { application::Platform::runLater([text] { text->requestFocus(); }); });
-        if (wait(dialog) != accept)
+        Box dialog(owner(host), "Reminder", "Remind me of '" + noteTitle + "'");
+        dialog.addCancel();
+        auto* accept = dialog.addButton("Remind me", Box::Place::Accept);
+        auto* content = new QWidget;
+        auto* grid = form(content);
+        auto* days = new DaysChoice({1, 3, 7, 14, 30, 60, 90, 180, 360}, 7);
+        auto* text = new QLineEdit;
+        text->setPlaceholderText("why, if you want");
+        text->setMinimumWidth(px(320));
+        grid->addWidget(label("After"), 0, 0);
+        grid->addWidget(days, 0, 1);
+        grid->addWidget(label("Text"), 1, 0);
+        grid->addWidget(text, 1, 1);
+        dialog.setContent(content);
+        dialog.setFirst(text);
+        if (dialog.wait() != accept)
             return std::nullopt;
-        takeOver(*days.own);
-        return ReminderChoice{days.value(), trim(text->getText())};
+        return ReminderChoice{days->value(), trim(str(text->text()))};
     }
 
     std::optional<int> askDays(Host& host, const std::string& question, int initial)
     {
-        Dialog<ButtonType> dialog;
-        dialog.initOwner(owner(host));
-        dialog.setTitle(APP_NAME);
-        dialog.setHeaderText(question);
-        dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{ButtonType::OK, ButtonType::CANCEL});
-        auto days = std::make_shared<Spinner<int>>(1, Tasks::MAX_DAYS, initial);
-        days->setEditable(true);
-        days->setPrefWidth(px(100));
-        auto line = std::make_shared<HBox>(8.0, days, std::make_shared<Label>("days"));
-        line->setAlignment(Pos::CENTER_LEFT);
-        dialog.getDialogPane()->setContent(line);
-        if (wait(dialog) != ButtonType::OK)
-            return std::nullopt;
-        takeOver(*days);
-        return days->getValue();
+        Box dialog(owner(host), APP_NAME, question);
+        dialog.addCancel();
+        auto* accept = dialog.addButton("OK", Box::Place::Accept);
+        auto* days = daysBox(initial, px(100));
+        dialog.setContent(row(8, {days, label("days"), spring()}));
+        return dialog.wait() == accept ? std::optional(days->value()) : std::nullopt;
     }
 }

@@ -1,7 +1,9 @@
 #pragma once
 
 #include "core/Tasks.hpp"
-#include "ui/Ui.hpp"
+#include "ui/Widgets.hpp"
+
+class QVBoxLayout;
 
 namespace treemd::ui
 {
@@ -9,13 +11,13 @@ namespace treemd::ui
     [[nodiscard]] std::string deadlineText(const std::string& deadline, const std::string& day);
 
     /// A line with a task: its box, its title, which opens it, and what is known of it. @p withNote names the note, too.
-    [[nodiscard]] NodePtr taskRow(Host& host, const Task& task, const std::string& day, bool withNote);
+    [[nodiscard]] QWidget* taskRow(Host& host, const Task& task, const std::string& day, bool withNote);
 
     /// A line with a reminder: when it comes, why, and a button that deletes it. @p withNote names the note, too.
-    [[nodiscard]] NodePtr reminderRow(Host& host, const Reminder& reminder, bool withNote);
+    [[nodiscard]] QWidget* reminderRow(Host& host, const Reminder& reminder, bool withNote);
 
     /// All tasks and reminders of the vault or of the tree that is shown, in parts from what is overdue to what has time.
-    class TasksPanel : public VBox
+    class TasksPanel : public QFrame
     {
     public:
         /// @p treeShown tells which tree the user looks at.
@@ -27,22 +29,22 @@ namespace treemd::ui
     private:
         Host& host_;
         std::function<Id()> treeShown_;
-        std::shared_ptr<ToggleButton> thisTree_, withDone_;
-        std::shared_ptr<MenuButton> group_;
+        QPushButton *thisTree_ = nullptr, *withDone_ = nullptr;
+        MenuButton* group_ = nullptr;
         std::string shownGroup_;
-        std::shared_ptr<VBox> list_ = std::make_shared<VBox>(3.0);
+        QVBoxLayout* list_ = nullptr;
     };
 
     /// Stands above the notes as long as there are reminders whose time has come. Each stays until the user puts it off or
     /// confirms it.
-    class ReminderBar : public VBox
+    class ReminderBar : public QFrame
     {
     public:
         explicit ReminderBar(Host& host);
         void show(const std::vector<Reminder>& due);
 
     private:
-        [[nodiscard]] NodePtr row(const Reminder& reminder);
+        [[nodiscard]] QWidget* row(const Reminder& reminder);
         Host& host_;
         std::vector<Reminder> shown_;
     };

@@ -2,11 +2,13 @@
 
 #include "ui/Ui.hpp"
 
+class QHBoxLayout;
+
 namespace treemd::ui
 {
     /// The bar above the notes: buttons that go back and forward, and the path from the tree down to the note that
     /// is shown. Every part of the path is a button that goes there.
-    class Breadcrumbs : public HBox
+    class Breadcrumbs : public QFrame
     {
     public:
         Breadcrumbs(Host& host, std::function<void()> back, std::function<void()> forward, std::function<void(Id treeId)> showTree);
@@ -17,9 +19,11 @@ namespace treemd::ui
         void setHistory(bool canGoBack, bool canGoForward);
 
     private:
+        void show(const std::vector<QWidget*>& parts);
+        [[nodiscard]] QWidget* treeCrumb(const Tree& tree);
         Host& host_;
         std::function<void(Id)> showTree_;
-        std::shared_ptr<Button> back_, forward_;
-        std::shared_ptr<HBox> path_;
+        QPushButton *back_ = nullptr, *forward_ = nullptr;
+        QHBoxLayout* path_ = nullptr;
     };
 }

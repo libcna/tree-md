@@ -3,10 +3,13 @@
 #include "core/CodeRun.hpp"
 #include "ui/Ui.hpp"
 
+class QLineEdit;
+class QPlainTextEdit;
+
 namespace treemd::ui
 {
     /// The terminal below a note: what a block of code writes while it runs, and a field for what it asks.
-    class RunPane : public VBox
+    class RunPane : public QFrame
     {
     public:
         explicit RunPane(Host& host);
@@ -29,11 +32,12 @@ namespace treemd::ui
         std::unique_ptr<code::Run> run_;
         code::Runner runner_;
         std::string code_;
-        std::shared_ptr<Label> title_, state_;
-        std::shared_ptr<TextArea> output_;
-        std::shared_ptr<TextField> input_;
-        std::shared_ptr<Button> send_, finish_, stop_, again_;
-        animation::PauseTransition timer_{util::Duration::millis(40)};
-        bool cut_ = false; ///< the beginning of the output is not shown any more
+        QLabel *title_ = nullptr, *state_ = nullptr;
+        QPlainTextEdit* output_ = nullptr;
+        QLineEdit* input_ = nullptr;
+        QPushButton *send_ = nullptr, *finish_ = nullptr, *stop_ = nullptr, *again_ = nullptr;
+        QTimer timer_;
+        std::size_t shown_ = 0; ///< bytes of the output
+        bool cut_ = false;      ///< the beginning of the output is not shown any more
     };
 }

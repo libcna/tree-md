@@ -1,8 +1,7 @@
 # Tree MD
 
 Tree MD (`tree-md`) is a desktop editor for markdown notes that are kept in trees. Written in C++23 with
-[CNAUI](https://github.com/libcna/cna-ui), an implementation of the JavaFX API in C++; the notes are in a SQLite database. It runs on Linux
-and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/releases).
+[Qt 6](https://www.qt.io) Widgets; the notes are in a SQLite database. It runs on Linux and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/releases).
 
 ![Tree MD with a tree of notes, the source of one and its preview, and its tasks, tags and properties](docs/screenshot.png)
 
@@ -307,9 +306,9 @@ unless you choose *Keep it as an attachment*. An SVG cannot make Tree MD read ot
 
 ## Building
 
-Needed: CMake 3.25, Ninja, GCC 14, SQLite 3 with FTS5 (`libsqlite3-dev`),
-libcurl (`libcurl4-openssl-dev`), nlohmann-json (`nlohmann-json3-dev`), ccache for the preset, and
-[cna-ui](https://github.com/libcna/cna-ui) with what it needs (see its README) in the directory next to this one.
+Needed: CMake 3.25, Ninja, GCC 14, Qt 6.4 or later (`qt6-base-dev`), SQLite 3 with FTS5 (`libsqlite3-dev`),
+libcurl (`libcurl4-openssl-dev`), nlohmann-json (`nlohmann-json3-dev`), and ccache for the preset. The tests take GoogleTest from the system
+(`libgtest-dev`) or from a checkout in `~/deps/googletest-v1.15.2`.
 
 ```sh
 cmake --preset default
@@ -318,13 +317,13 @@ ctest --preset default
 ./build/tree-md
 ```
 
-`treemd_tests` tests the core. `treemd_ui_tests` runs the whole window in a host of CNAUI without a display, plays the keyboard
+`treemd_tests` tests the core. `treemd_ui_tests` runs the whole window without a display (the platform `offscreen` of Qt), plays the keyboard
 and the mouse and answers the dialogs; see `tests/ui/WindowFixture.hpp`.
 
 On GitHub, `.github/workflows/tests.yml` builds everything after each push to `develop` and runs all tests on Linux and on a real Windows, where it also installs, starts and uninstalls the
-program. It uses the commits of the other repositories that `.github/siblings.txt` names; `tools/fetch_siblings.sh` and `tools/fetch_sources.sh` get them and the libraries, also on your computer.
+program. `tools/fetch_sources.sh` gets the libraries that a build for Windows or for a browser needs, also on your computer.
 
-`-DTREEMD_BUILD_APP=OFF` builds only the core library and its tests, without CNAUI. `tools/run_in_window.sh` plays input to the
+`-DTREEMD_BUILD_APP=OFF` builds only the core library and its tests, without Qt. `tools/run_in_window.sh` plays input to the
 program in a private X server and takes pictures.
 
 `tools/build_for_browser.sh` makes the page with [Emscripten](https://emscripten.org) in `~/emsdk`; `tools/fetch_sources.sh browser` gets the sources it needs. The files are in `build-probe/browser/page`
@@ -334,16 +333,21 @@ and as an archive in `dist/`. `tools/try_in_browser.js` tries them in a Chromium
 
 `cpack` in the build directory writes two packages to `dist/`.
 
-**Debian 13, Ubuntu 24.04 and later**: `tree-md_<version>_amd64.deb`. It puts Tree MD into the menu, and the newer one updates the older one:
+**Debian 13, Ubuntu 25.04 and later**: `tree-md_<version>_amd64.deb`. It takes Qt from the system, in the version that it was built with or a later one, puts Tree MD into the menu, and the newer one updates the older one:
 
 ```sh
 sudo apt install ./tree-md_0.7.0_amd64.deb
 ```
 
-**Other Linux systems**, or without rights of an administrator: `tree-md-<version>-linux-x86_64.tar.gz` installs or updates it for one user:
+**Without rights of an administrator**, or on other Linux systems with Qt 6.8 (its library `qt6-base`, for Wayland also `qt6-wayland`): `tree-md-<version>-linux-x86_64.tar.gz` installs or updates it for one user:
 
 ```sh
 tar -xzf tree-md-0.7.0-linux-x86_64.tar.gz -C ~/.local --strip-components=1
+```
+
+Up to 0.7.0 Tree MD brought libraries of its own. After an update from such a version, this removes them:
+```sh
+rm -rf ~/.local/lib/tree-md ~/.local/share/doc/tree-md/licenses/SDL3 ~/.local/share/doc/tree-md/licenses/SDL3_mixer
 ```
 
 After an update from 0.5.0, this removes the files that only that version had, and the folders of them that are empty then:
@@ -354,9 +358,8 @@ After an update from 0.5.0, this removes the files that only that version had, a
 
 **Windows 10 (1903) and later**: `tools/package_windows.sh` makes both packages on Linux with MinGW-w64; its head lists what it needs.
 `tree-md-<version>-windows-setup.exe` installs Tree MD for one user, without rights of an administrator, with an entry in the start menu, and
-updates an older version. The driver of the graphics card has to offer OpenGL 3.3. The installer takes a folder of its own: one with other files in it is refused. If it is installed in two folders, uninstalling one leaves the other. It is not signed, so Windows may warn before it starts it (*More info, Run anyway*).
-`tree-md-<version>-windows-x86_64.zip` needs no installation: unpack it anywhere, a newer version into a new folder, and start `tree-md.exe`. Emoji are in one colour on Windows,
-because its emoji font has no pictures that the preview can take.
+updates an older version. The installer takes a folder of its own: one with other files in it is refused. If it is installed in two folders, uninstalling one leaves the other. It is not signed, so Windows may warn before it starts it (*More info, Run anyway*).
+`tree-md-<version>-windows-x86_64.zip` needs no installation: unpack it anywhere, a newer version into a new folder, and start `tree-md.exe`.
 
 No package touches the notes or the settings, and uninstalling leaves them.
 
@@ -366,14 +369,15 @@ A schema that was released is never changed; changes are a new one after it.
 
 ## Licence
 
-Tree MD is under the [MIT licence](LICENSE). The parts of others that come with it have their own ones; they are named below and lie in the
+Tree MD is under the [MIT licence](LICENSE). Qt is under the LGPL 3: Tree MD is linked with its shared libraries, which can be replaced. The parts of others that come with it have their own ones; they are named below and lie in the
 directories of the parts. The Czech dictionary is a separate file under the GPL 2, which the program only reads.
 
 ## The code
 
 - `src/core` has no user interface: `Store` (the database), `Tasks` (tasks and reminders in it), `Vault` (the directory with attachments), `WikiLink`, `Markdown` (a
   text as a tree of blocks), `MarkdownEdit` (what the tool bar does to a text), `Api` (the internal API: requests and answers in JSON).
-- `src/ui` is the window. `Host` in `Ui.hpp` is what its parts ask of `MainWindow`.
+- `src/ui` is the window, with Qt Widgets. `Host` in `Ui.hpp` is what its parts ask of `MainWindow`. The colours, letters and sizes are in `Theme`, what Qt draws (buttons, tabs, menus, scroll
+  bars) in `Look`, and widgets that Qt does not have in `Widgets`. Texts are UTF-8 in `std::string` everywhere; only what is given to a widget is a `QString`, by `qs()` and `str()`.
 - `web` is the web site: one page with its pictures and fonts, without scripts and without anything from other servers. Open `web/index.html`,
   or put the directory on any web server. The fonts are Red Hat Display, Text and Mono under the SIL Open Font License 1.1.
 - `third_party/md4c` is [md4c](https://github.com/mity/md4c) 0.5.2 by Martin Mitáš, under the MIT license.

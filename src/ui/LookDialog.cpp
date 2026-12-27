@@ -1,9 +1,9 @@
-#include <CNAUI/scene/image/Image.hpp>
-#include <CNAUI/scene/image/ImageView.hpp>
+#include <QLineEdit>
+#include <QPainter>
 
 #include "ui/Dialogs.hpp"
-#include "ui/Emoji.hpp"
 #include "ui/NoteLook.hpp"
+#include "ui/Widgets.hpp"
 
 namespace treemd::ui
 {
@@ -33,109 +33,149 @@ namespace treemd::ui
         return letters > 0 && letters <= 8 && splitEmoji(text).size() == 1 && (splitEmoji(text).front().emoji || letters <= 2);
     }
 
-    NodePtr noteMark(const std::string& icon, const std::string& color)
+    namespace
     {
-        auto mark = std::make_shared<HBox>(4.0);
-        mark->setAlignment(Pos::CENTER);
+        constexpr int SPACE = 4; ///< between the dot and the icon
+
+        /// Emoji have a font of their own, in which one is about as wide as it was drawn for: 15 of 100 %.
+        QFont iconFont(const std::string& icon, const QFont& usual)
+        {
+            if (colorEmojiFamily().isEmpty() || !splitEmoji(icon).front().emoji)
+                return usual;
+            QFont font(colorEmojiFamily());
+            font.setPixelSize(px(12));
+            return font;
+        }
+    }
+
+    int noteMarkWidth(const std::string& icon, const std::string& color, const QFont& font)
+    {
+        const std::string shown = trim(icon);
+        const int dot = noteColor(color) ? px(9) : 0, sign = isNoteIcon(shown) ? QFontMetrics(iconFont(shown, font)).horizontalAdvance(qs(shown)) : 0;
+        return dot + sign + (dot > 0 && sign > 0 ? SPACE : 0);
+    }
+
+    void paintNoteMark(QPainter& painter, const QRect& box, const std::string& icon, const std::string& color)
+    {
+        painter.save();
+        int left = box.left();
         if (const auto wanted = noteColor(color))
         {
-            auto dot = std::make_shared<Region>();
-            const double size = px(9);
-            dot->setMinSize(size, size);
-            dot->setPrefSize(size, size);
-            dot->setMaxSize(size, size);
-            dot->setStyle("-fx-background-radius: 9; -fx-background-color: " + *wanted + ";");
-            mark->getChildren().add(dot);
+            const int size = px(9);
+            painter.save();
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(qs(*wanted)));
+            painter.drawEllipse(QRectF(left, box.top() + (box.height() - size) / 2.0, size, size));
+            painter.restore();
+            left += size + SPACE;
         }
         if (const std::string shown = trim(icon); isNoteIcon(shown))
         {
-            if (const auto picture = emojiPicture(shown))
-            {
-                auto view = std::make_shared<scene::image::ImageView>(picture);
-                view->setPreserveRatio(true);
-                view->setFitWidth(px(15));
-                mark->getChildren().add(view);
-            }
-            else
-                mark->getChildren().add(std::make_shared<Label>(shown));
+            painter.setFont(iconFont(shown, painter.font()));
+            painter.drawText(QRect(left, box.top(), box.right() - left + 1, box.height()), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine | Qt::TextDontClip, qs(shown));
         }
-        return mark->getChildren().isEmpty() ? nullptr : mark;
+        painter.restore();
     }
 }
 
 namespace treemd::ui::dialogs
 {
+    namespace
+    {
+        /// What the tree shows before the title.
+        class Mark : public QWidget
+        {
+        public:
+            void show(const std::string& icon, const std::string& color)
+            {
+                icon_ = icon;
+                color_ = color;
+                const int wide = noteMarkWidth(icon, color, font());
+                setFixedSize(wide, px(18));
+                setVisible(wide > 0);
+                update();
+            }
+
+        protected:
+            void paintEvent(QPaintEvent*) override
+            {
+                QPainter painter(this);
+                painter.setPen(theme().text);
+                paintNoteMark(painter, rect(), icon_, color_);
+            }
+
+        private:
+            std::string icon_, color_;
+        };
+
+        /// A flat button that shows a mark and puts @p value into @p field.
+        QPushButton* choice(const std::string& value, const std::string& icon, const std::string& color, QLineEdit* field)
+        {
+            auto* made = toolButton({}, {}, [field, value] { field->setText(qs(value)); });
+            made->setAccessibleName(qs(value));
+            const QSize size(noteMarkWidth(icon, color, made->font()), px(17));
+            const double factor = made->devicePixelRatioF();
+            QPixmap picture(size * factor);
+            picture.setDevicePixelRatio(factor);
+            picture.fill(Qt::transparent);
+            QPainter painter(&picture);
+            painter.setFont(made->font());
+            painter.setPen(theme().text);
+            paintNoteMark(painter, QRect(QPoint(), size), icon, color);
+            painter.end();
+            made->setIcon(picture);
+            made->setIconSize(size);
+            return made;
+        }
+    }
+
     std::optional<NoteLook> chooseLook(Host& host, const std::string& title, const NoteLook& present)
     {
-        Dialog<ButtonType> dialog;
-        dialog.initOwner(owner(host));
-        dialog.setTitle("Icon and colour");
-        dialog.setHeaderText("How shall the tree show '" + title + "'?");
-        const ButtonType accept("OK", ButtonBar::ButtonData::OK_DONE);
-        dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{accept, ButtonType::CANCEL});
+        Box dialog(owner(host), "Icon and colour", "How shall the tree show '" + title + "'?");
+        dialog.addCancel();
+        auto* accept = dialog.addButton("OK", Box::Place::Accept);
 
-        auto icon = std::make_shared<TextField>(present.icon);
-        icon->setPromptText("An emoji, or nothing");
-        auto color = std::make_shared<TextField>(present.color);
-        color->setPromptText("A name, #rrggbb, or nothing");
-        auto sample = std::make_shared<HBox>(6.0);
-        sample->setAlignment(Pos::CENTER_LEFT);
-        sample->setMinHeight(px(24));
-        const auto show = [=, sample = sample.get(), icon = icon.get(), color = color.get()] {
-            std::vector<NodePtr> parts;
-            if (const auto mark = noteMark(icon->getText(), color->getText()))
-                parts.push_back(mark);
-            parts.push_back(std::make_shared<Label>(title));
-            const bool wrongIcon = !trim(icon->getText()).empty() && !isNoteIcon(trim(icon->getText())), wrongColor = !trim(color->getText()).empty() && !noteColor(color->getText());
-            if (wrongIcon || wrongColor)
-                parts.push_back(styledLabel(wrongIcon ? "The icon is one emoji, or one or two letters." : "This colour is not known.", "dim"));
-            sample->getChildren().setAll(parts);
+        auto* icon = new QLineEdit(qs(present.icon));
+        icon->setPlaceholderText("An emoji, or nothing");
+        auto* color = new QLineEdit(qs(present.color));
+        color->setPlaceholderText("A name, #rrggbb, or nothing");
+        auto* mark = new Mark;
+        auto* wrong = styledLabel("", "dim");
+        auto* sample = row(6, {mark, label(title), wrong, spring()});
+        sample->setMinimumHeight(px(24));
+        const auto show = [=] {
+            const std::string sign = str(icon->text()), name = str(color->text());
+            mark->show(sign, name);
+            const bool wrongIcon = !trim(sign).empty() && !isNoteIcon(trim(sign)), wrongColor = !trim(name).empty() && !noteColor(name);
+            wrong->setText(wrongIcon ? "The icon is one emoji, or one or two letters." : wrongColor ? "This colour is not known." : "");
         };
-        icon->textProperty().addListener([show](const auto&, const std::string&, const std::string&) { show(); });
-        color->textProperty().addListener([show](const auto&, const std::string&, const std::string&) { show(); });
+        QObject::connect(icon, &QLineEdit::textChanged, sample, show);
+        QObject::connect(color, &QLineEdit::textChanged, sample, show);
         show();
 
-        auto icons = std::make_shared<FlowPane>();
-        icons->setHgap(2);
-        icons->setVgap(2);
-        icons->setPrefWrapLength(px(420));
+        auto* icons = new QWidget;
+        auto* flow = new FlowLayout(icons, 2);
         for (const char* each : {"📁", "📌", "⭐", "❗", "❓", "✅", "🚧", "🔥", "💡", "📅", "📖", "📝", "📚", "🎓", "💼", "🏠", "👪", "👤", "❤️", "🎂", "💰", "🛒", "🧾", "🏦", "🚗", "✈️", "🗺️", "⛰️",
                                  "🍽️", "☕", "🎵", "🎬", "🎮", "⚽", "💊", "🩺", "🐾", "🌱", "💻", "🐛", "🔧", "⚙️", "🔒", "🌍", "✉️", "📞"})
-        {
-            auto button = std::make_shared<Button>();
-            button->getStyleClass().add("tool-button");
-            button->setFocusTraversable(false);
-            button->setAccessibleText(each);
-            if (const auto mark = noteMark(each, {}))
-                button->setGraphic(mark);
-            button->setOnAction([field = icon.get(), each] { field->setText(each); });
-            icons->getChildren().add(button);
-        }
-        auto colors = std::make_shared<HBox>(2.0);
+            flow->addWidget(choice(each, each, {}, icon));
+        icons->setFixedWidth(px(420));
+        auto* colors = row(2, {});
         for (const auto& [name, value] : noteColors())
         {
-            auto button = std::make_shared<Button>();
-            button->getStyleClass().add("tool-button");
-            button->setFocusTraversable(false);
-            button->setAccessibleText(name);
-            button->setTooltip(std::make_shared<Tooltip>(name));
-            button->setGraphic(noteMark({}, name));
-            button->setOnAction([field = color.get(), name] { field->setText(name); });
-            colors->getChildren().add(button);
+            auto* button = choice(name, {}, name, color);
+            setTip(button, name);
+            colors->layout()->addWidget(button);
         }
-        const auto line = [](const std::string& name, const std::shared_ptr<TextField>& field) {
-            auto none = std::make_shared<Button>("None");
-            none->setOnAction([field = field.get()] { field->clear(); });
-            HBox::setHgrow(field, Priority::ALWAYS);
-            auto label = std::make_shared<Label>(name);
-            label->setMinWidth(px(56));
-            auto row = std::make_shared<HBox>(8.0, label, field, none);
-            row->setAlignment(Pos::CENTER_LEFT);
-            return row;
+        colors->layout()->addWidget(spring());
+        const auto line = [](const std::string& name, QLineEdit* field) {
+            auto* text = label(name);
+            text->setMinimumWidth(px(56));
+            return row(8, {text, field, button("None", [field] { field->clear(); })});
         };
-        dialog.getDialogPane()->setContent(std::make_shared<VBox>(8.0, sample, line("Icon", icon), icons, line("Colour", color), colors, styledLabel("They are kept as the properties 'icon' and 'color' of the note.", "dim")));
-        if (wait(dialog) != accept)
+        dialog.setContent(column(8, {sample, line("Icon", icon), icons, line("Colour", color), colors, styledLabel("They are kept as the properties 'icon' and 'color' of the note.", "dim")}));
+        if (dialog.wait() != accept)
             return std::nullopt;
-        return NoteLook{trim(icon->getText()), trim(color->getText())};
+        return NoteLook{trim(str(icon->text())), trim(str(color->text()))};
     }
 }

@@ -1,10 +1,7 @@
 # Installs Tree MD silently, opens a new vault with it, takes a picture of the screen, closes the window and uninstalls it.
 # Fails if one of these steps does not do what it should. For the tests on GitHub; on a computer that Tree MD is used on, it
 # would update and then remove that installation, so it refuses to work there.
-#
-# -OpenGL: a folder with the opengl32.dll and libgallium_wgl.dll of Mesa, which draw with the processor. A computer without a
-# graphics card, such as those of GitHub, has no OpenGL 3.3 of its own. They lie beside the program only while it runs here.
-param([Parameter(Mandatory)][string]$Setup, [string]$Picture, [string]$OpenGL)
+param([Parameter(Mandatory)][string]$Setup, [string]$Picture)
 $ErrorActionPreference = 'Stop'
 
 $home_ = Join-Path $env:LOCALAPPDATA 'Programs\Tree MD'
@@ -19,15 +16,10 @@ New-Item -ItemType Directory $work | Out-Null
 $run = Start-Process $Setup '/S' -PassThru -Wait
 if ($run.ExitCode -ne 0) { throw "The installer ended with $($run.ExitCode)." }
 $program = Join-Path $home_ 'tree-md.exe'
-foreach ($file in 'tree-md.exe', 'libcurl-x64.dll', 'SDL3.dll', 'uninstall.exe', 'fonts\NotoEmoji-Regular.ttf') {
+foreach ($file in 'tree-md.exe', 'libcurl-x64.dll', 'Qt6Widgets.dll', 'platforms\qwindows.dll', 'uninstall.exe', 'fonts\NotoEmoji-Regular.ttf') {
     if (-not (Test-Path (Join-Path $home_ $file))) { throw "The installer has not written $file." }
 }
 
-$drawing = 'opengl32.dll', 'libgallium_wgl.dll'
-if ($OpenGL) {
-    foreach ($file in $drawing) { Copy-Item (Join-Path $OpenGL $file) $home_ }
-    $env:GALLIUM_DRIVER = 'llvmpipe'
-}
 $vault = Join-Path $work 'vault'
 $errors = Join-Path $work 'errors.txt'
 $app = Start-Process $program "`"$vault`"" -PassThru -RedirectStandardError $errors
@@ -58,8 +50,6 @@ Write-Output "The window is called '$($app.MainWindowTitle)'."
 if (-not $app.CloseMainWindow()) { throw 'The window does not take the wish to close it.' }
 if (-not $app.WaitForExit(20000)) { $app.Kill(); throw 'The window was not closed.' }
 if ($app.ExitCode -ne 0) { throw "Tree MD ended with $($app.ExitCode)." }
-
-if ($OpenGL) { foreach ($file in $drawing) { Remove-Item (Join-Path $home_ $file) } }
 
 # The uninstaller works in a copy of itself, so it is waited for the result and not for the process.
 Start-Process (Join-Path $home_ 'uninstall.exe') '/S' -Wait

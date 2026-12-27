@@ -3,8 +3,6 @@
 #include <deque>
 #include <map>
 
-#include <CNAUI/scene/image/Image.hpp>
-
 #include "core/WebPicture.hpp"
 #include "ui/Ui.hpp"
 
@@ -21,7 +19,7 @@ namespace treemd::ui
             Failed
         };
         [[nodiscard]] State state() const { return state_; }
-        [[nodiscard]] const std::shared_ptr<scene::image::Image>& image() const { return image_; }
+        [[nodiscard]] const QImage& image() const { return image_; }
         /// How wide it is by itself; an SVG has more pixels than that.
         [[nodiscard]] double width() const { return width_; }
         /// The file as it came.
@@ -35,13 +33,16 @@ namespace treemd::ui
         friend class WebPictures;
         void finish(const web::Loaded& loaded);
         State state_ = State::Loading;
-        std::shared_ptr<scene::image::Image> image_;
+        QImage image_;
         double width_ = 0;
         std::string bytes_;
         std::string error_;
         std::vector<std::weak_ptr<std::function<void()>>> watchers_;
         std::uint64_t asked_ = 0; ///< the larger, the later
     };
+
+    /// A picture of the core as one of Qt.
+    [[nodiscard]] QImage imageOf(const picture::Pixels& pixels);
 
     /// The pictures from the web of all previews. They are kept while the program runs, in memory only, so that nothing of
     /// a note, least of all of an encrypted one, stays on the disk.
@@ -66,6 +67,6 @@ namespace treemd::ui
         std::deque<std::string> waiting_;
         std::map<std::string, std::unique_ptr<http::Job>> jobs_;
         std::uint64_t count_ = 0;
-        animation::PauseTransition timer_{util::Duration::millis(400)};
+        QTimer timer_;
     };
 }

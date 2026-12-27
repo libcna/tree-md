@@ -1,0 +1,4 @@
+SDL3.dll
+SDL3_mixer.dll
+licenses/SDL3/LICENSE.txt
+licenses/SDL3_mixer/LICENSE.txt

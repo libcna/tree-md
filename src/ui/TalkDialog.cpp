@@ -1,11 +1,16 @@
 // Asking Claude about the notes, and agreeing to the changes that it proposes.
-#include <CNAUI/scene/control/ComboBox.hpp>
-#include <CNAUI/scene/control/MenuButton.hpp>
-#include <CNAUI/scene/control/ProgressIndicator.hpp>
-#include <CNAUI/scene/layout/FlowPane.hpp>
+#include <algorithm>
+#include <map>
+
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QMenu>
+#include <QScrollBar>
+#include <QVBoxLayout>
 
 #include "ui/Dialogs.hpp"
 #include "ui/MarkdownView.hpp"
+#include "ui/Widgets.hpp"
 
 namespace treemd::ui::dialogs
 {
@@ -31,94 +36,81 @@ namespace treemd::ui::dialogs
         constexpr Preset FROM_PDF = {"Pages of a PDF into the notes", "Work through the pages of the PDF that I have added. Look which of my notes are about the same subjects, and propose changes that bring what the pages teach into these notes. Propose new notes only for what has no place yet."};
 
         /// What the user sees and does while the dialog is open.
-        class TalkView : public VBox, public Deferred
+        class TalkView : public QFrame
         {
         public:
             TalkView(Host& host, TalkState& state, std::string note, std::string tree, const std::string& treeName, ai::Ask read, ai::Ask write, std::function<void(const std::string&, bool)> follow)
                 : host_(host), state_(state), note_(std::move(note)), tree_(std::move(tree)), read_(std::move(read)), write_(std::move(write)), follow_(std::move(follow))
             {
-                setSpacing(px(8));
-                where_ = std::make_shared<ComboBox<std::string>>();
-                where_->getItems().addAll(std::vector<std::string>{"All trees", "Only the tree '" + treeName + "'"});
-                where_->setValue(where_->getItems().get(state.onlyTree ? 1 : 0));
+                where_ = new QComboBox;
+                where_->addItems({"All trees", qs("Only the tree '" + treeName + "'")});
+                where_->setCurrentIndex(state.onlyTree ? 1 : 0);
                 again_ = toolButton("New conversation", "Forgets this one. A long conversation costs more with every question.", [this] {
                     state_.talk.reset();
                     showAll();
-                    input_->requestFocus();
+                    input_->setFocus();
                 });
-                auto top = std::make_shared<HBox>(px(10), where_, spring(), again_);
-                top->setAlignment(Pos::CENTER_LEFT);
 
-                entries_ = std::make_shared<VBox>(px(6));
-                entries_->getStyleClass().add("talk");
-                scroll_ = std::make_shared<ScrollPane>(entries_);
-                scroll_->getStyleClass().add("preview-scroll");
-                scroll_->setFitToWidth(true);
-                scroll_->setHbarPolicy(ScrollPane::ScrollBarPolicy::NEVER);
-                scroll_->setPrefSize(px(760), px(400));
-                VBox::setVgrow(scroll_, Priority::ALWAYS);
+                auto* talk = new QFrame;
+                entries_ = new QVBoxLayout(talk);
+                entries_->setContentsMargins(px(14), px(10), px(14), px(14));
+                entries_->setSpacing(px(6));
+                entries_->addStretch(1);
+                scroll_ = new Sized<ScrollColumn>(QSize(px(760), px(400)), talk, "talk");
+                scroll_->setFrameShape(QFrame::StyledPanel);
 
-                busy_ = std::make_shared<ProgressIndicator>();
-                busy_->setMaxSize(px(18), px(18));
                 progress_ = styledLabel("", "dim small");
-                HBox::setHgrow(progress_, Priority::ALWAYS);
-                working_ = std::make_shared<HBox>(px(8), busy_, progress_);
-                working_->setAlignment(Pos::CENTER_LEFT);
+                working_ = row(px(8), {new Spinner(px(18)), progress_, spring()});
 
-                input_ = std::make_shared<TextArea>(state.draft);
-                input_->setPromptText("For example: What did I decide about the roof? Which notes have something to do with soup?");
-                input_->setWrapText(true);
-                input_->setPrefHeight(px(64));
-                input_->setMinHeight(px(48));
-                input_->addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
-                    if (event.getCode() != KeyCode::ENTER || event.isShiftDown())
-                        return;
-                    event.consume();
+                input_ = new Sized<TextArea>(QSize(px(400), px(64)), "For example: What did I decide about the roof? Which notes have something to do with soup?");
+                input_->setPlainText(qs(state.draft));
+                input_->setMinimumHeight(px(48));
+                filterKeys(input_, [this](QKeyEvent& event) {
+                    if ((event.key() != Qt::Key_Return && event.key() != Qt::Key_Enter) || event.modifiers() & Qt::ShiftModifier)
+                        return false;
                     ask();
+                    return true;
                 });
-                ask_ = std::make_shared<Button>("Ask");
-                ask_->setTooltip(std::make_shared<Tooltip>("Enter; Shift+Enter is a new line"));
-                ask_->setMinWidth(Region::USE_PREF_SIZE);
-                ask_->setOnAction([this] {
+                ask_ = button("Ask", [this] {
                     if (job_)
                         stop();
                     else
                         ask();
                 });
-                attached_ = std::make_shared<FlowPane>(px(6), px(4));
-                HBox::setHgrow(input_, Priority::ALWAYS);
-                auto line = std::make_shared<HBox>(px(8), input_, ask_);
-                line->setAlignment(Pos::CENTER_LEFT);
+                setTip(ask_, "Enter; Shift+Enter is a new line");
+                attached_ = new QFrame;
+                new FlowLayout(attached_, px(6));
 
                 const ai::Choice choice = host_.aiChoice();
                 model_ = aiModelBox(choice.model);
                 effort_ = aiEffortBox(choice.effort);
-                auto presets = std::make_shared<MenuButton>("Suggestions");
-                presets->setTooltip(std::make_shared<Tooltip>("Questions about the note that is open, or about pages of a PDF"));
+                auto* presets = new MenuButton("Suggestions");
+                setTip(presets, "Questions about the note that is open, or about pages of a PDF");
+                auto* suggested = new QMenu(presets);
                 for (const auto& each : PRESETS)
-                {
-                    auto item = std::make_shared<MenuItem>(each.name);
-                    item->setOnAction([this, question = std::string(each.question)] { later([this, question] { prepare(question); }); });
-                    item->setDisable(note_.empty());
-                    presets->getItems().add(item);
-                }
-                auto fromPdf = std::make_shared<MenuItem>(FROM_PDF.name);
-                fromPdf->setOnAction([this] {
-                    later([this] {
-                        prepare(FROM_PDF.question);
-                        if (state_.pages.empty())
-                            addPages();
-                    });
+                    suggested->addAction(each.name, this, [this, &each] { prepare(each.question); })->setEnabled(!note_.empty());
+                suggested->addAction(FROM_PDF.name, this, [this] {
+                    prepare(FROM_PDF.question);
+                    if (state_.pages.empty())
+                        later(this, [this] { addPages(); });
                 });
-                presets->getItems().add(fromPdf);
-                cost_ = styledLabel("", "dim small");
-                auto choices = std::make_shared<HBox>(px(8), std::make_shared<Label>("Model"), model_, std::make_shared<Label>("Effort"), effort_, presets, spring(), cost_);
-                choices->setAlignment(Pos::CENTER_LEFT);
-                auto sent = styledLabel("Claude searches your notes itself. What it finds and reads is sent to Anthropic: titles, tags, properties, tasks and texts. Of encrypted notes it sees all but the text. Of a PDF only the pages are sent that you choose.", "dim small");
-                sent->setWrapText(true);
-                sent->setPrefWidth(px(760));
-                sent->setMinHeight(Region::USE_PREF_SIZE);
-                getChildren().addAll(std::vector<NodePtr>{top, scroll_, working_, attached_, line, choices, sent});
+                presets->setMenu(suggested);
+                // What it costs may be a long text; it is cut before the others get smaller.
+                for (QWidget* each : std::initializer_list<QWidget*>{model_, effort_, presets})
+                    each->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+                cost_ = cutLabel("", "dim small");
+                auto* sent = wrappedLabel("Claude searches your notes itself. What it finds and reads is sent to Anthropic: titles, tags, properties, tasks and texts. Of encrypted notes it sees all but the text. Of a PDF only the pages are sent that you choose.", "dim small");
+
+                auto* all = new QVBoxLayout(this);
+                all->setContentsMargins(0, 0, 0, 0);
+                all->setSpacing(px(8));
+                all->addWidget(row(px(10), {where_, spring(), again_}));
+                all->addWidget(scroll_, 1);
+                all->addWidget(working_);
+                all->addWidget(attached_);
+                all->addWidget(row(px(8), {input_, ask_}));
+                all->addWidget(row(px(8), {label("Model"), model_, label("Effort"), effort_, presets, spring(), cost_}));
+                all->addWidget(sent);
                 showAll();
             }
 
@@ -127,22 +119,22 @@ namespace treemd::ui::dialogs
             {
                 if (job_)
                     return;
-                input_->setText(question);
-                input_->end();
-                input_->requestFocus();
+                input_->setPlainText(qs(question));
+                focus();
             }
             void focus()
             {
-                input_->requestFocus();
-                input_->end();
+                input_->setFocus();
+                input_->moveCursor(QTextCursor::End);
             }
+            [[nodiscard]] QWidget* input() const { return input_; }
             /// At the end: what is kept for the next time.
             void leave()
             {
                 if (job_)
                     stop();
-                state_.draft = trim(input_->getText());
-                state_.onlyTree = where_->getSelectionModel()->getSelectedIndex() == 1;
+                state_.draft = trim(str(input_->toPlainText()));
+                state_.onlyTree = where_->currentIndex() == 1;
                 rememberChoice();
             }
 
@@ -150,14 +142,14 @@ namespace treemd::ui::dialogs
             void rememberChoice()
             {
                 const ai::Choice before = host_.aiChoice();
-                const std::string model = trim(model_->getEditor()->getText());
-                if (const ai::Choice after{model.empty() ? before.model : model, effort_->getValue()}; after != before)
+                const std::string model = trim(str(model_->currentText()));
+                if (const ai::Choice after{model.empty() ? before.model : model, str(effort_->currentText())}; after != before)
                     host_.setAiChoice(after);
             }
 
             void ask()
             {
-                const std::string question = trim(input_->getText());
+                const std::string question = trim(str(input_->toPlainText()));
                 if (job_)
                     return;
                 rememberChoice();
@@ -175,11 +167,11 @@ namespace treemd::ui::dialogs
                     }
                     return;
                 }
-                const bool onlyTree = where_->getSelectionModel()->getSelectedIndex() == 1;
                 if (!state_.talk)
                 {
-                    state_.talk = std::make_unique<ai::Talk>(read_, onlyTree ? tree_ : std::string());
+                    state_.talk = std::make_unique<ai::Talk>(read_, where_->currentIndex() == 1 ? tree_ : std::string());
                     state_.used.clear();
+                    problems_.clear();
                 }
                 try
                 {
@@ -217,7 +209,7 @@ namespace treemd::ui::dialogs
                     },
                     [this](const ai::Result& result) {
                         // Not from within the job, which goes with the next one.
-                        later([this, result] {
+                        later(this, [this, result] {
                             if (!job_)
                                 return; // stopped meanwhile
                             job_.reset();
@@ -251,25 +243,25 @@ namespace treemd::ui::dialogs
             /// The pages that go with the next question.
             void showPages()
             {
-                auto add = toolButton("Add a PDF…", "Claude gets the pages that you choose, together with your next question.", [this] { later([this] { addPages(); }); });
-                add->setDisable(job_ != nullptr);
-                std::vector<NodePtr> nodes{add};
+                clear(attached_->layout());
+                auto* add = toolButton("Add a PDF…", "Claude gets the pages that you choose, together with your next question.", [this] { later(this, [this] { addPages(); }); });
+                add->setEnabled(job_ == nullptr);
+                attached_->layout()->addWidget(add);
                 for (std::size_t i = 0; i < state_.pages.size(); ++i)
                 {
-                    auto away = toolButton("✕", "Do not send these pages", [this, i] {
-                        later([this, i] {
+                    auto* away = toolButton("✕", "Do not send these pages", [this, i] {
+                        later(this, [this, i] {
                             if (i < state_.pages.size())
                                 state_.pages.erase(state_.pages.begin() + static_cast<std::ptrdiff_t>(i));
                             showState();
                         });
                     });
-                    away->setDisable(job_ != nullptr);
-                    auto chip = std::make_shared<HBox>(px(4), std::make_shared<Label>(state_.pages[i].text()), away);
-                    chip->setAlignment(Pos::CENTER_LEFT);
-                    chip->getStyleClass().add("talk-pages");
-                    nodes.push_back(chip);
+                    away->setEnabled(job_ == nullptr);
+                    auto* chip = row(px(4), {label(state_.pages[i].text()), away});
+                    chip->layout()->setContentsMargins(px(8), px(1), px(4), px(1));
+                    setClass(chip, "talk-pages");
+                    attached_->layout()->addWidget(chip);
                 }
-                attached_->getChildren().setAll(nodes);
             }
 
             void stop()
@@ -281,15 +273,16 @@ namespace treemd::ui::dialogs
 
             // --- what is shown -----------------------------------------------------------------------------------------
 
-            std::shared_ptr<MarkdownView> textView(const std::string& markdown)
+            MarkdownView* textView(const std::string& markdown)
             {
-                auto view = std::make_shared<MarkdownView>();
-                view->getStyleClass().add("talk-text");
+                auto* view = new MarkdownView;
+                setClass(view, "talk-text");
+                view->showWhole(QMargins(0, 2, 0, 6));
                 view->setLook(MarkdownView::lookOf(host_.settings()));
                 MarkdownView::Callbacks callbacks;
                 callbacks.openLink = [this](const std::string& address) { host_.openExternally(address); };
                 callbacks.openWikiLink = [this](const std::string& target, bool newTab) {
-                    later([this, target, newTab] { follow_(target, newTab); });
+                    later(this, [this, target, newTab] { follow_(target, newTab); });
                 };
                 callbacks.lookUp = [this](const std::string& target) {
                     const auto notes = host_.vault().store().resolveLink(target);
@@ -303,69 +296,45 @@ namespace treemd::ui::dialogs
                 return view;
             }
 
+            /// Puts something behind what is shown.
+            void add(QWidget* widget) { entries_->insertWidget(entries_->count() - 1, widget); }
+
             void showAll()
             {
-                std::vector<NodePtr> nodes;
-                partlyView_.reset();
+                clear(entries_);
+                entries_->addStretch(1);
+                partlyView_ = nullptr;
+                bar_ = nullptr;
+                cards_.clear();
                 if (!state_.talk)
-                {
-                    auto hint = styledLabel("Ask something that your notes can answer. The answer has links to the notes that it comes from.\nYou can also ask for changes: tags, properties, links, moving, merging or splitting notes, tasks. Claude only proposes them, and nothing is changed before you agree.\nWith pages of a PDF, Claude can answer from them, or propose how to bring what they say into your notes.", "dim");
-                    hint->setWrapText(true);
-                    hint->setMinHeight(Region::USE_PREF_SIZE);
-                    nodes.push_back(hint);
-                }
+                    add(wrappedLabel("Ask something that your notes can answer. The answer has links to the notes that it comes from.\nYou can also ask for changes: tags, properties, links, moving, merging or splitting notes, tasks. Claude only proposes them, and nothing is changed before you agree.\nWith pages of a PDF, Claude can answer from them, or propose how to bring what they say into your notes.", "dim"));
                 else
                 {
                     for (const auto& entry : state_.talk->entries())
-                    {
-                        if (entry.isQuestion)
-                        {
-                            auto question = styledLabel(entry.text, "talk-question");
-                            question->setWrapText(true);
-                            question->setMinHeight(Region::USE_PREF_SIZE);
-                            question->setMaxWidth(Region::MAX_VALUE);
-                            nodes.push_back(question);
-                        }
-                        else
-                            nodes.push_back(textView(entry.text));
-                    }
+                        add(entry.isQuestion ? static_cast<QWidget*>(wrappedLabel(entry.text, "talk-question")) : textView(entry.text));
                     if (job_)
-                    {
-                        partlyView_ = textView({});
-                        nodes.push_back(partlyView_);
-                    }
+                        add(partlyView_ = textView({}));
                     else if (!state_.talk->steps().empty())
-                    {
-                        auto steps = styledLabel(join(state_.talk->steps(), " · "), "dim small");
-                        steps->setWrapText(true);
-                        steps->setMinHeight(Region::USE_PREF_SIZE);
-                        nodes.push_back(steps);
-                    }
+                        add(wrappedLabel(join(state_.talk->steps(), " · "), "dim small"));
                     if (!job_ && !state_.talk->error().empty())
-                    {
-                        auto error = styledLabel(state_.talk->error() + "\nPress Ask to try it once more, or write another question.", "error-text");
-                        error->setWrapText(true);
-                        error->setMinHeight(Region::USE_PREF_SIZE);
-                        nodes.push_back(error);
-                    }
+                        add(wrappedLabel(state_.talk->error() + "\nPress Ask to try it once more, or write another question.", "error-text"));
                     if (!job_ && !state_.talk->proposals().empty())
                     {
-                        nodes.push_back(cardsBar());
+                        add(bar_ = cardsBar());
                         for (std::size_t i = 0; i < state_.talk->proposals().size(); ++i)
-                            nodes.push_back(card(i));
+                            add(cards_.emplace_back(card(i)));
                     }
                 }
-                entries_->getChildren().setAll(nodes);
                 showState();
                 // After the new parts have got their places.
-                later([this] {
-                    later([this] { scroll_->setVvalue(scroll_->getVmax()); });
+                later(this, [this] {
+                    later(this, [this] { scroll_->verticalScrollBar()->setValue(scroll_->verticalScrollBar()->maximum()); });
                 });
             }
 
             void showPartly()
             {
-                if (partlyView_)
+                if (partlyView_ != nullptr)
                     partlyView_->setMarkdown(ai::withoutWebPictures(partly_));
             }
 
@@ -373,82 +342,66 @@ namespace treemd::ui::dialogs
             {
                 const bool isBusy = job_ != nullptr, hasBegun = state_.talk != nullptr;
                 working_->setVisible(isBusy);
-                working_->setManaged(isBusy);
                 showPages();
                 ask_->setText(isBusy ? "Stop" : "Ask");
-                where_->setDisable(hasBegun);
-                again_->setDisable(isBusy || !hasBegun);
+                where_->setEnabled(!hasBegun);
+                again_->setEnabled(!isBusy && hasBegun);
                 if (isBusy)
-                    progress_->setText(state_.talk->steps().empty() ? "Claude is working…" : state_.talk->steps().back() + "…");
+                    progress_->setText(state_.talk->steps().empty() ? "Claude is working…" : qs(state_.talk->steps().back() + "…"));
                 state_.used = hasBegun ? state_.talk->usage().text() : std::string();
-                cost_->setText(state_.used);
+                cost_->setText(qs(state_.used));
             }
 
             /// A proposal with what can be done about it.
-            NodePtr card(std::size_t index)
+            QWidget* card(std::size_t index)
             {
                 using State = ai::Proposal::State;
                 const ai::Proposal& proposal = state_.talk->proposals()[index];
-                auto summary = styledLabel(proposal.summary(), "proposal-title");
-                summary->setWrapText(true);
-                summary->setMinHeight(Region::USE_PREF_SIZE);
-                auto reason = styledLabel(proposal.reason + (proposal.remark.empty() ? "" : "\n" + proposal.remark), "dim");
-                reason->setWrapText(true);
-                reason->setMinHeight(Region::USE_PREF_SIZE);
-                auto buttons = std::make_shared<HBox>(px(8));
-                buttons->setAlignment(Pos::CENTER_LEFT);
-                const auto button = [&](const std::string& text, void (TalkView::*action)(std::size_t)) {
-                    auto made = std::make_shared<Button>(text);
-                    made->setMinWidth(Region::USE_PREF_SIZE);
-                    made->setOnAction([this, index, action] { later([this, index, action] { (this->*action)(index); }); });
-                    buttons->getChildren().add(made);
+                auto* buttons = row(px(8), {});
+                const auto can = [&](const std::string& text, void (TalkView::*action)(std::size_t)) {
+                    buttons->layout()->addWidget(button(text, [this, index, action] { later(this, [this, index, action] { (this->*action)(index); }); }));
                 };
+                const auto is = [&](const std::string& text) { buttons->layout()->addWidget(styledLabel(text, "dim")); };
                 switch (proposal.state)
                 {
                 case State::Open:
                     if (proposal.hasText())
-                        button(proposal.kind == ai::Proposal::Kind::Trash ? "Show the note…" : "Show the change…", &TalkView::show);
-                    button("Apply", &TalkView::apply);
-                    button("Refuse", &TalkView::refuse);
+                        can(proposal.kind == ai::Proposal::Kind::Trash ? "Show the note…" : "Show the change…", &TalkView::showChange);
+                    can("Apply", &TalkView::apply);
+                    can("Refuse", &TalkView::refuse);
                     break;
                 case State::Applied:
-                    buttons->getChildren().add(styledLabel("Applied", "dim"));
-                    button("Take it back", &TalkView::takeBack);
+                    is("Applied");
+                    can("Take it back", &TalkView::takeBack);
                     break;
                 case State::Refused:
-                    buttons->getChildren().add(styledLabel("Refused", "dim"));
-                    button("Consider it again", &TalkView::reopen);
+                    is("Refused");
+                    can("Consider it again", &TalkView::reopen);
                     break;
                 case State::TakenBack:
-                    buttons->getChildren().add(styledLabel("Taken back", "dim"));
-                    button("Consider it again", &TalkView::reopen);
+                    is("Taken back");
+                    can("Consider it again", &TalkView::reopen);
                     break;
                 }
-                auto box = std::make_shared<VBox>(px(4), summary, reason, buttons);
-                if (const auto problem = problems_.find(index); problem != problems_.end())
-                {
-                    auto told = styledLabel(problem->second, "error-text");
-                    told->setWrapText(true);
-                    told->setMinHeight(Region::USE_PREF_SIZE);
-                    box->getChildren().add(told);
-                }
-                box->getStyleClass().add("proposal");
+                buttons->layout()->addWidget(spring());
+                const auto problem = problems_.find(index);
+                auto* box = column(px(4), {wrappedLabel(proposal.summary(), "proposal-title"), wrappedLabel(proposal.reason + (proposal.remark.empty() ? "" : "\n" + proposal.remark), "dim"), buttons,
+                                           problem != problems_.end() ? wrappedLabel(problem->second, "error-text") : nullptr});
+                box->layout()->setContentsMargins(px(10), px(8), px(10), px(8));
+                setClass(box, "proposal");
                 return box;
             }
 
             std::size_t countOf(ai::Proposal::State state) const { return static_cast<std::size_t>(std::ranges::count(state_.talk->proposals(), state, &ai::Proposal::state)); }
             /// What can be done with all proposals at once, if there are several.
-            NodePtr cardsBar()
+            QWidget* cardsBar()
             {
                 using State = ai::Proposal::State;
-                auto bar = std::make_shared<HBox>(px(8));
-                bar->setAlignment(Pos::CENTER_LEFT);
+                auto* bar = row(px(8), {});
                 const std::size_t open = countOf(State::Open), applied = countOf(State::Applied);
-                const auto button = [&](const std::string& text, State from, const std::function<void(std::size_t)>& action) {
-                    auto made = std::make_shared<Button>(text);
-                    made->setMinWidth(Region::USE_PREF_SIZE);
-                    made->setOnAction([this, from, action] {
-                        later([this, from, action] {
+                const auto can = [&](const std::string& text, State from, const std::function<void(std::size_t)>& action) {
+                    bar->layout()->addWidget(button(text, [this, from, action] {
+                        later(this, [this, from, action] {
                             // Those that build on an earlier one come after it, and go before it.
                             const std::size_t count = state_.talk->proposals().size();
                             for (std::size_t i = 0; i < count; ++i)
@@ -456,19 +409,18 @@ namespace treemd::ui::dialogs
                                     action(at);
                             showCards();
                         });
-                    });
-                    bar->getChildren().add(made);
+                    }));
                 };
                 if (open > 1)
                 {
-                    bar->getChildren().add(styledLabel(std::to_string(open) + " proposals wait for you", "dim"));
-                    button("Apply all", State::Open, [this](std::size_t index) { problemOf(index, ai::apply(state_.talk->proposals()[index], write_)); });
-                    button("Refuse all", State::Open, [this](std::size_t index) { state_.talk->proposals()[index].state = State::Refused; });
+                    bar->layout()->addWidget(styledLabel(std::to_string(open) + " proposals wait for you", "dim"));
+                    can("Apply all", State::Open, [this](std::size_t index) { problemOf(index, ai::apply(state_.talk->proposals()[index], write_)); });
+                    can("Refuse all", State::Open, [this](std::size_t index) { state_.talk->proposals()[index].state = State::Refused; });
                 }
                 if (applied > 1)
-                    button("Take all back", State::Applied, [this](std::size_t index) { problemOf(index, ai::takeBack(state_.talk->proposals()[index], write_)); });
-                bar->setVisible(!bar->getChildren().isEmpty());
-                bar->setManaged(!bar->getChildren().isEmpty());
+                    can("Take all back", State::Applied, [this](std::size_t index) { problemOf(index, ai::takeBack(state_.talk->proposals()[index], write_)); });
+                bar->setVisible(open > 1 || applied > 1);
+                bar->layout()->addWidget(spring());
                 return bar;
             }
             /// Of several that are done at once, each says at its own place why it was not possible.
@@ -509,14 +461,18 @@ namespace treemd::ui::dialogs
             /// Only the proposals, which are the last of what is shown, so that the place stays where the user is.
             void showCards()
             {
-                auto& children = entries_->getChildren();
-                const auto count = static_cast<int>(state_.talk->proposals().size());
-                children.set(children.size() - count - 1, cardsBar());
-                for (int i = 0; i < count; ++i)
-                    children.set(children.size() - count + i, card(static_cast<std::size_t>(i)));
+                const auto replace = [this](QWidget*& old, QWidget* fresh) {
+                    delete entries_->replaceWidget(old, fresh);
+                    old->hide();
+                    old->deleteLater();
+                    old = fresh;
+                };
+                replace(bar_, cardsBar());
+                for (std::size_t i = 0; i < cards_.size(); ++i)
+                    replace(cards_[i], card(i));
             }
 
-            void show(std::size_t index)
+            void showChange(std::size_t index)
             {
                 const ai::Proposal& proposal = state_.talk->proposals()[index];
                 std::string problem;
@@ -526,21 +482,18 @@ namespace treemd::ui::dialogs
                     showError(host_, "The change cannot be made any more.", problem);
                     return;
                 }
-                Dialog<ButtonType> dialog;
-                dialog.initOwner(owner(host_));
-                dialog.setTitle("Claude");
-                dialog.setHeaderText(proposal.summary());
-                dialog.setResizable(true);
-                const ButtonType agree("Apply", ButtonBar::ButtonData::OK_DONE);
-                dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{agree, ButtonType::CLOSE});
-                auto pages = std::make_shared<TabPane>(std::make_shared<Tab>(proposal.kind == ai::Proposal::Kind::NewNote ? "The new note" : proposal.kind == ai::Proposal::Kind::Merge ? "The merged note" : "The note", diffView(texts->first, texts->second)));
-                if (proposal.kind == ai::Proposal::Kind::Split)
+                using Kind = ai::Proposal::Kind;
+                dialogs::Box dialog(owner(host_), "Claude", proposal.summary());
+                dialog.addClose();
+                auto* agree = dialog.addButton("Apply", Box::Place::Accept);
+                auto* pages = new Sized<TabWidget>(QSize(px(660), px(420)));
+                pages->addTab(diffView(texts->first, texts->second), proposal.kind == Kind::NewNote ? "The new note" : proposal.kind == Kind::Merge ? "The merged note" : "The note");
+                if (proposal.kind == Kind::Split)
                     for (const auto& part : proposal.passages)
-                        pages->getTabs().add(std::make_shared<Tab>(part.title, diffView({}, part.after)));
-                pages->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
-                pages->setPrefSize(px(660), px(420));
-                dialog.getDialogPane()->setContent(pages);
-                if (wait(dialog) == agree)
+                        pages->addTab(diffView({}, part.after), plain(part.title));
+                dialog.setContent(pages);
+                dialog.setFirst(pages->tabBar());
+                if (dialog.wait() == agree)
                     apply(index);
             }
 
@@ -549,16 +502,16 @@ namespace treemd::ui::dialogs
             std::string note_, tree_;
             ai::Ask read_, write_;
             std::function<void(const std::string&, bool)> follow_;
-            std::shared_ptr<ComboBox<std::string>> where_, model_, effort_;
-            std::shared_ptr<Button> again_, ask_;
-            std::shared_ptr<VBox> entries_;
-            std::shared_ptr<ScrollPane> scroll_;
-            std::shared_ptr<ProgressIndicator> busy_;
-            std::shared_ptr<HBox> working_;
-            std::shared_ptr<Label> progress_, cost_;
-            std::shared_ptr<TextArea> input_;
-            std::shared_ptr<FlowPane> attached_;
-            std::shared_ptr<MarkdownView> partlyView_; ///< the answer that is being written
+            QComboBox *where_, *model_, *effort_;
+            QPushButton *again_, *ask_;
+            QVBoxLayout* entries_; ///< with a stretch at the end
+            ScrollColumn* scroll_;
+            QWidget *working_, *attached_;
+            QLabel *progress_, *cost_;
+            TextArea* input_;
+            QWidget* bar_ = nullptr; ///< above the proposals
+            std::vector<QWidget*> cards_;
+            MarkdownView* partlyView_ = nullptr; ///< the answer that is being written
             std::string partly_;
             std::map<std::size_t, std::string> problems_; ///< why proposals could not be applied or taken back
             std::unique_ptr<ai::Job> job_;
@@ -575,20 +528,16 @@ namespace treemd::ui::dialogs
                 if (each.uuid == state.talk->tree())
                     shown = each;
         std::optional<TalkLink> link;
-        Dialog<ButtonType> dialog;
-        dialog.initOwner(owner(host));
-        dialog.setTitle("Claude");
-        dialog.setHeaderText("Ask about your notes");
-        dialog.setResizable(true);
-        dialog.getDialogPane()->getButtonTypes().add(ButtonType::CLOSE);
-        auto view = std::make_shared<TalkView>(host, state, info ? info->uuid : std::string(), shown ? shown->uuid : std::string(), shown ? shown->name : std::string(), read, write,
-                                               [&](const std::string& target, bool newTab) {
-                                                   link = TalkLink{target, newTab};
-                                                   dialog.setResult(ButtonType::CLOSE);
-                                               });
-        dialog.getDialogPane()->setContent(view);
-        dialog.setOnShown([view](DialogEvent&) { application::Platform::runLater([view] { view->focus(); }); });
-        (void)wait(dialog);
+        Box dialog(owner(host), "Claude", "Ask about your notes");
+        auto* close = dialog.addClose();
+        auto* view = new TalkView(host, state, info ? info->uuid : std::string(), shown ? shown->uuid : std::string(), shown ? shown->name : std::string(), read, write, [&](const std::string& target, bool newTab) {
+            link = TalkLink{target, newTab};
+            dialog.finish(close);
+        });
+        dialog.setContent(view);
+        dialog.setFirst(view->input());
+        view->focus();
+        (void)dialog.wait();
         view->leave();
         if (!state.used.empty())
             host.showStatus("Claude: " + state.used);

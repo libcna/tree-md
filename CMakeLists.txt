@@ -9,17 +9,15 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-# Programs that link libcna.so are linked with -z nocopyreloc, which needs position independent code.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-option(TREEMD_BUILD_APP "Build the desktop application (needs CNAUI and CNA)" ON)
+option(TREEMD_BUILD_APP "Build the desktop application (needs Qt 6)" ON)
 if(EMSCRIPTEN)
     option(TREEMD_BUILD_TESTS "Build the tests of the core library" OFF)
 else()
     option(TREEMD_BUILD_TESTS "Build the tests of the core library" ON)
 endif()
-set(TREEMD_CNAUI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cna-ui" CACHE PATH "CNAUI source checkout")
-set(TREEMD_GOOGLETEST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cna/vendor/googletest" CACHE PATH "googletest source checkout, used when none is installed")
+set(TREEMD_GOOGLETEST_ROOT "$ENV{HOME}/deps/googletest-v1.15.2" CACHE PATH "googletest source checkout, used when none is installed")
 
 set(TREEMD_TEST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}" CACHE STRING "Where the tests find this directory when they run; . if they are started in it on another computer")
 
@@ -56,7 +54,7 @@ endif()
 add_library(treemd_md4c STATIC third_party/md4c/md4c.c)
 target_include_directories(treemd_md4c SYSTEM PUBLIC third_party/md4c)
 
-# WebP and SVG, which CNAUI cannot read.
+# WebP and SVG, which Qt reads only with modules that are not everywhere.
 file(GLOB webp_sources third_party/libwebp/src/*/*.c)
 add_library(treemd_webp STATIC ${webp_sources})
 target_include_directories(treemd_webp SYSTEM PUBLIC third_party/libwebp third_party/libwebp/src)
@@ -155,193 +153,88 @@ endif()
 
 # --- the application --------------------------------------------------------------------------
 if(TREEMD_BUILD_APP)
-    if(NOT EXISTS "${TREEMD_CNAUI_ROOT}/CMakeLists.txt")
-        message(FATAL_ERROR "tree-md: CNAUI was not found at '${TREEMD_CNAUI_ROOT}'. Clone it next to this "
-                            "repository or pass -DTREEMD_CNAUI_ROOT=<path>.")
-    endif()
-    # The renderers CNAUI is tested with: OpenGL ES 3 on the screen, SOFTWARE where there is none.
-    # Drivers for Windows all have OpenGL 3.3, but not all have OpenGL ES.
-    if(EMSCRIPTEN)
-        set(CNA_GRAPHICS_RENDERER WEBGL2 CACHE STRING "Default CNA renderer")
-    elseif(WIN32)
-        set(CNA_GRAPHICS_RENDERER OPENGL33 CACHE STRING "Default CNA renderer")
-        set(CNA_GRAPHICS_RENDERERS "OPENGL33;OPENGLES3;SOFTWARE" CACHE STRING "Linked CNA renderers")
-    else()
-        set(CNA_GRAPHICS_RENDERER OPENGLES3 CACHE STRING "Default CNA renderer")
-        set(CNA_GRAPHICS_RENDERERS "OPENGLES3;SOFTWARE" CACHE STRING "Linked CNA renderers")
-    endif()
-    if(EMSCRIPTEN)
-        set(CNAUI_WEB_SHELL "${CMAKE_CURRENT_SOURCE_DIR}/packaging/browser/page.html" CACHE FILEPATH "The page around the application")
-    endif()
-    add_subdirectory("${TREEMD_CNAUI_ROOT}" cna-ui EXCLUDE_FROM_ALL)
+    find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets)
 
-    # Everything but the start of the program, so that the tests can use the window without a display.
-    add_library(treemd_ui STATIC
-        src/ui/AiDialogs.cpp
-        src/ui/ApiConsole.cpp
-        src/ui/Breadcrumbs.cpp
-        src/ui/CalendarDialog.cpp
-        src/ui/CaptureApp.cpp
-        src/ui/Completion.cpp
-        src/ui/Dialogs.cpp
-        src/ui/Emoji.cpp
-        src/ui/FileBrowser.cpp
-        src/ui/FullBackupDialogs.cpp
-        src/ui/GraphDialog.cpp
-        src/ui/HistoryDialog.cpp
-        src/ui/LookDialog.cpp
-        src/ui/MainWindow.cpp
-        src/ui/MarkdownView.cpp
-        src/ui/PdfDialog.cpp
-        src/ui/PictureViewer.cpp
-        src/ui/PreviewSelection.cpp
-        src/ui/NotePage.cpp
-        src/ui/NoteTree.cpp
-        src/ui/RunPane.cpp
-        src/ui/SecretDialogs.cpp
-        src/ui/SettingsDialog.cpp
-        src/ui/QueryDialog.cpp
-        src/ui/SheetChart.cpp
-        src/ui/SheetDialogs.cpp
-        src/ui/SheetGrid.cpp
-        src/ui/SheetPage.cpp
-        src/ui/SidePanels.cpp
-        src/ui/WantedPanel.cpp
-        src/ui/TaskDialogs.cpp
-        src/ui/TaskViews.cpp
-        src/ui/UpkeepDialogs.cpp
-        src/ui/VaultChooser.cpp
-        src/ui/WebPictures.cpp
-        src/ui/SourceDialogs.cpp
-        src/ui/SpellMarks.cpp
-        src/ui/Style.cpp
-        src/ui/TalkDialog.cpp)
-    target_link_libraries(treemd_ui PUBLIC treemd_core cnaui::controls cnaui::application PRIVATE cnaui_harfbuzz treemd_flags)
-    target_compile_definitions(treemd_ui PRIVATE TREEMD_FONTS="${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji")
+    # Everything but the start of the program, so that the tests can use the window.
+    file(GLOB ui_sources CONFIGURE_DEPENDS src/ui/*.cpp src/ui/*.hpp)
+    add_library(treemd_ui STATIC ${ui_sources})
+    target_link_libraries(treemd_ui PUBLIC treemd_core Qt6::Widgets PRIVATE nlohmann_json::nlohmann_json treemd_flags)
+    target_compile_definitions(treemd_ui PUBLIC QT_NO_KEYWORDS QT_NO_FOREACH PRIVATE TREEMD_FONTS="${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji")
 
-    add_executable(tree-md src/ui/App.cpp src/main.cpp)
-    target_link_libraries(tree-md PRIVATE treemd_ui cnaui::cnaui treemd_flags)
-    cna_deploy_runtime(tree-md)
-    # CNAUI hands over plain text of the clipboard only. Pictures are asked of SDL, which CNA has made known by now.
-    find_package(SDL3 CONFIG QUIET)
-    if(TARGET SDL3::SDL3)
-        target_link_libraries(tree-md PRIVATE SDL3::SDL3)
-        target_compile_definitions(tree-md PRIVATE TREEMD_HAS_SDL3=1)
-    else()
-        message(STATUS "tree-md: SDL3 was not found, so pictures cannot be pasted")
-    endif()
+    add_executable(tree-md src/main.cpp)
+    target_link_libraries(tree-md PRIVATE treemd_ui treemd_flags)
     if(WIN32)
+        target_link_libraries(treemd_ui PUBLIC winmm)
         configure_file(packaging/windows/tree-md.rc.in tree-md.rc @ONLY)
         target_sources(tree-md PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/tree-md.rc")
-        cna_windows_gui_executable(tree-md)
-        if(MINGW)
-            target_link_options(tree-md PRIVATE -static) # the libraries of the compiler; those of others are named as DLLs
-        endif()
-    endif()
-    if(EMSCRIPTEN)
-        cnaui_web_application(tree-md)
-        target_sources(tree-md PRIVATE src/browser/Clipboard.cpp)
-        set_target_properties(tree-md PROPERTIES OUTPUT_NAME index)
-        set(browser_functions ccall FS IDBFS HEAPU8 addRunDependency removeRunDependency)
-        list(JOIN browser_functions "," browser_functions)
-        target_link_options(tree-md PRIVATE -lidbfs.js "-sEXPORTED_RUNTIME_METHODS=${browser_functions}" "-sEXPORTED_FUNCTIONS=_main,_malloc,_free"
-            -sSTACK_SIZE=4194304 -sASYNCIFY_STACK_SIZE=1048576 -sINITIAL_MEMORY=134217728 -sMAXIMUM_MEMORY=4294967296
-            "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji/NotoEmoji-Regular.ttf@/tree-md/fonts/NotoEmoji-Regular.ttf"
-            "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/third_party/dejavu/DejaVuSansMono.ttf@/usr/share/fonts/DejaVuSansMono.ttf"
-            "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/third_party/dictionaries@/tree-md/dictionaries")
+        set_target_properties(tree-md PROPERTIES WIN32_EXECUTABLE ON)
     endif()
     add_custom_command(TARGET tree-md POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji/NotoEmoji-Regular.ttf" "$<TARGET_FILE_DIR:tree-md>/fonts/NotoEmoji-Regular.ttf"
         COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${CMAKE_CURRENT_SOURCE_DIR}/third_party/dictionaries" "$<TARGET_FILE_DIR:tree-md>/dictionaries")
 
-    # --- the package: `cpack` in the build directory writes dist/tree-md-<version>-<system>.tar.gz ---------------------
-    # It has the libraries of CNA and SDL with it and does not need the build directory. They are in a directory of their
-    # own, because the package may be unpacked over one with other programs, such as ~/.local.
-    if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN AND TARGET cna_shared)
-        set_target_properties(tree-md PROPERTIES INSTALL_RPATH "$ORIGIN/../lib/tree-md")
-        set_target_properties(cna_shared PROPERTIES INSTALL_RPATH "$ORIGIN")
-        install(TARGETS tree-md RUNTIME DESTINATION bin COMPONENT tree-md)
-        install(TARGETS cna_shared LIBRARY DESTINATION lib/tree-md COMPONENT tree-md NAMELINK_COMPONENT tree-md-development)
-        # The libraries that CNA has built for itself; those of the system may be others, or missing.
-        foreach(library libSDL3.so.0 libSDL3_mixer.so.0)
-            set(built "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/lib/${library}")
-            install(CODE "
-                file(REAL_PATH \"${built}\" file)
-                if(NOT EXISTS \"\${file}\")
-                    message(FATAL_ERROR \"tree-md: ${built} is missing, so the package would not run\")
-                endif()
-                file(INSTALL \"\${file}\" DESTINATION \"\${CMAKE_INSTALL_PREFIX}/lib/tree-md\" RENAME ${library})" COMPONENT tree-md)
+    # --- the packages: `cpack` in the build directory writes them to dist/ ----------------------------------------------
+    if(NOT EMSCRIPTEN AND (MINGW OR (UNIX AND NOT APPLE)))
+        if(MINGW)
+            # Everything in one folder that can lie anywhere.
+            set(program .)
+            set(data .)
+            set(documents .)
+        else()
+            set(program bin)
+            set(data share/tree-md)
+            set(documents share/doc/tree-md)
+        endif()
+        install(TARGETS tree-md RUNTIME DESTINATION ${program} COMPONENT tree-md)
+        install(FILES third_party/noto-emoji/NotoEmoji-Regular.ttf DESTINATION ${data}/fonts COMPONENT tree-md)
+        install(DIRECTORY third_party/dictionaries DESTINATION ${data} COMPONENT tree-md)
+        install(FILES README.md CHANGELOG.md LICENSE DESTINATION ${documents} COMPONENT tree-md)
+        install(FILES docs/screenshot.png docs/internal-api.md DESTINATION ${documents}/docs COMPONENT tree-md)
+        # What is built into the program; those of the libraries beside it are added below.
+        foreach(licence md4c/LICENSE.md=md4c.md libwebp/COPYING=libwebp.txt libwebp/PATENTS=libwebp-PATENTS.txt lunasvg/LICENSE=lunasvg.txt
+                lunasvg/plutovg/LICENSE=plutovg.txt lunasvg/plutovg/source/FTL.TXT=plutovg-FreeType.txt hunspell/license.hunspell=hunspell.txt
+                hunspell/COPYING.MPL=hunspell-MPL.txt monocypher/LICENCE.md=monocypher.md noto-emoji/OFL.txt=noto-emoji.txt)
+            string(REPLACE "=" ";" licence ${licence})
+            list(GET licence 0 file)
+            list(GET licence 1 name)
+            install(FILES third_party/${file} DESTINATION ${documents}/licenses RENAME ${name} COMPONENT tree-md)
         endforeach()
-        install(FILES third_party/noto-emoji/NotoEmoji-Regular.ttf DESTINATION share/tree-md/fonts COMPONENT tree-md)
-        install(DIRECTORY third_party/dictionaries DESTINATION share/tree-md COMPONENT tree-md)
-        install(FILES packaging/tree-md.desktop DESTINATION share/applications COMPONENT tree-md)
-        install(FILES packaging/tree-md.svg DESTINATION share/icons/hicolor/scalable/apps COMPONENT tree-md)
-        install(FILES README.md CHANGELOG.md LICENSE packaging/removed-since-0.5.0.txt DESTINATION share/doc/tree-md COMPONENT tree-md)
-        install(FILES docs/screenshot.png docs/internal-api.md DESTINATION share/doc/tree-md/docs COMPONENT tree-md)
-        install(FILES third_party/md4c/LICENSE.md DESTINATION share/doc/tree-md/licenses RENAME md4c.md COMPONENT tree-md)
-        install(FILES third_party/libwebp/COPYING DESTINATION share/doc/tree-md/licenses RENAME libwebp.txt COMPONENT tree-md)
-        install(FILES third_party/libwebp/PATENTS DESTINATION share/doc/tree-md/licenses RENAME libwebp-PATENTS.txt COMPONENT tree-md)
-        install(FILES third_party/lunasvg/LICENSE DESTINATION share/doc/tree-md/licenses RENAME lunasvg.txt COMPONENT tree-md)
-        install(FILES third_party/lunasvg/plutovg/LICENSE DESTINATION share/doc/tree-md/licenses RENAME plutovg.txt COMPONENT tree-md)
-        install(FILES third_party/lunasvg/plutovg/source/FTL.TXT DESTINATION share/doc/tree-md/licenses RENAME plutovg-FreeType.txt COMPONENT tree-md)
-        install(FILES third_party/hunspell/license.hunspell DESTINATION share/doc/tree-md/licenses RENAME hunspell.txt COMPONENT tree-md)
-        install(FILES third_party/hunspell/COPYING.MPL DESTINATION share/doc/tree-md/licenses RENAME hunspell-MPL.txt COMPONENT tree-md)
-        install(FILES third_party/monocypher/LICENCE.md DESTINATION share/doc/tree-md/licenses RENAME monocypher.md COMPONENT tree-md)
-        install(FILES third_party/noto-emoji/OFL.txt DESTINATION share/doc/tree-md/licenses RENAME noto-emoji.txt COMPONENT tree-md)
-        install(DIRECTORY "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/share/licenses/" DESTINATION share/doc/tree-md/licenses COMPONENT tree-md)
-        set(CPACK_GENERATOR "TGZ;DEB")
+
         set(CPACK_PACKAGE_NAME tree-md)
-        set(CPACK_PACKAGE_FILE_NAME "tree-md-${PROJECT_VERSION}-linux-${CMAKE_SYSTEM_PROCESSOR}")
-        set(CPACK_PACKAGE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/dist")
-        set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};tree-md;tree-md;/") # nothing of the headers of CNAUI
-        set(CPACK_STRIP_FILES ON)
-        # The package for Debian and its relatives. What the program is linked with is found by dpkg-shlibdeps; SDL loads
-        # the libraries of the desktop while it runs, so they have to be named.
-        set(CPACK_INSTALL_DEFAULT_DIRECTORY_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-        set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT) # tree-md_<version>_amd64.deb
-        set(CPACK_DEBIAN_PACKAGE_MAINTAINER "libcna <libcna@users.noreply.github.com>")
-        set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/libcna/tree-md")
-        set(CPACK_DEBIAN_PACKAGE_SECTION editors)
-        set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Editor for markdown notes in trees")
-        set(CPACK_PACKAGE_DESCRIPTION "Tree MD keeps markdown notes in trees, with tabs, a preview, links between
-notes, tags, tasks, reminders and a fast search. The notes are in one SQLite
-database.")
-        set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
-        set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS_PRIVATE_DIRS "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/lib" "${CMAKE_BINARY_DIR}/cna-ui/CNA")
-        set(CPACK_DEBIAN_PACKAGE_DEPENDS "libx11-6, libxext6, libxcursor1, libxi6, libxrandr2, libgl1, libegl1")
-        set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "libnotify-bin, xdg-utils, libwayland-client0, libwayland-egl1, libwayland-cursor0, libxkbcommon0, libdecor-0-0, libpulse0")
-        set(CPACK_DEBIAN_PACKAGE_SUGGESTS "clang, python3")
-        install(FILES packaging/debian/copyright DESTINATION share/doc/tree-md COMPONENT tree-md)
-        include(CPack)
-    elseif(MINGW)
-        # Everything in one folder that can lie anywhere.
-        install(TARGETS tree-md RUNTIME DESTINATION . COMPONENT tree-md)
-        get_filename_component(curl_directory "${CURL_LIBRARY}" DIRECTORY)
-        install(FILES "${curl_directory}/../bin/libcurl-x64.dll" DESTINATION . COMPONENT tree-md)
-        install(FILES "${curl_directory}/../COPYING.txt" DESTINATION licenses RENAME curl.txt COMPONENT tree-md)
-        install(DIRECTORY "${curl_directory}/../dep/" DESTINATION licenses/curl COMPONENT tree-md FILES_MATCHING PATTERN "LICENSE*" PATTERN "COPYING*")
-        install(FILES "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/bin/SDL3.dll" "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/bin/SDL3_mixer.dll" DESTINATION . COMPONENT tree-md)
-        install(FILES third_party/noto-emoji/NotoEmoji-Regular.ttf DESTINATION fonts COMPONENT tree-md)
-        install(FILES README.md CHANGELOG.md LICENSE DESTINATION . COMPONENT tree-md)
-        install(FILES docs/screenshot.png docs/internal-api.md DESTINATION docs COMPONENT tree-md)
-        install(FILES third_party/md4c/LICENSE.md DESTINATION licenses RENAME md4c.md COMPONENT tree-md)
-        install(FILES third_party/libwebp/COPYING DESTINATION licenses RENAME libwebp.txt COMPONENT tree-md)
-        install(FILES third_party/libwebp/PATENTS DESTINATION licenses RENAME libwebp-PATENTS.txt COMPONENT tree-md)
-        install(FILES third_party/lunasvg/LICENSE DESTINATION licenses RENAME lunasvg.txt COMPONENT tree-md)
-        install(FILES third_party/lunasvg/plutovg/LICENSE DESTINATION licenses RENAME plutovg.txt COMPONENT tree-md)
-        install(FILES third_party/lunasvg/plutovg/source/FTL.TXT DESTINATION licenses RENAME plutovg-FreeType.txt COMPONENT tree-md)
-        install(DIRECTORY third_party/dictionaries DESTINATION . COMPONENT tree-md)
-        install(FILES third_party/hunspell/license.hunspell DESTINATION licenses RENAME hunspell.txt COMPONENT tree-md)
-        install(FILES third_party/hunspell/COPYING.MPL DESTINATION licenses RENAME hunspell-MPL.txt COMPONENT tree-md)
-        install(FILES third_party/monocypher/LICENCE.md DESTINATION licenses RENAME monocypher.md COMPONENT tree-md)
-        install(FILES third_party/noto-emoji/OFL.txt DESTINATION licenses RENAME noto-emoji.txt COMPONENT tree-md)
-        install(DIRECTORY "${CMAKE_BINARY_DIR}/cna-sdl-prebuilt/install/share/licenses/" DESTINATION licenses COMPONENT tree-md)
-        set(CPACK_GENERATOR ZIP)
-        set(CPACK_PACKAGE_NAME tree-md)
-        set(CPACK_PACKAGE_FILE_NAME "tree-md-${PROJECT_VERSION}-windows-x86_64")
         set(CPACK_PACKAGE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/dist")
         set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};tree-md;tree-md;/")
         set(CPACK_STRIP_FILES ON)
+        if(MINGW)
+            # The libraries of Qt with their plugins, and those of the compiler, are put beside the program by
+            # tools/package_windows.sh, which knows where they are.
+            get_filename_component(curl_directory "${CURL_LIBRARY}" DIRECTORY)
+            install(FILES "${curl_directory}/../bin/libcurl-x64.dll" DESTINATION . COMPONENT tree-md)
+            install(FILES "${curl_directory}/../COPYING.txt" DESTINATION licenses RENAME curl.txt COMPONENT tree-md)
+            install(DIRECTORY "${curl_directory}/../dep/" DESTINATION licenses/curl COMPONENT tree-md FILES_MATCHING PATTERN "LICENSE*" PATTERN "COPYING*")
+            install(DIRECTORY "${CMAKE_BINARY_DIR}/runtime/" DESTINATION . COMPONENT tree-md)
+            set(CPACK_GENERATOR ZIP)
+            set(CPACK_PACKAGE_FILE_NAME "tree-md-${PROJECT_VERSION}-windows-x86_64")
+        else()
+            install(FILES packaging/tree-md.desktop DESTINATION share/applications COMPONENT tree-md)
+            install(FILES packaging/tree-md.svg DESTINATION share/icons/hicolor/scalable/apps COMPONENT tree-md)
+            install(FILES packaging/removed-since-0.5.0.txt packaging/debian/copyright DESTINATION ${documents} COMPONENT tree-md)
+            # The libraries of Qt are those of the system.
+            set(CPACK_GENERATOR "TGZ;DEB")
+            set(CPACK_PACKAGE_FILE_NAME "tree-md-${PROJECT_VERSION}-linux-${CMAKE_SYSTEM_PROCESSOR}")
+            set(CPACK_INSTALL_DEFAULT_DIRECTORY_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+            set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT) # tree-md_<version>_amd64.deb
+            set(CPACK_DEBIAN_PACKAGE_MAINTAINER "libcna <libcna@users.noreply.github.com>")
+            set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/libcna/tree-md")
+            set(CPACK_DEBIAN_PACKAGE_SECTION editors)
+            set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Editor for markdown notes in trees")
+            set(CPACK_PACKAGE_DESCRIPTION "Tree MD keeps markdown notes in trees, with tabs, a preview, links between
+notes, tags, tasks, reminders and a fast search. The notes are in one SQLite
+database.")
+            # What the program is linked with is found by dpkg-shlibdeps; Qt loads the part for Wayland while it runs.
+            set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+            set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland, libnotify-bin, xdg-utils")
+            set(CPACK_DEBIAN_PACKAGE_SUGGESTS "clang, python3")
+        endif()
         include(CPack)
     endif()
 endif()
@@ -359,6 +252,7 @@ if(TREEMD_BUILD_TESTS)
         set(BUILD_GMOCK OFF CACHE BOOL "")
         add_subdirectory("${TREEMD_GOOGLETEST_ROOT}" googletest EXCLUDE_FROM_ALL)
         if(NOT TARGET GTest::gtest_main)
+            add_library(GTest::gtest ALIAS gtest)
             add_library(GTest::gtest_main ALIAS gtest_main)
         endif()
     endif()
@@ -412,14 +306,16 @@ if(TREEMD_BUILD_TESTS)
     add_test(NAME treemd_tests COMMAND treemd_tests)
 
     if(TREEMD_BUILD_APP)
-        # The whole window in a host of CNAUI that has no display; the test plays the user.
-        add_executable(treemd_ui_tests src/ui/App.cpp tests/ui/AppTests.cpp tests/ui/MainWindowTests.cpp tests/ui/MarkdownViewTests.cpp tests/ui/SheetPageTests.cpp)
+        # The whole window without a display; the test plays the user.
+        file(GLOB ui_tests CONFIGURE_DEPENDS tests/ui/*.cpp tests/ui/*.hpp)
+        add_executable(treemd_ui_tests ${ui_tests})
         target_compile_definitions(treemd_ui_tests PRIVATE TREEMD_DICTIONARIES="${TREEMD_TEST_ROOT}/third_party/dictionaries" TREEMD_TEST_DATA="${TREEMD_TEST_ROOT}/tests/data")
-        target_link_libraries(treemd_ui_tests PRIVATE treemd_ui GTest::gtest_main treemd_flags)
+        find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
+        target_link_libraries(treemd_ui_tests PRIVATE treemd_ui Qt6::Test GTest::gtest treemd_flags)
         if(MINGW)
-            target_link_options(treemd_ui_tests PRIVATE -static)
             target_link_libraries(treemd_ui_tests PRIVATE ws2_32) # tests/LocalServer.hpp
         endif()
         add_test(NAME treemd_ui_tests COMMAND treemd_ui_tests)
+        set_tests_properties(treemd_ui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endif()
 endif()

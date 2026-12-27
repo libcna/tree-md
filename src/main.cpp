@@ -7,28 +7,38 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
-#ifdef TREEMD_HAS_SDL3
-#include <SDL3/SDL_messagebox.h>
+#include <windows.h>
 #endif
-#endif
+
+#include <QApplication>
 
 #include "core/AiAgent.hpp"
 #include "core/Inbox.hpp"
 #include "core/Util.hpp"
 #include "ui/App.hpp"
-#include "ui/CaptureApp.hpp"
+#include "ui/CaptureWindow.hpp"
 #ifdef __EMSCRIPTEN__
 #include "browser/Browser.hpp"
 #endif
 
+namespace
+{
+    /// Runs the program with a window that @p open makes and shows.
+    template <typename Open>
+    int run(int argc, char** argv, Open open)
+    {
+        QApplication application(argc, argv);
+        QApplication::setApplicationName("tree-md");
+        QApplication::setApplicationVersion(QString::fromStdString(treemd::appVersion()));
+        QApplication::setDesktopFileName("tree-md");
+        // Qt takes over the locale of the system, but numbers are written with a point here.
+        std::setlocale(LC_NUMERIC, "C");
+        return open();
+    }
+}
+
 int main(int argc, char** argv)
 {
-#ifndef _WIN32
-    // X11 gets the title of the window through the locale of the program. In the "C" locale, where every program begins,
-    // a title with other letters than those of ASCII is refused.
-    if (std::setlocale(LC_CTYPE, "") == nullptr || std::string_view(std::setlocale(LC_CTYPE, nullptr)) == "C")
-        std::setlocale(LC_CTYPE, "C.UTF-8");
-#endif
     if (argc > 1 && std::string_view(argv[1]).starts_with('-'))
     {
         const std::string_view option = argv[1];
@@ -50,7 +60,12 @@ int main(int argc, char** argv)
         if (option == "--capture")
         {
             if (argc == 2)
-                return cnaui::application::Application::launch<treemd::ui::CaptureApp>(1, argv);
+                return run(argc, argv, [] {
+                    treemd::ui::applyTheme(treemd::Settings::read(treemd::AppConfig()));
+                    treemd::ui::CaptureWindow window;
+                    window.show();
+                    return QApplication::exec();
+                });
             // The words of the command line, or all that comes in.
             std::string text;
             if (argc == 3 && std::string_view(argv[2]) == "-")
@@ -62,7 +77,7 @@ int main(int argc, char** argv)
                     text += (i == 2 ? "" : " ") + std::string(argv[i]);
             try
             {
-                treemd::leaveForInbox(treemd::ui::CaptureApp::vaultDirectory(), text);
+                treemd::leaveForInbox(treemd::ui::CaptureWindow::vaultDirectory(), text);
                 return 0;
             }
             catch (const std::exception& error)
@@ -78,7 +93,15 @@ int main(int argc, char** argv)
     }
     try
     {
-        const int code = cnaui::application::Application::launch<treemd::ui::App>(argc, argv);
+        const int code = run(argc, argv, [&] {
+            QApplication::setQuitOnLastWindowClosed(false); // the window says when it is over
+            treemd::ui::App window;
+            const QStringList arguments = QApplication::arguments();
+            window.start(arguments.size() > 1 ? std::optional(std::filesystem::path(arguments[1].toStdString())) : std::nullopt);
+            const int ended = QApplication::exec();
+            window.stop();
+            return ended;
+        });
 #ifdef __EMSCRIPTEN__
         treemd::browser::ended();
 #endif
@@ -87,12 +110,10 @@ int main(int argc, char** argv)
     catch (const std::exception& error)
     {
         std::cerr << "tree-md: " << error.what() << '\n';
-#if defined(_WIN32) && defined(TREEMD_HAS_SDL3)
+#ifdef _WIN32
         // Nobody sees the line above there: a program with a window has no console.
-        std::string text = std::string("Tree MD cannot go on.\n\n") + error.what();
-        if (text.contains("graphics device"))
-            text += "\n\nTree MD draws with OpenGL 3.3. A newer driver of the graphics card may help; in a virtual machine or over a remote desktop there may be none.";
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Tree MD", text.c_str(), nullptr);
+        const std::wstring text = L"Tree MD cannot go on.\n\n" + QString::fromStdString(error.what()).toStdWString();
+        MessageBoxW(nullptr, text.c_str(), L"Tree MD", MB_OK | MB_ICONERROR);
 #endif
         return 1;
     }

@@ -61,12 +61,15 @@ VIAddVersionKey "LegalCopyright" ""
 !macroend
 
 ; ${RESULT} is 1 if files are in the folder that all versions with an installer have, and hardly anything else has together.
+; Up to 0.7.0 there was SDL in place of Qt.
 !macro LookForFiles FOLDER RESULT
     StrCpy ${RESULT} 0
-    ${If} ${FileExists} "${FOLDER}\SDL3_mixer.dll"
-    ${AndIf} ${FileExists} "${FOLDER}\fonts\NotoEmoji-Regular.ttf"
+    ${If} ${FileExists} "${FOLDER}\fonts\NotoEmoji-Regular.ttf"
     ${AndIf} ${FileExists} "${FOLDER}\dictionaries\cs_CZ.aff"
-        StrCpy ${RESULT} 1
+        ${If} ${FileExists} "${FOLDER}\Qt6Widgets.dll"
+        ${OrIf} ${FileExists} "${FOLDER}\SDL3_mixer.dll"
+            StrCpy ${RESULT} 1
+        ${EndIf}
     ${EndIf}
 !macroend
 

@@ -2,21 +2,21 @@
 
 #include <algorithm>
 
+#include <QBoxLayout>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QMenu>
+#include <QPainter>
+#include <QTabBar>
+
 #include "core/SheetFormula.hpp"
 #include "ui/SheetDialogs.hpp"
+#include "ui/Widgets.hpp"
 
 namespace treemd::ui
 {
     namespace
     {
-        std::shared_ptr<MenuItem> menuItem(const std::string& text, std::function<void()> action)
-        {
-            auto item = std::make_shared<MenuItem>(text);
-            item->setMnemonicParsing(false);
-            item->setOnAction(std::move(action));
-            return item;
-        }
-
         /// "ROUND(number; [digits])" for the innermost function in a formula whose bracket is still open.
         std::string openFunction(const std::string& text)
         {
@@ -45,44 +45,69 @@ namespace treemd::ui
         }
 
         std::string counted(std::size_t count, const std::string& what) { return count == 1 ? "the " + what : std::to_string(count) + " " + what + "s"; }
+
+        /// What is said about the present cell, on one line that is cut at its end if there is no room for it.
+        class Hint : public QLabel
+        {
+        public:
+            Hint() { setTextFormat(Qt::PlainText); }
+            [[nodiscard]] QSize sizeHint() const override { return {std::min(px(460), QLabel::sizeHint().width()), QLabel::sizeHint().height()}; }
+            [[nodiscard]] QSize minimumSizeHint() const override { return {0, QLabel::minimumSizeHint().height()}; }
+
+        protected:
+            void paintEvent(QPaintEvent*) override
+            {
+                QPainter painter(this);
+                painter.setPen(hasClass(this, "error-text") ? theme().error : theme().dim);
+                painter.drawText(rect(), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, fontMetrics().elidedText(text(), Qt::ElideRight, width()));
+            }
+        };
     }
 
     SheetPage::SheetPage(Host& host, Id treeId) : host_(host), book_(host.vault().store(), treeId)
     {
-        getStyleClass().add("sheet-page");
+        setClass(this, "sheet-page");
         if (const auto tree = host.vault().store().tree(treeId))
             treeUuid_ = tree->uuid;
-        grid_ = std::make_shared<SheetGrid>(host, book_, SheetGrid::Callbacks{[this] { refresh(); }, [this] { moved(); }, [this](ContextMenu& menu) { fillMenu(menu); }, [this](int column) { filter(column); }, [this] {
-                                                                                                    if (finishLine())
-                                                                                                        return true;
-                                                                                                    line_->requestFocus(); // to be put right there
-                                                                                                    return false;
-                                                                                                }});
-        auto make = std::make_shared<Button>("New sheet");
-        make->setOnAction([this] { addSheet(); });
-        auto none = std::make_shared<VBox>(10.0, styledLabel("This tree has no sheets.", "dim"), make);
-        none->setAlignment(Pos::CENTER);
-        empty_ = none;
-        middle_ = std::make_shared<StackPane>(grid_, empty_);
-        middle_->setMinSize(0, 0);
-        setTop(std::make_shared<VBox>(buildTools(), buildLine()));
-        charts_ = std::make_shared<SheetCharts>(host_, SheetCharts::Callbacks{[this] { editChart(); }, [this] { showCharts(false); }, [this](const std::string& uuid) { editChart(uuid); }, [this](const std::string& uuid) { removeChart(uuid); }});
-        SplitPane::setResizableWithParent(*charts_, false);
-        split_ = std::make_shared<SplitPane>(middle_);
-        split_->getStyleClass().add("sheet-split");
-        setCenter(split_);
-        setBottom(buildTabs());
-        addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
-            const bool isBack = event.getCode() == KeyCode::PAGE_UP;
-            if (!event.isControlDown() || event.isShiftDown() || event.isAltDown() || (!isBack && event.getCode() != KeyCode::PAGE_DOWN))
-                return;
-            event.consume();
-            if (const int next = sheetIndex() + (isBack ? -1 : 1); next >= 0 && next < book_.count())
-            {
-                showSheet(next);
-                focusGrid();
-            }
-        });
+        SheetGrid::Callbacks callbacks;
+        callbacks.changed = [this] { refresh(); };
+        callbacks.moved = [this] { moved(); };
+        callbacks.fillMenu = [this](QMenu& menu) { fillMenu(menu); };
+        callbacks.filter = [this](int column) { filter(column); };
+        callbacks.isFree = [this] {
+            if (finishLine())
+                return true;
+            line_->setFocus(); // to be put right there
+            return false;
+        };
+        grid_ = new SheetGrid(host, book_, std::move(callbacks));
+
+        empty_ = column(10, {styledLabel("This tree has no sheets.", "dim"), button("New sheet", [this] { addSheet(); })});
+        for (int i = 0; i < 2; ++i)
+            empty_->layout()->setAlignment(empty_->layout()->itemAt(i)->widget(), Qt::AlignHCenter);
+        auto* middle = new QWidget;
+        auto* both = new QVBoxLayout(middle);
+        both->setContentsMargins(0, 0, 0, 0);
+        both->addWidget(grid_, 1);
+        both->addWidget(empty_, 0, Qt::AlignCenter);
+
+        charts_ = new SheetCharts(host_, {[this] { editChart(); }, [this] { showCharts(false); }, [this](const std::string& uuid) { editChart(uuid); },
+                                          [this](const std::string& uuid) { removeChart(uuid); }});
+        charts_->hide();
+        split_ = new Splitter;
+        split_->addWidget(middle);
+        split_->addWidget(charts_);
+        split_->setStretchFactor(0, 1); // the charts keep their width
+        split_->setStretchFactor(1, 0);
+
+        auto* all = new QVBoxLayout(this);
+        all->setContentsMargins(0, 0, 0, 0);
+        all->setSpacing(0);
+        all->addWidget(tools_ = buildTools());
+        all->addWidget(lineBar_ = buildLine());
+        all->addWidget(split_, 1);
+        all->addWidget(tabsBar_ = buildTabs());
+        applySettings();
         refresh();
     }
 
@@ -94,156 +119,187 @@ namespace treemd::ui
 
     // --- the parts ----------------------------------------------------------------------------------------------------
 
-    NodePtr SheetPage::buildTools()
+    QFrame* SheetPage::buildTools()
     {
-        const auto separator = [] {
-            auto line = std::make_shared<Separator>(geometry::Orientation::VERTICAL);
-            line->setPrefHeight(px(20));
-            return line;
-        };
-        const auto style = [this](const std::string& text, const std::string& tip, const std::string& look, int which) {
-            auto button = std::make_shared<ToggleButton>(text);
-            button->getStyleClass().add("tool-button");
-            button->setFocusTraversable(false);
-            button->setTooltip(std::make_shared<Tooltip>(tip));
-            button->setStyle(look);
-            button->setOnAction([this, which] {
-                grid_->toggleStyle(which);
-                moved(); // the button has switched itself, whatever came of it
-                focusGrid();
-            });
-            return button;
-        };
         const auto tool = [this](const std::string& text, const std::string& tip, std::function<void()> action) {
             return toolButton(text, tip, [this, action = std::move(action)] {
                 action();
                 focusGrid();
             });
         };
+        const auto style = [&](const std::string& text, const std::string& tip, int which) {
+            auto* made = tool(text, tip, [this, which] {
+                grid_->toggleStyle(which);
+                moved(); // the button has switched itself, whatever came of it
+            });
+            made->setCheckable(true);
+            QFont look;
+            if (which != sheet::STRIKETHROUGH)
+                which == sheet::BOLD ? look.setBold(true) : look.setItalic(true);
+            made->setFont(look);
+            return made;
+        };
         undo_ = tool("↶", "Take the last change back (Ctrl+Z)", [this] { if (finish()) grid_->undo(false); });
         redo_ = tool("↷", "Do it again (Ctrl+Y)", [this] { if (finish()) grid_->undo(true); });
-        bold_ = style("B", "Bold: the whole cell (Ctrl+B)", "-fx-font-weight: bold;", sheet::BOLD);
-        italic_ = style("I", "Italic: the whole cell (Ctrl+I)", "-fx-font-style: italic;", sheet::ITALIC);
-        strikethrough_ = style("S", "Strikethrough: the whole cell (Ctrl+Shift+S)", "", sheet::STRIKETHROUGH);
-        frozen_ = std::make_shared<MenuButton>("Fixed columns");
-        frozen_->getStyleClass().add("tool-button");
-        frozen_->setMnemonicParsing(false);
-        frozen_->setFocusTraversable(false);
-        frozen_->setTooltip(std::make_shared<Tooltip>("Columns at the left that stay in sight, as the heading does"));
-        auto row = tool("+ Row", "Add a row at the end", [this] { addRows(1); });
-        auto rows = tool("+ 10 rows", "Add 10 rows at the end", [this] { addRows(10); });
-        auto column = tool("+ Column", "Add a column at the end", [this] { addColumns(1); });
-        auto columns = tool("+ 10 columns", "Add 10 columns at the end", [this] { addColumns(10); });
-        auto filters = tool("Filter…", "Choose which rows are shown by the values of this column, and sort them (Alt+Down in the heading)", [this] { filter(); });
+        bold_ = style("B", "Bold: the whole cell (Ctrl+B)", sheet::BOLD);
+        italic_ = style("I", "Italic: the whole cell (Ctrl+I)", sheet::ITALIC);
+        strikethrough_ = style("S", "Strikethrough: the whole cell (Ctrl+Shift+S)", sheet::STRIKETHROUGH);
+        auto* row = tool("+ Row", "Add a row at the end", [this] { addRows(1); });
+        auto* rows = tool("+ 10 rows", "Add 10 rows at the end", [this] { addRows(10); });
+        auto* column = tool("+ Column", "Add a column at the end", [this] { addColumns(1); });
+        auto* columns = tool("+ 10 columns", "Add 10 columns at the end", [this] { addColumns(10); });
+        frozen_ = new MenuButton("Fixed columns");
+        setClass(frozen_, "tool-button");
+        frozen_->setFocusPolicy(Qt::NoFocus);
+        setTip(frozen_, "Columns at the left that stay in sight, as the heading does");
+        frozen_->setMenu(new QMenu(frozen_));
+        connect(frozen_->menu(), &QMenu::aboutToShow, this, [this] { fillFrozenMenu(); });
+        auto* rule = tool("Allowed values…", "Choose what may stand in this column", [this] { editRule(); });
+        auto* filters = tool("Filter…", "Choose which rows are shown by the values of this column, and sort them (Alt+Down in the heading)", [this] { filter(); });
         allRows_ = tool("Show all rows", "Without filters and in the order of the sheet", [this] { showAllRows(); });
         arrange_ = tool("Apply again", "Filter and sort by what the cells are now", [this] { arrange(); });
-        auto rule = tool("Allowed values…", "Choose what may stand in this column", [this] { editRule(); });
-        auto chart = tool("Chart…", "Draw the selected cells as a chart", [this] { editChart(); });
-        chartsButton_ = std::make_shared<ToggleButton>("Charts");
-        chartsButton_->getStyleClass().add("tool-button");
-        chartsButton_->setFocusTraversable(false);
-        chartsButton_->setTooltip(std::make_shared<Tooltip>("Show or hide the charts of the sheet"));
-        chartsButton_->setOnAction([this] {
-            showCharts(chartsButton_->isSelected());
-            focusGrid();
-        });
+        auto* chart = tool("Chart…", "Draw the selected cells as a chart", [this] { editChart(); });
+        chartsButton_ = tool("Charts", "Show or hide the charts of the sheet", [this] { showCharts(chartsButton_->isChecked()); });
+        chartsButton_->setCheckable(true);
         forSheet_ = {bold_, italic_, strikethrough_, row, rows, column, columns, frozen_, filters, rule, chart};
-        auto bar = std::make_shared<FlowPane>(1.0, 1.0);
-        bar->getStyleClass().add("markdown-bar");
-        bar->setAlignment(Pos::CENTER_LEFT);
-        bar->getChildren().addAll(std::vector<NodePtr>{undo_, redo_, separator(), bold_, italic_, strikethrough_, separator(), row, rows, column, columns, separator(), frozen_, rule, separator(), filters, allRows_, arrange_, separator(), chart, chartsButton_});
+
+        auto* bar = new QFrame;
+        setClass(bar, "markdown-bar");
+        auto* line = new FlowLayout(bar, 1);
+        for (QWidget* each : std::initializer_list<QWidget*>{undo_, redo_, separator(), bold_, italic_, strikethrough_, separator(), row, rows, column, columns, separator(),
+                                                             frozen_, rule, separator(), filters, allRows_, arrange_, separator(), chart, chartsButton_})
+            line->addWidget(each);
         return bar;
     }
 
-    NodePtr SheetPage::buildLine()
+    QFrame* SheetPage::buildLine()
     {
         place_ = styledLabel("", "cell-place");
-        place_->setAlignment(Pos::CENTER);
-        place_->setMinWidth(px(64));
-        line_ = std::make_shared<TextField>();
-        line_->setPromptText("Text of the cell");
-        HBox::setHgrow(line_, Priority::ALWAYS);
-        line_->textProperty().addListener([this](const auto&, const std::string&, const std::string&) {
-            if (refreshing_ || !line_->isFocused())
+        place_->setAlignment(Qt::AlignCenter);
+        line_ = new QLineEdit;
+        line_->setPlaceholderText("Text of the cell");
+        line_->installEventFilter(this);
+        connect(line_, &QLineEdit::textChanged, this, [this] {
+            if (refreshing_ || !line_->hasFocus())
                 return;
             isLineTyped_ = true;
             showHint();
             host_.pageChanged(); // the status line tells that something is not stored yet
         });
-        line_->focusedProperty().addListener([this, alive = lifetime()](const auto&, const bool&, const bool& focused) {
-            if (!alive.expired() && !focused)
-                (void)finishLine();
-        });
-        line_->addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
-            const bool isEnter = event.getCode() == KeyCode::ENTER;
-            if (!isEnter && event.getCode() != KeyCode::ESCAPE)
-                return;
-            event.consume();
-            if (isEnter && !finishLine())
-                return;
-            isLineTyped_ = false;
-            grid_->cancelEdit(); // and with it what was said about the text
-            focusGrid();
-        });
-        hint_ = styledLabel("", "small");
-        hint_->setMaxWidth(px(460));
-        auto bar = std::make_shared<HBox>(6.0, place_, line_, hint_);
-        bar->getStyleClass().add("cell-line");
-        bar->setAlignment(Pos::CENTER_LEFT);
+        hint_ = new Hint;
+        auto* bar = row(6, {place_, line_, hint_});
+        static_cast<QBoxLayout*>(bar->layout())->setStretchFactor(line_, 1);
+        setClass(bar, "cell-line");
         forSheet_.push_back(bar);
         return bar;
     }
 
-    NodePtr SheetPage::buildTabs()
+    QFrame* SheetPage::buildTabs()
     {
-        tabs_ = std::make_shared<TabPane>();
-        tabs_->setSide(geometry::Side::BOTTOM);
-        tabs_->getStyleClass().add("sheet-tabs");
-        tabs_->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
-        tabs_->setTabDragPolicy(TabPane::TabDragPolicy::REORDER);
-        tabs_->setFocusTraversable(false);
-        tabs_->getSelectionModel()->selectedIndexProperty().addListener([this](const auto&, const auto&, const auto&) {
-            // Later: while a tab is dragged, the places change under it.
+        tabs_ = new QTabBar;
+        setClass(tabs_, "sheet-tabs");
+        tabs_->setShape(QTabBar::RoundedSouth);
+        tabs_->setDrawBase(false);
+        tabs_->setExpanding(false);
+        tabs_->setMovable(true);
+        tabs_->setElideMode(Qt::ElideNone);
+        tabs_->setUsesScrollButtons(true);
+        tabs_->setFocusPolicy(Qt::NoFocus);
+        tabs_->installEventFilter(this);
+        connect(tabs_, &QTabBar::currentChanged, this, [this] {
+            // Later: the tab may be dragged from now on.
             if (!refreshing_)
-                later([this] {
-                    const int chosen = tabs_->getSelectionModel()->getSelectedIndex();
-                    if (chosen >= 0 && chosen < tabs_->getTabs().size() && chosen != sheetIndex())
-                        for (int i = 0; i < book_.count(); ++i)
-                            if (book_.sheet(i).uuid == tabs_->getTabs().get(chosen)->getId() && i != sheetIndex())
-                                showSheet(i);
+                later(this, [this] {
+                    if (const int chosen = sheetOf(tabs_->currentIndex()); chosen >= 0 && chosen != sheetIndex())
+                        showSheet(chosen);
                 });
         });
-        tabs_->addEventFilter(MouseEvent::MOUSE_RELEASED, [this](MouseEvent&) { later([this] { tabsMoved(); }); });
-        tabs_->addEventHandler(MouseEvent::MOUSE_CLICKED, [this](MouseEvent& event) {
-            if (event.getButton() == MouseButton::PRIMARY && event.getClickCount() == 2 && event.isStillSincePress())
-                later([this] { renameSheet(); });
-        });
-        tabMenu_ = std::make_shared<ContextMenu>();
-        tabMenu_->getItems().addAll(std::vector<MenuItemPtr>{
-            menuItem("Rename…", [this] { renameSheet(); }), menuItem("Copy the sheet", [this] { copySheet(); }), std::make_shared<SeparatorMenuItem>(), menuItem("Move to the left", [this] { moveSheet(-1); }),
-            menuItem("Move to the right", [this] { moveSheet(1); }), std::make_shared<SeparatorMenuItem>(), menuItem("Delete the sheet…", [this] { deleteSheet(); })});
-        // The menu is for the sheet that was clicked.
-        tabs_->addEventHandler(scene::input::ContextMenuEvent::CONTEXT_MENU_REQUESTED, [this](scene::input::ContextMenuEvent& event) {
-            event.consume();
-            for (const Node* node = dynamic_cast<const Node*>(event.getTarget()); node != nullptr && node != tabs_.get(); node = node->getParent())
-                for (int i = 0; i < book_.count(); ++i)
-                    if (node->getId() == book_.sheet(i).uuid)
-                    {
-                        if (i != sheetIndex())
-                            showSheet(i);
-                        if (i != sheetIndex())
-                            return; // the text in a cell was refused
-                        tabMenu_->show(*tabs_, event.getScreenX(), event.getScreenY());
-                        return;
-                    }
-        });
-        HBox::setHgrow(tabs_, Priority::ALWAYS);
-        tabs_->setMinWidth(0);
-        auto add = toolButton("+", "New sheet", [this] { addSheet(); });
-        auto bar = std::make_shared<HBox>(2.0, add, tabs_);
-        bar->getStyleClass().add("sheet-bar");
-        bar->setAlignment(Pos::CENTER_LEFT);
+        connect(tabs_, &QTabBar::tabBarDoubleClicked, this, [this] { later(this, [this] { renameSheet(); }); });
+        tabMenu_ = new QMenu(this);
+        tabMenu_->addAction("Rename…", this, [this] { renameSheet(); });
+        tabMenu_->addAction("Copy the sheet", this, [this] { copySheet(); });
+        tabMenu_->addSeparator();
+        tabMenu_->addAction("Move to the left", this, [this] { moveSheet(-1); });
+        tabMenu_->addAction("Move to the right", this, [this] { moveSheet(1); });
+        tabMenu_->addSeparator();
+        tabMenu_->addAction("Delete the sheet…", this, [this] { deleteSheet(); });
+        tabs_->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(tabs_, &QWidget::customContextMenuRequested, this, [this](QPoint place) { showTabMenu(place); });
+
+        auto* bar = row(2, {toolButton("+", "New sheet", [this] { addSheet(); })});
+        setClass(bar, "sheet-bar");
+        auto* names = static_cast<QBoxLayout*>(bar->layout());
+        names->addSpacing(4);
+        names->addWidget(tabs_, 1, Qt::AlignTop);
         return bar;
+    }
+
+    void SheetPage::showTabMenu(QPoint place)
+    {
+        const int index = sheetOf(tabs_->tabAt(place));
+        if (index < 0)
+            return;
+        // The menu is for the sheet that was clicked.
+        if (index != sheetIndex())
+            showSheet(index);
+        if (index == sheetIndex()) // else the text in a cell was refused
+            tabMenu_->popup(tabs_->mapToGlobal(place));
+    }
+
+    bool SheetPage::eventFilter(QObject* watched, QEvent* event)
+    {
+        if (watched == tabs_ && event->type() == QEvent::MouseButtonPress)
+        {
+            const auto& mouse = static_cast<QMouseEvent&>(*event);
+            if (const int tab = tabs_->tabAt(mouse.position().toPoint()); tab >= 0 && mouse.button() == Qt::LeftButton)
+                held_ = Held{mouse.position().toPoint().x(), tabs_->tabRect(tab)};
+        }
+        else if (watched == tabs_ && held_ && (event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::Hide))
+        {
+            // The tab goes where its edge is now, also if the mouse was too fast for the others to make room on the way.
+            int to = tabs_->currentIndex();
+            if (event->type() == QEvent::MouseButtonRelease)
+            {
+                const QRect box = held_->box.translated(static_cast<QMouseEvent*>(event)->position().toPoint().x() - held_->x, 0);
+                while (to > 0 && box.left() < tabs_->tabRect(to - 1).center().x())
+                    --to;
+                while (to + 1 < tabs_->count() && box.right() > tabs_->tabRect(to + 1).center().x())
+                    ++to;
+            }
+            later(this, [this, to] { tabMoved(to); });
+        }
+        else if (watched == line_ && event->type() == QEvent::FocusOut)
+        {
+            const auto reason = static_cast<QFocusEvent*>(event)->reason();
+            if (reason != Qt::PopupFocusReason && reason != Qt::MenuBarFocusReason) // from there it comes back
+                (void)finishLine();
+        }
+        else if (watched == line_ && event->type() == QEvent::KeyPress)
+        {
+            const int code = static_cast<QKeyEvent*>(event)->key();
+            const bool isEnter = code == Qt::Key_Return || code == Qt::Key_Enter;
+            if (!isEnter && code != Qt::Key_Escape)
+                return false;
+            if (isEnter && !finishLine())
+                return true;
+            isLineTyped_ = false;
+            grid_->cancelEdit(); // and with it what was said about the text
+            focusGrid();
+            return true;
+        }
+        return QWidget::eventFilter(watched, event);
+    }
+
+    void SheetPage::keyPressEvent(QKeyEvent* event)
+    {
+        const bool isBack = event->key() == Qt::Key_PageUp;
+        if ((event->modifiers() & ~Qt::KeypadModifier) != Qt::ControlModifier || (!isBack && event->key() != Qt::Key_PageDown))
+            return QWidget::keyPressEvent(event);
+        if (const int next = sheetIndex() + (isBack ? -1 : 1); next >= 0 && next < book_.count())
+        {
+            showSheet(next);
+            focusGrid();
+        }
     }
 
     // --- what is shown ------------------------------------------------------------------------------------------------
@@ -253,111 +309,106 @@ namespace treemd::ui
         const bool isEmpty = book_.count() == 0;
         empty_->setVisible(isEmpty);
         grid_->setVisible(!isEmpty);
-        for (const auto& node : forSheet_)
-            node->setDisable(isEmpty);
-        undo_->setDisable(!book_.canUndo());
-        redo_->setDisable(!book_.canRedo());
-        if (isEmpty)
+        for (QWidget* each : forSheet_)
+            each->setEnabled(!isEmpty);
+        undo_->setEnabled(book_.canUndo());
+        redo_->setEnabled(book_.canRedo());
+        if (!isEmpty)
         {
-            refreshTabs();
-            refreshCharts();
-            return moved();
+            if (sheetIndex() >= book_.count())
+                grid_->show(book_.count() - 1);
+            else
+                grid_->refresh();
         }
-        if (sheetIndex() >= book_.count())
-            grid_->show(book_.count() - 1);
-        else
-            grid_->refresh();
         refreshTabs();
-        const auto& present = grid_->sheet();
-        std::vector<MenuItemPtr> items{menuItem(present.frozen == 0 ? "● None" : "    None", [this] { freeze(0); })};
-        for (int count = 1; count <= std::min(5, present.columnCount() - 1); ++count)
-            items.push_back(menuItem((present.frozen == count ? "● " : "    ") + (count == 1 ? std::string("A") : "A to " + sheet::columnName(count - 1)), [this, count] { freeze(count); }));
-        frozen_->getItems().setAll(items);
-        const bool isArranged = present.sort || std::ranges::any_of(present.columns, [](const sheet::Column& column) { return column.filter.has_value(); });
-        for (const auto& button : {allRows_, arrange_})
-        {
-            button->setVisible(isArranged);
-            button->setManaged(isArranged);
-        }
+        const auto isFiltered = [](const sheet::Column& column) { return column.filter.has_value(); };
+        const bool isArranged = !isEmpty && (grid_->sheet().sort || std::ranges::any_of(grid_->sheet().columns, isFiltered));
+        allRows_->setVisible(isArranged);
+        arrange_->setVisible(isArranged);
         refreshCharts();
         moved();
+    }
+
+    void SheetPage::fillFrozenMenu()
+    {
+        QMenu& menu = *frozen_->menu();
+        menu.clear();
+        const auto& present = grid_->sheet();
+        for (int count = 0; count <= std::min(5, present.columnCount() - 1); ++count)
+        {
+            const std::string name = count == 0 ? "None" : count == 1 ? "A" : "A to " + sheet::columnName(count - 1);
+            menu.addAction(qs((present.frozen == count ? "● " : "    ") + name), this, [this, count] { freeze(count); });
+        }
     }
 
     void SheetPage::refreshCharts()
     {
         const bool hasCharts = book_.count() > 0 && !grid_->sheet().charts.empty(), isShown = hasCharts && areChartsShown_;
         chartsButton_->setVisible(hasCharts);
-        chartsButton_->setManaged(hasCharts);
-        chartsButton_->setSelected(isShown);
+        chartsButton_->setChecked(isShown);
         if (isShown)
             charts_->show(book_, sheetIndex(), grid_->rows());
-        auto& items = split_->getItems();
-        if (isShown == (items.size() > 1))
+        if (isShown == !charts_->isHidden())
             return;
+        charts_->setVisible(isShown);
         if (isShown)
-        {
-            items.add(charts_);
-            split_->setDividerPositions({0.6});
-        }
-        else
-            items.remove(charts_);
+            split_->setDivider(0.6);
+    }
+
+    int SheetPage::sheetOf(int tab) const
+    {
+        const std::string uuid = str(tabs_->tabData(tab).toString());
+        for (int i = 0; i < book_.count(); ++i)
+            if (book_.sheet(i).uuid == uuid)
+                return i;
+        return -1;
     }
 
     void SheetPage::refreshTabs()
     {
+        if (held_)
+            return; // the tab may be on its way to another place: tabMoved() comes
         refreshing_ = true;
-        std::vector<std::string> before, now;
-        for (const auto& tab : tabs_->getTabs())
-            before.push_back(tab->getId());
-        for (const auto& each : book_.sheets())
-            now.push_back(each->uuid);
-        if (before != now)
-        {
-            // The tabs that stay are the same ones, so that they do not go and come again before the eyes of the user.
-            auto& tabs = tabs_->getTabs();
-            for (int i = tabs.size() - 1; i >= 0; --i)
-                if (std::ranges::find(now, tabs.get(i)->getId()) == now.end())
-                    tabs.remove(tabs.get(i));
-            for (const auto& each : book_.sheets())
-                if (std::ranges::find(before, each->uuid) == before.end())
-                {
-                    auto tab = std::make_shared<Tab>(each->name);
-                    tab->setId(each->uuid);
-                    tabs.add(tab);
-                }
-            std::vector<int> order;
-            for (const auto& uuid : now)
-                for (int i = 0; i < tabs.size(); ++i)
-                    if (tabs.get(i)->getId() == uuid)
-                        order.push_back(i);
-            if (!std::ranges::is_sorted(order))
-                tabs.permute(order);
-        }
+        // The tabs that stay are the same ones, so that they do not go and come again before the eyes of the user.
+        for (int i = tabs_->count() - 1; i >= 0; --i)
+            if (sheetOf(i) < 0)
+                tabs_->removeTab(i);
         for (int i = 0; i < book_.count(); ++i)
-            tabs_->getTabs().get(i)->setText(book_.sheet(i).name);
+        {
+            int at = i;
+            while (at < tabs_->count() && sheetOf(at) != i)
+                ++at;
+            if (at == tabs_->count())
+                tabs_->setTabData(tabs_->insertTab(i, QString()), qs(book_.sheet(i).uuid));
+            else if (at != i)
+                tabs_->moveTab(at, i);
+            tabs_->setTabText(i, plain(book_.sheet(i).name));
+        }
         if (book_.count() > 0)
-            tabs_->getSelectionModel()->select(sheetIndex());
+            tabs_->setCurrentIndex(sheetIndex());
         refreshing_ = false;
     }
 
     void SheetPage::moved()
     {
-        if (!grid_)
+        if (grid_ == nullptr || line_ == nullptr)
             return; // it is being made
         if (book_.count() > 0)
         {
-            place_->setText(sheet::placeName(grid_->place()));
+            place_->setText(qs(sheet::placeName(grid_->place())));
             if (!isLineTyped_)
             {
                 refreshing_ = true;
-                line_->setText(grid_->text());
+                line_->setText(qs(grid_->text()));
                 refreshing_ = false;
             }
             const auto places = grid_->selected();
-            const auto all = [&](int style) { return std::ranges::all_of(places, [&](const sheet::Place& place) { return (grid_->sheet().cell(place).style & style) != 0; }); };
-            bold_->setSelected(all(sheet::BOLD));
-            italic_->setSelected(all(sheet::ITALIC));
-            strikethrough_->setSelected(all(sheet::STRIKETHROUGH));
+            const auto all = [&](int style) {
+                return std::ranges::all_of(places, [&](const sheet::Place& place) { return (grid_->sheet().cell(place).style & style) != 0; });
+            };
+            bold_->setChecked(all(sheet::BOLD));
+            italic_->setChecked(all(sheet::ITALIC));
+            strikethrough_->setChecked(all(sheet::STRIKETHROUGH));
             showHint();
         }
         host_.pageChanged();
@@ -366,8 +417,8 @@ namespace treemd::ui
     void SheetPage::showHint()
     {
         const auto place = grid_->place();
-        const std::string text = isLineTyped_ ? line_->getText() : grid_->text();
-        const bool isTyping = isLineTyped_ || grid_->isEditing();
+        const std::string text = isLineTyped_ ? str(line_->text()) : grid_->text();
+        const bool isTyping = isWriting();
         std::string hint = grid_->refusal();
         bool isWrong = !hint.empty();
         if (!isWrong && !isTyping)
@@ -382,21 +433,26 @@ namespace treemd::ui
         if (hint.empty() && place.row > 0)
             if (const auto& rule = grid_->sheet().columns[static_cast<std::size_t>(place.column)].rule; !rule.isNone())
                 hint = "Takes " + sheet::describe(rule) + (rule.allowsEmpty ? "" : ", not empty");
-        hint_->setText(hint);
-        hint_->setTooltip(hint.empty() ? nullptr : std::make_shared<Tooltip>(hint));
-        hint_->getStyleClass().setAll(std::vector<std::string>{"label", "small", isWrong ? "error-text" : "dim"});
+        setClass(hint_, isWrong ? "small error-text" : "small dim");
+        hint_->setText(qs(hint));
+        setTip(hint_, hint);
     }
 
     void SheetPage::applySettings()
     {
-        place_->setMinWidth(px(64));
+        tools_->layout()->setContentsMargins(px(6), px(2), px(6), px(2));
+        lineBar_->layout()->setContentsMargins(px(6), px(3), px(6), px(3));
+        tabsBar_->layout()->setContentsMargins(px(4), 0, px(4), 0);
+        tabsBar_->setFixedHeight(px(30) + 1);
+        place_->setMinimumWidth(px(64));
+        charts_->applySettings();
         grid_->applySettings();
     }
 
     void SheetPage::focusGrid()
     {
         if (book_.count() > 0 && !grid_->isEditing())
-            grid_->requestFocus();
+            grid_->setFocus();
     }
 
     void SheetPage::showSheet(int index)
@@ -413,7 +469,7 @@ namespace treemd::ui
     {
         if (!isLineTyped_)
             return true;
-        const std::string text = line_->getText();
+        const std::string text = str(line_->text());
         isLineTyped_ = false;
         if (grid_->write(text))
         {
@@ -422,7 +478,7 @@ namespace treemd::ui
         }
         // It stays there to be put right, wherever the user has gone.
         refreshing_ = true;
-        line_->setText(text);
+        line_->setText(qs(text));
         refreshing_ = false;
         isLineTyped_ = true;
         showHint();
@@ -483,7 +539,9 @@ namespace treemd::ui
         if (book_.count() == 0 || !finish())
             return;
         const int index = sheetIndex();
-        if (book_.sheet(index).hasContent() && !dialogs::confirm(host_, "Delete the sheet '" + book_.sheet(index).name + "'?", "Everything in it goes with it. As long as this tab stays open, Ctrl+Z brings it back.", "Delete"))
+        if (book_.sheet(index).hasContent() &&
+            !dialogs::confirm(host_, "Delete the sheet '" + book_.sheet(index).name + "'?",
+                              "Everything in it goes with it. As long as this tab stays open, Ctrl+Z brings it back.", "Delete"))
             return;
         if (grid_->attempt([&] { book_.removeSheet(index); }))
             showSheet(std::min(index, book_.count() - 1));
@@ -498,29 +556,13 @@ namespace treemd::ui
             showSheet(to);
     }
 
-    void SheetPage::tabsMoved()
+    void SheetPage::tabMoved(int to)
     {
-        std::vector<std::string> before, now;
-        for (const auto& each : book_.sheets())
-            before.push_back(each->uuid);
-        for (const auto& tab : tabs_->getTabs())
-            now.push_back(tab->getId());
-        if (before == now || before.size() != now.size())
-            return;
-        // One tab was dragged: the one that all others keep their order without.
-        for (std::size_t from = 0; from < before.size(); ++from)
-        {
-            const auto to = static_cast<std::size_t>(std::ranges::find(now, before[from]) - now.begin());
-            auto next = before;
-            next.erase(next.begin() + static_cast<std::ptrdiff_t>(from));
-            next.insert(next.begin() + static_cast<std::ptrdiff_t>(std::min(to, next.size())), before[from]);
-            if (next != now)
-                continue;
-            if (finish() && grid_->attempt([&] { book_.moveSheet(static_cast<int>(from), static_cast<int>(to)); }))
-                return showSheet(static_cast<int>(to));
-            break;
-        }
-        refresh();
+        held_.reset();
+        // The one that was dragged is the selected one, unless the text in a cell was refused.
+        if (const int from = sheetOf(tabs_->currentIndex()); from >= 0 && from != to && finish() && grid_->attempt([&] { book_.moveSheet(from, to); }))
+            return showSheet(to);
+        refreshTabs();
     }
 
     // --- rows and columns ---------------------------------------------------------------------------------------------
@@ -631,7 +673,8 @@ namespace treemd::ui
         const auto present = std::ranges::find(all, uuid, &sheet::Chart::uuid);
         if (!uuid.empty() && present == all.end())
             return;
-        const auto wanted = dialogs::editChart(host_, book_, index, grid_->rows(), uuid.empty() ? sheet::suggestedChart(book_, index, grid_->selectedColumns(), grid_->selectedRows()) : *present);
+        const auto wanted = dialogs::editChart(host_, book_, index, grid_->rows(),
+                                               uuid.empty() ? sheet::suggestedChart(book_, index, grid_->selectedColumns(), grid_->selectedRows()) : *present);
         if (wanted)
         {
             areChartsShown_ = true;
@@ -661,8 +704,8 @@ namespace treemd::ui
         const auto columns = grid_->selectedColumns();
         const int first = *columns.begin();
         const auto& present = book_.sheet(index);
-        const auto rule = dialogs::editRule(host_, present.nameOf(first) + (columns.size() > 1 ? "' and " + std::to_string(columns.size() - 1) + " more to the right of '" + present.nameOf(first) : ""),
-                                            present.columns[static_cast<std::size_t>(first)].rule);
+        const std::string others = columns.size() > 1 ? "' and " + std::to_string(columns.size() - 1) + " more to the right of '" + present.nameOf(first) : "";
+        const auto rule = dialogs::editRule(host_, present.nameOf(first) + others, present.columns[static_cast<std::size_t>(first)].rule);
         if (rule && grid_->attempt([&] {
                 book_.together([&] {
                     for (const int column : columns)
@@ -691,35 +734,36 @@ namespace treemd::ui
             grid_->attempt([&] { book_.setFrozen(sheetIndex(), columns); });
     }
 
-    void SheetPage::fillMenu(ContextMenu& menu)
+    void SheetPage::fillMenu(QMenu& menu)
     {
-        const auto separator = [] { return std::make_shared<SeparatorMenuItem>(); };
         const auto rows = grid_->selectedRows(), columns = grid_->selectedColumns();
-        const std::size_t newRows = std::max<std::size_t>(1, rows.size());
-        const auto many = [](std::size_t count, const std::string& what) { return count == 1 ? "Insert a " + what : "Insert " + std::to_string(count) + " " + what + "s"; };
-        std::vector<MenuItemPtr> items{menuItem("Cut", [this] { grid_->copy(true); }),
-                                       menuItem("Copy", [this] { grid_->copy(false); }),
-                                       menuItem("Paste", [this] { grid_->paste(); }),
-                                       menuItem("Fill down", [this] { grid_->fillDown(); }),
-                                       menuItem("Clear", [this] { grid_->clear(); }),
-                                       separator()};
+        const auto many = [](std::size_t count, const std::string& what) {
+            return count == 1 ? "Insert a " + what : "Insert " + std::to_string(count) + " " + what + "s";
+        };
+        const auto add = [&](const std::string& text, std::function<void()> action) { menu.addAction(qs(text), this, std::move(action)); };
+        add("Cut", [this] { grid_->copy(true); });
+        add("Copy", [this] { grid_->copy(false); });
+        add("Paste", [this] { grid_->paste(); });
+        add("Fill down", [this] { grid_->fillDown(); });
+        add("Clear", [this] { grid_->clear(); });
+        menu.addSeparator();
+        const std::string newRows = many(std::max<std::size_t>(1, rows.size()), "row");
         if (!rows.empty())
-            items.push_back(menuItem(many(newRows, "row") + " above", [this] { insertRows(false); }));
-        items.push_back(menuItem(many(newRows, "row") + " below", [this] { insertRows(true); }));
+            add(newRows + " above", [this] { insertRows(false); });
+        add(newRows + " below", [this] { insertRows(true); });
         if (!rows.empty())
-            items.push_back(menuItem("Delete " + counted(rows.size(), "row"), [this] { deleteRows(); }));
-        items.push_back(separator());
-        items.push_back(menuItem(many(columns.size(), "column") + " to the left", [this] { insertColumns(false); }));
-        items.push_back(menuItem(many(columns.size(), "column") + " to the right", [this] { insertColumns(true); }));
-        items.push_back(menuItem("Delete " + counted(columns.size(), "column"), [this] { deleteColumns(); }));
-        items.push_back(separator());
-        items.push_back(menuItem("Filter and order…", [this] { filter(); }));
-        items.push_back(menuItem("Allowed values…", [this] { editRule(); }));
-        items.push_back(menuItem("Chart…", [this] { editChart(); }));
+            add("Delete " + counted(rows.size(), "row"), [this] { deleteRows(); });
+        menu.addSeparator();
+        add(many(columns.size(), "column") + " to the left", [this] { insertColumns(false); });
+        add(many(columns.size(), "column") + " to the right", [this] { insertColumns(true); });
+        add("Delete " + counted(columns.size(), "column"), [this] { deleteColumns(); });
+        menu.addSeparator();
+        add("Filter and order…", [this] { filter(); });
+        add("Allowed values…", [this] { editRule(); });
+        add("Chart…", [this] { editChart(); });
         if (const int last = *columns.rbegin(); last + 1 < grid_->sheet().columnCount())
-            items.push_back(menuItem(last == 0 ? "Fix the column A" : "Fix the columns A to " + sheet::columnName(last), [this, last] { freeze(last + 1); }));
+            add(last == 0 ? "Fix the column A" : "Fix the columns A to " + sheet::columnName(last), [this, last] { freeze(last + 1); });
         if (grid_->sheet().frozen > 0)
-            items.push_back(menuItem("Fix no column", [this] { freeze(0); }));
-        menu.getItems().setAll(items);
+            add("Fix no column", [this] { freeze(0); });
     }
 }

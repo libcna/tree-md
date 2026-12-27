@@ -39,20 +39,11 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl git xz-utils unzip file \
             gcc g++ cmake ninja-build ccache pkg-config python3 \
-            libsqlite3-dev libcurl4-openssl-dev nlohmann-json3-dev libfreetype-dev libzstd-dev zlib1g-dev \
-            libgl-dev libegl-dev libgles-dev \
-            libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxfixes-dev libxss-dev libxtst-dev \
-            libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev \
-            libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
-            fontconfig fonts-dejavu-core fonts-liberation dpkg-dev
+            qt6-base-dev libgl-dev libsqlite3-dev libcurl4-openssl-dev nlohmann-json3-dev libgtest-dev \
+            fontconfig fonts-dejavu-core fonts-liberation fonts-noto-color-emoji dpkg-dev
       - uses: actions/checkout@v4
         with:
           path: tree-md
-      - name: Get the repositories and the libraries that it is built with
-        run: |
-          git config --global --add safe.directory '*'
-          tree-md/tools/fetch_siblings.sh
-          tree-md/tools/fetch_sources.sh
       - name: Say where the cache of the compiler is
         run: | # the workspace has another path in a container than github.workspace says
           echo "CCACHE_DIR=$GITHUB_WORKSPACE/ccache" >> "$GITHUB_ENV"
@@ -60,10 +51,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ccache
-          key: linux-${{ hashFiles('tree-md/.github/siblings.txt') }}-${{ github.sha }}
-          restore-keys: |
-            linux-${{ hashFiles('tree-md/.github/siblings.txt') }}-
-            linux-
+          key: linux-qt-${{ github.sha }}
+          restore-keys: linux-qt-
       - name: Configure
         run: cmake -S tree-md -B tree-md/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Build
@@ -98,15 +87,12 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl git xz-utils unzip file \
-            gcc g++ g++-mingw-w64-x86-64-posix cmake ninja-build ccache pkg-config python3 nlohmann-json3-dev nsis
+            gcc g++ g++-mingw-w64-x86-64-posix cmake ninja-build ccache pkg-config python3 qt6-base-dev googletest nlohmann-json3-dev nsis
       - uses: actions/checkout@v4
         with:
           path: tree-md
-      - name: Get the repositories and the libraries that it is built with
-        run: |
-          git config --global --add safe.directory '*'
-          tree-md/tools/fetch_siblings.sh
-          tree-md/tools/fetch_sources.sh windows
+      - name: Get the libraries that it is built with
+        run: tree-md/tools/fetch_sources.sh windows
       - name: Say where the cache of the compiler is
         run: | # the workspace has another path in a container than github.workspace says
           echo "CCACHE_DIR=$GITHUB_WORKSPACE/ccache" >> "$GITHUB_ENV"
@@ -114,21 +100,19 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ccache
-          key: windows-${{ hashFiles('tree-md/.github/siblings.txt') }}-${{ github.sha }}
-          restore-keys: |
-            windows-${{ hashFiles('tree-md/.github/siblings.txt') }}-
-            windows-
+          key: windows-qt-${{ github.sha }}
+          restore-keys: windows-qt-
       - name: Build the program, its tests, the ZIP archive and the installer
         run: |
           # The tests look for their files in the directory where they are started.
-          JOBS=4 tree-md/tools/package_windows.sh -DTREEMD_TEST_ROOT=.
+          JOBS=4 tree-md/tools/package_windows.sh -DTREEMD_TEST_ROOT=. -DTREEMD_GOOGLETEST_ROOT=/usr/src/googletest
           ccache --show-stats
       - name: Collect the tests with the libraries that they need
         run: |
           mkdir tests
-          cd tree-md/build-probe
-          cp treemd_tests.exe treemd_ui_tests.exe cna-sdl-prebuilt/install/bin/SDL3.dll cna-sdl-prebuilt/install/bin/SDL3_mixer.dll ../../tests/
-          cp ~/deps/curl-mingw-8.22.0/*/bin/libcurl-x64.dll ../../tests/
+          cp -r tree-md/build-probe/runtime/. tree-md/build-probe/treemd_tests.exe tree-md/build-probe/treemd_ui_tests.exe tests/
+          cp ~/deps/curl-mingw-8.22.0/*/bin/libcurl-x64.dll ~/deps/qt-6.8.2-mingw/bin/Qt6Test.dll tests/
+          cp ~/deps/qt-6.8.2-mingw/plugins/platforms/qoffscreen.dll tests/platforms/
       - uses: actions/upload-artifact@v4
         with:
           name: tests-windows
@@ -167,14 +151,9 @@ jobs:
       - name: Install it, start it, uninstall it
         if: success() || failure()
         shell: pwsh
-        # The computer has no graphics card, so Mesa draws. It is no part of the packages.
         run: |
           $ErrorActionPreference = 'Stop'
-          $mesa = "$env:RUNNER_TEMP/mesa"
-          Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-mingw.7z -OutFile "$mesa.7z"
-          if ((Get-FileHash "$mesa.7z").Hash -ne 'fd4038ac84d1e95b72675178c9fe02b92ae5eb8b8683d3bfe64c21704944e97e') { throw 'This is another Mesa.' }
-          7z e "$mesa.7z" "-o$mesa" x64/opengl32.dll x64/libgallium_wgl.dll | Out-Null
-          ./tools/try_on_windows.ps1 -Setup (Get-ChildItem packages/*-setup.exe).FullName -Picture "$env:RUNNER_TEMP/window.png" -OpenGL $mesa
+          ./tools/try_on_windows.ps1 -Setup (Get-ChildItem packages/*-setup.exe).FullName -Picture "$env:RUNNER_TEMP/window.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

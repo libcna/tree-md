@@ -15,6 +15,11 @@
 #include "ui/SidePanels.hpp"
 #include "ui/Ui.hpp"
 #include "ui/WebPictures.hpp"
+#include "ui/Widgets.hpp"
+
+class QMenu;
+class QMenuBar;
+class QStackedWidget;
 
 namespace treemd::ui
 {
@@ -23,7 +28,7 @@ namespace treemd::ui
     ///
     /// Which notes are open, in which order and which one is shown is kept in the vault, so the next start shows
     /// the same tabs. A note is open in one tab at most, so that no two editors have different texts of it.
-    class MainWindow final : public Host
+    class MainWindow final : public QWidget, public Host
     {
     public:
         /// What the window needs from the application around it.
@@ -56,12 +61,9 @@ namespace treemd::ui
             /// Asks for the newest release; update::start() if it is empty.
             std::function<std::unique_ptr<update::Check>(std::function<void(const update::Answer&)>)> checkForUpdate;
         };
-        MainWindow(stage::Stage& stage, std::unique_ptr<Vault> vault, Environment environment);
+        MainWindow(std::unique_ptr<Vault> vault, Environment environment);
         ~MainWindow() override;
 
-        [[nodiscard]] const std::shared_ptr<BorderPane>& root() const { return root_; }
-        /// Adds the keys that are not in the menu to the scene that shows root().
-        void installKeys(scene::Scene& scene);
         /// Writes a copy of the database next to it, with the date and the time in its name.
         void backUp();
         /// A backup with the attachments, in a folder that the user chooses.
@@ -90,7 +92,9 @@ namespace treemd::ui
         // Host
         [[nodiscard]] Vault& vault() override { return *vault_; }
         [[nodiscard]] Spelling& spelling() override { return *environment_.spelling; }
-        [[nodiscard]] stage::Stage& stage() override { return stage_; }
+        [[nodiscard]] QWidget* widget() override { return this; }
+        /// "Name of the note – Tree MD", for the window around this.
+        [[nodiscard]] QString title() const;
         [[nodiscard]] const Settings& settings() const override { return environment_.settings; }
         void setSettings(const Settings& settings) override;
         [[nodiscard]] ai::Choice aiChoice() const override { return environment_.aiChoice->value_or(ai::Choice{environment_.settings.aiModel, environment_.settings.aiEffort}); }
@@ -113,7 +117,7 @@ namespace treemd::ui
         void checkDue();
         [[nodiscard]] Pasted clipboard() override { return environment_.clipboard ? environment_.clipboard() : Pasted{}; }
         [[nodiscard]] std::shared_ptr<WebPicture> webPicture(const std::string& address) override { return environment_.settings.webPictures ? webPictures_.at(address) : nullptr; }
-        void showPicture(const std::shared_ptr<scene::image::Image>& image, double width) override;
+        void showPicture(const QImage& image, double width) override;
         [[nodiscard]] std::unique_ptr<ai::Job> startAi(const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) override;
         void command(Command command, Id id = 0) override;
 
@@ -121,46 +125,52 @@ namespace treemd::ui
         /// A tab with its page and the notes that were shown in it.
         struct OpenPage
         {
-            std::shared_ptr<Tab> tab;
-            std::shared_ptr<NotePage> page;
+            NotePage* page = nullptr; ///< a tab of one of the panes
             std::vector<std::string> history; ///< UUIDs: the number of a note that is gone may be given to another one
             std::size_t at = 0; ///< the place in the history
         };
         using OpenPagePtr = std::shared_ptr<OpenPage>;
 
         void build();
-        [[nodiscard]] std::shared_ptr<MenuBar> buildMenu();
+        [[nodiscard]] QMenuBar* buildMenu();
+        [[nodiscard]] bool isKeyOfMenu(const QKeyEvent& event) const;
+        /// Keys that no menu has, for the whole window. True for one of them.
+        bool keyPressed(const QKeyEvent& event);
         [[nodiscard]] OpenPagePtr current() const;
         /// @name The sheets of trees
         /// Those of a tree are open in one tab at most, beside the notes.
         /// @{
         struct OpenBook
         {
-            std::shared_ptr<Tab> tab;
-            std::shared_ptr<SheetPage> page;
+            SheetPage* page = nullptr;
         };
         using OpenBookPtr = std::shared_ptr<OpenBook>;
-        [[nodiscard]] OpenBookPtr bookOf(const std::shared_ptr<Tab>& tab) const;
-        [[nodiscard]] OpenBookPtr currentBook() const { return bookOf(tabs_->getSelectionModel()->getSelectedItem()); }
+        [[nodiscard]] OpenBookPtr bookOf(const QWidget* tab) const;
+        [[nodiscard]] OpenBookPtr currentBook() const { return bookOf(tabs_->currentWidget()); }
         void openSheets(Id treeId);
-        OpenBookPtr addBook(Id treeId, const std::shared_ptr<TabPane>& pane);
+        OpenBookPtr addBook(Id treeId, TabWidget* pane);
         void updateTab(OpenBook& open);
-        [[nodiscard]] std::shared_ptr<Menu> buildSheetMenu();
+        [[nodiscard]] QMenu* buildSheetMenu();
         /// @}
-        /// What can be done with a tab, whatever it shows.
-        void prepareTab(const std::shared_ptr<Tab>& tab, std::function<void()> moveToOtherSide);
-        void closeTab(const std::shared_ptr<Tab>& tab);
-        [[nodiscard]] OpenPagePtr pageOf(const std::shared_ptr<Tab>& tab) const;
+        /// The menu of a tab, whatever it shows. A tab is known by its page.
+        void showTabMenu(TabWidget* pane, QPoint place);
+        void moveToOtherSide(QWidget* tab);
+        /// These three change the tabs only, without showing anything anew.
+        void addTab(QWidget* page, TabWidget* pane);
+        void moveTab(QWidget* tab, TabWidget* to);
+        void removeTab(QWidget* tab);
+        void closeTab(QWidget* tab);
+        [[nodiscard]] OpenPagePtr pageOf(const QWidget* tab) const;
         /// A new tab in @p pane, behind the one that is shown there.
-        OpenPagePtr addPage(Id noteId, const std::shared_ptr<TabPane>& pane);
+        OpenPagePtr addPage(Id noteId, TabWidget* pane);
         /// @name The two sides of the window
         /// Tabs are at the left, and at the right too as soon as the user puts one there. What the user does means the
         /// active side, tabs_: the one that was clicked or written in last.
         /// @{
-        [[nodiscard]] std::shared_ptr<TabPane> makePane();
-        [[nodiscard]] std::shared_ptr<TabPane> paneOf(const std::shared_ptr<Tab>& tab) const;
-        [[nodiscard]] bool isDivided() const { return !panes_[1]->getTabs().isEmpty(); }
-        void activate(const std::shared_ptr<TabPane>& pane);
+        [[nodiscard]] TabWidget* makePane();
+        [[nodiscard]] TabWidget* paneOf(const QWidget* tab) const;
+        [[nodiscard]] bool isDivided() const { return panes_[1]->count() > 0; }
+        void activate(TabWidget* pane);
         /// Shows as many sides as have tabs; after tabs were added or taken away.
         void arrangeSides();
         void keepDivider();
@@ -176,7 +186,7 @@ namespace treemd::ui
         void checkVault();
         bool showIn(OpenPage& open, Id noteId, bool remember);
         void go(int by);
-        void closePage(const std::shared_ptr<Tab>& tab);
+        void closePage(QWidget* tab);
         void closeMissingPages();
         /// @p refresh: the page was made before, so what it shows may be old.
         void currentChanged(bool refresh = true);
@@ -220,58 +230,56 @@ namespace treemd::ui
         void cycleMode();
         void selectTab(int by);
 
-        stage::Stage& stage_;
+    protected:
+        /// For the keys and the mouse of the whole window: when the user was active, and on which side.
+        bool eventFilter(QObject* watched, QEvent* event) override;
+
+    private:
         std::unique_ptr<Vault> vault_;
         Environment environment_;
         WebPictures webPictures_{environment_.loadPicture};
 
-        std::shared_ptr<BorderPane> root_;
-        std::shared_ptr<SplitPane> split_;
-        std::shared_ptr<TabPane> side_;
-        std::array<std::shared_ptr<TabPane>, 2> panes_; ///< left and right
-        std::shared_ptr<TabPane> tabs_;                 ///< the active one of them
-        std::shared_ptr<StackPane> center_;
-        std::shared_ptr<SplitPane> sides_; ///< has both; there only while both are shown
+        Splitter* split_ = nullptr;
+        TabWidget* side_ = nullptr;
+        std::array<TabWidget*, 2> panes_{}; ///< left and right; the right one is shown only while it has tabs
+        TabWidget* tabs_ = nullptr;         ///< the active one of them
+        Splitter* sides_ = nullptr;         ///< has both
         double divider_ = 0.5;
-        std::shared_ptr<Label> noNote_;
+        QStackedWidget* center_ = nullptr;
+        QLabel* noNote_ = nullptr;
         std::vector<std::string> recent_; ///< UUIDs of the notes that were shown, the last one first
-        std::shared_ptr<Tab> searchTab_;
-        std::shared_ptr<NoteTree> tree_;
-        std::shared_ptr<SearchPanel> search_;
-        std::shared_ptr<FavoritesPanel> favorites_;
-        std::shared_ptr<TagsPanel> tags_;
-        std::shared_ptr<WantedPanel> wanted_;
-        std::shared_ptr<Tab> wantedTab_;
-        std::shared_ptr<Breadcrumbs> crumbs_;
-        std::shared_ptr<Label> message_, state_, counts_;
+        NoteTree* tree_ = nullptr;
+        SearchPanel* search_ = nullptr;
+        FavoritesPanel* favorites_ = nullptr;
+        TagsPanel* tags_ = nullptr;
+        WantedPanel* wanted_ = nullptr;
+        TasksPanel* tasks_ = nullptr;
+        Breadcrumbs* crumbs_ = nullptr;
+        QMenuBar* menuBar_ = nullptr;
+        QLabel *message_ = nullptr, *state_ = nullptr, *counts_ = nullptr;
         std::vector<OpenPagePtr> pages_;
         std::vector<OpenBookPtr> books_;
         std::weak_ptr<OpenPage> lastPage_; ///< that was shown, for a note that is opened while a sheet is
         NotePage::Mode mode_ = NotePage::Mode::Split; ///< of new pages: that of the page used last
         bool details_ = true;
         bool restoring_ = false;
-        bool tablesWait_ = false; ///< for the next frame, to be made anew
-        bool refreshing_ = false; ///< a refresh of all parts is waiting for the next frame
-        std::vector<util::ScopedSubscription> tabSelection_;
-        std::vector<util::ScopedSubscription> keys_;
-        util::ScopedSubscription windows_;
-        std::shared_ptr<TasksPanel> tasks_;
-        std::shared_ptr<Tab> tasksTab_;
-        std::shared_ptr<Button> overdueBadge_, todayBadge_;
-        std::shared_ptr<ReminderBar> reminders_;
+        bool tablesWait_ = false; ///< for the next moment, to be made anew
+        bool refreshing_ = false; ///< a refresh of all parts is waiting for the next moment
+        bool isClosing_ = false;  ///< nothing is shown any more
+        QPushButton *overdueBadge_ = nullptr, *todayBadge_ = nullptr;
+        ReminderBar* reminders_ = nullptr;
         std::set<std::string> announced_; ///< the overdue tasks and the reminders that have been heard
-        animation::PauseTransition inboxTimer_{util::Duration::seconds(2)};
+        QTimer inboxTimer_;
         std::string inboxProblem_;        ///< the last one that was told
         std::int64_t nextBackup_ = 0;     ///< when to look again whether a copy is due
         std::unique_ptr<update::Check> updateCheck_;
         std::optional<update::Release> newRelease_;
-        std::shared_ptr<Button> newVersion_; ///< in the status line, once there is one
+        QPushButton* newVersion_ = nullptr; ///< in the status line, once there is one
         std::int64_t nextUpdateCheck_ = 0;
         std::int64_t lastInput_ = 0; ///< when the user has typed or clicked last
         bool backupFailureTold_ = false;
         bool starting_ = true;
         std::string day_;                 ///< when the tasks were shown
-        animation::PauseTransition dueTimer_{util::Duration::seconds(20)};
-        animation::PauseTransition messageTimer_{util::Duration::seconds(6)};
+        QTimer dueTimer_, messageTimer_;
     };
 }

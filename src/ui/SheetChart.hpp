@@ -1,12 +1,54 @@
 #pragma once
 
+#include <QPainterPath>
+
 #include "core/SheetChart.hpp"
 #include "ui/Ui.hpp"
 
+class QVBoxLayout;
+
 namespace treemd::ui
 {
+    /// Paints a chart, and tells what a bar, a point or a slice stands for while the mouse is over it.
+    class ChartView : public QWidget
+    {
+    public:
+        ChartView(sheet::Chart chart, sheet::ChartData numbers);
+        [[nodiscard]] const sheet::Chart& chart() const { return chart_; }
+        [[nodiscard]] const sheet::ChartData& numbers() const { return numbers_; }
+        /// Without a title of its own a chart of one column is called as the column.
+        [[nodiscard]] std::string title() const;
+        [[nodiscard]] QSize sizeHint() const override;
+
+    protected:
+        void paintEvent(QPaintEvent* event) override;
+        void mouseMoveEvent(QMouseEvent* event) override;
+        void leaveEvent(QEvent* event) override;
+
+    private:
+        /// A place that tells something.
+        struct Mark
+        {
+            QPainterPath place;
+            QString text;
+        };
+        /// At the bottom, which gets lower by it.
+        void drawLegend(QPainter& painter, QRectF& room) const;
+        void drawPie(QPainter& painter, const QRectF& room);
+        void drawPlot(QPainter& painter, const QRectF& room);
+        void drawPoint(QPainter& painter, const QPointF& place, std::size_t series, const QString& text);
+        [[nodiscard]] QString textOf(std::size_t series, std::size_t point) const;
+
+        sheet::Chart chart_;
+        sheet::ChartData numbers_;
+        std::vector<Mark> marks_; ///< as it was painted last
+        QString told_;            ///< what the mouse is over
+        QPoint mouse_;
+        QTimer telling_;
+    };
+
     /// A chart with these numbers, ready to be shown.
-    [[nodiscard]] NodePtr chartOf(const sheet::Chart& chart, const sheet::ChartData& data);
+    [[nodiscard]] QWidget* chartOf(const sheet::Chart& chart, const sheet::ChartData& data);
 
     namespace dialogs
     {
@@ -15,7 +57,7 @@ namespace treemd::ui
     }
 
     /// The charts of a sheet below each other, at the side of the cells.
-    class SheetCharts : public BorderPane, public Deferred
+    class SheetCharts : public QFrame
     {
     public:
         struct Callbacks
@@ -26,19 +68,23 @@ namespace treemd::ui
         SheetCharts(Host& host, Callbacks callbacks);
         /// Shows the charts of a sheet as its cells are now. What has not changed stays as it is.
         void show(const sheet::Workbook& book, int index, const std::vector<int>& rows);
+        /// The size of the interface has changed.
+        void applySettings();
 
     private:
         struct Shown
         {
             sheet::Chart chart;
-            sheet::ChartData data;
-            NodePtr node;
+            sheet::ChartData numbers;
+            QWidget* box = nullptr;
         };
-        [[nodiscard]] NodePtr boxOf(const sheet::Chart& chart, const sheet::ChartData& data);
+        [[nodiscard]] QWidget* boxOf(const sheet::Chart& chart, const sheet::ChartData& numbers);
+        static void measure(QWidget& box);
 
         Host& host_;
         Callbacks callbacks_;
         std::vector<Shown> shown_;
-        std::shared_ptr<VBox> all_;
+        QFrame* bar_ = nullptr;
+        QVBoxLayout* all_ = nullptr;
     };
 }

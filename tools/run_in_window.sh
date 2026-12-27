@@ -16,8 +16,7 @@ mkdir -p "$1" && OUT=$(cd "$1" && pwd)
 [ -n "${ASK:-}" ] && VAULT="" || VAULT=$OUT/vault
 export VAULT OUT PROGRAM=${2:-$root/build/tree-md} SCRIPT
 SCRIPT=$(cat)
-export XDG_CONFIG_HOME=$OUT/config XDG_DATA_HOME=$OUT/data SDL_VIDEO_DRIVER=x11 SDL_AUDIODRIVER=dummy
-export CNA_GRAPHICS_RENDERER=${CNA_GRAPHICS_RENDERER:-OPENGLES3}
+export XDG_CONFIG_HOME=$OUT/config XDG_DATA_HOME=$OUT/data QT_QPA_PLATFORM=xcb
 unset WAYLAND_DISPLAY
 rm -f "$OUT"/shot-*.png
 xvfb-run -a -s "-screen 0 ${SCREEN:-1280x800}x24" bash -c '

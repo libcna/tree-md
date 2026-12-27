@@ -1,5 +1,7 @@
 #include "ui/VaultChooser.hpp"
 
+#include <algorithm>
+
 #include "core/Platform.hpp"
 #include "ui/Dialogs.hpp"
 
@@ -23,138 +25,96 @@ namespace treemd::ui
             }
             return "Changed " + formatTime(state.changedAt);
         }
+
+        Row rowOf(const fs::path& directory, const VaultState& state)
+        {
+            return {.lines = {{{directory.filename().string(), Run::Look::Bold}}, {{directory.string(), Run::Look::Path}}}, .end = describe(state), .snippet = {}};
+        }
     }
 
-    class VaultChooser::Cell : public ListCell<EntryPtr>
+    VaultChooser::VaultChooser(const std::vector<fs::path>& known, Actions actions) : actions_(std::move(actions))
     {
-    public:
-        Cell()
-        {
-            name_->setStyle("-fx-font-weight: bold;");
-            state_->getStyleClass().addAll("dim", "small");
-            state_->setMinWidth(Region::USE_PREF_SIZE);
-            path_->getStyleClass().addAll("dim", "small");
-            path_->setTextOverrun(scene::control::OverrunStyle::CENTER_ELLIPSIS);
-            auto line = std::make_shared<HBox>(8.0, name_, spring(), state_);
-            line->setAlignment(Pos::CENTER_LEFT);
-            box_->getChildren().addAll(std::vector<NodePtr>{line, path_});
-            box_->setPadding(Insets(px(4), px(4), px(4), px(4)));
-            setPrefWidth(0);
-            // What the cell shows is as wide as its content otherwise, and the state would not be at the right.
-            widthProperty().addListener([this](const auto&, const double&, const double& width) { box_->setPrefWidth(std::max(0.0, width - getInsets().getLeft() - getInsets().getRight())); });
-        }
-
-    protected:
-        void updateItem(const EntryPtr& entry, bool empty) override
-        {
-            ListCell::updateItem(entry, empty);
-            setGraphic(empty || !entry ? nullptr : NodePtr(box_));
-            if (empty || !entry)
-                return;
-            name_->setText(entry->directory.filename().string());
-            state_->setText(describe(entry->state));
-            path_->setText(entry->directory.string());
-        }
-
-    private:
-        std::shared_ptr<Label> name_ = std::make_shared<Label>(), state_ = std::make_shared<Label>(), path_ = std::make_shared<Label>();
-        std::shared_ptr<VBox> box_ = std::make_shared<VBox>(1.0);
-    };
-
-    VaultChooser::VaultChooser(stage::Window& window, const std::vector<fs::path>& known, Actions actions) : window_(window), actions_(std::move(actions))
-    {
-        setSpacing(px(10));
-        list_->setCellFactory([](auto&) { return std::make_shared<Cell>(); });
-        auto nothing = styledLabel("There is no vault yet. Make a new one, or open the folder of one that you have.", "dim");
-        nothing->setWrapText(true);
-        nothing->setPadding(Insets(px(20)));
-        list_->setPlaceholder(nothing);
-        list_->setPrefSize(px(720), px(300));
-        VBox::setVgrow(list_, Priority::ALWAYS);
-        for (const auto& directory : known)
-            list_->getItems().add(std::make_shared<Entry>(Entry{directory, Vault::look(directory)}));
-        message_ = styledLabel("", "error-text");
-        message_->setWrapText(true);
-        message_->managedProperty().bind(message_->visibleProperty());
-
-        auto other = std::make_shared<Button>("Open another folder…"), backup = std::make_shared<Button>("Restore a backup…");
-        for (const auto& button : {open_, forget_, new_, other, backup})
-            button->setMinWidth(Region::USE_PREF_SIZE);
-        open_->setOnAction([this] { openSelected(true); });
-        other->setOnAction([this] { openOther(); });
-        new_->setOnAction([this] { makeNew(); });
-        backup->setOnAction([this] { restore(); });
-        forget_->setOnAction([this] {
-            if (const auto entry = selected())
+        list_ = new RowList("There is no vault yet. Make a new one, or open the folder of one that you have.");
+        list_->setMinimumSize(px(560), px(200));
+        list_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        message_ = wrappedLabel("", "error-text");
+        open_ = button("Open", [this] { openSelected(true); });
+        new_ = button("New vault…", [this] { makeNew(); });
+        forget_ = button("Remove from the list", [this] {
+            const int at = list_->currentRow();
+            if (const Entry* entry = selected())
             {
                 actions_.forget(entry->directory);
-                list_->getItems().removeAt(list_->getSelectionModel()->getSelectedIndex());
+                entries_.erase(entries_.begin() + at);
+                delete list_->takeItem(at);
                 showSelected();
             }
         });
-        auto buttons = std::make_shared<HBox>(8.0, new_, other, backup, forget_, spring(), open_);
-        buttons->setAlignment(Pos::CENTER_LEFT);
-        getChildren().addAll(std::vector<NodePtr>{list_, message_, buttons});
+        auto* buttons = row(8, {new_, button("Open another folder…", [this] { openOther(); }), button("Restore a backup…", [this] { restore(); }), forget_, spring(), open_});
+        auto* all = new QVBoxLayout(this);
+        all->setContentsMargins(0, 0, 0, 0);
+        all->setSpacing(px(10));
+        all->addWidget(list_, 1);
+        all->addWidget(message_);
+        all->addWidget(buttons);
 
-        list_->getSelectionModel()->selectedIndexProperty().addListener([this](const auto&, const int&, const int&) { showSelected(); });
-        list_->setOnMouseClicked([this](MouseEvent& event) {
-            if (event.getButton() == MouseButton::PRIMARY && event.getClickCount() == 2)
-                openSelected(false);
-        });
-        list_->addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
-            if (event.getCode() != KeyCode::ENTER)
-                return;
+        for (const auto& directory : known)
+        {
+            entries_.push_back({directory, Vault::look(directory)});
+            list_->add(rowOf(directory, entries_.back().state));
+        }
+        QObject::connect(list_, &QListWidget::itemSelectionChanged, this, [this] { showSelected(); });
+        QObject::connect(list_, &QListWidget::itemDoubleClicked, this, [this] { openSelected(false); });
+        filterKeys(list_, [this](QKeyEvent& event) {
+            if (event.key() != Qt::Key_Return && event.key() != Qt::Key_Enter)
+                return false;
             openSelected(false);
-            event.consume();
+            return true;
         });
         if (!known.empty())
-            list_->getSelectionModel()->select(0);
+            list_->setCurrentRow(0);
         showSelected();
     }
 
-    void VaultChooser::focus()
-    {
-        if (list_->getItems().isEmpty())
-            new_->requestFocus();
-        else
-            list_->requestFocus();
-    }
+    QSize VaultChooser::sizeHint() const { return {px(720), px(300) + QWidget::sizeHint().height() - list_->sizeHint().height()}; }
 
-    VaultChooser::EntryPtr VaultChooser::selected() const
+    void VaultChooser::focus() { (entries_.empty() ? static_cast<QWidget*>(new_) : list_)->setFocus(); }
+
+    VaultChooser::Entry* VaultChooser::selected()
     {
-        const int index = list_->getSelectionModel()->getSelectedIndex();
-        return index >= 0 && index < list_->getItems().size() ? list_->getItems().get(index) : nullptr;
+        const int index = list_->selectedItems().isEmpty() ? -1 : list_->currentRow();
+        return index >= 0 && index < static_cast<int>(entries_.size()) ? &entries_[static_cast<std::size_t>(index)] : nullptr;
     }
 
     void VaultChooser::showSelected()
     {
-        const auto entry = selected();
+        const Entry* entry = selected();
         say("");
-        forget_->setDisable(!entry);
-        open_->setDisable(!entry || !entry->state.canBeOpened());
-        open_->setText(entry && entry->state.kind == VaultState::Kind::Older ? "Upgrade and open" : "Open");
+        forget_->setEnabled(entry != nullptr);
+        open_->setEnabled(entry != nullptr && entry->state.canBeOpened());
+        open_->setText(entry != nullptr && entry->state.kind == VaultState::Kind::Older ? "Upgrade and open" : "Open");
     }
 
     void VaultChooser::say(const std::string& text)
     {
-        message_->setText(text);
+        message_->setText(qs(text));
         message_->setVisible(!text.empty());
     }
 
     void VaultChooser::openSelected(bool upgrade)
     {
-        const auto entry = selected();
-        if (!entry)
+        Entry* const entry = selected();
+        if (entry == nullptr)
             return;
         // The disk may have gone or come since the list was made.
         entry->state = Vault::look(entry->directory);
-        list_->refresh();
+        list_->change(list_->currentRow(), rowOf(entry->directory, entry->state));
         showSelected();
         if (entry->state.kind == VaultState::Kind::Older && !upgrade)
         {
             // Not by a double click or the enter key, which are quickly done.
             say("Older versions of Tree MD cannot open this vault any more after it is upgraded. Press the button to do it.");
-            open_->requestFocus();
+            open_->setFocus();
         }
         else if (entry->state.canBeOpened())
             actions_.open(entry->directory);
@@ -164,26 +124,23 @@ namespace treemd::ui
 
     void VaultChooser::openOther()
     {
-        const auto entry = selected();
-        const auto directory = dialogs::chooseFolder(window_, "Which folder is the vault?", entry ? entry->directory.parent_path() : AppConfig::defaultVaultDirectory().parent_path());
+        const Entry* entry = selected();
+        const auto directory = dialogs::chooseFolder(this, "Which folder is the vault?", entry != nullptr ? entry->directory.parent_path() : AppConfig::defaultVaultDirectory().parent_path());
         if (!directory)
             return;
         // It is only put into the list, where it says what opening would do.
         const VaultState state = Vault::look(*directory);
         if (state.kind == VaultState::Kind::Missing)
+            return say("There is no vault in " + directory->string() + ".");
+        auto at = std::ranges::find(entries_, *directory, &Entry::directory);
+        if (at == entries_.end())
         {
-            say("There is no vault in " + directory->string() + ".");
-            return;
+            at = entries_.insert(entries_.begin(), {*directory, state});
+            list_->add(rowOf(*directory, state));
+            list_->insertItem(0, list_->takeItem(list_->count() - 1));
         }
-        auto& items = list_->getItems();
-        int index = 0;
-        while (index < items.size() && items.get(index)->directory != *directory)
-            ++index;
-        if (index == items.size())
-            items.add(index = 0, std::make_shared<Entry>(Entry{*directory, state}));
-        list_->getSelectionModel()->clearSelection();
-        list_->getSelectionModel()->select(index);
-        list_->scrollTo(index);
+        list_->setCurrentRow(static_cast<int>(at - entries_.begin()));
+        list_->scrollToItem(list_->currentItem());
         showSelected();
         if (state.kind == VaultState::Kind::Ready)
             actions_.open(*directory);
@@ -193,14 +150,14 @@ namespace treemd::ui
     {
         const fs::path usual = AppConfig::defaultVaultDirectory();
         std::error_code error;
-        if (const auto directory = dialogs::askNewVault(window_, "New vault", "A folder of this name is made there. It holds the notes in one database, and their attachments.", "Make the vault",
+        if (const auto directory = dialogs::askNewVault(this, "New vault", "A folder of this name is made there. It holds the notes in one database, and their attachments.", "Make the vault",
                                                         fs::exists(usual, error) ? std::string() : usual.filename().string()))
             actions_.open(*directory);
     }
 
     void VaultChooser::restore()
     {
-        if (const auto directory = dialogs::restoreVault(window_))
+        if (const auto directory = dialogs::restoreVault(this))
             actions_.open(*directory);
     }
 }

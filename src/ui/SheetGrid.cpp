@@ -3,7 +3,17 @@
 #include <algorithm>
 #include <cmath>
 
-#include <CNAUI/detail/text/TextLayout.hpp>
+#include <QApplication>
+#include <QClipboard>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QMimeData>
+#include <QPainter>
+#include <QScrollBar>
+#include <QSignalBlocker>
+#include <QStyledItemDelegate>
 
 #include "ui/Dialogs.hpp"
 
@@ -28,113 +38,110 @@ namespace treemd::ui
             return last;
         }
 
-        const scene::input::DataFormat& cellsFormat()
+        constexpr const char* CELLS_FORMAT = "application/x-tree-md-cells";
+        constexpr int MOST_LETTERS = 400; ///< of a text that is too long for its cell; no cell is wide enough for more
+
+        bool isArrow(int key) { return key == Qt::Key_Left || key == Qt::Key_Right || key == Qt::Key_Up || key == Qt::Key_Down; }
+        bool isEnter(int key) { return key == Qt::Key_Return || key == Qt::Key_Enter; }
+        bool isTab(int key) { return key == Qt::Key_Tab || key == Qt::Key_Backtab; }
+        bool isModifier(int key)
         {
-            static const scene::input::DataFormat format("application/x-tree-md-cells");
-            return format;
+            return key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt || key == Qt::Key_AltGr || key == Qt::Key_Meta ||
+                   key == Qt::Key_CapsLock || key == Qt::Key_NumLock;
         }
 
-        double widthOf(const std::string& text, const Font& font) { return cnaui::detail::TextLayout::measure(text, font); }
-
-        Font fontOf(int style, bool isHeading)
+        /// What a key writes; empty if it does something else.
+        QString typedText(const QKeyEvent& event)
         {
-            const double size = Font().getSize() * px(100) / 100 * (isHeading ? 1.2 : 1);
-            return Font::font("System", isHeading || (style & sheet::BOLD) != 0 ? FontWeight::BOLD : FontWeight::NORMAL, (style & sheet::ITALIC) != 0 ? FontPosture::ITALIC : FontPosture::REGULAR, size);
+            const QString text = event.text();
+            const auto modifiers = event.modifiers();
+            // Both Ctrl and Alt is what AltGr gives on some systems.
+            const bool isOrder = modifiers.testFlag(Qt::ControlModifier) != modifiers.testFlag(Qt::AltModifier) || modifiers.testFlag(Qt::MetaModifier);
+            return isOrder || text.isEmpty() || text.front().unicode() < 0x20 || text.front().unicode() == 0x7F ? QString() : text;
         }
 
-        bool isArrow(const KeyCode& code) { return code == KeyCode::LEFT || code == KeyCode::RIGHT || code == KeyCode::UP || code == KeyCode::DOWN; }
+        void drawArrow(QPainter& painter, const QRect& box, bool isUp, const QColor& color)
+        {
+            const double half = box.width() * 0.26, height = half * (isUp ? -0.6 : 0.6);
+            const QPointF middle = QRectF(box).center();
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(color);
+            painter.drawPolygon(QPolygonF{middle + QPointF(-half, -height), middle + QPointF(half, -height), middle + QPointF(0, height)});
+        }
+        /// The lines at the right side of a cell and below it.
+        void drawEdges(QPainter& painter, const QRect& box, const QColor& color)
+        {
+            painter.fillRect(QRect(box.right(), box.top(), 1, box.height()), color);
+            painter.fillRect(QRect(box.left(), box.bottom(), box.width(), 1), color);
+        }
+        void drawFrame(QPainter& painter, const QRectF& box, const QColor& color, double width)
+        {
+            painter.setPen(QPen(color, width, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRect(box);
+        }
+
+        /// A value of the list, with some room beside it.
+        class ChoiceDelegate : public QStyledItemDelegate
+        {
+        public:
+            using QStyledItemDelegate::QStyledItemDelegate;
+            void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+            {
+                QStyleOptionViewItem all = option;
+                initStyleOption(&all, index);
+                all.widget->style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &all, painter, all.widget);
+                const int edge = px(8);
+                painter->setPen(all.state & QStyle::State_Selected ? theme().onAccent : theme().text);
+                painter->setFont(all.font);
+                painter->drawText(all.rect.adjusted(edge, 0, -edge, 0), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+                                  all.fontMetrics.elidedText(all.text, Qt::ElideRight, all.rect.width() - 2 * edge));
+            }
+        };
     }
 
-    SheetGrid::SheetGrid(Host& host, sheet::Workbook& book, Callbacks callbacks) : host_(host), book_(book), callbacks_(std::move(callbacks))
+    SheetGrid::SheetGrid(Host& host, sheet::Workbook& book, Callbacks callbacks)
+        : host_(host), book_(book), callbacks_(std::move(callbacks)), across_(new QScrollBar(Qt::Horizontal, this)), down_(new QScrollBar(Qt::Vertical, this)),
+          editor_(new QLineEdit(this)), choices_(new QListWidget(this)), menu_(new QMenu(this))
     {
-        getStyleClass().add("sheet-grid");
-        setFocusTraversable(true);
-        setMinSize(0, 0);
-        canvas_ = std::make_shared<scene::canvas::Canvas>(10, 10);
-        across_ = std::make_shared<ScrollBar>();
-        down_ = std::make_shared<ScrollBar>();
-        down_->setOrientation(geometry::Orientation::VERTICAL);
-        editor_ = std::make_shared<TextField>();
-        editor_->getStyleClass().add("cell-editor");
-        editor_->setVisible(false);
-        menu_ = std::make_shared<ContextMenu>();
-        choices_ = std::make_shared<ListView<std::string>>();
-        choices_->getStyleClass().add("cell-choices");
-        choices_->setVisible(false);
-        choices_->addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
-            if (event.getCode() != KeyCode::ENTER && event.getCode() != KeyCode::ESCAPE && event.getCode() != KeyCode::TAB)
-                return;
-            event.consume();
-            event.getCode() == KeyCode::ENTER ? choose() : closeChoices();
-        });
-        choices_->addEventHandler(MouseEvent::MOUSE_PRESSED, [](MouseEvent& event) { event.consume(); }); // it is above the cells
-        choices_->addEventHandler(MouseEvent::MOUSE_CLICKED, [this](MouseEvent& event) {
-            event.consume();
-            if (event.getButton() == MouseButton::PRIMARY && event.getY() < choices_->getItems().size() * px(25))
-                later([this] { choose(); });
-        });
-        for (const NodePtr& node : std::vector<NodePtr>{canvas_, across_, down_, editor_, choices_})
-        {
-            node->setManaged(false);
-            getChildren().add(node);
-        }
-        across_->setFocusTraversable(false);
-        down_->setFocusTraversable(false);
-        across_->valueProperty().addListener([this](const auto&, const double&, const double& value) { scrollTo(value, scrollY_); });
-        down_->valueProperty().addListener([this](const auto&, const double&, const double& value) { scrollTo(scrollX_, value); });
+        setClass(this, "sheet-grid");
+        setFocusPolicy(Qt::TabFocus); // a click gives it the focus too, but only after the text that is being written was stored
+        setMouseTracking(true);
+        setAttribute(Qt::WA_InputMethodEnabled);
+        setAttribute(Qt::WA_OpaquePaintEvent);
 
-        addEventHandler(MouseEvent::MOUSE_PRESSED, [this](MouseEvent& event) { pressed(event); });
-        addEventHandler(MouseEvent::MOUSE_DRAGGED, [this](MouseEvent& event) { dragged(event); });
-        addEventHandler(MouseEvent::MOUSE_RELEASED, [this](MouseEvent& event) { released(event); });
-        addEventHandler(MouseEvent::MOUSE_MOVED, [this](MouseEvent& event) {
-            const auto zone = zoneAt(event.getX(), event.getY());
-            setCursor(zone.kind == Zone::Kind::Border ? scene::Cursor::H_RESIZE : scene::Cursor::DEFAULT);
-        });
-        addEventHandler(scene::input::ScrollEvent::SCROLL, [this](scene::input::ScrollEvent& event) {
-            if (event.isControlDown())
-                return;
-            scrollTo(scrollX_ - event.getDeltaX() * 1.5, scrollY_ - event.getDeltaY() * 1.8);
-            event.consume();
-        });
-        addEventHandler(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
+        for (QScrollBar* bar : {across_, down_})
+        {
+            bar->setFocusPolicy(Qt::NoFocus);
+            bar->setContextMenuPolicy(Qt::NoContextMenu); // that of the cells comes there
+            bar->setCursor(Qt::ArrowCursor);
+            // A page is a little less than what is in sight, so that the user sees where it goes on.
+            connect(bar, &QScrollBar::actionTriggered, this, [bar](int action) {
+                if (action == QAbstractSlider::SliderPageStepAdd || action == QAbstractSlider::SliderPageStepSub)
+                    bar->setSliderPosition(bar->value() + (action == QAbstractSlider::SliderPageStepAdd ? 1 : -1) * bar->pageStep() * 9 / 10);
+            });
+        }
+        connect(across_, &QScrollBar::valueChanged, this, [this](int value) { scrollTo(value, scrollY_); });
+        connect(down_, &QScrollBar::valueChanged, this, [this](int value) { scrollTo(scrollX_, value); });
+
+        setClass(editor_, "cell-editor");
+        editor_->hide();
+        editor_->installEventFilter(this);
+        connect(editor_, &QLineEdit::textChanged, this, [this] {
             if (!isEditing())
-                keyPressed(event);
-        });
-        addEventHandler(KeyEvent::KEY_TYPED, [this](KeyEvent& event) {
-            const std::string& typed = event.getCharacter();
-            if (isEditing() || typed.empty() || static_cast<unsigned char>(typed.front()) < 0x20 || typed.front() == 0x7F || event.isControlDown() != event.isAltDown() || event.isMetaDown())
                 return;
-            event.consume();
-            if (callbacks_.isFree())
-                edit(typed);
+            refusal_.clear();
+            placeEditor();
+            callbacks_.moved();
         });
-        addEventHandler(scene::input::ContextMenuEvent::CONTEXT_MENU_REQUESTED, [this](scene::input::ContextMenuEvent& event) {
-            if (event.isKeyboardTrigger())
-            {
-                const auto box = localToScreen(boundsOf(cursor_.line, cursor_.column));
-                showMenu(box.getMinX() + px(10), box.getMaxY());
-            }
-            else
-                showMenu(event.getScreenX(), event.getScreenY());
-            event.consume();
-        });
-        focusedProperty().addListener([this, alive = lifetime()](const auto&, const bool&, const bool&) {
-            if (!alive.expired())
-                draw();
-        });
-        editor_->addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) { editorKey(event); });
-        editor_->focusedProperty().addListener([this, alive = lifetime()](const auto&, const bool&, const bool& focused) {
-            if (!alive.expired() && !focused && isEditing() && !isFinishing_)
-                (void)finishEdit(); // if it cannot be stored, the field stays with its text
-        });
-        editor_->textProperty().addListener([this](const auto&, const std::string&, const std::string&) {
-            if (isEditing())
-            {
-                refusal_.clear();
-                placeEditor();
-                callbacks_.moved();
-            }
-        });
+
+        setClass(choices_, "cell-choices");
+        choices_->hide();
+        choices_->setItemDelegate(new ChoiceDelegate(choices_));
+        choices_->setAlternatingRowColors(true);
+        choices_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        choices_->installEventFilter(this);
+        connect(choices_, &QListWidget::itemClicked, this, [this] { later(this, [this] { choose(); }); });
         applySettings();
     }
 
@@ -142,75 +149,91 @@ namespace treemd::ui
 
     void SheetGrid::applySettings()
     {
-        const bool dark = host_.settings().dark;
-        colors_ = dark ? Colors{Color::web("#1b1e23"), Color::web("#dfe3e8"), Color::web("#343a44"), Color::web("#27486b"), Color::web("#f0f5fb"), Color::web("#262a31"), Color::web("#98a1ad"), Color::web("#3a4657"),
-                                Color::web("#4a90e2", 0.24), Color::web("#5a9ae0"), Color::web("#6b7686"), Color::web("#ff8a7a")}
-                       : Colors{Color::web("#ffffff"), Color::web("#1f2328"), Color::web("#d8dce2"), Color::web("#cfe0f5"), Color::web("#12304f"), Color::web("#f3f5f7"), Color::web("#6b7280"), Color::web("#dbe4f0"),
-                                Color::web("#3478c0", 0.16), Color::web("#1c5fb0"), Color::web("#8a94a3"), Color::web("#c62828")};
+        colors_ = host_.settings().dark
+                      ? Colors{"#1b1e23", "#dfe3e8", "#343a44", "#27486b", "#f0f5fb", "#262a31", "#98a1ad", "#3a4657", QColor(0x4a, 0x90, 0xe2, 61),
+                               "#5a9ae0", "#6b7686", "#ff8a7a"}
+                      : Colors{"#ffffff", "#1f2328", "#d8dce2", "#cfe0f5", "#12304f", "#f3f5f7", "#6b7280", "#dbe4f0", QColor(0x34, 0x78, 0xc0, 41),
+                               "#1c5fb0", "#8a94a3", "#c62828"};
         lettersHeight_ = px(22);
         headingHeight_ = px(32);
         lineHeight_ = px(25);
-        fitted_.clear();
         if (index_ < book_.count())
             refresh();
+        arrange();
     }
 
-    double SheetGrid::columnWidth(int column) const { return resized_ && resized_->first == column ? resized_->second : px(sheet().columns[static_cast<std::size_t>(column)].width); }
+    QFont SheetGrid::fontOf(int style, bool isHeading) const
+    {
+        QFont made = font();
+        made.setPixelSize(static_cast<int>(std::lround(letterSize() * (isHeading ? 1.2 : 1))));
+        made.setBold(isHeading || (style & sheet::BOLD) != 0);
+        made.setItalic((style & sheet::ITALIC) != 0);
+        return made;
+    }
+
+    int SheetGrid::columnWidth(int column) const
+    {
+        return resized_ && resized_->first == column ? resized_->second : px(sheet().columns[static_cast<std::size_t>(column)].width);
+    }
 
     void SheetGrid::measure()
     {
         edges_.assign(1, 0);
         for (int column = 0; column < sheet().columnCount(); ++column)
             edges_.push_back(edges_.back() + columnWidth(column));
-        numbersWidth_ = std::max(px(34), widthOf(std::to_string(sheet().rowCount()), fontOf(0, false)) + px(14));
+        numbersWidth_ = std::max(px(34), QFontMetrics(fontOf(0, false)).horizontalAdvance(QString::number(sheet().rowCount())) + px(14));
     }
 
-    double SheetGrid::left(int column) const { return numbersWidth_ + edges_[static_cast<std::size_t>(column)] - (column < sheet().frozen ? 0 : scrollX_); }
-    double SheetGrid::top(int line) const { return line == HEADING ? lettersHeight_ : lettersHeight_ + headingHeight_ + line * lineHeight_ - scrollY_; }
+    int SheetGrid::left(int column) const { return numbersWidth_ + edges_[static_cast<std::size_t>(column)] - (column < sheet().frozen ? 0 : scrollX_); }
+    int SheetGrid::top(int line) const { return line == HEADING ? lettersHeight_ : lettersHeight_ + headingHeight_ + line * lineHeight_ - scrollY_; }
 
-    geometry::Bounds SheetGrid::boundsOf(int line, int column) const { return {left(column), top(line), columnWidth(column), line == HEADING ? headingHeight_ : lineHeight_}; }
+    QRect SheetGrid::boxOf(int line, int column) const { return {left(column), top(line), columnWidth(column), line == HEADING ? headingHeight_ : lineHeight_}; }
+    QRectF SheetGrid::boundsOf(int line, int column) const { return boxOf(line, column); }
 
-    SheetGrid::Spot SheetGrid::spotAt(double x, double y) const
+    SheetGrid::Spot SheetGrid::spotAt(QPoint place) const
     {
-        Spot spot;
-        spot.line = y < lettersHeight_ + headingHeight_ ? HEADING : std::clamp(static_cast<int>((y - lettersHeight_ - headingHeight_ + scrollY_) / lineHeight_), 0, std::max(0, lineCount() - 1));
-        if (lineCount() == 0)
-            spot.line = HEADING;
-        const double inside = x - numbersWidth_ + (x < frozenRight() ? 0 : scrollX_);
-        const auto edge = std::upper_bound(edges_.begin(), edges_.end(), inside);
-        spot.column = std::clamp(static_cast<int>(edge - edges_.begin()) - 1, 0, sheet().columnCount() - 1);
+        Spot spot{HEADING, 0};
+        if (place.y() >= lettersHeight_ + headingHeight_ && lineCount() > 0)
+            spot.line = std::clamp((place.y() - lettersHeight_ - headingHeight_ + scrollY_) / lineHeight_, 0, lineCount() - 1);
+        const int inside = place.x() - numbersWidth_ + (place.x() < frozenRight() ? 0 : scrollX_);
+        spot.column = std::clamp(static_cast<int>(std::ranges::upper_bound(edges_, inside) - edges_.begin()) - 1, 0, sheet().columnCount() - 1);
         return spot;
     }
 
-    SheetGrid::Zone SheetGrid::zoneAt(double x, double y) const
+    SheetGrid::Zone SheetGrid::zoneAt(QPoint place) const
     {
         using Kind = Zone::Kind;
-        if (x < 0 || y < 0 || x > canvas_->getWidth() || y > canvas_->getHeight())
+        if (book_.count() == 0 || !QRect(QPoint(0, 0), room_).contains(place))
             return {};
-        const Spot spot = spotAt(x, y);
-        if (hasChoices() && choicesButton().contains(x, y))
+        const int x = place.x(), y = place.y();
+        const Spot spot = spotAt(place);
+        if (hasChoices() && choicesButton().contains(place))
             return {Kind::Choices, cursor_};
-        if (spot.line == HEADING && x >= numbersWidth_ && filterButton(spot.column).contains(x, y))
+        if (spot.line == HEADING && x >= numbersWidth_ && filterButton(spot.column).contains(place))
             return {Kind::Filter, spot};
         if (y < lettersHeight_)
         {
             if (x < numbersWidth_)
                 return {Kind::Corner, spot};
-            const double reach = px(4), right = left(spot.column) + columnWidth(spot.column);
+            const int reach = px(4), right = left(spot.column) + columnWidth(spot.column);
             if (std::abs(x - right) <= reach)
                 return {Kind::Border, spot};
             if (spot.column > 0 && x - left(spot.column) <= reach)
                 return {Kind::Border, {spot.line, spot.column - 1}};
             return x <= right ? Zone{Kind::Letters, spot} : Zone{};
         }
-        if (spot.line != HEADING && y > top(spot.line) + lineHeight_)
+        if (spot.line != HEADING && y >= top(spot.line) + lineHeight_)
             return {}; // below the last row
         if (x < numbersWidth_)
             return {Kind::Numbers, spot};
-        return x <= left(spot.column) + columnWidth(spot.column) ? Zone{Kind::Cells, spot} : Zone{};
+        return x < left(spot.column) + columnWidth(spot.column) ? Zone{Kind::Cells, spot} : Zone{};
     }
 
-    SheetGrid::Area SheetGrid::area() const { return {std::min(cursor_.line, anchor_.line), std::min(cursor_.column, anchor_.column), std::max(cursor_.line, anchor_.line), std::max(cursor_.column, anchor_.column)}; }
+    SheetGrid::Area SheetGrid::area() const
+    {
+        return {std::min(cursor_.line, anchor_.line), std::min(cursor_.column, anchor_.column), std::max(cursor_.line, anchor_.line),
+                std::max(cursor_.column, anchor_.column)};
+    }
 
     std::vector<Place> SheetGrid::selected() const
     {
@@ -224,11 +247,11 @@ namespace treemd::ui
 
     std::set<int> SheetGrid::selectedRows() const
     {
-        std::set<int> rows;
+        std::set<int> found;
         const Area all = area();
         for (int line = std::max(0, all.top); line <= all.bottom; ++line)
-            rows.insert(rowOf(line));
-        return rows;
+            found.insert(rowOf(line));
+        return found;
     }
 
     std::set<int> SheetGrid::selectedColumns() const
@@ -295,28 +318,33 @@ namespace treemd::ui
     {
         spot.line = std::clamp(spot.line, HEADING, lineCount() - 1);
         spot.column = std::clamp(spot.column, 0, sheet().columnCount() - 1);
-        cursor_ = spot;
-        if (!extend)
-            anchor_ = spot;
         refusal_.clear();
         reveal(spot);
-        draw();
+        select(extend ? anchor_ : spot, spot);
+    }
+
+    void SheetGrid::select(Spot anchor, Spot cursor)
+    {
+        anchor_ = anchor;
+        cursor_ = cursor;
+        update();
         callbacks_.moved();
     }
 
     void SheetGrid::reveal(const Spot& spot)
     {
-        double x = scrollX_, y = scrollY_;
+        int x = scrollX_, y = scrollY_;
         if (spot.column >= sheet().frozen)
         {
-            const double from = edges_[static_cast<std::size_t>(spot.column)] - edges_[static_cast<std::size_t>(sheet().frozen)], to = from + columnWidth(spot.column), room = canvas_->getWidth() - frozenRight();
+            const int from = edges_[static_cast<std::size_t>(spot.column)] - edges_[static_cast<std::size_t>(sheet().frozen)];
+            const int to = from + columnWidth(spot.column), room = room_.width() - frozenRight();
             if (to - x > room)
                 x = to - room;
             x = std::min(x, from);
         }
         if (spot.line != HEADING)
         {
-            const double from = spot.line * lineHeight_, room = canvas_->getHeight() - lettersHeight_ - headingHeight_;
+            const int from = spot.line * lineHeight_, room = room_.height() - lettersHeight_ - headingHeight_;
             if (from + lineHeight_ - y > room)
                 y = from + lineHeight_ - room;
             y = std::min(y, from);
@@ -325,280 +353,234 @@ namespace treemd::ui
             scrollTo(x, y);
     }
 
-    int SheetGrid::pageLines() const { return std::max(1, static_cast<int>((canvas_->getHeight() - lettersHeight_ - headingHeight_) / lineHeight_) - 1); }
-
-    void SheetGrid::scrollTo(double x, double y)
+    void SheetGrid::scrollTo(int x, int y)
     {
-        const double mostX = std::max(0.0, edges_.back() + numbersWidth_ - canvas_->getWidth()), mostY = std::max(0.0, lineCount() * lineHeight_ + lettersHeight_ + headingHeight_ - canvas_->getHeight());
-        scrollX_ = std::clamp(x, 0.0, mostX);
-        scrollY_ = std::clamp(y, 0.0, mostY);
+        scrollX_ = std::clamp(x, 0, mostAcross());
+        scrollY_ = std::clamp(y, 0, mostDown());
         updateBars();
         placeEditor();
-        draw();
+        update();
     }
 
     void SheetGrid::updateBars()
     {
-        const auto set = [](ScrollBar& bar, double value, double most, double visible) {
-            bar.setMax(most);
-            bar.setVisibleAmount(most * std::min(1.0, visible / std::max(1.0, visible + most)));
-            bar.setBlockIncrement(visible * 0.9);
-            bar.setUnitIncrement(px(50));
+        const auto set = [](QScrollBar& bar, int value, int most, int visible) {
+            const QSignalBlocker quiet(bar);
+            bar.setRange(0, most);
+            bar.setPageStep(std::max(1, visible));
+            bar.setSingleStep(px(50));
             bar.setValue(value);
-            bar.setDisable(most <= 0);
+            bar.setEnabled(most > 0);
         };
-        set(*across_, scrollX_, std::max(0.0, edges_.back() + numbersWidth_ - canvas_->getWidth()), canvas_->getWidth() - numbersWidth_);
-        set(*down_, scrollY_, std::max(0.0, lineCount() * lineHeight_ + lettersHeight_ + headingHeight_ - canvas_->getHeight()), canvas_->getHeight() - lettersHeight_ - headingHeight_);
+        set(*across_, scrollX_, mostAcross(), room_.width() - numbersWidth_);
+        set(*down_, scrollY_, mostDown(), room_.height() - lettersHeight_ - headingHeight_);
     }
 
-    void SheetGrid::layoutChildren()
+    void SheetGrid::arrange()
     {
-        const double bar = px(14), width = std::max(1.0, getWidth() - bar), height = std::max(1.0, getHeight() - bar);
-        down_->resizeRelocate(width, 0, bar, height);
-        across_->resizeRelocate(0, height, width, bar);
-        if (canvas_->getWidth() != width || canvas_->getHeight() != height)
-        {
-            canvas_->setWidth(width);
-            canvas_->setHeight(height);
-            if (!edges_.empty())
-                scrollTo(scrollX_, scrollY_);
-        }
+        const int bar = px(14);
+        const QSize room(std::max(1, width() - bar), std::max(1, height() - bar));
+        down_->setGeometry(room.width(), 0, bar, room.height());
+        across_->setGeometry(0, room.height(), room.width(), bar);
+        if (room == room_)
+            return;
+        room_ = room;
+        if (!edges_.empty() && index_ < book_.count())
+            scrollTo(scrollX_, scrollY_);
     }
+
+    void SheetGrid::resizeEvent(QResizeEvent*) { arrange(); }
 
     // --- painting -----------------------------------------------------------------------------------------------------
 
-    std::string SheetGrid::fitting(const std::string& text, const Font& font, double width, bool isNumber)
-    {
-        if (widthOf(text, font) <= width)
-            return text;
-        const std::string key = std::to_string(static_cast<int>(width)) + (isNumber ? "#" : "") + font.getName() + std::to_string(font.getSize()) + "|" + text;
-        if (const auto found = fitted_.find(key); found != fitted_.end())
-            return found->second;
-        std::string result;
-        if (isNumber) // a part of a number would be another number
-            result = "###";
-        else
-        {
-            std::vector<std::size_t> ends{0};
-            while (ends.back() < text.size() && ends.size() < 400)
-                ends.push_back(ends.back() + static_cast<std::size_t>(utf8Length(text, ends.back())));
-            std::size_t low = 0, high = ends.size() - 1;
-            while (low < high)
-                if (const std::size_t middle = (low + high + 1) / 2; widthOf(text.substr(0, ends[middle]) + "…", font) <= width)
-                    low = middle;
-                else
-                    high = middle - 1;
-            result = text.substr(0, ends[low]) + "…";
-        }
-        if (fitted_.size() > 5'000)
-            fitted_.clear();
-        fitted_.emplace(key, result);
-        return result;
-    }
-
-    void SheetGrid::drawCell(int line, int column)
+    void SheetGrid::drawCell(QPainter& painter, int line, int column)
     {
         const Place place{rowOf(line), column};
         const Cell& cell = sheet().cell(place);
-        auto& context = canvas_->getGraphicsContext2D();
-        const auto box = boundsOf(line, column);
+        const QRect box = boxOf(line, column);
         const bool isHeading = line == HEADING, isWrong = !isHeading && !book_.problemAt(index_, place).empty();
         if (!cell.text.empty() && !(isEditing() && cursor_ == Spot{line, column}))
         {
             const auto value = book_.value(index_, place);
-            const Font font = fontOf(cell.style, isHeading);
-            const double pad = px(6), room = box.getWidth() - 2 * pad - (isHeading ? px(16) : 0);
-            const std::string text = fitting(book_.shown(index_, place), font, room, value.isNumber());
+            const int pad = px(6);
+            const QRect room = box.adjusted(pad, 0, isHeading ? -pad - px(16) : -pad, 0);
+            painter.setFont(fontOf(cell.style, isHeading));
+            const QFontMetrics metrics = painter.fontMetrics();
+            QString text = qs(book_.shown(index_, place)).left(MOST_LETTERS);
+            if (!value.isNumber())
+                text = metrics.elidedText(text, Qt::ElideRight, room.width());
+            else if (metrics.horizontalAdvance(text) > room.width())
+                text = "###"; // a part of a number would be another number
             const bool isRight = value.isNumber() && !isHeading, isMiddle = (value.isError() || value.kind == sheet::Value::Kind::Boolean) && !isHeading;
-            const double x = isRight ? box.getMaxX() - pad : isMiddle ? box.getCenterX() : box.getMinX() + pad;
-            context.setFont(font);
-            context.setTextAlign(isRight ? scene::text::TextAlignment::RIGHT : isMiddle ? scene::text::TextAlignment::CENTER : scene::text::TextAlignment::LEFT);
-            context.setTextBaseline(geometry::VPos::CENTER);
-            context.setFill(isHeading ? colors_.headingText : value.isError() || isWrong ? colors_.wrong : colors_.text);
-            context.fillText(text, x, box.getCenterY());
+            const QColor& usual = isHeading ? colors_.headingText : colors_.text;
+            painter.setPen(!isHeading && (value.isError() || isWrong) ? colors_.wrong : usual);
+            painter.drawText(room, Qt::AlignVCenter | Qt::TextSingleLine | (isRight ? Qt::AlignRight : isMiddle ? Qt::AlignHCenter : Qt::AlignLeft), text);
             if ((cell.style & sheet::STRIKETHROUGH) != 0)
             {
-                const double width = widthOf(text, font), from = isRight ? x - width : isMiddle ? x - width / 2 : x;
-                context.setStroke(isHeading ? colors_.headingText : colors_.text);
-                context.setLineWidth(std::max(1.0, px(1)));
-                context.strokeLine(from, std::round(box.getCenterY()) + 0.5, from + width, std::round(box.getCenterY()) + 0.5);
+                const int wide = std::min(room.width(), metrics.horizontalAdvance(text));
+                const int from = isRight ? room.right() + 1 - wide : isMiddle ? room.left() + (room.width() - wide) / 2 : room.left();
+                painter.fillRect(QRect(from, box.top() + box.height() / 2, wide, std::max(1, px(1))), usual);
             }
         }
         if (isHeading)
-            drawFilterButton(column);
+            drawFilterButton(painter, column);
         if (isWrong)
         {
             const double side = px(7);
-            context.setFill(colors_.wrong);
-            context.fillPolygon({box.getMaxX() - side, box.getMaxX(), box.getMaxX()}, {box.getMinY(), box.getMinY(), box.getMinY() + side});
+            const QPointF corner(box.right() + 1, box.top());
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(colors_.wrong);
+            painter.drawPolygon(QPolygonF{corner - QPointF(side, 0), corner, corner + QPointF(0, side)});
         }
-        context.setStroke(isHeading ? colors_.frozen : colors_.line);
-        context.setLineWidth(1);
-        context.strokeLine(box.getMaxX() - 0.5, box.getMinY(), box.getMaxX() - 0.5, box.getMaxY());
-        context.strokeLine(box.getMinX(), box.getMaxY() - 0.5, box.getMaxX(), box.getMaxY() - 0.5);
+        drawEdges(painter, box, isHeading ? colors_.frozen : colors_.line);
     }
 
-    geometry::Bounds SheetGrid::filterButton(int column) const
+    QRect SheetGrid::filterButton(int column) const
     {
-        const auto box = boundsOf(HEADING, column);
-        const double side = std::min(px(16), std::max(0.0, box.getWidth() - px(8)));
-        return {box.getMaxX() - side - px(4), box.getCenterY() - side / 2, side, side};
+        const QRect box = boxOf(HEADING, column);
+        const int side = std::min(px(16), std::max(0, box.width() - px(8)));
+        return {box.right() + 1 - side - px(4), box.top() + (box.height() - side) / 2, side, side};
     }
 
-    void SheetGrid::drawArrow(const geometry::Bounds& box, bool isUp, const Color& color)
+    void SheetGrid::drawFilterButton(QPainter& painter, int column)
     {
-        const double half = box.getWidth() * 0.26, height = half * (isUp ? -0.6 : 0.6), x = box.getCenterX(), y = box.getCenterY();
-        auto& context = canvas_->getGraphicsContext2D();
-        context.setFill(color);
-        context.fillPolygon({x - half, x + half, x}, {y - height, y - height, y + height});
-    }
-
-    void SheetGrid::drawFilterButton(int column)
-    {
-        const auto box = filterButton(column);
+        const QRect box = filterButton(column);
         const bool isFiltered = sheet().columns[static_cast<std::size_t>(column)].filter.has_value(), isSorted = sheet().sort && sheet().sort->column == column;
-        auto& context = canvas_->getGraphicsContext2D();
-        if (isFiltered)
+        if (isFiltered || isSorted)
         {
-            context.setFill(colors_.cursor);
-            context.fillRoundRect(box.getMinX(), box.getMinY(), box.getWidth(), box.getHeight(), 4, 4);
+            painter.setPen(isFiltered ? QPen(Qt::NoPen) : QPen(colors_.cursor));
+            painter.setBrush(isFiltered ? QBrush(colors_.cursor) : QBrush(Qt::NoBrush));
+            painter.drawRoundedRect(isFiltered ? QRectF(box) : QRectF(box).adjusted(0.5, 0.5, -0.5, -0.5), 2, 2);
         }
-        else if (isSorted)
-        {
-            context.setStroke(colors_.cursor);
-            context.setLineWidth(1);
-            context.strokeRoundRect(box.getMinX() + 0.5, box.getMinY() + 0.5, box.getWidth() - 1, box.getHeight() - 1, 4, 4);
-        }
-        drawArrow(box, isSorted && !sheet().sort->isDescending, isFiltered ? colors_.back : isSorted ? colors_.cursor : colors_.barText);
+        drawArrow(painter, box, isSorted && !sheet().sort->isDescending, isFiltered ? colors_.back : isSorted ? colors_.cursor : colors_.barText);
     }
 
-    void SheetGrid::drawCells(int firstLine, int lastLine, int firstColumn, int lastColumn)
+    void SheetGrid::drawCells(QPainter& painter, const QRect& dirty, int firstLine, int lastLine, int firstColumn, int lastColumn)
     {
         if (firstLine > lastLine || firstColumn > lastColumn)
             return;
-        auto& context = canvas_->getGraphicsContext2D();
-        const auto from = boundsOf(firstLine, firstColumn), to = boundsOf(lastLine, lastColumn);
         // What scrolls lies below what does not, so each part covers what was painted before.
-        context.setFill(firstLine == HEADING ? colors_.heading : colors_.back);
-        context.fillRect(from.getMinX(), from.getMinY(), to.getMaxX() - from.getMinX(), to.getMaxY() - from.getMinY());
+        painter.fillRect(boxOf(firstLine, firstColumn).united(boxOf(lastLine, lastColumn)), firstLine == HEADING ? colors_.heading : colors_.back);
         const Area chosen = area();
-        const bool isMany = !(cursor_ == anchor_);
-        if (const int top = std::max(chosen.top, firstLine), bottom = std::min(chosen.bottom, lastLine), first = std::max(chosen.left, firstColumn), last = std::min(chosen.right, lastColumn);
-            isMany && top <= bottom && first <= last)
-        {
-            const auto a = boundsOf(top, first), b = boundsOf(bottom, last);
-            context.setFill(colors_.chosen);
-            context.fillRect(a.getMinX(), a.getMinY(), b.getMaxX() - a.getMinX(), b.getMaxY() - a.getMinY());
-        }
+        if (const int top = std::max(chosen.top, firstLine), bottom = std::min(chosen.bottom, lastLine), first = std::max(chosen.left, firstColumn),
+            last = std::min(chosen.right, lastColumn);
+            cursor_ != anchor_ && top <= bottom && first <= last)
+            painter.fillRect(boxOf(top, first).united(boxOf(bottom, last)), colors_.chosen);
         for (int line = firstLine; line <= lastLine; ++line)
             for (int column = firstColumn; column <= lastColumn; ++column)
-                drawCell(line, column);
+                if (boxOf(line, column).intersects(dirty))
+                    drawCell(painter, line, column);
         if (cursor_.line >= firstLine && cursor_.line <= lastLine && cursor_.column >= firstColumn && cursor_.column <= lastColumn)
         {
-            const auto box = boundsOf(cursor_.line, cursor_.column);
-            context.setStroke(isFocusWithin() ? colors_.cursor : colors_.frozen);
-            context.setLineWidth(2);
-            context.strokeRect(box.getMinX() + 0.5, box.getMinY() + 0.5, box.getWidth() - 2, box.getHeight() - 2);
+            const QWidget* const focus = window()->focusWidget(); // also while a dialog is in front of it
+            const bool isActive = focus != nullptr && (focus == this || isAncestorOf(focus));
+            drawFrame(painter, QRectF(boxOf(cursor_.line, cursor_.column)).adjusted(0.5, 0.5, -1.5, -1.5), isActive ? colors_.cursor : colors_.frozen, 2);
         }
     }
 
-    void SheetGrid::draw()
+    void SheetGrid::paintEvent(QPaintEvent* event)
     {
+        QPainter painter(this);
+        painter.fillRect(rect(), theme().field); // seen where the two scroll bars would meet
         if (book_.count() == 0 || edges_.empty())
             return;
-        auto& context = canvas_->getGraphicsContext2D();
-        const double width = canvas_->getWidth(), height = canvas_->getHeight();
-        context.setFill(colors_.bar);
-        context.fillRect(0, 0, width, height);
+        const int width = room_.width(), height = room_.height();
+        painter.setClipRect(0, 0, width, height);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.fillRect(0, 0, width, height, colors_.bar);
         const int frozen = sheet().frozen, count = sheet().columnCount();
-        const int firstLine = static_cast<int>(scrollY_ / lineHeight_), lastLine = std::min(lineCount() - 1, static_cast<int>((scrollY_ + height - lettersHeight_ - headingHeight_) / lineHeight_));
+        const int firstLine = scrollY_ / lineHeight_, lastLine = std::min(lineCount() - 1, (scrollY_ + height - lettersHeight_ - headingHeight_) / lineHeight_);
         int firstColumn = frozen;
         while (firstColumn < count && left(firstColumn) + columnWidth(firstColumn) <= frozenRight())
             ++firstColumn;
         int lastColumn = firstColumn - 1;
         while (lastColumn + 1 < count && left(lastColumn + 1) < width)
             ++lastColumn;
-        drawCells(firstLine, lastLine, firstColumn, lastColumn);
-        drawCells(firstLine, lastLine, 0, frozen - 1);
-        drawCells(HEADING, HEADING, firstColumn, lastColumn);
-        drawCells(HEADING, HEADING, 0, frozen - 1);
+        const QRect dirty = event->rect();
+        drawCells(painter, dirty, firstLine, lastLine, firstColumn, lastColumn);
+        drawCells(painter, dirty, firstLine, lastLine, 0, frozen - 1);
+        drawCells(painter, dirty, HEADING, HEADING, firstColumn, lastColumn);
+        drawCells(painter, dirty, HEADING, HEADING, 0, frozen - 1);
 
         // The letters and the numbers.
         const Area chosen = area();
-        const Font font = fontOf(0, false);
         const bool isArranged = sheet().sort || lineCount() + 1 < sheet().rowCount();
-        const auto label = [&](const std::string& text, double x, double y, double w, double h, bool isChosen, bool isOther = false) {
-            context.setFill(isChosen ? colors_.barChosen : colors_.bar);
-            context.fillRect(x, y, w, h);
-            context.setStroke(colors_.line);
-            context.setLineWidth(1);
-            context.strokeLine(x + w - 0.5, y, x + w - 0.5, y + h);
-            context.strokeLine(x, y + h - 0.5, x + w, y + h - 0.5);
-            context.setFont(font);
-            context.setTextAlign(scene::text::TextAlignment::CENTER);
-            context.setTextBaseline(geometry::VPos::CENTER);
-            context.setFill(isOther ? colors_.cursor : isChosen ? colors_.text : colors_.barText);
-            context.fillText(text, x + w / 2, y + h / 2);
+        painter.setFont(fontOf(0, false));
+        const auto label = [&](const QString& text, const QRect& box, bool isChosen, bool isOther = false) {
+            painter.fillRect(box, isChosen ? colors_.barChosen : colors_.bar);
+            drawEdges(painter, box, colors_.line);
+            painter.setPen(isOther ? colors_.cursor : isChosen ? colors_.text : colors_.barText);
+            painter.drawText(box, Qt::AlignCenter | Qt::TextSingleLine, text);
         };
         for (int line = firstLine; line <= lastLine; ++line)
-            label(std::to_string(rowOf(line) + 1), 0, top(line), numbersWidth_, lineHeight_, line >= chosen.top && line <= chosen.bottom, isArranged); // the numbers of the sheet, in another order
-        label("1", 0, top(HEADING), numbersWidth_, headingHeight_, chosen.top == HEADING);
+            label(QString::number(rowOf(line) + 1), QRect(0, top(line), numbersWidth_, lineHeight_), line >= chosen.top && line <= chosen.bottom,
+                  isArranged); // the numbers of the sheet, in another order
+        label("1", QRect(0, top(HEADING), numbersWidth_, headingHeight_), chosen.top == HEADING);
+        const auto letters = [&](int column) {
+            label(qs(sheet::columnName(column)), QRect(left(column), 0, columnWidth(column), lettersHeight_), column >= chosen.left && column <= chosen.right);
+        };
         for (int column = firstColumn; column <= lastColumn; ++column)
-            label(sheet::columnName(column), left(column), 0, columnWidth(column), lettersHeight_, column >= chosen.left && column <= chosen.right);
+            letters(column);
         for (int column = 0; column < frozen; ++column)
-            label(sheet::columnName(column), left(column), 0, columnWidth(column), lettersHeight_, column >= chosen.left && column <= chosen.right);
-        label("", 0, 0, numbersWidth_, lettersHeight_, false);
+            letters(column);
+        label("", QRect(0, 0, numbersWidth_, lettersHeight_), false);
         if (hasChoices())
         {
-            const auto box = choicesButton();
-            context.setFill(colors_.bar);
-            context.fillRect(box.getMinX(), box.getMinY(), box.getWidth(), box.getHeight());
-            context.setStroke(colors_.cursor);
-            context.setLineWidth(1);
-            context.strokeRect(box.getMinX() + 0.5, box.getMinY() + 0.5, box.getWidth() - 1, box.getHeight() - 1);
-            drawArrow(box, false, colors_.text);
+            const QRect box = choicesButton();
+            painter.fillRect(box, colors_.bar);
+            drawFrame(painter, QRectF(box).adjusted(0.5, 0.5, -0.5, -0.5), colors_.cursor, 1);
+            drawArrow(painter, box, false, colors_.text);
         }
         if (frozen > 0)
         {
-            const double bottom = std::min(height, lineCount() > 0 ? top(lineCount() - 1) + lineHeight_ : lettersHeight_ + headingHeight_);
-            context.setStroke(colors_.frozen);
-            context.setLineWidth(2);
-            context.strokeLine(frozenRight(), 0, frozenRight(), bottom);
+            const int bottom = std::min(height, lineCount() > 0 ? top(lineCount() - 1) + lineHeight_ : lettersHeight_ + headingHeight_);
+            painter.fillRect(QRect(frozenRight() - 1, 0, 2, bottom), colors_.frozen);
         }
         if (resized_)
-        {
-            const double x = left(resized_->first) + resized_->second;
-            context.setStroke(colors_.cursor);
-            context.setLineWidth(1);
-            context.strokeLine(x, 0, x, height);
-        }
+            painter.fillRect(QRect(left(resized_->first) + resized_->second, 0, 1, height), colors_.cursor);
     }
+
+    void SheetGrid::focusInEvent(QFocusEvent*) { update(); }
+    void SheetGrid::focusOutEvent(QFocusEvent*) { update(); }
 
     // --- the mouse ----------------------------------------------------------------------------------------------------
 
-    void SheetGrid::pressed(MouseEvent& event)
+    void SheetGrid::mousePressEvent(QMouseEvent* event) { pressed(*event, false); }
+    void SheetGrid::mouseDoubleClickEvent(QMouseEvent* event) { pressed(*event, true); }
+    void SheetGrid::mouseReleaseEvent(QMouseEvent* event) { released(*event); }
+    void SheetGrid::mouseMoveEvent(QMouseEvent* event)
+    {
+        if (event->buttons() != Qt::NoButton)
+            return dragged(*event);
+        setCursor(zoneAt(event->position().toPoint()).kind == Zone::Kind::Border ? Qt::SizeHorCursor : Qt::ArrowCursor);
+    }
+
+    void SheetGrid::wheelEvent(QWheelEvent* event)
+    {
+        if (event->modifiers() & Qt::ControlModifier)
+            return event->ignore(); // larger or smaller letters
+        QPoint by = event->angleDelta();
+        if (event->modifiers() & Qt::ShiftModifier && by.x() == 0)
+            by = by.transposed();
+        scrollTo(scrollX_ - by.x() * px(60) / 120, scrollY_ - by.y() * px(72) / 120);
+        event->accept();
+    }
+
+    void SheetGrid::pressed(const QMouseEvent& event, bool isDouble)
     {
         using Kind = Zone::Kind;
-        if (event.getTarget() != nullptr && isEditing() && editor_->getBoundsInParent().contains(event.getX(), event.getY()))
+        if (book_.count() == 0 || !finishEdit() || !callbacks_.isFree())
             return;
-        if (!finishEdit() || !callbacks_.isFree())
-            return event.consume();
-        choices_->setVisible(false);
-        requestFocus();
-        const Zone zone = zoneAt(event.getX(), event.getY());
-        const bool isPrimary = event.getButton() == MouseButton::PRIMARY;
-        event.consume();
+        choices_->hide();
+        setFocus();
+        const QPoint place = event.position().toPoint();
+        const Zone zone = zoneAt(place);
+        const bool isPrimary = event.button() == Qt::LeftButton, isShift = event.modifiers() & Qt::ShiftModifier;
         held_ = isPrimary ? zone : Zone{};
         tabStart_.reset();
         const int lastLine = lineCount() - 1, lastColumn = sheet().columnCount() - 1;
-        const auto choose = [this](Spot anchor, Spot cursor) {
-            anchor_ = anchor;
-            cursor_ = cursor;
-            draw();
-            callbacks_.moved();
-        };
         // The menu is for what is selected, if the mouse is over it.
-        if (event.getButton() == MouseButton::SECONDARY)
+        if (event.button() == Qt::RightButton)
         {
             const Area all = area();
             const bool isRow = all.left == 0 && all.right == lastColumn, isColumn = all.top == HEADING && all.bottom == lastLine;
@@ -611,54 +593,53 @@ namespace treemd::ui
         case Kind::Nothing: return;
         case Kind::Filter:
         case Kind::Choices: return; // when the button of the mouse is released
-        case Kind::Corner: return choose({lastLine, lastColumn}, {HEADING, 0});
+        case Kind::Corner: return select({lastLine, lastColumn}, {HEADING, 0});
         case Kind::Border:
             if (!isPrimary)
                 return;
-            if (event.getClickCount() == 2)
+            if (isDouble)
             {
                 held_ = {};
                 return fitColumn(zone.spot.column);
             }
-            heldX_ = event.getX();
+            heldX_ = place.x();
             resized_ = {zone.spot.column, columnWidth(zone.spot.column)};
-            return draw();
-        case Kind::Letters: return choose({lastLine, event.isShiftDown() ? anchor_.column : zone.spot.column}, {HEADING, zone.spot.column});
-        case Kind::Numbers: return choose({event.isShiftDown() ? anchor_.line : zone.spot.line, lastColumn}, {zone.spot.line, 0});
+            return update();
+        case Kind::Letters: return select({lastLine, isShift ? anchor_.column : zone.spot.column}, {HEADING, zone.spot.column});
+        case Kind::Numbers: return select({isShift ? anchor_.line : zone.spot.line, lastColumn}, {zone.spot.line, 0});
         case Kind::Cells:
-            if (isPrimary && event.getClickCount() == 2)
+            if (isPrimary && isDouble)
             {
                 held_ = {};
                 return edit();
             }
-            return moveTo(zone.spot, event.isShiftDown());
+            return moveTo(zone.spot, isShift);
         }
     }
 
-    void SheetGrid::dragged(MouseEvent& event)
+    void SheetGrid::dragged(const QMouseEvent& event)
     {
         using Kind = Zone::Kind;
+        const QPoint place = event.position().toPoint();
         if (resized_)
         {
-            const double before = px(sheet().columns[static_cast<std::size_t>(resized_->first)].width);
-            resized_->second = std::clamp(before + event.getX() - heldX_, px(sheet::LEAST_WIDTH), px(sheet::MOST_WIDTH));
+            const int before = px(sheet().columns[static_cast<std::size_t>(resized_->first)].width);
+            resized_->second = std::clamp(before + place.x() - heldX_, px(sheet::LEAST_WIDTH), px(sheet::MOST_WIDTH));
             measure();
-            draw();
-            return event.consume();
+            return update();
         }
         if (held_.kind != Kind::Cells && held_.kind != Kind::Letters && held_.kind != Kind::Numbers)
             return;
-        event.consume();
-        Spot spot = spotAt(event.getX(), event.getY());
+        Spot spot = spotAt(place);
         // Beyond the edge the cells come one after the other.
         const Area all = area();
-        if (event.getY() > canvas_->getHeight() && held_.kind != Kind::Letters)
+        if (place.y() > room_.height() && held_.kind != Kind::Letters)
             spot.line = std::min(lineCount() - 1, std::max(all.bottom, spot.line) + 1);
-        if (event.getX() > canvas_->getWidth() && held_.kind != Kind::Numbers)
+        if (place.x() > room_.width() && held_.kind != Kind::Numbers)
             spot.column = std::min(sheet().columnCount() - 1, std::max(all.right, spot.column) + 1);
-        if (event.getX() < frozenRight() && held_.kind != Kind::Numbers && held_.spot.column >= sheet().frozen && scrollX_ > 0)
+        if (place.x() < frozenRight() && held_.kind != Kind::Numbers && held_.spot.column >= sheet().frozen && scrollX_ > 0)
             spot.column = std::max(sheet().frozen, all.left - 1);
-        if (event.getY() < lettersHeight_ + headingHeight_ && held_.kind != Kind::Letters && held_.spot.line != HEADING && scrollY_ > 0)
+        if (place.y() < lettersHeight_ + headingHeight_ && held_.kind != Kind::Letters && held_.spot.line != HEADING && scrollY_ > 0)
             spot.line = std::max(0, all.top - 1);
         if (held_.kind == Kind::Letters)
             spot.line = cursor_.line;
@@ -666,177 +647,264 @@ namespace treemd::ui
             spot.column = cursor_.column;
         if (spot == cursor_)
             return;
-        const auto keep = cursor_;
-        cursor_ = spot;
-        reveal({held_.kind == Kind::Letters ? HEADING : spot.line, held_.kind == Kind::Numbers ? keep.column : spot.column});
-        draw();
-        callbacks_.moved();
+        const int column = cursor_.column;
+        select(anchor_, spot);
+        reveal({held_.kind == Kind::Letters ? HEADING : spot.line, held_.kind == Kind::Numbers ? column : spot.column});
     }
 
-    void SheetGrid::released(MouseEvent& event)
+    void SheetGrid::released(const QMouseEvent& event)
     {
         const Zone held = std::exchange(held_, Zone{});
         if (held.kind == Zone::Kind::Filter || held.kind == Zone::Kind::Choices)
         {
-            event.consume();
-            if (const Zone zone = zoneAt(event.getX(), event.getY()); zone.kind != held.kind || zone.spot != held.spot)
+            if (const Zone zone = zoneAt(event.position().toPoint()); zone.kind != held.kind || zone.spot != held.spot)
                 return;
-            return later([this, held] { held.kind == Zone::Kind::Filter ? callbacks_.filter(held.spot.column) : openChoices(); });
+            return later(this, [this, held] { held.kind == Zone::Kind::Filter ? callbacks_.filter(held.spot.column) : openChoices(); });
         }
         if (!resized_)
             return;
-        event.consume();
         const auto [column, width] = *resized_;
         resized_.reset();
-        // With several whole columns selected all of them get the width.
-        const Area all = area();
-        std::map<int, int> widths{{column, static_cast<int>(std::lround(width / px(100) * 100))}};
-        if (all.top == HEADING && all.bottom == lineCount() - 1 && column >= all.left && column <= all.right)
-            for (int each = all.left; each <= all.right; ++each)
-                widths[each] = widths[column];
         if (width == px(sheet().columns[static_cast<std::size_t>(column)].width))
             return refresh();
+        // With several whole columns selected all of them get the width.
+        const Area all = area();
+        const int wanted = static_cast<int>(std::lround(width / scaleFactor()));
+        std::map<int, int> widths{{column, wanted}};
+        if (all.top == HEADING && all.bottom == lineCount() - 1 && column >= all.left && column <= all.right)
+            for (int each = all.left; each <= all.right; ++each)
+                widths[each] = wanted;
         attempt([&] { book_.setWidths(index_, widths); });
     }
 
     void SheetGrid::fitColumn(int column)
     {
         constexpr int MOST = 3'000; // more rows are not looked at
-        double width = px(sheet::LEAST_WIDTH);
+        int width = px(sheet::LEAST_WIDTH);
         for (int line = HEADING; line < std::min(lineCount(), MOST); ++line)
         {
             const Place place{rowOf(line), column};
             if (const Cell& cell = sheet().cell(place); !cell.text.empty())
-                width = std::max(width, widthOf(book_.shown(index_, place), fontOf(cell.style, line == HEADING)) + px(14));
+                width = std::max(width, QFontMetrics(fontOf(cell.style, line == HEADING)).horizontalAdvance(qs(book_.shown(index_, place))) + px(14));
         }
-        attempt([&] { book_.setWidths(index_, {{column, static_cast<int>(std::ceil(width / px(100) * 100))}}); });
+        attempt([&] { book_.setWidths(index_, {{column, static_cast<int>(std::ceil(width / scaleFactor()))}}); });
     }
 
-    void SheetGrid::showMenu(double screenX, double screenY)
+    void SheetGrid::contextMenuEvent(QContextMenuEvent* event)
+    {
+        event->accept();
+        if (book_.count() > 0)
+            showMenu(event->reason() == QContextMenuEvent::Keyboard ? mapToGlobal(boxOf(cursor_.line, cursor_.column).bottomLeft() + QPoint(px(10), 1))
+                                                                    : event->globalPos());
+    }
+
+    void SheetGrid::showMenu(QPoint place)
     {
         if (!finishEdit() || !callbacks_.isFree())
             return; // it would be for another cell than the one that was clicked
-        menu_->getItems().clear();
+        menu_->clear();
         callbacks_.fillMenu(*menu_);
-        menu_->show(*this, screenX, screenY);
+        menu_->popup(place);
     }
 
     // --- the keys -----------------------------------------------------------------------------------------------------
 
-    void SheetGrid::keyPressed(KeyEvent& event)
+    bool SheetGrid::event(QEvent* event)
     {
-        if (!event.getCode().isModifierKey() && !callbacks_.isFree())
-            return event.consume();
-        const KeyCode code = event.getCode();
-        const bool shift = event.isShiftDown(), ctrl = event.isShortcutDown();
-        if (event.isAltDown() && !ctrl && !shift && code == KeyCode::DOWN)
+        if (event->type() == QEvent::ShortcutOverride && !isEditing() && book_.count() > 0)
         {
-            // In the heading for the filter, below it for the values of a list.
-            event.consume();
-            return cursor_.line == HEADING ? later([this] { callbacks_.filter(cursor_.column); }) : openChoices();
-        }
-        if (event.isAltDown())
-            return;
-        Spot to = cursor_;
-        // With Ctrl to the end of what is written, as in other spreadsheets.
-        const auto jump = [&](int byLine, int byColumn) {
-            const auto isFull = [&](const Spot& spot) { return !sheet().cell({rowOf(spot.line), spot.column}).text.empty(); };
-            const auto isInside = [&](const Spot& spot) { return spot.line >= HEADING && spot.line < lineCount() && spot.column >= 0 && spot.column < sheet().columnCount(); };
-            Spot next{to.line + byLine, to.column + byColumn};
-            if (!isInside(next))
-                return;
-            const bool isAlong = isFull(to) && isFull(next);
-            for (; isInside(next); next = {next.line + byLine, next.column + byColumn})
+            // The keys of the cells are theirs, also if the menu of the window has them too.
+            const auto& key = static_cast<QKeyEvent&>(*event);
+            if (!isModifier(key.key()) && (actionOf(key) || !typedText(key).isEmpty() || !callbacks_.isFree()))
             {
-                if (isAlong && !isFull(next))
-                    return;
-                to = next;
-                if (!isAlong && isFull(next))
-                    return;
+                event->accept();
+                return true;
             }
-        };
-        if (isArrow(code))
-        {
-            const int byLine = code == KeyCode::UP ? -1 : code == KeyCode::DOWN ? 1 : 0, byColumn = code == KeyCode::LEFT ? -1 : code == KeyCode::RIGHT ? 1 : 0;
-            if (ctrl)
-                jump(byLine, byColumn);
-            else
-                to = {to.line + byLine, to.column + byColumn};
-            tabStart_.reset();
-            moveTo(to, shift);
         }
-        else if (code == KeyCode::PAGE_UP || code == KeyCode::PAGE_DOWN)
-        {
-            if (ctrl)
-                return; // the page goes to another sheet
-            moveTo({to.line + (code == KeyCode::PAGE_UP ? -1 : 1) * pageLines(), to.column}, shift);
-        }
-        else if (code == KeyCode::HOME)
-            moveTo({ctrl ? HEADING : to.line, 0}, shift);
-        else if (code == KeyCode::END)
-        {
-            Spot last{ctrl ? HEADING : to.line, 0};
-            for (int line = ctrl ? HEADING : to.line; line < (ctrl ? lineCount() : to.line + 1); ++line)
-                for (int column = 0; column < sheet().columnCount(); ++column)
-                    if (!sheet().cell({rowOf(line), column}).text.empty())
-                        last = {line, std::max(last.column, column)};
-            moveTo(last, shift);
-        }
-        else if (code == KeyCode::ENTER && !ctrl)
-        {
-            moveTo({to.line + (shift ? -1 : 1), tabStart_.value_or(to.column)}, false);
-            tabStart_.reset();
-        }
-        else if (code == KeyCode::TAB && !ctrl)
-        {
-            if (!tabStart_)
-                tabStart_ = to.column;
-            moveTo({to.line, to.column + (shift ? -1 : 1)}, false);
-        }
-        else if (code == KeyCode::F2 && !shift && !ctrl)
-            edit();
-        else if ((code == KeyCode::DELETE || code == KeyCode::BACK_SPACE) && !shift && !ctrl)
-            clear();
-        else if (ctrl && !shift && code == KeyCode::A)
-        {
-            anchor_ = {lineCount() - 1, sheet().columnCount() - 1};
-            cursor_ = {HEADING, 0};
-            draw();
-            callbacks_.moved();
-        }
-        else if (ctrl && !shift && (code == KeyCode::C || code == KeyCode::X))
-            copy(code == KeyCode::X);
-        else if (ctrl && !shift && code == KeyCode::V)
-            paste();
-        else if (ctrl && !shift && code == KeyCode::B)
-            toggleStyle(sheet::BOLD);
-        else if (ctrl && !shift && code == KeyCode::I)
-            toggleStyle(sheet::ITALIC);
-        else if (ctrl && shift && code == KeyCode::S)
-            toggleStyle(sheet::STRIKETHROUGH);
-        else if (ctrl && !shift && code == KeyCode::D)
-            fillDown();
-        else if (ctrl && (code == KeyCode::Z || (code == KeyCode::Y && !shift)))
-            undo(code == KeyCode::Y || shift);
-        else
-            return;
-        event.consume();
+        return QWidget::event(event);
     }
 
-    std::optional<geometry::Bounds> SheetGrid::textInputArea() const { return book_.count() > 0 && !edges_.empty() ? std::optional(boundsOf(cursor_.line, cursor_.column)) : std::nullopt; }
+    void SheetGrid::keyPressEvent(QKeyEvent* event)
+    {
+        if (isEditing() || isModifier(event->key()) || book_.count() == 0)
+            return event->ignore();
+        event->accept();
+        const QString typed = typedText(*event);
+        if (!callbacks_.isFree())
+        {
+            // The focus is in the line above now, where the text has to be put right.
+            if (auto* line = qobject_cast<QLineEdit*>(QApplication::focusWidget()); line != nullptr && !typed.isEmpty())
+                line->insert(typed);
+            return;
+        }
+        if (const auto action = actionOf(*event))
+            action();
+        else if (!typed.isEmpty())
+            edit(str(typed));
+        else
+            event->ignore();
+    }
+
+    void SheetGrid::jump(int byLine, int byColumn, bool extend)
+    {
+        const auto isFull = [&](const Spot& spot) { return !sheet().cell({rowOf(spot.line), spot.column}).text.empty(); };
+        const auto isInside = [&](const Spot& spot) {
+            return spot.line >= HEADING && spot.line < lineCount() && spot.column >= 0 && spot.column < sheet().columnCount();
+        };
+        Spot to = cursor_, next{to.line + byLine, to.column + byColumn};
+        const bool isAlong = isFull(to) && isInside(next) && isFull(next);
+        for (; isInside(next); next = {next.line + byLine, next.column + byColumn})
+        {
+            if (isAlong && !isFull(next))
+                break;
+            to = next;
+            if (!isAlong && isFull(next))
+                break;
+        }
+        moveTo(to, extend);
+    }
+
+    void SheetGrid::goToEnd(bool ofSheet, bool extend)
+    {
+        const int first = ofSheet ? HEADING : cursor_.line, last = ofSheet ? lineCount() - 1 : cursor_.line;
+        Spot to{first, 0};
+        for (int line = first; line <= last; ++line)
+            for (int column = 0; column < sheet().columnCount(); ++column)
+                if (!sheet().cell({rowOf(line), column}).text.empty())
+                    to = {line, std::max(to.column, column)};
+        moveTo(to, extend);
+    }
+
+    std::function<void()> SheetGrid::actionOf(const QKeyEvent& event)
+    {
+        const int code = event.key();
+        const bool shift = event.modifiers() & Qt::ShiftModifier, ctrl = event.modifiers() & Qt::ControlModifier;
+        if (event.modifiers() & Qt::AltModifier)
+        {
+            if (code != Qt::Key_Down || ctrl || shift)
+                return {};
+            // In the heading for the filter, below it for the values of a list.
+            return [this] { cursor_.line == HEADING ? later(this, [this] { callbacks_.filter(cursor_.column); }) : openChoices(); };
+        }
+        if (isArrow(code))
+            return [this, code, ctrl, shift] {
+                const int byLine = code == Qt::Key_Up ? -1 : code == Qt::Key_Down ? 1 : 0, byColumn = code == Qt::Key_Left ? -1 : code == Qt::Key_Right ? 1 : 0;
+                tabStart_.reset();
+                ctrl ? jump(byLine, byColumn, shift) : moveTo({cursor_.line + byLine, cursor_.column + byColumn}, shift);
+            };
+        if ((code == Qt::Key_PageUp || code == Qt::Key_PageDown) && !ctrl) // with Ctrl the page goes to another sheet
+            return [this, code, shift] { moveTo({cursor_.line + (code == Qt::Key_PageUp ? -1 : 1) * pageLines(), cursor_.column}, shift); };
+        if (code == Qt::Key_Home)
+            return [this, ctrl, shift] { moveTo({ctrl ? HEADING : cursor_.line, 0}, shift); };
+        if (code == Qt::Key_End)
+            return [this, ctrl, shift] { goToEnd(ctrl, shift); };
+        if (isEnter(code) && !ctrl)
+            return [this, shift] {
+                const auto start = std::exchange(tabStart_, std::nullopt);
+                moveTo({cursor_.line + (shift ? -1 : 1), start.value_or(cursor_.column)}, false);
+            };
+        if (isTab(code) && !ctrl)
+            return [this, shift] {
+                if (!tabStart_)
+                    tabStart_ = cursor_.column;
+                moveTo({cursor_.line, cursor_.column + (shift ? -1 : 1)}, false);
+            };
+        if (code == Qt::Key_F2 && !shift && !ctrl)
+            return [this] { edit(); };
+        if ((code == Qt::Key_Delete || code == Qt::Key_Backspace) && !shift && !ctrl)
+            return [this] { clear(); };
+        if (!ctrl)
+            return {};
+        if (code == Qt::Key_Z || (code == Qt::Key_Y && !shift))
+            return [this, isForward = code == Qt::Key_Y || shift] { undo(isForward); };
+        if (shift)
+            return code == Qt::Key_S ? std::function<void()>([this] { toggleStyle(sheet::STRIKETHROUGH); }) : nullptr;
+        switch (code)
+        {
+        case Qt::Key_A: return [this] { select({lineCount() - 1, sheet().columnCount() - 1}, {HEADING, 0}); };
+        case Qt::Key_C: return [this] { copy(false); };
+        case Qt::Key_X: return [this] { copy(true); };
+        case Qt::Key_V: return [this] { paste(); };
+        case Qt::Key_B: return [this] { toggleStyle(sheet::BOLD); };
+        case Qt::Key_I: return [this] { toggleStyle(sheet::ITALIC); };
+        case Qt::Key_D: return [this] { fillDown(); };
+        default: return {};
+        }
+    }
+
+    // Letters that are put together of several keys come in this way.
+    void SheetGrid::inputMethodEvent(QInputMethodEvent* event)
+    {
+        event->accept();
+        if (!event->commitString().isEmpty() && !isEditing() && book_.count() > 0 && callbacks_.isFree())
+            edit(str(event->commitString()));
+    }
+
+    QVariant SheetGrid::inputMethodQuery(Qt::InputMethodQuery query) const
+    {
+        if (query == Qt::ImCursorRectangle && book_.count() > 0 && !edges_.empty())
+            return boxOf(cursor_.line, cursor_.column);
+        return QWidget::inputMethodQuery(query);
+    }
+
+    bool SheetGrid::eventFilter(QObject* watched, QEvent* event)
+    {
+        const bool isKey = event->type() == QEvent::KeyPress || event->type() == QEvent::ShortcutOverride;
+        const auto* const key = isKey ? static_cast<QKeyEvent*>(event) : nullptr;
+        if (watched == editor_)
+        {
+            if (event->type() == QEvent::KeyPress)
+                return editorKey(*key);
+            if (event->type() == QEvent::ShortcutOverride && key->key() == Qt::Key_F2 && !(key->modifiers() & Qt::AltModifier))
+            {
+                event->accept(); // else it would rename a note
+                return true;
+            }
+            if (event->type() == QEvent::FocusOut && isEditing() && !isFinishing_)
+            {
+                const auto reason = static_cast<QFocusEvent*>(event)->reason();
+                if (reason == Qt::PopupFocusReason || reason == Qt::MenuBarFocusReason)
+                    return false; // it comes back
+                // If the text cannot be stored, the field stays with it.
+                if (finishEdit() && reason == Qt::ActiveWindowFocusReason)
+                    setFocus(); // as soon as the window is the active one again
+            }
+        }
+        else if (watched == choices_ && event->type() == QEvent::KeyPress)
+        {
+            const int code = key->key();
+            if (isEnter(code) || code == Qt::Key_Escape || isTab(code))
+            {
+                isEnter(code) ? choose() : closeChoices();
+                return true;
+            }
+            const bool isOfList = code == Qt::Key_Up || code == Qt::Key_Down || code == Qt::Key_Home || code == Qt::Key_End || code == Qt::Key_PageUp ||
+                                  code == Qt::Key_PageDown || code == Qt::Key_Space;
+            if (!isOfList || key->modifiers() & (Qt::AltModifier | Qt::ControlModifier))
+            {
+                event->ignore(); // it goes on to the cells
+                return true;
+            }
+        }
+        return QWidget::eventFilter(watched, event);
+    }
 
     // --- a list of values ---------------------------------------------------------------------------------------------
 
-    bool SheetGrid::hasChoices() const { return cursor_.line >= 0 && cursor_ == anchor_ && !isEditing() && sheet().columns[static_cast<std::size_t>(cursor_.column)].rule.kind == sheet::Rule::Kind::List; }
-
-    geometry::Bounds SheetGrid::choicesButton() const
+    bool SheetGrid::hasChoices() const
     {
-        const auto box = boundsOf(cursor_.line, cursor_.column);
+        return cursor_.line >= 0 && cursor_ == anchor_ && !isEditing() &&
+               sheet().columns[static_cast<std::size_t>(cursor_.column)].rule.kind == sheet::Rule::Kind::List;
+    }
+
+    QRect SheetGrid::choicesButton() const
+    {
+        const QRect box = boxOf(cursor_.line, cursor_.column);
         // What is scrolled below the heading or below the fixed columns has none.
-        if (box.getMinY() < lettersHeight_ + headingHeight_ || (cursor_.column >= sheet().frozen && box.getMaxX() < frozenRight()))
-            return {-100, -100, 0, 0};
-        const double width = px(18);
-        return {std::min(box.getMaxX(), canvas_->getWidth() - width), box.getMinY(), width, box.getHeight()};
+        if (box.top() < lettersHeight_ + headingHeight_ || (cursor_.column >= sheet().frozen && box.right() + 1 < frozenRight()))
+            return {};
+        const int width = px(18);
+        return {std::min(box.right() + 1, room_.width() - width), box.top(), width, box.height()};
     }
 
     void SheetGrid::openChoices()
@@ -848,49 +916,53 @@ namespace treemd::ui
         auto values = rule.choices();
         if (rule.allowsEmpty)
             values.emplace_back();
-        choices_->setFixedCellSize(px(25));
-        choices_->getItems().setAll(values);
-        const auto box = boundsOf(cursor_.line, cursor_.column);
-        const double width = std::max(box.getWidth(), px(140)), wanted = std::min<double>(static_cast<double>(values.size()), 8) * px(25) + 4;
-        const double below = canvas_->getHeight() - box.getMaxY(), above = box.getMinY();
+        const int high = px(25);
+        choices_->clear();
+        for (const auto& value : values)
+            (new QListWidgetItem(qs(value), choices_))->setSizeHint(QSize(0, high));
+        const QRect box = boxOf(cursor_.line, cursor_.column);
+        const int width = std::max(box.width(), px(140)), wanted = std::min(static_cast<int>(values.size()), 8) * high + 4;
+        const int below = room_.height() - box.bottom() - 1, above = box.top();
         const bool isBelow = below >= wanted || below >= above;
-        const double height = std::min(wanted, std::max(px(27), isBelow ? below : above));
-        choices_->resizeRelocate(std::max(0.0, std::min(box.getMinX(), canvas_->getWidth() - width)), isBelow ? box.getMaxY() : box.getMinY() - height, width, height);
-        choices_->setVisible(true);
-        const std::string& text = sheet().cell(place()).text;
-        const auto present = std::ranges::find(values, text);
-        choices_->getSelectionModel()->select(!text.empty() && present != values.end() ? static_cast<int>(present - values.begin()) : 0);
-        choices_->requestFocus();
+        const int height = std::min(wanted, std::max(px(27), isBelow ? below : above));
+        choices_->setGeometry(std::max(0, std::min(box.left(), room_.width() - width)), isBelow ? box.bottom() + 1 : box.top() - height, width, height);
+        choices_->show();
+        choices_->raise();
+        const std::string& present = sheet().cell(place()).text;
+        const auto found = std::ranges::find(values, present);
+        choices_->setCurrentRow(!present.empty() && found != values.end() ? static_cast<int>(found - values.begin()) : 0);
+        choices_->setFocus();
     }
 
     void SheetGrid::closeChoices()
     {
-        if (!choices_->isVisible())
+        if (choices_->isHidden())
             return;
-        choices_->setVisible(false);
-        requestFocus();
+        setFocus();
+        choices_->hide();
     }
 
     void SheetGrid::choose()
     {
-        const int index = choices_->getSelectionModel()->getSelectedIndex();
-        if (!choices_->isVisible() || index < 0 || index >= choices_->getItems().size())
+        if (choices_->isHidden() || choices_->currentItem() == nullptr)
             return;
-        const std::string value = choices_->getItems().get(index);
+        const std::string value = str(choices_->currentItem()->text());
         closeChoices();
         (void)write(value);
     }
 
     // --- writing ------------------------------------------------------------------------------------------------------
 
+    bool SheetGrid::isEditing() const { return !editor_->isHidden(); }
+
     void SheetGrid::placeEditor()
     {
         if (!isEditing())
             return;
-        const auto box = boundsOf(cursor_.line, cursor_.column);
-        const double wanted = widthOf(editor_->getText(), editor_->getFont()) + px(24);
-        const double most = std::max(box.getWidth(), canvas_->getWidth() - box.getMinX());
-        editor_->resizeRelocate(box.getMinX() - 1, box.getMinY() - 1, std::clamp(wanted, box.getWidth() + 1, most), box.getHeight() + 1);
+        const QRect box = boxOf(cursor_.line, cursor_.column);
+        const int wanted = editor_->fontMetrics().horizontalAdvance(editor_->text()) + px(24);
+        const int most = std::max(box.width() + 1, room_.width() - box.left());
+        editor_->setGeometry(box.left() - 1, box.top() - 1, std::clamp(wanted, box.width() + 1, most), box.height() + 1);
     }
 
     void SheetGrid::edit(const std::optional<std::string>& typed)
@@ -900,58 +972,61 @@ namespace treemd::ui
         reveal(cursor_);
         isOverwriting_ = typed.has_value();
         refusal_.clear();
-        choices_->setVisible(false);
+        choices_->hide();
         const Cell& cell = sheet().cell(place());
         editor_->setFont(fontOf(cell.style, cursor_.line == HEADING));
-        editor_->setText(typed.value_or(cell.text));
-        editor_->setVisible(true);
+        editor_->setText(qs(typed.value_or(cell.text)));
+        editor_->show();
+        editor_->raise();
         placeEditor();
-        editor_->requestFocus();
-        editor_->end();
-        draw();
+        editor_->setFocus();
+        editor_->end(false);
+        update();
         callbacks_.moved();
     }
 
-    void SheetGrid::editorKey(KeyEvent& event)
+    bool SheetGrid::editorKey(const QKeyEvent& event)
     {
-        const KeyCode code = event.getCode();
-        if (event.isAltDown())
-            return;
+        const int code = event.key();
+        const bool ctrl = event.modifiers() & Qt::ControlModifier, shift = event.modifiers() & Qt::ShiftModifier;
+        if (event.modifiers() & Qt::AltModifier)
+            return false;
         const auto leave = [&](int byLine, int byColumn, std::optional<int> column = std::nullopt) {
-            event.consume();
             if (!finishEdit())
                 return;
-            requestFocus();
+            setFocus();
             moveTo({cursor_.line + byLine, column.value_or(cursor_.column) + byColumn}, false);
         };
-        const bool ctrl = event.isShortcutDown(), shift = event.isShiftDown();
-        if (code == KeyCode::ENTER && !ctrl)
-        {
-            const auto start = std::exchange(tabStart_, std::nullopt);
-            leave(shift ? -1 : 1, 0, start);
-        }
-        else if (code == KeyCode::TAB && !ctrl)
+        if (isEnter(code) && !ctrl)
+            leave(shift ? -1 : 1, 0, std::exchange(tabStart_, std::nullopt));
+        else if (isTab(code) && !ctrl)
         {
             if (!tabStart_)
                 tabStart_ = cursor_.column;
             leave(0, shift ? -1 : 1);
         }
-        else if (code == KeyCode::ESCAPE)
+        else if (code == Qt::Key_Escape)
         {
-            event.consume();
             cancelEdit();
-            requestFocus();
+            setFocus();
         }
-        else if (code == KeyCode::F2)
-        {
-            event.consume();
+        else if (code == Qt::Key_F2)
             isOverwriting_ = false;
-        }
         else if (isArrow(code) && isOverwriting_ && !ctrl && !shift)
-            leave(code == KeyCode::UP ? -1 : code == KeyCode::DOWN ? 1 : 0, code == KeyCode::LEFT ? -1 : code == KeyCode::RIGHT ? 1 : 0);
+            leave(code == Qt::Key_Up ? -1 : code == Qt::Key_Down ? 1 : 0, code == Qt::Key_Left ? -1 : code == Qt::Key_Right ? 1 : 0);
+        else
+            return false;
+        return true;
     }
 
-    std::string SheetGrid::text() const { return isEditing() ? editor_->getText() : book_.count() > 0 ? sheet().cell(place()).text : std::string(); }
+    std::string SheetGrid::text() const { return isEditing() ? str(editor_->text()) : book_.count() > 0 ? sheet().cell(place()).text : std::string(); }
+
+    void SheetGrid::hideEditor()
+    {
+        if (editor_->hasFocus())
+            setFocus();
+        editor_->hide();
+    }
 
     bool SheetGrid::finishEdit()
     {
@@ -960,11 +1035,11 @@ namespace treemd::ui
         if (isFinishing_)
             return false;
         isFinishing_ = true;
-        const bool isStored = write(editor_->getText());
+        const bool isStored = write(str(editor_->text()));
         if (isStored)
-            editor_->setVisible(false);
+            hideEditor();
         isFinishing_ = false;
-        draw();
+        update();
         callbacks_.moved();
         return isStored;
     }
@@ -972,10 +1047,10 @@ namespace treemd::ui
     void SheetGrid::cancelEdit()
     {
         isFinishing_ = true;
-        editor_->setVisible(false);
+        hideEditor();
         isFinishing_ = false;
         refusal_.clear();
-        draw();
+        update();
         callbacks_.moved();
     }
 
@@ -1013,7 +1088,7 @@ namespace treemd::ui
             host_.showStatus(forward ? "There is nothing to be done again." : "There is nothing to be undone.");
         else if (where == index_)
             refresh(true);
-        else if (where != index_)
+        else
         {
             show(where);
             callbacks_.changed();
@@ -1078,7 +1153,10 @@ namespace treemd::ui
                 text += "\n";
         }
         next.isCut = cut;
-        scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(text).put(cellsFormat(), next.mark));
+        auto* content = new QMimeData;
+        content->setText(qs(text));
+        content->setData(CELLS_FORMAT, QByteArray::fromStdString(next.mark));
+        QApplication::clipboard()->setMimeData(content);
         const std::size_t count = next.cells.size() * next.cells.front().size();
         copied() = std::move(next);
         if (cut && !clear())
@@ -1088,12 +1166,10 @@ namespace treemd::ui
 
     void SheetGrid::paste()
     {
-        const auto& clipboard = scene::input::Clipboard::getSystemClipboard();
-        const std::string text = clipboard.getString();
+        const QMimeData* const content = QApplication::clipboard()->mimeData();
+        const std::string text = content != nullptr ? str(content->text()) : std::string();
         const Copied& own = copied();
-        const std::any mark = clipboard.getContent(cellsFormat());
-        const auto* const present = std::any_cast<std::string>(&mark);
-        const bool isOwn = present != nullptr && *present == own.mark && !own.cells.empty();
+        const bool isOwn = content != nullptr && !own.cells.empty() && content->data(CELLS_FORMAT).toStdString() == own.mark;
         if (text.empty() && !isOwn)
             return host_.showStatus("The clipboard has no text.");
         const auto rows = isOwn ? std::vector<std::vector<std::string>>() : sheet::cellsOf(text);
@@ -1116,7 +1192,9 @@ namespace treemd::ui
         if (moreRows > 0 || moreColumns > 0)
         {
             const auto words = [](int count, const char* what) { return std::to_string(count) + " more " + what + (count == 1 ? "" : "s"); };
-            if (!dialogs::confirm(host_, "Make the sheet larger?", "What you paste needs " + (moreRows > 0 ? words(moreRows, "row") : "") + (moreRows > 0 && moreColumns > 0 ? " and " : "") + (moreColumns > 0 ? words(moreColumns, "column") : "") + ".",
+            if (!dialogs::confirm(host_, "Make the sheet larger?",
+                                  "What you paste needs " + (moreRows > 0 ? words(moreRows, "row") : "") + (moreRows > 0 && moreColumns > 0 ? " and " : "") +
+                                      (moreColumns > 0 ? words(moreColumns, "column") : "") + ".",
                                   "Add and paste"))
                 return;
         }
@@ -1136,7 +1214,8 @@ namespace treemd::ui
                         const Place place{line == HEADING ? 0 : lines[static_cast<std::size_t>(line)], column};
                         const auto y = static_cast<std::size_t>(line - to.top) % height, x = static_cast<std::size_t>(column - to.left) % width;
                         if (isOwn)
-                            changes.push_back({place, own.isCut ? own.cells[y][x].text : sheet::movedText(own.cells[y][x].text, own.places[y][x], place), own.cells[y][x].style});
+                            changes.push_back({place, own.isCut ? own.cells[y][x].text : sheet::movedText(own.cells[y][x].text, own.places[y][x], place),
+                                               own.cells[y][x].style});
                         else
                             changes.push_back({place, x < rows[y].size() ? rows[y][x] : std::string(), std::nullopt});
                     }
@@ -1169,6 +1248,7 @@ namespace treemd::ui
                         ++numbers;
                     }
         const bool isPlain = shape == sheet::Value::Shape::Plain || shape == sheet::Value::Shape::Percent; // nobody adds days
-        return std::to_string(count) + " cells" + (numbers > 1 && isPlain ? ", sum " + sheet::numberText(sum) + ", average " + sheet::numberText(sum / numbers) : std::string());
+        return std::to_string(count) + " cells" +
+               (numbers > 1 && isPlain ? ", sum " + sheet::numberText(sum) + ", average " + sheet::numberText(sum / numbers) : std::string());
     }
 }

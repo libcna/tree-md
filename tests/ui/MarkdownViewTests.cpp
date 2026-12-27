@@ -1,60 +1,91 @@
-#include <CNAUI/scene/image/ImageView.hpp>
-
 #include "WindowFixture.hpp"
 
-#include <CNAUI/scene/control/ColorPicker.hpp>
+#include <QClipboard>
+#include <QTextTable>
+
+#include "ui/Pickers.hpp"
+#include "ui/PictureViewer.hpp"
 
 using namespace treemd;
 using namespace treemd::test;
 
 namespace
 {
+    /// Two by one pixels, red and blue.
+    const std::string BITMAP = std::string("BM\x3E\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x02\0\0\0\x01\0\0\0\x01\0\x18\0\0\0\0\0\x08\0\0\0", 38) + std::string(16, '\0') + std::string("\0\0\xFF\xFF\0\0\0\0", 8);
+    const std::string DRAWING = "<svg xmlns='http://www.w3.org/2000/svg' width='120' height='60'><rect width='120' height='60' fill='red'/></svg>";
+
     class ViewTest : public WindowTest
     {
     protected:
-        std::shared_ptr<MarkdownView> view() { return lookup<MarkdownView>(page(), ".md-view"); }
+        [[nodiscard]] MarkdownView* view() const { return preview(); }
 
-        /// The left or the right end of what shows this text.
-        geometry::Point2D beginOf(const std::string& text) { return endOf(text, false); }
-        geometry::Point2D endOf(const std::string& text, bool right = true)
+        /// The left or the right end of what shows this text, in the page.
+        [[nodiscard]] QPoint beginOf(const std::string& text) const { return endOf(text, false); }
+        [[nodiscard]] QPoint endOf(const std::string& text, bool right = true) const
         {
-            const auto node = find(view(), text);
-            if (!node)
+            const Shown shown = find(view(), text);
+            if (!shown)
             {
                 ADD_FAILURE() << "nothing shows '" << text << "'";
                 return {};
             }
-            const auto box = node->localToScreen(node->getLayoutBounds());
-            return {right ? box.getMaxX() - 0.5 : box.getMinX() + 0.5, box.getCenterY()};
+            return {right ? shown.box.right() - 1 : shown.box.left() + 1, shown.center().y()};
         }
-        void dragMouse(geometry::Point2D from, geometry::Point2D to)
+        /// The place of a letter in a piece of text that may take several lines; the last one is -1.
+        [[nodiscard]] QRect letterOf(const std::string& text, int letter) const
         {
-            host.mouseMoved(from);
-            host.mousePressed(from);
-            frame();
+            for (QTextBlock block = view()->document()->begin(); block.isValid(); block = block.next())
+                for (auto piece = block.begin(); !piece.atEnd(); ++piece)
+                    if (piece.fragment().text() == qs(text))
+                    {
+                        QTextCursor cursor(view()->document());
+                        cursor.setPosition(piece.fragment().position() + (letter < 0 ? piece.fragment().length() + letter : letter));
+                        const QRect left = view()->cursorRect(cursor);
+                        cursor.movePosition(QTextCursor::NextCharacter);
+                        const QRect right = view()->cursorRect(cursor);
+                        return left.top() == right.top() ? left.united(right) : left;
+                    }
+            ADD_FAILURE() << "nothing shows '" << text << "'";
+            return {};
+        }
+        void clickAt(QPoint place, Qt::MouseButton button = Qt::LeftButton) const { click(Shown{view()->viewport(), QRect(place, QSize(1, 1))}, button); }
+        void moveMouse(QPoint to, Qt::MouseButtons held) const
+        {
+            QWidget* const page = view()->viewport();
+            QMouseEvent move(QEvent::MouseMove, to, page->mapToGlobal(to), Qt::NoButton, held, {});
+            QApplication::sendEvent(page, &move);
+        }
+        void dragMouse(QPoint from, QPoint to) const
+        {
+            QWidget* const page = view()->viewport();
+            moveMouse(from, Qt::NoButton);
+            QTest::mousePress(page, Qt::LeftButton, {}, from);
             for (int step = 1; step <= 4; ++step)
-            {
-                host.mouseMoved({from.getX() + (to.getX() - from.getX()) * step / 4, from.getY() + (to.getY() - from.getY()) * step / 4});
-                frame();
-            }
-            host.mouseReleased(to);
-            frames(2);
+                moveMouse(from + (to - from) * step / 4, Qt::LeftButton);
+            QTest::mouseRelease(page, Qt::LeftButton, {}, to);
+            settle();
         }
-        std::string copied()
+        static std::string copied()
         {
-            auto& clipboard = scene::input::Clipboard::getSystemClipboard();
-            clipboard.clear();
-            key(KeyCode::C, ctrl());
-            return clipboard.getString();
+            QApplication::clipboard()->clear();
+            key(Qt::Key_C, ctrl());
+            return str(QApplication::clipboard()->text());
         }
+        [[nodiscard]] Shown picture(std::size_t number) const
+        {
+            const auto shown = view()->pictures();
+            return number < shown.size() ? Shown{view()->viewport(), shown[number].box} : Shown{};
+        }
+        [[nodiscard]] PictureViewer* viewer() const { return styled<PictureViewer>(window, "picture-viewer"); }
     };
 }
 
 TEST_F(ViewTest, ShowsHtmlTables)
 {
     show(add("A", "<table><tr><th>Color</th></tr><tr><td>~700</td></tr></table>"));
-    EXPECT_NE(find(view(), "Color"), nullptr);
-    EXPECT_NE(find(view(), "~700"), nullptr);
+    EXPECT_TRUE(find(view(), "Color"));
+    EXPECT_TRUE(find(view(), "~700"));
 }
 
 TEST_F(ViewTest, LongTextsAreShownQuickly)
@@ -64,83 +95,116 @@ TEST_F(ViewTest, LongTextsAreShownQuickly)
         text += "Paragraph " + std::to_string(i) + " with **bold** and *italic* words and a [[link " + std::to_string(i % 50) + "]].\n\n";
     show(add("Long", text));
     const auto start = std::chrono::steady_clock::now();
-    editor()->insertText(0, "x");
+    replaceSource(0, 0, "x");
     wait(300);
     const auto took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     RecordProperty("milliseconds", static_cast<int>(took));
     std::printf("typing a letter into a text of %zu kB took %.0f ms\n", text.size() / 1024, took);
-    EXPECT_NE(find(view(), "xParagraph 0 with "), nullptr);
+    EXPECT_TRUE(find(view(), "xParagraph 0 with "));
+}
+
+TEST_F(ViewTest, ATextIsShownFromItsBeginning)
+{
+    std::string text;
+    for (int i = 0; i < 200; ++i)
+        text += "paragraph " + std::to_string(i) + "\n\n";
+    MarkdownView shown;
+    shown.setLook(MarkdownView::lookOf(Settings()));
+    shown.resize(400, 300);
+    shown.setMarkdown(text);
+    shown.show(); // only now, as when a window opens with its notes
+    settle();
+    EXPECT_GT(shown.verticalScrollBar()->maximum(), 1000);
+    EXPECT_EQ(shown.verticalScrollBar()->value(), 0);
+
+    // What is in sight stays where it is when something above it changes.
+    shown.verticalScrollBar()->setValue(2000);
+    const QRect before = find(&shown, "paragraph 80").box;
+    ASSERT_TRUE(shown.viewport()->rect().contains(before));
+    shown.setMarkdown("one more\n\n" + text);
+    settle();
+    EXPECT_EQ(find(&shown, "paragraph 80").box, before);
 }
 
 TEST_F(ViewTest, AChangedTextLooksLikeOneThatIsNew)
 {
-    show(add("A", "start"));
+    const std::string table = "| a |\n| - |\n| b |", code = "```cpp\nint a;\nint b;\n```";
     const std::vector<std::string> texts{"# A\n\none\n\ntwo\n\nthree", "# A\n\none\n\nTWO\n\nthree", "one\n\nTWO\n\nthree", "", "- [ ] x\n\none\n\none\n\none", "one\n\none",
-                                         "one\n\none\n\n| a |\n| - |\n| b |", "zero\n\none\n\none\n\n| a |\n| - |\n| b |", "z\n\n- [x] t\n\nend", "zz\n\n- [x] t\n\nend"};
-    const std::function<std::string(const NodePtr&)> letters = [&](const NodePtr& node) {
+                                         "one\n\none\n\n" + table, "zero\n\none\n\none\n\n" + table, "z\n\n- [x] t\n\nend", "zz\n\n- [x] t\n\nend",
+                                         table + "\n\n" + code, code + "\n\n" + table, "x\n\n" + code + "\n\n" + table + "\n\n> q\n\n---", "> q\n\n---\n\n## h", "- a\n  - b\n\n1. c", "## h\n\n- a\n  - b\n\n1. c", ""};
+    const auto letters = [](const MarkdownView& shown) {
         std::string text;
-        if (const auto piece = std::dynamic_pointer_cast<Text>(node))
-            text = "<" + piece->getText() + ">";
-        if (const auto label = std::dynamic_pointer_cast<Label>(node))
-            text = "(" + label->getText() + ")";
-        for (const auto& child : node->childNodes())
-            text += letters(child);
-        return text;
+        for (QTextBlock block = shown.document()->begin(); block.isValid(); block = block.next())
+        {
+            text += std::to_string(shown.document()->documentLayout()->blockBoundingRect(block).top()) + " ";
+            for (auto piece = block.begin(); !piece.atEnd(); ++piece)
+                text += "<" + str(piece.fragment().text()) + ">";
+            text += "\n";
+        }
+        return text + std::to_string(shown.contentHeight());
+    };
+    const auto make = [](MarkdownView& shown) {
+        shown.setLook(MarkdownView::lookOf(Settings()));
+        shown.resize(600, 600);
+        (void)shown.grab(); // gives it its size
     };
     MarkdownView changed;
+    make(changed);
     for (const auto& text : texts)
     {
         changed.setMarkdown(text);
         MarkdownView fresh;
+        make(fresh);
         fresh.setMarkdown(text);
-        std::string a, b;
-        for (const auto& child : changed.getChildren())
-            a += letters(child) + "\n";
-        for (const auto& child : fresh.getChildren())
-            b += letters(child) + "\n";
-        EXPECT_EQ(a, b) << text;
+        EXPECT_EQ(letters(changed), letters(fresh)) << text;
+        EXPECT_EQ(changed.grab().toImage(), fresh.grab().toImage()) << text;
+        changed.selectAll();
+        fresh.selectAll();
+        EXPECT_EQ(changed.selectedText(), fresh.selectedText()) << text;
     }
 }
 
 TEST_F(ViewTest, ACheckBoxBehindChangedTextStillMeansItsTask)
 {
     show(add("A", "intro\n\n- [ ] task"));
-    editor()->insertText(0, "A longer ");
+    replaceSource(0, 0, "A longer ");
     wait(300);
-    click(*lookup<CheckBox>(page(), ".check-box"));
-    EXPECT_EQ(editor()->getText(), "A longer intro\n\n- [x] task");
+    clickCheckBox();
+    EXPECT_EQ(source(), "A longer intro\n\n- [x] task");
 }
 
 TEST_F(ViewTest, HeadingsHaveTheColoursOfTheSettings)
 {
     show(add("A", "# one\n\n## two\n\n### three\n\n#### four\n\n##### five\n\n###### six"));
-    const auto colorOf = [this](const std::string& text) { return std::dynamic_pointer_cast<Text>(find(view(), text))->getFill(); };
+    const auto colorOf = [this](const std::string& text) { return formatInPreview(text).foreground().color(); };
     const char* const names[] = {"one", "two", "three", "four", "five", "six"};
     for (int i = 0; i < 6; ++i)
-        EXPECT_EQ(colorOf(names[i]), scene::paint::Paint(Color::web(Settings::DEFAULT_HEADING_COLORS[static_cast<std::size_t>(i)]))) << names[i];
+        EXPECT_EQ(colorOf(names[i]), QColor(Settings::DEFAULT_HEADING_COLORS[static_cast<std::size_t>(i)])) << names[i];
 
-    answer([this](const std::shared_ptr<scene::Parent>& pane) {
-        const auto second = lookup<ColorPicker>(pane, ".color-picker");
-        second->setValue(Color::web("#123456")); // the first one, of heading 1
-        clickText(pane, "OK");
+    answer([](QWidget* dialog) {
+        auto* const first_ = first<ColorButton>(dialog);
+        ASSERT_NE(first_, nullptr);
+        first_->setColor("#123456"); // the first one, of heading 1
+        press(dialog, "OK");
     });
-    key(KeyCode::COMMA, ctrl());
+    key(Qt::Key_Comma, ctrl());
     EXPECT_EQ(settings.headingColors[0], "#123456") << "it was given to the application to be kept";
-    EXPECT_EQ(colorOf("one"), scene::paint::Paint(Color::web("#123456"))) << "without opening the note again";
+    EXPECT_EQ(colorOf("one"), QColor("#123456")) << "without opening the note again";
     restart();
-    EXPECT_EQ(colorOf("one"), scene::paint::Paint(Color::web("#123456")));
+    EXPECT_EQ(colorOf("one"), QColor("#123456"));
 }
 
 TEST_F(ViewTest, EmojiDoNotDisturbTheText)
 {
     show(add("A", "before 😀 after [link 🚀 x](https://example.org)"));
-    EXPECT_NE(find(view(), "before "), nullptr);
-    EXPECT_NE(find(view(), " after "), nullptr);
-    clickText(view(), " x");
+    const bool isApart = !colorEmojiFamily().isEmpty(); // else they are letters among others
+    EXPECT_TRUE(find(view(), isApart ? "before " : "before 😀 after "));
+    EXPECT_TRUE(find(view(), isApart ? " after " : "before 😀 after "));
+    clickText(view(), isApart ? " x" : "link 🚀 x");
     EXPECT_EQ(opened.size(), 1u);
-    if (emojiPicture("😀"))
+    if (isApart)
     {
-        EXPECT_EQ(find(view(), "😀"), nullptr) << "a picture is in its place";
+        EXPECT_TRUE(formatInPreview("😀").fontFamilies().toStringList().contains(colorEmojiFamily())) << "it has a font of its own";
     }
 }
 
@@ -153,28 +217,27 @@ TEST_F(ViewTest, TextIsSelectedWithTheMouseAndCopied)
     EXPECT_EQ(copied(), "bold words.\n\none\ntwo\n\na\tb\tc\nd\t\tf\n\nlast");
     dragMouse(beginOf("bold"), endOf("bold"));
     EXPECT_EQ(copied(), "bold");
-    EXPECT_EQ(editor()->getText().substr(0, 7), "# Title") << "nothing has been changed";
+    EXPECT_EQ(source().substr(0, 7), "# Title") << "nothing has been changed";
 
-    click(endOf("last"));
+    clickAt(endOf("last"));
     EXPECT_EQ(copied(), "") << "a click ends the selection";
-    key(KeyCode::A, ctrl());
+    key(Qt::Key_A, ctrl());
     EXPECT_EQ(copied().substr(0, 7), "Title\n\n");
-    editor()->insertText(0, "x");
+    replaceSource(0, 0, "x");
     wait(300);
-    EXPECT_EQ(view()->selection().text(), "") << "the text is another one now";
+    EXPECT_EQ(view()->selectedText(), "") << "the text is another one now";
 }
 
 TEST_F(ViewTest, MoreClicksSelectAWordAndAParagraph)
 {
     show(add("A", "one příliš-dlouhé two\n\nother"));
-    const auto text = find(view(), "one příliš-dlouhé two");
-    ASSERT_NE(text, nullptr);
-    const auto box = text->localToScreen(text->getLayoutBounds());
-    const geometry::Point2D place{box.getMinX() + box.getWidth() * 0.3, box.getCenterY()};
-    click(place);
-    click(place);
+    const Shown text = find(view(), "one příliš-dlouhé two");
+    ASSERT_TRUE(text);
+    const QPoint place(text.box.left() + text.box.width() * 3 / 10, text.center().y());
+    clickAt(place);
+    clickAt(place);
     EXPECT_EQ(copied(), "příliš");
-    click(place);
+    clickAt(place);
     EXPECT_EQ(copied(), "one příliš-dlouhé two");
 }
 
@@ -192,24 +255,24 @@ TEST_F(ViewTest, SelectingInALinkDoesNotFollowIt)
 TEST_F(ViewTest, EmojiAreCopiedAsTheyAre)
 {
     show(add("A", "fast 🚀 and 👩‍💻 good"));
-    click(endOf(" good"));
-    key(KeyCode::A, ctrl());
+    clickAt(endOf(colorEmojiFamily().isEmpty() ? "fast 🚀 and 👩‍💻 good" : " good"));
+    key(Qt::Key_A, ctrl());
     EXPECT_EQ(copied(), "fast 🚀 and 👩‍💻 good");
 }
 
 TEST_F(ViewTest, CodeHasAButtonThatCopiesIt)
 {
+    QTest::mouseMove(window, {5, 5}); // away from where another test has left it
     show(add("A", "```cpp\nint a;\n\n  int b;\n```"));
-    EXPECT_EQ(find(page(), "Copy"), nullptr) << "it would hide the code";
-    host.mouseMoved(center(*lookup<scene::Parent>(page(), ".md-code-block")));
-    frames(2);
-    const auto button = find(page(), "Copy");
-    ASSERT_NE(button, nullptr);
-    EXPECT_NE(find(page(), "Run"), nullptr);
-    scene::input::Clipboard::getSystemClipboard().clear();
-    click(*button);
-    const std::string code = scene::input::Clipboard::getSystemClipboard().getString();
-    EXPECT_EQ(code.substr(0, 16), "int a;\n\n  int b;");
+    EXPECT_FALSE(find(page(), "Copy")) << "it would hide the code";
+    ASSERT_EQ(view()->codeBlocks().size(), 1u);
+    pointAt(view()->viewport(), view()->codeBlocks()[0].center());
+    const Shown button = find(page(), "Copy");
+    ASSERT_TRUE(button);
+    EXPECT_TRUE(find(page(), "Run"));
+    QApplication::clipboard()->clear();
+    click(button);
+    EXPECT_EQ(str(QApplication::clipboard()->text()).substr(0, 16), "int a;\n\n  int b;");
 }
 
 TEST_F(ViewTest, TheTextScrollsWhileTheMouseIsHeldBelowIt)
@@ -218,89 +281,73 @@ TEST_F(ViewTest, TheTextScrollsWhileTheMouseIsHeldBelowIt)
     for (int i = 0; i < 80; ++i)
         text += "paragraph " + std::to_string(i) + "\n\n";
     show(add("A", text));
-    const auto pane = lookup<ScrollPane>(page(), ".preview-scroll");
-    const auto from = beginOf("first");
-    const auto seen = pane->localToScreen(pane->getLayoutBounds());
-    host.mouseMoved(from);
-    host.mousePressed(from);
-    frame();
-    host.mouseMoved({from.getX() + 60, seen.getMaxY() + 15});
+    QWidget* const seen = view()->viewport();
+    const QPoint from = beginOf("first"), below(from.x() + 60, seen->height() + 15);
+    moveMouse(from, Qt::NoButton);
+    QTest::mousePress(seen, Qt::LeftButton, {}, from);
+    moveMouse(below, Qt::LeftButton);
     wait(1000);
-    const double there = pane->getVvalue();
+    const double there = scrolled(view());
     EXPECT_GT(there, 0.05);
-    host.mouseReleased({from.getX() + 60, seen.getMaxY() + 15});
+    QTest::mouseRelease(seen, Qt::LeftButton, {}, below);
     wait(500);
-    EXPECT_EQ(pane->getVvalue(), there) << "it stops with the button";
+    EXPECT_EQ(scrolled(view()), there) << "it stops with the button";
     // It reaches as far down as the user sees.
     int lowest = 0;
     for (int i = 0; i < 80; ++i)
-        if (endOf("paragraph " + std::to_string(i)).getY() < seen.getMaxY())
+        if (endOf("paragraph " + std::to_string(i)).y() < seen->height())
             lowest = i;
     EXPECT_GT(lowest, 5);
     EXPECT_LT(lowest, 79);
-    EXPECT_NE(view()->selection().text().find("paragraph " + std::to_string(lowest - 1) + "\n\n"), std::string::npos);
-    EXPECT_EQ(view()->selection().text().find("paragraph " + std::to_string(lowest + 2)), std::string::npos);
+    EXPECT_NE(view()->selectedText().find("paragraph " + std::to_string(lowest - 1) + "\n\n"), std::string::npos);
+    EXPECT_EQ(view()->selectedText().find("paragraph " + std::to_string(lowest + 2)), std::string::npos);
 }
 
 TEST_F(ViewTest, CellsAreAligned)
 {
     show(add("A", "| a long head | another head |\n| :-- | --: |\n| x | y |"));
-    const auto offset = [this](const std::string& letter) {
-        const auto text = find(lookup<GridPane>(page(), ".md-table"), letter);
-        const auto cell = text->getParent()->getParent();
-        const auto inner = text->localToScene(text->getLayoutBounds()), outer = cell->localToScene(cell->getLayoutBounds());
-        return std::pair(inner.getMinX() - outer.getMinX(), outer.getMaxX() - inner.getMaxX());
-    };
-    EXPECT_LT(offset("x").first, offset("x").second);
-    EXPECT_GT(offset("y").first, offset("y").second + 20);
+    const Shown left = find(view(), "a long head"), right = find(view(), "another head"), x = find(view(), "x"), y = find(view(), "y");
+    ASSERT_TRUE(left && right && x && y);
+    EXPECT_NEAR(x.box.left(), left.box.left(), 1);
+    EXPECT_NEAR(y.box.right(), right.box.right(), 1);
+    EXPECT_GT(y.box.left(), right.box.left() + 20);
 }
 
 TEST_F(ViewTest, PicturesFromTheWebComeLater)
 {
-    // Two by one pixels, red and blue.
-    const std::string file = std::string("BM\x3E\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x02\0\0\0\x01\0\0\0\x01\0\x18\0\0\0\0\0\x08\0\0\0", 38) + std::string(16, '\0') + std::string("\0\0\xFF\xFF\0\0\0\0", 8);
     const std::string address = "https://example.org/a.jpg?itok=6FU";
-    const auto pictures = [this] {
-        int count = 0;
-        const std::function<void(const NodePtr&)> walk = [&](const NodePtr& node) {
-            count += std::dynamic_pointer_cast<scene::image::ImageView>(node) != nullptr;
-            for (const auto& child : node->childNodes())
-                walk(child);
-        };
-        walk(view());
-        return count;
-    };
+    const auto pictures = [this] { return view()->pictures().size(); };
     const Id id = add("A", "before ![Image](" + address + ") after"), other = add("B", "nothing");
     show(id);
     EXPECT_TRUE(shows("The picture is loading…"));
     wait(600);
     ASSERT_EQ(pictureQuestions.size(), 1u);
     EXPECT_EQ(pictureQuestions[0].first, address);
-    pictureQuestions[0].second({file, {}, ""});
-    frames(3);
-    EXPECT_EQ(pictures(), 1);
+    pictureQuestions[0].second({BITMAP, {}, ""});
+    settle();
+    EXPECT_EQ(pictures(), 1u);
     EXPECT_FALSE(shows("The picture is loading…"));
 
     // It is kept, also for another place.
     show(other);
-    EXPECT_EQ(pictures(), 0);
+    EXPECT_EQ(pictures(), 0u);
     show(id);
     wait(600);
-    EXPECT_EQ(pictures(), 1);
+    EXPECT_EQ(pictures(), 1u);
     EXPECT_EQ(pictureQuestions.size(), 1u);
 
     // While an address is typed, its beginnings are not asked for.
     for (const char* text : {"![x](https://example.org/b)", "![x](https://example.org/b.p)", "![x](https://example.org/b.png)"})
     {
-        editor()->setText(text);
+        write(text);
         wait(300);
     }
     wait(600);
     ASSERT_EQ(pictureQuestions.size(), 2u);
     EXPECT_EQ(pictureQuestions[1].first, "https://example.org/b.png");
     pictureQuestions[1].second({"", {}, "The server has answered with the error 404."});
-    frames(3);
-    EXPECT_EQ(pictures(), 0);
+    settle();
+    EXPECT_EQ(pictures(), 0u);
     EXPECT_TRUE(shows("The picture cannot be shown. The server has answered with the error 404."));
     EXPECT_TRUE(shows("x")) << "the link to it is there";
     ASSERT_TRUE(window->saveAll());
@@ -311,8 +358,8 @@ TEST_F(ViewTest, PicturesFromTheWebComeLater)
 
     // A note that is closed meanwhile: the answer changes nothing.
     show(other);
-    pictureQuestions[2].second({file, {}, ""});
-    frames(3);
+    pictureQuestions[2].second({BITMAP, {}, ""});
+    settle();
 
     // Four at once, the others when one of them is there.
     std::string many;
@@ -321,7 +368,7 @@ TEST_F(ViewTest, PicturesFromTheWebComeLater)
     show(add("Many", many));
     wait(600);
     ASSERT_EQ(pictureQuestions.size(), 7u);
-    pictureQuestions[3].second({file, {}, ""});
+    pictureQuestions[3].second({BITMAP, {}, ""});
     ASSERT_EQ(pictureQuestions.size(), 8u);
 
     // Switched off: a link, and nobody is asked.
@@ -335,24 +382,6 @@ TEST_F(ViewTest, PicturesFromTheWebComeLater)
     EXPECT_FALSE(shows("The picture is loading…"));
 }
 
-namespace
-{
-    /// Two by one pixels, red and blue.
-    const std::string BITMAP = std::string("BM\x3E\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x02\0\0\0\x01\0\0\0\x01\0\x18\0\0\0\0\0\x08\0\0\0", 38) + std::string(16, '\0') + std::string("\0\0\xFF\xFF\0\0\0\0", 8);
-    const std::string DRAWING = "<svg xmlns='http://www.w3.org/2000/svg' width='120' height='60'><rect width='120' height='60' fill='red'/></svg>";
-
-    std::vector<std::shared_ptr<scene::image::ImageView>> picturesIn(const NodePtr& node)
-    {
-        std::vector<std::shared_ptr<scene::image::ImageView>> found;
-        if (const auto view = std::dynamic_pointer_cast<scene::image::ImageView>(node))
-            found.push_back(view);
-        for (const auto& child : node->childNodes())
-            for (const auto& each : picturesIn(child))
-                found.push_back(each);
-        return found;
-    }
-}
-
 TEST_F(ViewTest, AnSvgIsDrawnAndGetsAWidth)
 {
     const Id id = add("A");
@@ -360,47 +389,34 @@ TEST_F(ViewTest, AnSvgIsDrawnAndGetsAWidth)
     (void)window->vault().attachData(id, "broken.svg", "<svg");
     store().setContent(id, "![[d.svg]]\n\n![[d.svg|x|60]]\n\n![[broken.svg]]");
     show(id);
-    auto shown = picturesIn(view());
+    auto shown = view()->pictures();
     ASSERT_EQ(shown.size(), 2u);
-    EXPECT_DOUBLE_EQ(shown[0]->getLayoutBounds().getWidth(), 120) << "though it has twice as many pixels";
-    EXPECT_DOUBLE_EQ(shown[0]->getImage()->getWidth(), 240);
-    EXPECT_DOUBLE_EQ(shown[1]->getLayoutBounds().getWidth(), 60);
-    EXPECT_DOUBLE_EQ(shown[1]->getLayoutBounds().getHeight(), 30);
-    EXPECT_EQ(shown[0]->getImage(), shown[1]->getImage()) << "drawn once";
+    EXPECT_EQ(shown[0].box.width(), 120) << "though it has twice as many pixels";
+    EXPECT_EQ(shown[0].picture.image.width(), 240);
+    EXPECT_EQ(shown[1].box.size(), QSize(60, 30));
+    EXPECT_EQ(shown[0].picture.image.cacheKey(), shown[1].picture.image.cacheKey()) << "drawn once";
 
     // The menu of the second one writes into its own link.
-    click(*shown[1], MouseButton::SECONDARY);
+    askForMenu(picture(1));
     chooseFromMenu("Show large");
-    frames(3);
-    const auto viewer = window->root()->lookup(".picture-viewer");
-    ASSERT_NE(viewer, nullptr);
-    EXPECT_DOUBLE_EQ(viewer->getLayoutBounds().getWidth(), window->root()->getWidth());
-    EXPECT_GT(picturesIn(viewer->shared_from_this()).at(0)->getLayoutBounds().getWidth(), 400) << "enlarged";
-    key(KeyCode::ESCAPE);
-    EXPECT_EQ(window->root()->lookup(".picture-viewer"), nullptr);
+    ASSERT_NE(viewer(), nullptr);
+    EXPECT_EQ(viewer()->size(), window->size());
+    EXPECT_GT(viewer()->place().width(), 400) << "enlarged";
+    key(Qt::Key_Escape);
+    EXPECT_EQ(viewer(), nullptr);
 
-    answer([this](const std::shared_ptr<scene::Parent>& pane) {
-        fieldWith(pane, "60")->setText("90");
-        clickText(pane, "OK");
+    answer([](QWidget* dialog) {
+        fieldWith(dialog, "60")->setText("90");
+        press(dialog, "OK");
     });
-    click(*shown[1], MouseButton::SECONDARY);
-    for (stage::Window* each : std::vector<stage::Window*>(stage::Window::getWindows().asVector()))
-        if (auto* open = dynamic_cast<ContextMenu*>(each); open != nullptr && open->isShowing())
-        {
-            const auto widths = std::dynamic_pointer_cast<Menu>(open->getItems().get(1));
-            open->hide();
-            for (const auto& item : widths->getItems())
-                if (item->getText() == "Other width…")
-                    item->fire();
-            break;
-        }
-    frames(5);
-    EXPECT_TRUE(editor()->getText().starts_with("![[d.svg]]\n\n![[d.svg|x|90]]\n"));
-    shown = picturesIn(view());
+    askForMenu(picture(1));
+    chooseFromMenu("Other width…");
+    EXPECT_TRUE(source().starts_with("![[d.svg]]\n\n![[d.svg|x|90]]\n"));
+    shown = view()->pictures();
     ASSERT_EQ(shown.size(), 2u);
-    EXPECT_DOUBLE_EQ(shown[1]->getLayoutBounds().getWidth(), 90);
+    EXPECT_EQ(shown[1].box.width(), 90);
     editor()->undo();
-    EXPECT_TRUE(editor()->getText().starts_with("![[d.svg]]\n\n![[d.svg|x|60]]\n")) << "in one step";
+    EXPECT_TRUE(source().starts_with("![[d.svg]]\n\n![[d.svg|x|60]]\n")) << "in one step";
 }
 
 TEST_F(ViewTest, AClickShowsAPictureLargeAndAnotherClosesIt)
@@ -409,15 +425,14 @@ TEST_F(ViewTest, AClickShowsAPictureLargeAndAnotherClosesIt)
     (void)window->vault().attachData(id, "d.svg", DRAWING);
     store().setContent(id, "![[d.svg]] and [![x](attachment:d.svg)](https://a.org)");
     show(id);
-    const auto shown = picturesIn(view());
-    ASSERT_EQ(shown.size(), 2u);
-    click(*shown[0]);
-    ASSERT_NE(window->root()->lookup(".picture-viewer"), nullptr);
-    click({40, 300});
-    EXPECT_EQ(window->root()->lookup(".picture-viewer"), nullptr);
+    ASSERT_EQ(view()->pictures().size(), 2u);
+    click(picture(0));
+    ASSERT_NE(viewer(), nullptr);
+    click(Shown{viewer(), QRect(40, 300, 1, 1)});
+    EXPECT_EQ(viewer(), nullptr);
     EXPECT_EQ(page()->noteId(), id) << "the click went no further";
-    click(*shown[1]);
-    EXPECT_EQ(window->root()->lookup(".picture-viewer"), nullptr);
+    click(picture(1));
+    EXPECT_EQ(viewer(), nullptr);
     ASSERT_EQ(opened.size(), 1u) << "this picture is a link";
     EXPECT_EQ(opened[0], "https://a.org");
 }
@@ -430,25 +445,23 @@ TEST_F(ViewTest, APictureOfTheWebIsKeptAsAnAttachment)
     wait(600);
     ASSERT_EQ(pictureQuestions.size(), 1u);
     pictureQuestions[0].second({BITMAP, {}, ""});
-    frames(3);
-    click(*picturesIn(view()).at(0), MouseButton::SECONDARY);
+    settle();
+    askForMenu(picture(0));
     chooseFromMenu("Keep it as an attachment");
-    frames(3);
     ASSERT_EQ(store().attachments(id).size(), 1u);
     EXPECT_EQ(store().attachments(id)[0].fileName, "Photo 1.bmp") << "what it is, not what the address says";
-    EXPECT_EQ(editor()->getText(), "![one](attachment:Photo%201.bmp) `" + address + "` ![two|40](attachment:Photo%201.bmp)");
-    EXPECT_EQ(picturesIn(view()).size(), 2u);
+    EXPECT_EQ(source(), "![one](attachment:Photo%201.bmp) `" + address + "` ![two|40](attachment:Photo%201.bmp)");
+    EXPECT_EQ(view()->pictures().size(), 2u);
     editor()->undo();
-    EXPECT_EQ(editor()->getText(), "![one](" + address + ") `" + address + "` ![two|40](" + address + ")");
+    EXPECT_EQ(source(), "![one](" + address + ") `" + address + "` ![two|40](" + address + ")");
 
     // A protected note stays as it is.
     page()->save();
     store().setProtected(id, true, false);
     window->notesChanged();
-    frames(5);
-    click(*picturesIn(view()).at(0), MouseButton::SECONDARY);
+    settle();
+    askForMenu(picture(0));
     chooseFromMenu("Keep it as an attachment");
-    frames(3);
     EXPECT_EQ(store().attachments(id).size(), 1u);
 }
 
@@ -458,64 +471,64 @@ TEST_F(ViewTest, LinksAreClickedWhereTheLinesAreBroken)
     for (int i = 0; i < 40; ++i)
         words += " word" + std::to_string(i);
     show(add("A", "[first](https://example.org/1) and" + words + " [" + words.substr(1) + "](https://example.org/2) the end"));
-    const auto text = [this](const std::string& what) { return std::dynamic_pointer_cast<Text>(find(view(), what)); };
-    const auto first = text("first"), behind = text(" and" + words + " "), last = text(" the end");
-    ASSERT_TRUE(first && behind && last);
-    ASSERT_GT(behind->getLayoutBounds().getHeight(), 3 * first->getLayoutBounds().getHeight()) << "it takes several lines, the first one beside the link";
-    click(*first);
+    const QRect begin = letterOf(" and" + words + " ", 1), end = letterOf(" and" + words + " ", -2), first = letterOf("first", 0);
+    ASSERT_GT(end.bottom() - begin.top(), 3 * first.height()) << "it takes several lines";
+    EXPECT_EQ(begin.top(), first.top()) << "the first one beside the link";
+    clickAt(first.center());
     EXPECT_EQ(opened, std::vector<std::string>{"https://example.org/1"});
     opened.clear();
-    const auto lines = behind->localToScreen(behind->getLayoutBounds());
-    click(geometry::Point2D(lines.getMinX() + 5, lines.getMaxY() - 5));
-    click(*last);
+    clickAt({first.left() + 5, end.center().y()});
+    clickAt(letterOf(" the end", 2).center());
     EXPECT_TRUE(opened.empty()) << "the long link is on the same lines, but not there";
-    const auto link = text(words.substr(1));
-    ASSERT_NE(link, nullptr);
-    click(*link);
-    EXPECT_EQ(opened, std::vector<std::string>{"https://example.org/2"});
+    const std::string link = words.substr(1);
+    clickAt(letterOf(link, 0).center());
+    clickAt(letterOf(link, static_cast<int>(link.size()) / 2).center());
+    clickAt(letterOf(link, -1).center());
+    EXPECT_EQ(opened, std::vector<std::string>(3, "https://example.org/2"));
 }
 
 TEST_F(ViewTest, ATableOfNotesIsAlwaysUpToDate)
 {
     const Id garden = add("Garden", "Before\n\n```notes\nbelow:this\ncolumns: title, status\n```\n\nafter"), apple = store().createNote(treeId(), garden, "Apple").id;
     show(garden);
-    EXPECT_NE(find(view(), "status"), nullptr);
-    EXPECT_EQ(find(view(), "below:this"), nullptr) << "not as code";
-    const auto before = find(view(), "Before");
-    ASSERT_NE(find(view(), "Apple"), nullptr);
+    EXPECT_TRUE(find(view(), "status"));
+    EXPECT_FALSE(find(view(), "below:this")) << "not as code";
+    const auto before = [this] { return view()->document()->find("Before").block(); };
+    before().setUserData(new QTextBlockUserData);
+    ASSERT_TRUE(find(view(), "Apple"));
     store().setProperty(apple, "status", "ripe");
     store().createNote(treeId(), garden, "Pear");
     window->notesChanged();
-    frames(3);
-    EXPECT_NE(find(view(), "ripe"), nullptr);
-    EXPECT_NE(find(view(), "Pear"), nullptr);
-    EXPECT_EQ(find(view(), "Before"), before) << "what is around it stays as it is";
+    settle();
+    EXPECT_TRUE(find(view(), "ripe"));
+    EXPECT_TRUE(find(view(), "Pear"));
+    EXPECT_NE(before().userData(), nullptr) << "what is around it stays as it is";
     clickText(view(), "Apple");
-    EXPECT_EQ(title()->getText(), "Apple");
+    EXPECT_EQ(titleText(), "Apple");
 }
 
 TEST_F(ViewTest, ATableOfNotesFollowsWhatIsWritten)
 {
     const Id list = add("List", "```notes\nhas:links\n```\n"), other = add("Other", "no link");
     show(list);
-    ASSERT_NE(find(view(), "No note fits."), nullptr);
+    ASSERT_TRUE(find(view(), "No note fits."));
     show(other, true);
     page()->setMode(NotePage::Mode::Edit);
-    frame();
-    lookup<TextArea>(page(), ".editor")->appendText(" [[List]]");
+    settle();
+    append(" [[List]]");
     wait(1200); // it is stored by itself
     ASSERT_EQ(store().search("has:links").size(), 1u);
     show(list);
-    EXPECT_NE(find(view(), "Other"), nullptr);
+    EXPECT_TRUE(find(view(), "Other"));
 
     // In the note itself, while it is seen.
-    lookup<TextArea>(page(), ".editor")->appendText("\n[[Other|me]]\n");
+    append("\n[[Other|me]]\n");
     wait(1200);
-    EXPECT_NE(find(view(), "List"), nullptr);
+    EXPECT_TRUE(find(view(), "List"));
     // And when the preview comes back.
     page()->setMode(NotePage::Mode::Edit);
     store().setContent(other, "no link");
     page()->setMode(NotePage::Mode::Split);
-    frames(3);
-    EXPECT_EQ(find(view(), "Other"), nullptr);
+    settle();
+    EXPECT_FALSE(find(view(), "Other"));
 }

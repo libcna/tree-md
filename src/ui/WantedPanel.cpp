@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <array>
 
+#include <QLineEdit>
+#include <QMenu>
+
 namespace treemd::ui
 {
     namespace
@@ -17,112 +20,74 @@ namespace treemd::ui
             const std::string origin = wanted.byLink ? links : links.empty() ? "added by you" : "added by you, " + links;
             return wanted.exists ? "a note is called so now; " + origin : origin;
         }
-
-        std::shared_ptr<MenuItem> menuItem(const std::string& text, std::function<void()> action)
-        {
-            auto item = std::make_shared<MenuItem>(text);
-            item->setOnAction([action = std::move(action)] { action(); });
-            return item;
-        }
-
-        class WantedCell : public ListCell<WantedPtr>
-        {
-        public:
-            /// @p withDate tells whether the day on which the name has come into the list is shown.
-            explicit WantedCell(std::function<bool()> withDate) : withDate_(std::move(withDate))
-            {
-                title_->getStyleClass().add("hit-title");
-                detail_->getStyleClass().addAll("dim", "small");
-                setPrefWidth(0); // as wide as the list
-            }
-
-        protected:
-            void updateItem(const WantedPtr& wanted, bool empty) override
-            {
-                ListCell::updateItem(wanted, empty);
-                if (empty || !wanted)
-                {
-                    setGraphic(nullptr);
-                    return;
-                }
-                title_->setText(wanted->title);
-                detail_->setText((withDate_() ? formatTime(wanted->createdAt).substr(0, 10) + "; " : "") + originOf(*wanted));
-                setGraphic(box_);
-            }
-
-        private:
-            std::function<bool()> withDate_;
-            std::shared_ptr<Label> title_ = std::make_shared<Label>(), detail_ = std::make_shared<Label>();
-            std::shared_ptr<VBox> box_ = std::make_shared<VBox>(1.0, title_, detail_);
-        };
     }
 
     WantedPanel::WantedPanel(Host& host, std::function<Id()> treeShown) : host_(host), treeShown_(std::move(treeShown))
     {
-        getStyleClass().add("side-bar");
-        field_ = std::make_shared<TextField>();
-        field_->setPromptText("Name of a note to be made");
-        field_->setTooltip(std::make_shared<Tooltip>("Notes that you want to make in this tree one day. A link to a note that is not there puts its name here by itself."));
-        field_->textProperty().addListener([this](const auto&, const std::string&, const std::string&) { refresh(); });
-        field_->setOnAction([this] { add(); });
-        HBox::setHgrow(field_, Priority::ALWAYS);
-        auto addButton = std::make_shared<Button>("Add");
-        addButton->setMinWidth(Region::USE_PREF_SIZE);
-        addButton->setOnAction([this] { add(); });
-        auto line = std::make_shared<HBox>(4.0, field_, addButton);
-        line->setAlignment(Pos::CENTER_LEFT);
-        line->setPadding(Insets(6));
-        state_ = styledLabel("", "dim small");
-        state_->setWrapText(true);
-        hints_ = std::make_shared<VBox>(1.0);
-        hints_->setPadding(Insets(0, 8, 2, 8));
+        setClass(this, "side-bar");
+        field_ = new QLineEdit;
+        field_->setPlaceholderText("Name of a note to be made");
+        setTip(field_, "Notes that you want to make in this tree one day. A link to a note that is not there puts its name here by itself.");
+        QObject::connect(field_, &QLineEdit::textChanged, this, [this] { refresh(); });
+        QObject::connect(field_, &QLineEdit::returnPressed, this, [this] { add(); });
+        auto* line = row(4, {field_, button("Add", [this] { add(); })});
+        line->layout()->setContentsMargins(6, 6, 6, 6);
+        hints_ = column(1, {});
+        hints_->layout()->setContentsMargins(8, 0, 8, 2);
         heading_ = styledLabel("", "side-heading");
-        order_ = std::make_shared<MenuButton>();
-        order_->getStyleClass().add("tool-button");
-        order_->setMnemonicParsing(false);
-        order_->setFocusTraversable(false);
-        order_->setMinWidth(Region::USE_PREF_SIZE);
-        order_->setTooltip(std::make_shared<Tooltip>("The order of the list: by name, or by the time when the names came into it"));
+        heading_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        order_ = new MenuButton;
+        setClass(order_, "tool-button");
+        order_->setFocusPolicy(Qt::NoFocus);
+        setTip(order_, "The order of the list: by name, or by the time when the names came into it");
+        order_->setMenu(new QMenu(order_));
         for (std::size_t i = 0; i < KEYS.size(); ++i)
-            order_->getItems().add(menuItem(NAMES[i], [this, i] {
+            order_->menu()->addAction(NAMES[i], this, [this, i] {
                 host_.vault().store().setSetting(ORDER, KEYS[i]);
                 refresh();
-            }));
-        auto heading = std::make_shared<HBox>(4.0, heading_, spring(), order_);
-        heading->setAlignment(Pos::CENTER_LEFT);
-        heading->setPadding(Insets(0, 4, 2, 8));
-        list_ = std::make_shared<ListView<WantedPtr>>();
-        list_->setCellFactory([this](auto&) { return std::make_shared<WantedCell>([this] { return order() != Order::ByName; }); });
-        list_->setContextMenu(menu());
-        list_->addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
-            const auto id = selected();
-            if (!id || (event.getCode() != KeyCode::ENTER && event.getCode() != KeyCode::DELETE))
-                return;
-            event.consume();
-            host_.command(event.getCode() == KeyCode::ENTER ? Host::Command::CreateWanted : Host::Command::RemoveWanted, *id);
-        });
-        list_->setOnMouseClicked([this](MouseEvent& event) {
-            if (const auto id = selected(); id && event.getButton() == MouseButton::PRIMARY && event.getClickCount() == 2)
-                host_.command(Host::Command::CreateWanted, *id);
-        });
-        VBox::setVgrow(list_, Priority::ALWAYS);
-        create_ = toolButton("Create the note", "Make the selected note and take its name off the list (Enter)", [this] {
-            if (const auto id = selected())
-                host_.command(Host::Command::CreateWanted, *id);
-        });
-        remove_ = toolButton("Remove", "Take the name off the list (Delete)", [this] {
-            if (const auto id = selected())
-                host_.command(Host::Command::RemoveWanted, *id);
-        });
-        const auto mark = [this] {
-            create_->setDisable(!selected());
-            remove_->setDisable(!selected());
+            });
+        order_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        auto* heading = row(4, {heading_, order_});
+        static_cast<QBoxLayout*>(heading->layout())->setStretch(0, 1);
+        heading->layout()->setContentsMargins(8, 0, 4, 2);
+
+        list_ = new RowList;
+        list_->setContextMenuPolicy(Qt::CustomContextMenu);
+        QObject::connect(list_, &QWidget::customContextMenuRequested, this, [this](QPoint place) { showMenu(list_->viewport()->mapToGlobal(place)); });
+        const auto act = [this](Host::Command command) {
+            return [this, command] {
+                if (const auto id = selected())
+                    host_.command(command, *id);
+            };
         };
-        list_->getSelectionModel()->selectedIndexProperty().addListener([mark](const auto&, const auto&, const auto&) { mark(); });
+        filterKeys(list_, [this](QKeyEvent& event) {
+            const auto id = selected();
+            const bool isEnter = event.key() == Qt::Key_Return || event.key() == Qt::Key_Enter;
+            if (!id || (!isEnter && event.key() != Qt::Key_Delete))
+                return false;
+            host_.command(isEnter ? Host::Command::CreateWanted : Host::Command::RemoveWanted, *id);
+            return true;
+        });
+        QObject::connect(list_, &QListWidget::itemDoubleClicked, this, act(Host::Command::CreateWanted));
+        create_ = toolButton("Create the note", "Make the selected note and take its name off the list (Enter)", act(Host::Command::CreateWanted));
+        remove_ = toolButton("Remove", "Take the name off the list (Delete)", act(Host::Command::RemoveWanted));
+        QObject::connect(list_, &QListWidget::itemSelectionChanged, this, [this] { mark(); });
         mark();
-        auto actions = std::make_shared<HBox>(2.0, create_, spring(), remove_);
-        actions->getStyleClass().add("tree-bar");
-        getChildren().addAll(std::vector<NodePtr>{line, hints_, heading, list_, actions});
+        auto* actions = row(2, {create_, spring(), remove_});
+
+        auto* all = new QVBoxLayout(this);
+        all->setContentsMargins(0, 0, 0, 0);
+        all->setSpacing(0);
+        for (QWidget* part : {static_cast<QWidget*>(line), static_cast<QWidget*>(hints_), static_cast<QWidget*>(heading)})
+            all->addWidget(part);
+        all->addWidget(list_, 1);
+        all->addWidget(actions);
+    }
+
+    void WantedPanel::mark()
+    {
+        create_->setEnabled(selected().has_value());
+        remove_->setEnabled(selected().has_value());
     }
 
     WantedPanel::Order WantedPanel::order() const
@@ -131,37 +96,35 @@ namespace treemd::ui
         return known == KEYS.end() ? Order::ByName : static_cast<Order>(known - KEYS.begin());
     }
 
-    std::optional<Id> WantedPanel::selected() const
-    {
-        const int index = list_->getSelectionModel()->getSelectedIndex();
-        return index >= 0 && index < list_->getItems().size() ? std::optional(list_->getItems().get(index)->id) : std::nullopt;
-    }
+    std::optional<Id> WantedPanel::selected() const { return list_->chosen().isValid() ? std::optional(list_->chosenId()) : std::nullopt; }
 
-    std::shared_ptr<ContextMenu> WantedPanel::menu()
+    void WantedPanel::showMenu(QPoint screen)
     {
-        const auto act = [this](Host::Command command) {
-            return [this, command] {
+        auto* menu = new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        const auto put = [&](const char* text, Host::Command command) {
+            menu->addAction(text, this, [this, command] {
                 if (const auto id = selected())
                     host_.command(command, *id);
-            };
+            });
         };
-        auto menu = std::make_shared<ContextMenu>();
-        menu->getItems().addAll(std::vector<MenuItemPtr>{menuItem("Create the note", act(Host::Command::CreateWanted)), menuItem("Create it below the note that is shown", act(Host::Command::CreateWantedBelow)),
-                                                         menuItem("Notes with a link to it…", act(Host::Command::ShowWantedLinks)),
-                                                         menuItem("Remove from the list", act(Host::Command::RemoveWanted))});
-        return menu;
+        put("Create the note", Host::Command::CreateWanted);
+        put("Create it below the note that is shown", Host::Command::CreateWantedBelow);
+        put("Notes with a link to it…", Host::Command::ShowWantedLinks);
+        put("Remove from the list", Host::Command::RemoveWanted);
+        menu->popup(screen);
     }
 
     void WantedPanel::focusField()
     {
-        field_->requestFocus();
+        field_->setFocus();
         field_->selectAll();
     }
 
     void WantedPanel::add()
     {
         Store& store = host_.vault().store();
-        const std::string name = trim(field_->getText());
+        const std::string name = trim(str(field_->text()));
         if (name.empty() || treeShown_() == 0)
             return;
         try
@@ -179,66 +142,51 @@ namespace treemd::ui
 
     void WantedPanel::showHints(const std::string& typed)
     {
-        std::vector<NodePtr> rows;
-        state_->setText("");
-        if (!typed.empty())
+        clear(hints_->layout());
+        hints_->setVisible(!typed.empty());
+        if (typed.empty())
+            return;
+        Store& store = host_.vault().store();
+        const auto notes = store.quickFind(typed, MOST_HINTS, treeShown_());
+        std::string state = notes.empty() ? "No note of this tree is called so." : "Notes of this tree with similar names:";
+        if (!store.notesNamed(treeShown_(), typed).empty())
+            state = "There is a note of this name already.";
+        else if (std::ranges::any_of(store.wantedNotes(treeShown_()), [&](const WantedNote& each) { return foldCase(each.title) == foldCase(typed); }))
+            state = "This name is in the list already.";
+        hints_->layout()->addWidget(wrappedLabel(state, "dim small"));
+        for (const auto& note : notes)
         {
-            Store& store = host_.vault().store();
-            const auto same = store.notesNamed(treeShown_(), typed);
-            const auto wanted = store.wantedNotes(treeShown_());
-            if (!same.empty())
-                state_->setText("There is a note of this name already.");
-            else if (std::ranges::any_of(wanted, [&](const WantedNote& each) { return foldCase(each.title) == foldCase(typed); }))
-                state_->setText("This name is in the list already.");
-            const auto notes = store.quickFind(typed, MOST_HINTS, treeShown_());
-            if (state_->getText().empty())
-                state_->setText(notes.empty() ? "No note of this tree is called so." : "Notes of this tree with similar names:");
-            rows.push_back(state_);
-            for (const auto& note : notes)
-            {
-                auto name = std::make_shared<Button>(note.title);
-                name->setMnemonicParsing(false);
-                name->getStyleClass().add("link-button");
-                name->setFocusTraversable(false);
-                name->setTooltip(std::make_shared<Tooltip>("Open " + store.pathText(note.id)));
-                name->setOnAction([this, id = note.id] { host_.openNote(id, false); });
-                auto row = std::make_shared<HBox>(6.0, name);
-                if (!note.alias.empty())
-                    row->getChildren().add(styledLabel(note.alias, "dim small"));
-                row->setAlignment(Pos::CENTER_LEFT);
-                rows.push_back(row);
-            }
+            auto* name = toolButton(note.title, "Open " + store.pathText(note.id), [this, id = note.id] { host_.openNote(id, false); });
+            setClass(name, "link-button");
+            hints_->layout()->addWidget(row(6, {name, note.alias.empty() ? nullptr : styledLabel(note.alias, "dim small"), spring()}));
         }
-        hints_->getChildren().setAll(rows);
-        hints_->setVisible(!rows.empty());
-        hints_->setManaged(!rows.empty());
     }
 
     void WantedPanel::refresh()
     {
-        const std::string typed = trim(field_->getText());
+        const std::string typed = trim(str(field_->text()));
         showHints(typed);
         const auto before = selected();
-        std::vector<WantedPtr> rows;
-        int all = 0;
-        for (const auto& wanted : host_.vault().store().wantedNotes(treeShown_()))
-        {
-            ++all;
-            if (searchKey(wanted.title).find(searchKey(typed)) != std::string::npos)
-                rows.push_back(std::make_shared<WantedNote>(wanted));
-        }
+        const auto all = host_.vault().store().wantedNotes(treeShown_());
+        std::vector<WantedNote> shown;
+        std::ranges::copy_if(all, std::back_inserter(shown), [key = searchKey(typed)](const WantedNote& wanted) { return searchKey(wanted.title).contains(key); });
         // They come by their names, and those of the same time stay so.
         const Order wish = order();
         order_->setText(NAMES[static_cast<std::size_t>(wish)]);
         if (wish != Order::ByName)
-            std::ranges::stable_sort(rows, [wish](const WantedPtr& a, const WantedPtr& b) { return wish == Order::NewestFirst ? a->createdAt > b->createdAt : a->createdAt < b->createdAt; });
-        list_->setPlaceholder(styledLabel(all == 0 ? "No note is wanted in this tree." : "No wanted note is called so.", "dim"));
-        list_->getItems().setAll(rows);
-        list_->getSelectionModel()->clearSelection();
-        for (std::size_t i = 0; i < rows.size(); ++i)
-            if (before && rows[i]->id == *before)
-                list_->getSelectionModel()->select(static_cast<int>(i));
+            std::ranges::stable_sort(shown, [wish](const WantedNote& a, const WantedNote& b) { return wish == Order::NewestFirst ? a.createdAt > b.createdAt : a.createdAt < b.createdAt; });
+        list_->setPlaceholder(all.empty() ? "No note is wanted in this tree." : "No wanted note is called so.");
+        list_->clear();
+        for (const auto& wanted : shown)
+        {
+            // The day on which the name has come into the list is told where that is the order.
+            const std::string day = wish == Order::ByName ? "" : formatTime(wanted.createdAt).substr(0, 10) + "; ";
+            auto* item = list_->add({.lines = {{{wanted.title, Run::Look::Bold}}, {{day + originOf(wanted), Run::Look::Small}}}, .end = {}, .snippet = {}}, QVariant::fromValue<qlonglong>(wanted.id));
+            if (before == wanted.id)
+                list_->setCurrentItem(item);
+        }
+        mark();
         const auto tree = host_.vault().store().tree(treeShown_());
-        heading_->setText(tree ? "Wanted in " + tree->name + " (" + std::to_string(all) + ")" : "");
+        heading_->setText(tree ? qs("Wanted in " + tree->name + " (" + std::to_string(all.size()) + ")") : QString());
     }
 }

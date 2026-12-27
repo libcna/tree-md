@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QLineEdit>
+
 #include "core/Sources.hpp"
 #include "core/MarkdownEdit.hpp"
 #include "core/TableEdit.hpp"
@@ -8,6 +10,10 @@
 #include "ui/MarkdownView.hpp"
 #include "ui/SpellMarks.hpp"
 #include "ui/Ui.hpp"
+#include "ui/Widgets.hpp"
+
+class QMenu;
+class QVBoxLayout;
 
 namespace treemd::ui::dialogs
 {
@@ -16,12 +22,23 @@ namespace treemd::ui::dialogs
 
 namespace treemd::ui
 {
+    /// A field that would like to be so many letters wide, and gives way if there is no room.
+    class ColumnField : public QLineEdit
+    {
+    public:
+        explicit ColumnField(int columns, const std::string& text = {});
+        [[nodiscard]] QSize sizeHint() const override;
+
+    private:
+        int columns_;
+    };
+
     /// What a tab shows: one note with its title, the tool bar for markdown, the editor, the preview, and at the
     /// right its tags, properties, attachments and the notes that link to it.
     ///
     /// The text is saved by itself a moment after the last change, and whenever the page shows another note, is
     /// closed or the application ends.
-    class NotePage : public BorderPane, public Deferred
+    class NotePage : public QWidget
     {
     public:
         enum class Mode
@@ -132,7 +149,18 @@ namespace treemd::ui
         /// other parts of the details are not touched.
         void refreshConnections();
 
+    protected:
+        void dragEnterEvent(QDragEnterEvent* event) override;
+        void dropEvent(QDropEvent* event) override;
+        /// Of the editor and the preview: their keys, their wheel, and which of them the user touches.
+        bool eventFilter(QObject* watched, QEvent* event) override;
+
     private:
+        /// Does something after the present event, unless the page was closed by then.
+        void later(std::function<void()> action);
+        /// Does something when the user goes away from a field, as long as @p alive lives: a field may live longer than what it
+        /// was made for, and it loses the focus last of all.
+        static void onFocusLost(QLineEdit* field, std::weak_ptr<int> alive, std::function<void()> action);
         /// The headings that can be meant by what is typed behind the "#" of a link.
         void addHeadings(const std::string& query, std::vector<Completion::Choice>& choices);
         /// False if there is no key of the Claude API, also after the user was asked for one.
@@ -142,21 +170,29 @@ namespace treemd::ui
         /// Puts an answer into the text and selects it; the state before is in the history.
         void takeAnswer(int from, int to, const std::string& answer);
         void build();
-        [[nodiscard]] NodePtr buildMarkdownBar();
-        [[nodiscard]] NodePtr buildFindBar();
+        [[nodiscard]] QWidget* buildHeader();
+        [[nodiscard]] QWidget* buildMarkdownBar();
+        [[nodiscard]] QWidget* buildFindBar();
+        void buildEditor();
+        void buildPreview();
+        [[nodiscard]] MarkdownView::Callbacks callbacksOfPreview();
         void load(Id noteId);
         void layoutContent();
+        void setEditorFont();
+        /// Lengths that do not come from the rules of Theme.cpp, in the size of the interface.
+        void applyScale();
+        void applyScaleOfDetails();
         void textChanged();
         void updatePreview();
         /// Runs a block of code; @p info is the word behind the ```.
         void run(const std::string& info, const std::string& code);
         /// Whether the text cannot be changed now.
         [[nodiscard]] bool isFixed() const { return note_.isProtected || note_.isLocked; }
+        [[nodiscard]] std::string source() const;
         void apply(const edit::Change& change);
         /// Changes the text as @p make says for the text and its selection, as one step that can be undone.
-        template <typename Edit>
-        void modify(Edit&& make);
-        bool editorKey(KeyEvent& event);
+        void modify(const std::function<edit::Change(const std::string& text, int start, int end)>& make);
+        bool editorKey(const QKeyEvent& event);
         /// Takes over the title that was typed; false if it could not be stored, which is tried again later.
         bool commitTitle();
         void insertNoteLink();
@@ -169,7 +205,7 @@ namespace treemd::ui
         /// The page or the cells of the clipboard as markdown; nothing if the plain text is as good.
         [[nodiscard]] std::optional<std::string> pastedMarkdown();
         void insertTable(const std::vector<std::vector<std::string>>& rows);
-        void showPictureMenu(const MarkdownView::Picture& picture, double screenX, double screenY);
+        void showPictureMenu(const MarkdownView::Picture& picture, QPoint screen);
         void setPictureWidth(const MarkdownView::Picture& picture, int width);
         /// Stores a picture of the web as an attachment, which the text shows from then on.
         void keepPicture(const std::string& address);
@@ -177,10 +213,9 @@ namespace treemd::ui
         void replaceText(const std::string& text);
         /// Brings the other side of the split view to the place that is shown on the side where the user scrolls or writes.
         void alignSides();
-        [[nodiscard]] NodePtr tasksPart();
+        void askToAlign();
         /// Lists the headings in the panel at the right, if they have changed.
         void updateContents();
-        void askToAlign();
         /// Shows what the link that is being typed could mean, or hides the list.
         void updateCompletion();
         void complete(const Completion::Choice& choice);
@@ -190,82 +225,94 @@ namespace treemd::ui
         bool refuseChange();
         /// Shows the star, the lock and what can be edited.
         void showState();
-        /// Takes over what stands in the fields for properties.
-        void commitFields();
         void find(bool forward);
         /// After the view was changed: what was found is shown there, too.
         void showFound();
-        [[nodiscard]] NodePtr tagsPart();
-        [[nodiscard]] NodePtr aliasesPart();
-        [[nodiscard]] NodePtr propertiesPart();
-        [[nodiscard]] NodePtr sourcesPart();
+
+        void buildDetails();
+        /// Takes over what stands in the fields for properties.
+        void commitFields();
+        [[nodiscard]] QWidget* tasksPart();
+        [[nodiscard]] QWidget* tagsPart();
+        [[nodiscard]] QWidget* aliasesPart();
+        [[nodiscard]] QWidget* propertiesPart();
+        [[nodiscard]] QWidget* sourcesPart();
         void editSource(const Citation& citation);
-        [[nodiscard]] NodePtr attachmentsPart();
+        [[nodiscard]] QWidget* attachmentsPart();
         /// Notes one below the other, under a heading; or @p none if there are none.
-        [[nodiscard]] NodePtr notesPart(const std::string& name, const std::vector<NoteInfo>& notes, const std::string& none);
-        [[nodiscard]] NodePtr backlinksPart();
-        [[nodiscard]] NodePtr linkedNotesPart();
+        [[nodiscard]] QWidget* notesPart(const std::string& name, const std::vector<NoteInfo>& notes, const std::string& none);
+        [[nodiscard]] QWidget* backlinksPart();
+        [[nodiscard]] QWidget* linkedNotesPart();
         /// These two are closed at first, and nothing is looked for until they are opened. The vault remembers which are open.
-        [[nodiscard]] NodePtr mentionsPart();
-        [[nodiscard]] NodePtr similarPart();
+        [[nodiscard]] QWidget* mentionsPart();
+        [[nodiscard]] QWidget* similarPart();
         /// The heading of such a part; a click opens or closes it.
-        [[nodiscard]] NodePtr opener(const std::string& name, const std::string& setting, const std::string& tooltip);
-        [[nodiscard]] NodePtr infoPart();
+        [[nodiscard]] QPushButton* opener(const std::string& name, const std::string& setting, const std::string& tooltip);
+        [[nodiscard]] QWidget* infoPart();
+        /// The details anew after the present event, and every view of the notes.
+        void showChangedDetails();
         [[nodiscard]] Store& store() { return host_.vault().store(); }
 
         Host& host_;
         Note note_;
         Mode mode_ = Mode::Split;
         bool detailsShown_ = true;
-        bool modified_ = false; ///< the editor has text that is not saved
+        bool modified_ = false;     ///< the editor has text that is not saved
         bool titlePending_ = false; ///< the field has a title that could not be stored
-        bool loading_ = false;  ///< the editor is being filled by the program
+        bool loading_ = false;      ///< the editor is being filled by the program
+        std::shared_ptr<int> life_ = std::make_shared<int>(); ///< ends when the page is closed; its widgets live on for a moment
 
-        std::shared_ptr<TextField> title_;
-        std::shared_ptr<ToggleButton> star_, lock_;
-        std::shared_ptr<ToggleButton> editMode_, splitMode_, previewMode_, detailsToggle_;
-        std::shared_ptr<TextArea> editor_;
-        std::shared_ptr<SpellMarks> spellMarks_;
-        NodePtr lockedPane_; ///< in place of the text while it is locked
-        std::shared_ptr<Label> lockedText_;
+        QWidget* header_ = nullptr;
+        QLineEdit* title_ = nullptr;
+        QPushButton *star_ = nullptr, *lock_ = nullptr;
+        QPushButton* encrypted_ = nullptr; ///< locks again
+        QPushButton *editMode_ = nullptr, *splitMode_ = nullptr, *previewMode_ = nullptr, *detailsToggle_ = nullptr;
+        QWidget* markdownBar_ = nullptr;
+        QWidget* findBar_ = nullptr;
+        QLineEdit* findField_ = nullptr;
+        QLabel* findStatus_ = nullptr;
+
+        Splitter* outer_ = nullptr;   ///< the text and the details
+        Splitter* content_ = nullptr; ///< the source and the preview
+        double outerDivider_ = 0.76, contentDivider_ = 0.5;
+        QPlainTextEdit* editor_ = nullptr;
+        SpellMarks* spellMarks_ = nullptr;
+        MarkdownView* preview_ = nullptr;
+        QWidget* lockedPane_ = nullptr; ///< in place of the text while it is locked
+        QLabel* lockedText_ = nullptr;
         bool lockedShown_ = false;
-        std::shared_ptr<Button> encrypted_; ///< locks again
-        std::shared_ptr<StackPane> source_; ///< the editor with the marks over it
-        std::shared_ptr<VBox> contents_ = std::make_shared<VBox>(); ///< the headings
-        std::shared_ptr<VBox> contentsPart_;
-        NodePtr linkedNotesPart_, mentionsPart_, similarPart_; ///< in the details now
-        std::optional<std::vector<md::Heading>> headings_; ///< those that are listed
-        bool previewLeads_ = false; ///< the user has scrolled in the preview last, not in the source
-        bool aligning_ = false, alignAsked_ = false;
-        std::unique_ptr<Completion> completion_;
-        bool completionAsked_ = false;                ///< updateCompletion() comes in the next frame
-        std::optional<std::size_t> completionRefused_; ///< the user has closed the list for the link that begins here
-        std::shared_ptr<MarkdownView> preview_;
-        std::shared_ptr<ScrollPane> previewScroll_, detailsScroll_;
-        std::shared_ptr<SplitPane> content_, outer_; ///< missing while they would hold one part only
-        double contentDivider_ = 0.5, outerDivider_ = 0.76;
-        std::shared_ptr<VBox> details_;
+        RunPane* runPane_ = nullptr;
+        QMenu* pictureMenu_ = nullptr;
         std::vector<code::Runner> runners_ = code::defaultRunners(); ///< those that the preview was made for
         bool webPictures_ = false;
-        std::shared_ptr<RunPane> runPane_;
-        std::shared_ptr<ContextMenu> pictureMenu_ = std::make_shared<ContextMenu>();
-        std::shared_ptr<HBox> findBar_;
-        std::shared_ptr<TextField> findField_;
-        std::shared_ptr<Label> findStatus_;
-        NodePtr markdownBar_;
-        animation::PauseTransition saveTimer_{util::Duration::millis(900)};
+        bool previewLeads_ = false; ///< the user has scrolled in the preview last, not in the source
+        bool aligning_ = false, alignAsked_ = false;
+
+        std::unique_ptr<Completion> completion_;
+        bool completionAsked_ = false;                 ///< updateCompletion() comes after the present event
+        std::optional<std::size_t> completionRefused_; ///< the user has closed the list for the link that begins here
+
+        QScrollArea* detailsScroll_ = nullptr;
+        QVBoxLayout* details_ = nullptr;
+        QFrame* contentsPart_ = nullptr;
+        QScrollArea* contentsScroll_ = nullptr;
+        QVBoxLayout* contents_ = nullptr;                  ///< the headings
+        std::optional<std::vector<md::Heading>> headings_; ///< those that are listed
+        QWidget *linkedNotesPart_ = nullptr, *mentionsPart_ = nullptr, *similarPart_ = nullptr;
+        double detailsScale_ = 1; ///< that the details were made for
         struct Field
         {
             std::function<std::string()> name; ///< the same one when the details are made anew
-            std::shared_ptr<TextField> node;
+            QLineEdit* widget = nullptr;
             bool isNew = false;                ///< it is for something that is not there yet, and empty at first
             std::function<bool()> isTyped;     ///< something stands in it that take() would write into the vault
             std::function<void()> take;
         };
-        std::vector<Field> fields_; ///< those of the details
+        std::vector<Field> fields_;                                  ///< those of the details
         std::shared_ptr<int> detailsLife_ = std::make_shared<int>(); ///< ends when the details are made anew
-        animation::PauseTransition longestTimer_{util::Duration::seconds(10)}; ///< who types without a pause is saved too
-        animation::PauseTransition retryTimer_{util::Duration::seconds(5)};
-        animation::PauseTransition previewTimer_{util::Duration::millis(250)};
+
+        QTimer saveTimer_, previewTimer_;
+        QTimer longestTimer_; ///< who types without a pause is saved too
+        QTimer retryTimer_;
     };
 }

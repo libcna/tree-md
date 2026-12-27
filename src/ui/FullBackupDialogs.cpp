@@ -1,8 +1,9 @@
-#include <CNAUI/scene/control/ProgressBar.hpp>
-
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+
+#include <QLineEdit>
+#include <QProgressBar>
 
 #include "ui/Dialogs.hpp"
 
@@ -12,9 +13,9 @@ namespace treemd::ui::dialogs
 
 #if defined(__EMSCRIPTEN__)
     // A page has no threads: it stands still until the work is done.
-    bool work(stage::Window&, const std::string&, const std::function<bool(const WorkProgress&, const std::atomic<bool>&)>& task) { return task([](std::uint64_t, std::uint64_t) {}, false); }
+    bool work(QWidget*, const std::string&, const std::function<bool(const WorkProgress&, const std::atomic<bool>&)>& task) { return task([](std::uint64_t, std::uint64_t) {}, false); }
 #else
-    bool work(stage::Window& window, const std::string& header, const std::function<bool(const WorkProgress&, const std::atomic<bool>&)>& task)
+    bool work(QWidget* window, const std::string& header, const std::function<bool(const WorkProgress&, const std::atomic<bool>&)>& task)
     {
         struct State
         {
@@ -24,9 +25,9 @@ namespace treemd::ui::dialogs
             bool isEnded = false, isDone = false;
             std::exception_ptr failure;
             // For the thread of the window only.
-            Dialog<ButtonType>* dialog = nullptr;
-            ProgressBar* bar = nullptr;
-            Label* text = nullptr;
+            Box* dialog = nullptr;
+            QProgressBar* bar = nullptr;
+            QLabel* text = nullptr;
         };
         const auto state = std::make_shared<State>();
         std::jthread worker([state, &task] {
@@ -36,11 +37,11 @@ namespace treemd::ui::dialogs
                 if (now - told < std::chrono::milliseconds(100))
                     return;
                 told = now;
-                application::Platform::runLater([state, done, all] {
+                post([state, done, all] {
                     if (state->dialog == nullptr)
                         return;
-                    state->bar->setProgress(all == 0 ? 0 : static_cast<double>(done) / static_cast<double>(all));
-                    state->text->setText(formatSize(static_cast<std::int64_t>(done)) + " of " + formatSize(static_cast<std::int64_t>(all)));
+                    state->bar->setValue(all == 0 ? 0 : static_cast<int>(static_cast<double>(done) / static_cast<double>(all) * state->bar->maximum()));
+                    state->text->setText(qs(formatSize(static_cast<std::int64_t>(done)) + " of " + formatSize(static_cast<std::int64_t>(all))));
                 });
             };
             bool isDone = false;
@@ -60,9 +61,9 @@ namespace treemd::ui::dialogs
                 state->failure = failure;
             }
             state->ended.notify_all();
-            application::Platform::runLater([state] {
+            post([state] {
                 if (state->dialog != nullptr)
-                    state->dialog->setResult(ButtonType::OK);
+                    state->dialog->finish(nullptr);
             });
         });
         bool isShort = false;
@@ -72,19 +73,18 @@ namespace treemd::ui::dialogs
         }
         if (!isShort) // else a dialog would only flash
         {
-            Dialog<ButtonType> dialog;
-            dialog.initOwner(owner(window));
-            dialog.setTitle(APP_NAME);
-            dialog.setHeaderText(header);
-            dialog.getDialogPane()->getButtonTypes().add(ButtonType::CANCEL);
-            auto bar = std::make_shared<ProgressBar>(0.0);
-            bar->setPrefWidth(px(420));
-            auto text = styledLabel("", "dim small");
-            dialog.getDialogPane()->setContent(std::make_shared<VBox>(8.0, bar, text));
+            Box dialog(owner(window), APP_NAME, header);
+            dialog.addCancel();
+            auto* bar = new QProgressBar;
+            bar->setRange(0, 1000);
+            bar->setTextVisible(false);
+            bar->setFixedSize(px(420), px(20));
+            auto* text = styledLabel("", "dim small");
+            dialog.setContent(column(8, {bar, text}));
             state->dialog = &dialog;
-            state->bar = bar.get();
-            state->text = text.get();
-            (void)wait(dialog);
+            state->bar = bar;
+            state->text = text;
+            (void)dialog.wait();
             state->dialog = nullptr;
             const std::scoped_lock lock(state->mutex);
             if (!state->isEnded)
@@ -97,39 +97,30 @@ namespace treemd::ui::dialogs
     }
 #endif
 
-    std::optional<std::filesystem::path> askNewVault(stage::Window& window, const std::string& header, const std::string& explanation, const std::string& action, const std::string& name)
+    std::optional<std::filesystem::path> askNewVault(QWidget* window, const std::string& header, const std::string& explanation, const std::string& action, const std::string& name)
     {
         namespace fs = std::filesystem;
-        const ButtonType make(action, ButtonBar::ButtonData::OK_DONE);
-        Dialog<ButtonType> dialog;
-        dialog.initOwner(owner(window));
-        dialog.setTitle(header);
-        dialog.setHeaderText(header);
-        dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{make, ButtonType::CANCEL});
-        auto nameField = std::make_shared<TextField>(name);
-        nameField->setPromptText("Name");
-        auto place = std::make_shared<TextField>(AppConfig::defaultVaultDirectory().parent_path().string());
-        place->setPrefColumnCount(34);
-        HBox::setHgrow(place, Priority::ALWAYS);
-        auto choose = std::make_shared<Button>("Choose…");
-        choose->setMinWidth(Region::USE_PREF_SIZE);
-        choose->setOnAction([&window, place] {
-            if (const auto folder = chooseFolder(window, "Where should the vault be?", place->getText()))
-                place->setText(folder->string());
+        Box dialog(owner(window), header, header);
+        dialog.addCancel();
+        auto* make = dialog.addButton(action, Box::Place::Accept);
+        auto* nameField = new QLineEdit(qs(name));
+        nameField->setPlaceholderText("Name");
+        auto* place = new QLineEdit(qs(AppConfig::defaultVaultDirectory().parent_path().string()));
+        auto* choose = button("Choose…", [window, place] {
+            if (const auto folder = chooseFolder(window, "Where should the vault be?", str(place->text())))
+                place->setText(qs(folder->string()));
         });
-        auto wrong = styledLabel("", "error-text");
-        wrong->setWrapText(true);
-        wrong->setPrefWidth(px(460));
-        auto text = std::make_shared<Label>(explanation);
-        text->setWrapText(true);
-        text->setPrefWidth(px(460));
-        auto placeLine = std::make_shared<HBox>(6.0, place, choose);
-        placeLine->setAlignment(Pos::CENTER_LEFT);
-        dialog.getDialogPane()->setContent(std::make_shared<VBox>(8.0, text, std::make_shared<Label>("Name"), nameField, std::make_shared<Label>("Place"), placeLine, wrong));
+        auto* wrong = wrappedLabel("", "error-text");
+        auto* text = wrappedLabel(explanation);
+        text->setMinimumWidth(px(460));
+        dialog.setContent(column(8, {text, label("Name"), nameField, label("Place"), row(6, {place, choose}), wrong}));
+        dialog.setFirst(nameField);
         std::optional<fs::path> made;
-        dialog.getDialogPane()->lookupButton(make)->addEventFilter(event::ActionEvent::ACTION, [&](event::ActionEvent& event) {
-            const std::string wanted = trim(nameField->getText());
-            const fs::path folder = trim(place->getText());
+        dialog.setCheck([&](QPushButton* pressed) {
+            if (pressed != make)
+                return true;
+            const std::string wanted = trim(str(nameField->text()));
+            const fs::path folder = trim(str(place->text()));
             std::string problem;
             std::error_code failure;
             if (wanted.empty())
@@ -145,18 +136,17 @@ namespace treemd::ui::dialogs
             if (problem.empty())
             {
                 made = folder / wanted;
-                return;
+                return true;
             }
-            wrong->setText(problem);
-            nameField->requestFocus();
-            event.consume();
+            wrong->setText(qs(problem));
+            nameField->setFocus();
+            return false;
         });
-        dialog.setOnShown([nameField](DialogEvent&) { application::Platform::runLater([nameField] { nameField->requestFocus(); }); });
-        (void)wait(dialog);
+        (void)dialog.wait();
         return made;
     }
 
-    std::optional<std::filesystem::path> restoreVault(stage::Window& window)
+    std::optional<std::filesystem::path> restoreVault(QWidget* window)
     {
         const auto files = chooseFiles(window, "Which full backup do you want to restore?");
         if (files.empty())

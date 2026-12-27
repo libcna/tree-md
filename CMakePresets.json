@@ -3,7 +3,7 @@
   "cmakeMinimumRequired": {"major": 3, "minor": 25, "patch": 0},
   "configurePresets": [
     {
-      "name": "default", "displayName": "tree-md with CNAUI (Release)", "generator": "Ninja",
+      "name": "default", "displayName": "tree-md (Release)", "generator": "Ninja",
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
@@ -13,7 +13,7 @@
     }
   ],
   "buildPresets": [
-    {"name": "default", "configurePreset": "default", "jobs": 4}
+    {"name": "default", "configurePreset": "default", "jobs": 3}
   ],
   "testPresets": [
     {"name": "default", "configurePreset": "default", "output": {"outputOnFailure": true}}

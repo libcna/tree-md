@@ -1,18 +1,62 @@
 #include "ui/Dialogs.hpp"
 
-#include "core/Templates.hpp"
+#include <QCheckBox>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QPainter>
+#include <QPainterPath>
+#include <QScreen>
+#include <QScrollArea>
+#include <QVBoxLayout>
 
-#include <set>
+#include "core/Templates.hpp"
+#include "ui/Widgets.hpp"
 
 namespace treemd::ui::dialogs
 {
     namespace
     {
-        std::vector<DialogPane*>& scopes()
+        std::vector<QDialog*>& scopes()
         {
-            static std::vector<DialogPane*> open;
+            static std::vector<QDialog*> open;
             return open;
         }
+
+        /// The round sign at the right of the heading.
+        class Sign : public QWidget
+        {
+        public:
+            explicit Sign(Box::Icon icon) : icon_(icon) { setFixedSize(px(48), px(48)); }
+
+        protected:
+            void paintEvent(QPaintEvent*) override
+            {
+                QPainter painter(this);
+                painter.setRenderHint(QPainter::Antialiasing);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(icon_ == Box::Icon::Error ? QColor("#cf3a34") : QColor("#2f7bd0"));
+                painter.drawEllipse(rect());
+                painter.scale(width() / 48.0, height() / 48.0);
+                if (icon_ == Box::Icon::Error)
+                {
+                    painter.setPen(QPen(Qt::white, 5));
+                    painter.drawLine(QPointF(16, 16), QPointF(32, 32));
+                    painter.drawLine(QPointF(32, 16), QPointF(16, 32));
+                    return;
+                }
+                QFont font = this->font();
+                font.setPixelSize(34);
+                font.setBold(true);
+                painter.setFont(font);
+                painter.setPen(Qt::white);
+                painter.drawText(QRectF(0, 0, 48, 48), Qt::AlignCenter, icon_ == Box::Icon::Question ? "?" : "i");
+            }
+
+        private:
+            Box::Icon icon_;
+        };
 
         struct Pick
         {
@@ -20,46 +64,19 @@ namespace treemd::ui::dialogs
             Id noteId = 0;
             Destination destination;
         };
-        using PickPtr = std::shared_ptr<Pick>;
 
-        class PickCell : public ListCell<PickPtr>
+        void fill(RowList& list, const std::vector<Pick>& picks)
         {
-        public:
-            PickCell()
+            list.clear();
+            for (std::size_t i = 0; i < picks.size(); ++i)
             {
-                setPrefWidth(0); // as wide as the list; a long path is cut
-                detail_->getStyleClass().addAll("dim", "small");
-                box_->getChildren().addAll(std::vector<NodePtr>{title_, detail_});
+                Row row{{{{picks[i].title}}}, {}};
+                if (!picks[i].detail.empty())
+                    row.lines.push_back({{picks[i].detail, Run::Look::Small}});
+                list.add(row, static_cast<qlonglong>(i));
             }
-
-        protected:
-            void updateItem(const PickPtr& pick, bool empty) override
-            {
-                ListCell::updateItem(pick, empty);
-                if (empty || !pick)
-                {
-                    setGraphic(nullptr);
-                    return;
-                }
-                title_->setText(pick->title);
-                detail_->setText(pick->detail);
-                detail_->setVisible(!pick->detail.empty());
-                detail_->setManaged(!pick->detail.empty());
-                setGraphic(box_);
-            }
-
-        private:
-            std::shared_ptr<Label> title_ = std::make_shared<Label>(), detail_ = std::make_shared<Label>();
-            std::shared_ptr<VBox> box_ = std::make_shared<VBox>(1.0);
-        };
-
-        std::shared_ptr<ListView<PickPtr>> pickList()
-        {
-            auto list = std::make_shared<ListView<PickPtr>>();
-            list->setCellFactory([](auto&) { return std::make_shared<PickCell>(); });
-            list->setPlaceholder(styledLabel("Nothing found", "dim"));
-            list->setPrefSize(px(520), px(320));
-            return list;
+            if (!picks.empty())
+                list.setCurrentRow(0);
         }
 
         /// The path of a note without the note itself.
@@ -73,83 +90,200 @@ namespace treemd::ui::dialogs
         }
 
         /// A dialog with a field and a list that shows what @p find gives for the text of the field.
-        PickPtr pick(Host& host, const std::string& title, const std::string& header, const std::string& action, const std::function<std::vector<PickPtr>(const std::string&)>& find, bool searchable)
+        std::optional<Pick> pick(Host& host, const std::string& title, const std::string& header, const std::string& action, const std::function<std::vector<Pick>(const std::string&)>& find, bool searchable)
         {
-            Dialog<PickPtr> dialog;
-            dialog.initOwner(owner(host));
-            dialog.setTitle(title);
-            dialog.setHeaderText(header);
-            dialog.setResizable(true);
-            const ButtonType accept(action, ButtonBar::ButtonData::OK_DONE);
-            dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{accept, ButtonType::CANCEL});
+            Box dialog(owner(host), title, header);
+            dialog.addCancel();
+            auto* accept = dialog.addButton(action, Box::Place::Accept);
 
-            auto field = std::make_shared<TextField>();
-            field->setPromptText("Type a part of the title");
-            auto list = pickList();
-            const auto update = [list = list.get(), find](const std::string& text) {
-                list->getItems().setAll(find(text));
-                if (!list->getItems().isEmpty())
-                {
-                    list->getSelectionModel()->select(0);
-                    list->scrollTo(0);
-                }
+            auto* field = new QLineEdit;
+            field->setPlaceholderText("Type a part of the title");
+            auto* list = new RowList("Nothing found");
+            list->setMinimumSize(px(520), px(320));
+            std::vector<Pick> shown;
+            const auto update = [&, list](const std::string& text) {
+                shown = find(text);
+                fill(*list, shown);
             };
             update("");
-            field->textProperty().addListener([update](const auto&, const std::string&, const std::string& text) { update(text); });
+            QObject::connect(field, &QLineEdit::textChanged, list, [&update](const QString& text) { update(str(text)); });
             // The arrow keys move the selection while the field keeps the focus.
-            field->addEventFilter(KeyEvent::KEY_PRESSED, [list = list.get()](KeyEvent& event) {
-                const int step = event.getCode() == KeyCode::DOWN ? 1 : event.getCode() == KeyCode::UP ? -1 : event.getCode() == KeyCode::PAGE_DOWN ? 8 : event.getCode() == KeyCode::PAGE_UP ? -8 : 0;
-                if (step == 0 || list->getItems().isEmpty())
-                    return;
-                const int index = std::clamp(list->getSelectionModel()->getSelectedIndex() + step, 0, list->getItems().size() - 1);
-                list->getSelectionModel()->select(index);
-                list->scrollTo(index);
-                event.consume();
+            filterKeys(field, [list](QKeyEvent& event) {
+                const int step = event.key() == Qt::Key_Down ? 1 : event.key() == Qt::Key_Up ? -1 : event.key() == Qt::Key_PageDown ? 8 : event.key() == Qt::Key_PageUp ? -8 : 0;
+                if (step == 0 || list->count() == 0)
+                    return false;
+                list->setCurrentRow(std::clamp(list->currentRow() + step, 0, list->count() - 1));
+                return true;
             });
-            const auto selected = [list = list.get()]() -> std::optional<PickPtr> {
-                const int index = list->getSelectionModel()->getSelectedIndex();
-                return index >= 0 && index < list->getItems().size() ? std::optional(list->getItems().get(index)) : std::nullopt;
-            };
-            list->setOnMouseClicked([&dialog, selected](MouseEvent& event) {
-                if (event.getButton() == MouseButton::PRIMARY && event.getClickCount() == 2)
-                    if (const auto item = selected())
-                        dialog.setResult(item);
-            });
-            dialog.setResultConverter([accept, selected](const std::optional<ButtonType>& button) -> std::optional<PickPtr> { return button == accept ? selected() : std::nullopt; });
+            QObject::connect(list, &QListWidget::itemDoubleClicked, &dialog, [&dialog, accept] { dialog.finish(accept); });
 
-            auto content = std::make_shared<VBox>(6.0);
-            if (searchable)
-                content->getChildren().add(field);
-            content->getChildren().add(list);
-            VBox::setVgrow(list, Priority::ALWAYS);
-            dialog.getDialogPane()->setContent(content);
-            NodePtr first = searchable ? NodePtr(field) : NodePtr(list);
-            dialog.setOnShown([first](DialogEvent&) { application::Platform::runLater([first] { first->requestFocus(); }); });
-            return wait(dialog).value_or(nullptr);
+            field->setVisible(searchable);
+            auto* content = column(6, {searchable ? field : nullptr, list});
+            if (!searchable)
+                delete field;
+            dialog.setContent(content);
+            dialog.setFirst(searchable ? static_cast<QWidget*>(field) : list);
+            if (dialog.wait() != accept || !list->chosen().isValid())
+                return std::nullopt;
+            return shown[static_cast<std::size_t>(list->chosen().toLongLong())];
+        }
+
+        /// Which of the buttons was pressed; -1 if the dialog was closed.
+        int message(QWidget* window, const std::string& heading, const std::string& text, Box::Icon icon, const std::vector<std::pair<std::string, Box::Place>>& buttons)
+        {
+            Box dialog(owner(window), APP_NAME, heading, icon);
+            std::vector<QPushButton*> made;
+            for (const auto& [name, place] : buttons)
+                made.push_back(dialog.addButton(name, place));
+            auto* content = wrappedLabel(text);
+            content->setMinimumWidth(px(400));
+            content->setMaximumWidth(px(640));
+            content->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+            content->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            dialog.setContent(content);
+            const auto pressed = std::ranges::find(made, dialog.wait());
+            return pressed == made.end() ? -1 : static_cast<int>(pressed - made.begin());
         }
     }
 
-    Scope::Scope(DialogPane* pane) { scopes().push_back(pane); }
+    Scope::Scope(QDialog* dialog) { scopes().push_back(dialog); }
     Scope::~Scope() { scopes().pop_back(); }
 
     bool isOpen() { return !scopes().empty(); }
 
-    stage::Window* owner(Host& host) { return owner(static_cast<stage::Window&>(host.stage())); }
+    QWidget* owner(Host& host) { return owner(host.widget()); }
 
-    stage::Window* owner(stage::Window& window)
+    QWidget* owner(QWidget* widget)
     {
-        for (auto pane = scopes().rbegin(); pane != scopes().rend(); ++pane)
-            if (*pane != nullptr && (*pane)->getScene() != nullptr && (*pane)->getScene()->getWindow() != nullptr)
-                return (*pane)->getScene()->getWindow();
-        return &window;
+        for (auto dialog = scopes().rbegin(); dialog != scopes().rend(); ++dialog)
+            if (*dialog != nullptr)
+                return *dialog;
+        return widget != nullptr ? widget->window() : nullptr;
     }
+
+    // --- Box ------------------------------------------------------------------------------------------------------------
+
+    Box::Box(QWidget* owner, const std::string& title, const std::string& heading, Icon icon) : QDialog(owner)
+    {
+        setWindowTitle(qs(title));
+        setModal(true);
+        auto* all = new QVBoxLayout(this);
+        all->setContentsMargins(0, 0, 0, 0);
+        all->setSpacing(0);
+        const int edge = px(11);
+
+        auto* top = new QFrame;
+        setClass(top, "dialog-header");
+        auto* line = new QHBoxLayout(top);
+        line->setContentsMargins(edge, edge, edge, edge);
+        heading_ = wrappedLabel(heading, "dialog-heading");
+        heading_->setMinimumHeight(px(icon == Icon::None ? 52 : 48));
+        line->addWidget(heading_, 1);
+        if (icon != Icon::None)
+            line->addWidget(new Sign(icon), 0, Qt::AlignVCenter);
+        top->setVisible(!heading.empty());
+        all->addWidget(top);
+
+        middle_ = new QVBoxLayout;
+        middle_->setContentsMargins(edge, edge, edge, edge);
+        all->addLayout(middle_, 1);
+
+        buttons_ = new QHBoxLayout;
+        buttons_->setContentsMargins(edge, edge, edge, edge);
+        buttons_->setSpacing(px(10));
+        buttons_->addStretch(1);
+        all->addLayout(buttons_);
+    }
+
+    void Box::setHeading(const std::string& text) { heading_->setText(qs(text)); }
+    void Box::setContent(QWidget* content) { middle_->addWidget(content, 1); }
+
+    QPushButton* Box::addButton(const std::string& text, Place place)
+    {
+        auto* made = button(text);
+        made->setMinimumWidth(px(86));
+        if (place == Place::Accept || (place == Place::Yes && std::ranges::none_of(placed_, [](const auto& each) { return each.first == Place::Accept; })))
+            made->setDefault(true);
+        connect(made, &QPushButton::clicked, this, [this, made] {
+            if (!check_ || check_(made))
+                finish(made);
+        });
+        const auto at = std::ranges::find_if(placed_, [place](const auto& each) { return each.first > place; });
+        const auto index = static_cast<int>(at - placed_.begin());
+        placed_.insert(at, {place, made});
+        // The stretch stands behind those at the left edge.
+        buttons_->insertWidget(index + (place == Place::Left ? 0 : 1), made);
+        return made;
+    }
+
+    void Box::finish(QPushButton* button)
+    {
+        pressed_ = button;
+        QDialog::done(button != nullptr ? Accepted : Rejected);
+    }
+
+    QPushButton* Box::wait()
+    {
+        pressed_ = nullptr;
+        int widest = 0;
+        for (const auto& each : placed_)
+            widest = std::max(widest, each.second->sizeHint().width());
+        for (const auto& each : placed_)
+            each.second->setMinimumWidth(std::max(widest, each.second->minimumWidth()));
+        if (!testAttribute(Qt::WA_Resized))
+        {
+            // As large as the content wants it, if the screen has the room; by itself Qt would stop at two thirds of the screen.
+            QSize size = sizeHint();
+            if (layout()->hasHeightForWidth())
+                size.setHeight(layout()->totalHeightForWidth(size.width()));
+            resize(size.boundedTo(screen()->availableSize() - QSize(0, px(40)))); // its title has to fit in, too
+        }
+        const Scope scope(this);
+        exec();
+        return pressed_;
+    }
+
+    void Box::keyPressEvent(QKeyEvent* event)
+    {
+        // Enter presses the button that has the focus, else the one that agrees.
+        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
+        {
+            for (const auto& [place, button] : placed_)
+                if (button->hasFocus() || (button->isDefault() && std::ranges::none_of(placed_, [](const auto& each) { return each.second->hasFocus(); })))
+                {
+                    if (button->isEnabled())
+                        button->click();
+                    return;
+                }
+            return;
+        }
+        QDialog::keyPressEvent(event);
+    }
+
+    void Box::showEvent(QShowEvent* event)
+    {
+        QDialog::showEvent(event);
+        QWidget* first = first_;
+        // Without a wish the first field of the content gets the keys; without a field the button that agrees, else the first one.
+        for (int i = 0; first == nullptr && i < middle_->count(); ++i)
+            if (QWidget* const content = middle_->itemAt(i)->widget())
+                for (auto* each : QList<QWidget*>{content} + content->findChildren<QWidget*>())
+                    if (first == nullptr && (each->focusPolicy() & Qt::TabFocus) && each->isEnabled() && each->isVisibleTo(this))
+                        first = each;
+        if (first == nullptr && !placed_.empty() && std::ranges::none_of(placed_, [](const auto& each) { return each.second->isDefault(); }))
+            first = placed_.front().second;
+        if (first != nullptr)
+            first->setFocus();
+    }
+
+    // --- the simple ones ------------------------------------------------------------------------------------------------
 
     std::optional<Id> quickOpen(Host& host, const std::string& header)
     {
         const auto chosen = pick(host, "Notes", header, "Choose", [&host](const std::string& text) {
-            std::vector<PickPtr> picks;
+            std::vector<Pick> picks;
             for (const auto& note : host.vault().store().quickFind(text, 60))
-                picks.push_back(std::make_shared<Pick>(Pick{note.alias.empty() ? note.title : note.title + "  (" + note.alias + ")", place(host, note), note.id, {}}));
+                picks.push_back(Pick{note.alias.empty() ? note.title : note.title + "  (" + note.alias + ")", place(host, note), note.id, {}});
             return picks;
         }, true);
         return chosen ? std::optional(chosen->noteId) : std::nullopt;
@@ -158,10 +292,10 @@ namespace treemd::ui::dialogs
     std::optional<Id> chooseRecent(Host& host, const std::vector<NoteInfo>& notes)
     {
         const auto chosen = pick(host, "Recently opened", "Which note do you want to go back to?", "Open", [&](const std::string& text) {
-            std::vector<PickPtr> picks;
+            std::vector<Pick> picks;
             for (const auto& note : notes)
                 if (searchKey(note.title).find(searchKey(trim(text))) != std::string::npos)
-                    picks.push_back(std::make_shared<Pick>(Pick{note.title, place(host, note), note.id, {}}));
+                    picks.push_back(Pick{note.title, place(host, note), note.id, {}});
             return picks;
         }, true);
         return chosen ? std::optional(chosen->noteId) : std::nullopt;
@@ -170,10 +304,10 @@ namespace treemd::ui::dialogs
     std::optional<std::size_t> chooseHeading(Host& host, const std::vector<md::Heading>& headings)
     {
         const auto chosen = pick(host, "Contents", "Which heading do you want to go to?", "Go", [&](const std::string& text) {
-            std::vector<PickPtr> picks;
+            std::vector<Pick> picks;
             for (std::size_t i = 0; i < headings.size(); ++i)
                 if (searchKey(headings[i].text).find(searchKey(trim(text))) != std::string::npos)
-                    picks.push_back(std::make_shared<Pick>(Pick{std::string(static_cast<std::size_t>(headings[i].level - 1) * 4, ' ') + headings[i].text, "H" + std::to_string(headings[i].level), static_cast<Id>(i), {}}));
+                    picks.push_back(Pick{std::string(static_cast<std::size_t>(headings[i].level - 1) * 4, ' ') + headings[i].text, "H" + std::to_string(headings[i].level), static_cast<Id>(i), {}});
             return picks;
         }, true);
         return chosen ? std::optional(static_cast<std::size_t>(chosen->noteId)) : std::nullopt;
@@ -184,19 +318,15 @@ namespace treemd::ui::dialogs
         const auto templates = host.vault().store().notesWithTag(TEMPLATE_TAG);
         if (templates.empty())
         {
-            Alert alert(Alert::AlertType::INFORMATION, "Give a note the tag 'template', and new notes can be made of it. {{date}}, {{time}}, {{weekday}} and {{title}} in it are filled in, and the caret goes to {{cursor}}. "
-                                                       "A template with the title 'Daily note' is used for daily notes.");
-            alert.initOwner(owner(host));
-            alert.setTitle(APP_NAME);
-            alert.setHeaderText("There is no template yet.");
-            (void)wait(alert);
+            inform(host, "There is no template yet.", "Give a note the tag 'template', and new notes can be made of it. {{date}}, {{time}}, {{weekday}} and {{title}} in it are filled in, and the caret goes to {{cursor}}. "
+                                                      "A template with the title 'Daily note' is used for daily notes.");
             return std::nullopt;
         }
         const auto chosen = pick(host, "Template", "Which template should the new note be made of?", "Next", [&](const std::string& text) {
-            std::vector<PickPtr> picks;
+            std::vector<Pick> picks;
             for (const auto& note : templates)
                 if (searchKey(note.title).find(searchKey(trim(text))) != std::string::npos)
-                    picks.push_back(std::make_shared<Pick>(Pick{note.title, place(host, note), note.id, {}}));
+                    picks.push_back(Pick{note.title, place(host, note), note.id, {}});
             return picks;
         }, true);
         if (!chosen)
@@ -208,9 +338,9 @@ namespace treemd::ui::dialogs
     std::optional<Id> chooseAmong(Host& host, const std::string& question, const std::vector<NoteInfo>& notes)
     {
         const auto chosen = pick(host, "Which note?", question, "Open", [&](const std::string&) {
-            std::vector<PickPtr> picks;
+            std::vector<Pick> picks;
             for (const auto& note : notes)
-                picks.push_back(std::make_shared<Pick>(Pick{host.vault().store().pathText(note.id), "Changed " + formatTime(note.updatedAt), note.id, {}}));
+                picks.push_back(Pick{host.vault().store().pathText(note.id), "Changed " + formatTime(note.updatedAt), note.id, {}});
             return picks;
         }, false);
         return chosen ? std::optional(chosen->noteId) : std::nullopt;
@@ -218,50 +348,36 @@ namespace treemd::ui::dialogs
 
     std::optional<CopyChoice> askCopy(Host& host, const NoteInfo& note)
     {
-        Dialog<ButtonType> dialog;
-        dialog.initOwner(owner(host));
-        dialog.setTitle(APP_NAME);
-        dialog.setHeaderText("Duplicate '" + note.title + "'");
-        const ButtonType accept("Duplicate", ButtonBar::ButtonData::OK_DONE);
-        dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{accept, ButtonType::CANCEL});
-        auto title = std::make_shared<TextField>(titleOfCopy(host.vault().store(), note));
-        title->setPromptText("Title");
-        title->setPrefWidth(px(400));
-        HBox::setHgrow(title, Priority::ALWAYS);
-        auto label = std::make_shared<Label>("Title:");
-        label->setMinWidth(Region::USE_PREF_SIZE);
-        auto line = std::make_shared<HBox>(8.0, label, title);
-        line->setAlignment(Pos::CENTER_LEFT);
-        auto details = std::make_shared<CheckBox>("Also its tags, properties and sources");
-        auto text = styledLabel("The new note has the same text and the files that the text shows or links to.", "dim small");
-        dialog.getDialogPane()->setContent(std::make_shared<VBox>(8.0, line, details, text));
-        if (const auto button = dialog.getDialogPane()->lookupButton(accept))
-            title->textProperty().addListener([button = button.get()](const auto&, const std::string&, const std::string& now) { button->setDisable(trim(now).empty()); });
-        dialog.setOnShown([title](DialogEvent&) {
-            application::Platform::runLater([title] {
-                title->requestFocus();
-                title->selectAll();
-            });
-        });
-        if (wait(dialog) != accept || trim(title->getText()).empty())
+        Box dialog(owner(host), APP_NAME, "Duplicate '" + note.title + "'");
+        dialog.addCancel();
+        auto* accept = dialog.addButton("Duplicate", Box::Place::Accept);
+        auto* title = new QLineEdit(qs(titleOfCopy(host.vault().store(), note)));
+        title->setPlaceholderText("Title");
+        title->setMinimumWidth(px(400));
+        auto* details = new QCheckBox("Also its tags, properties and sources");
+        dialog.setContent(column(8, {row(8, {label("Title:"), title}), details, styledLabel("The new note has the same text and the files that the text shows or links to.", "dim small")}));
+        QObject::connect(title, &QLineEdit::textChanged, accept, [accept](const QString& now) { accept->setEnabled(!trim(str(now)).empty()); });
+        title->selectAll();
+        dialog.setFirst(title);
+        if (dialog.wait() != accept)
             return std::nullopt;
-        return CopyChoice{trim(title->getText()), details->isSelected()};
+        return CopyChoice{trim(str(title->text())), details->isChecked()};
     }
 
     std::optional<Destination> chooseDestination(Host& host, const NoteInfo& moved)
     {
         // All trees, each followed by its notes in the order of the tree, without the note that moves and what is below it.
-        std::vector<PickPtr> all;
+        std::vector<Pick> all;
         Store& store = host.vault().store();
         for (const auto& tree : store.trees())
         {
-            all.push_back(std::make_shared<Pick>(Pick{tree.name, "Tree, at the top level", 0, {tree.id, std::nullopt}}));
+            all.push_back(Pick{tree.name, "Tree, at the top level", 0, {tree.id, std::nullopt}});
             const std::function<void(std::optional<Id>, const std::string&)> add = [&](std::optional<Id> parent, const std::string& path) {
                 for (const auto& note : store.children(tree.id, parent))
                 {
                     if (note.id == moved.id)
                         continue;
-                    all.push_back(std::make_shared<Pick>(Pick{note.title, path, note.id, {tree.id, note.id}}));
+                    all.push_back(Pick{note.title, path, note.id, {tree.id, note.id}});
                     if (note.childCount > 0)
                         add(note.id, path + " / " + note.title);
                 }
@@ -270,9 +386,9 @@ namespace treemd::ui::dialogs
         }
         const auto chosen = pick(host, "Move a note", "Where should '" + moved.title + "' go? It becomes the last note there.", "Move", [&all](const std::string& text) {
             const std::string wanted = searchKey(trim(text));
-            std::vector<PickPtr> picks;
+            std::vector<Pick> picks;
             for (const auto& each : all)
-                if (wanted.empty() || searchKey(each->title).find(wanted) != std::string::npos)
+                if (wanted.empty() || searchKey(each.title).find(wanted) != std::string::npos)
                     picks.push_back(each);
             return picks;
         }, true);
@@ -282,28 +398,19 @@ namespace treemd::ui::dialogs
     bool showTrash(Host& host)
     {
         bool changed = false;
-        Dialog<ButtonType> dialog;
-        dialog.initOwner(owner(host));
-        dialog.setTitle("Trash");
-        dialog.setHeaderText("Deleted notes stay here until they are removed for good.");
-        dialog.setResizable(true);
-        dialog.getDialogPane()->getButtonTypes().add(ButtonType::CLOSE);
-        auto list = pickList();
-        list->setPlaceholder(styledLabel("The trash is empty.", "dim"));
-        const auto update = [&host, list = list.get()] {
-            std::vector<PickPtr> picks;
+        Box dialog(owner(host), "Trash", "Deleted notes stay here until they are removed for good.");
+        dialog.addClose();
+        auto* list = new RowList("The trash is empty.");
+        list->setMinimumSize(px(520), px(320));
+        std::vector<Pick> picks;
+        const auto update = [&, list] {
+            picks.clear();
             for (const auto& note : host.vault().store().trash())
-                picks.push_back(std::make_shared<Pick>(Pick{note.title, "Deleted " + formatTime(note.deletedAt) + " from " + place(host, note), note.id, {}}));
-            list->getItems().setAll(picks);
-            if (!picks.empty())
-                list->getSelectionModel()->select(0);
+                picks.push_back(Pick{note.title, "Deleted " + formatTime(note.deletedAt) + " from " + place(host, note), note.id, {}});
+            fill(*list, picks);
         };
-        update();
-        const auto selected = [list = list.get()]() -> Id {
-            const int index = list->getSelectionModel()->getSelectedIndex();
-            return index >= 0 && index < list->getItems().size() ? list->getItems().get(index)->noteId : 0;
-        };
-        const auto act = [&host, &changed, update](const std::function<void()>& action) {
+        const auto selected = [&, list]() -> Id { return list->chosen().isValid() ? picks[static_cast<std::size_t>(list->chosenId())].noteId : 0; };
+        const auto act = [&](const std::function<void()>& action) {
             try
             {
                 action();
@@ -315,108 +422,73 @@ namespace treemd::ui::dialogs
             }
             update();
         };
-        auto restore = std::make_shared<Button>("Restore");
-        restore->setOnAction([&host, act, selected] {
+        auto* restore = button("Restore", [&] {
             if (const Id id = selected())
                 act([&] { host.vault().restoreNote(id); });
         });
-        auto remove = std::make_shared<Button>("Delete for good");
-        remove->setOnAction([&host, act, selected] {
+        auto* remove = button("Delete for good", [&] {
             const Id id = selected();
             if (id != 0 && confirm(host, "Delete this note for good?", "The note, the notes below it and their attachments cannot be brought back.", "Delete"))
                 act([&] { host.vault().purgeNote(id); });
         });
-        auto empty = std::make_shared<Button>("Empty the trash");
-        empty->setOnAction([&host, act, list = list.get()] {
-            if (!list->getItems().isEmpty() && confirm(host, "Delete all notes in the trash for good?", "The notes and their attachments cannot be brought back.", "Delete all"))
+        auto* empty = button("Empty the trash", [&, list] {
+            if (list->count() > 0 && confirm(host, "Delete all notes in the trash for good?", "The notes and their attachments cannot be brought back.", "Delete all"))
                 act([&] { host.vault().emptyTrash(); });
         });
         // Nothing to do without a selected note, or without any.
-        restore->disableProperty().bind(list->getSelectionModel()->selectedIndexProperty().lessThan(0));
-        remove->disableProperty().bind(list->getSelectionModel()->selectedIndexProperty().lessThan(0));
-        auto content = std::make_shared<VBox>(8.0, list, std::make_shared<HBox>(6.0, restore, remove, spring(), empty));
-        VBox::setVgrow(list, Priority::ALWAYS);
-        dialog.getDialogPane()->setContent(content);
-        (void)wait(dialog);
+        const auto enable = [list, restore, remove] {
+            restore->setEnabled(list->chosen().isValid());
+            remove->setEnabled(list->chosen().isValid());
+        };
+        QObject::connect(list, &QListWidget::itemSelectionChanged, list, enable);
+        update();
+        enable();
+        dialog.setContent(column(8, {list, row(6, {restore, remove, spring(), empty})}));
+        (void)dialog.wait();
         return changed;
     }
 
-    std::optional<std::string> askText(Host& host, const std::string& header, const std::string& label, const std::string& initial)
-    {
-        return askText(static_cast<stage::Window&>(host.stage()), header, label, initial);
-    }
+    std::optional<std::string> askText(Host& host, const std::string& header, const std::string& label, const std::string& initial) { return askText(host.widget(), header, label, initial); }
 
-    std::optional<std::string> askText(stage::Window& window, const std::string& header, const std::string& label, const std::string& initial)
+    std::optional<std::string> askText(QWidget* window, const std::string& header, const std::string& label, const std::string& initial)
     {
-        TextInputDialog dialog(initial);
-        dialog.initOwner(owner(window));
-        dialog.setTitle(APP_NAME);
-        dialog.setHeaderText(header);
-        dialog.setContentText(label);
-        const auto answer = wait(dialog);
-        if (!answer || trim(*answer).empty())
+        Box dialog(owner(window), APP_NAME, header);
+        dialog.addCancel();
+        auto* accept = dialog.addButton("OK", Box::Place::Accept);
+        auto* field = new QLineEdit(qs(initial));
+        field->setMinimumWidth(px(260));
+        field->selectAll();
+        dialog.setContent(row(10, {ui::label(label), field}));
+        dialog.setFirst(field);
+        if (dialog.wait() != accept || trim(str(field->text())).empty())
             return std::nullopt;
-        return trim(*answer);
+        return trim(str(field->text()));
     }
 
     bool confirm(Host& host, const std::string& header, const std::string& text, const std::string& action)
     {
-        const ButtonType accept(action, ButtonBar::ButtonData::OK_DONE);
-        Alert alert(Alert::AlertType::CONFIRMATION, text, accept, ButtonType::CANCEL);
-        alert.initOwner(owner(host));
-        alert.setTitle(APP_NAME);
-        alert.setHeaderText(header);
-        return wait(alert) == accept;
+        return message(host.widget(), header, text, Box::Icon::Question, {{action, Box::Place::Accept}, {"Cancel", Box::Place::Cancel}}) == 0;
     }
 
     std::optional<bool> ask(Host& host, const std::string& header, const std::string& text, const std::string& yes, const std::string& no, bool mayCancel)
     {
-        const ButtonType accept(yes, ButtonBar::ButtonData::YES), refuse(no, mayCancel ? ButtonBar::ButtonData::NO : ButtonBar::ButtonData::CANCEL_CLOSE);
-        Alert alert(Alert::AlertType::CONFIRMATION, text, accept, refuse);
+        std::vector<std::pair<std::string, Box::Place>> names{{yes, Box::Place::Yes}, {no, mayCancel ? Box::Place::No : Box::Place::Cancel}};
         if (mayCancel)
-            alert.getButtonTypes().add(ButtonType::CANCEL);
-        alert.initOwner(owner(host));
-        alert.setTitle(APP_NAME);
-        alert.setHeaderText(header);
-        const auto answer = wait(alert);
-        if (answer == accept)
+            names.emplace_back("Cancel", Box::Place::Cancel);
+        const int answer = message(host.widget(), header, text, Box::Icon::Question, names);
+        if (answer == 0)
             return true;
-        return answer == refuse || !mayCancel ? std::optional(false) : std::nullopt;
+        return answer == 1 || !mayCancel ? std::optional(false) : std::nullopt;
     }
 
     std::optional<bool> askWithDescendants(Host& host, const std::string& header, const std::string& text, int descendants)
     {
-        const ButtonType one("This note only", ButtonBar::ButtonData::NO);
-        const ButtonType all(descendants == 1 ? "Also the note below it" : "Also all " + std::to_string(descendants) + " notes below it", ButtonBar::ButtonData::YES);
-        Alert alert(Alert::AlertType::CONFIRMATION, text, all, one, ButtonType::CANCEL);
-        alert.initOwner(owner(host));
-        alert.setTitle(APP_NAME);
-        alert.setHeaderText(header);
-        const auto answer = wait(alert);
-        if (answer == all)
-            return true;
-        return answer == one ? std::optional(false) : std::nullopt;
+        return ask(host, header, text, descendants == 1 ? "Also the note below it" : "Also all " + std::to_string(descendants) + " notes below it", "This note only", true);
     }
 
-    void inform(Host& host, const std::string& header, const std::string& text)
-    {
-        Alert alert(Alert::AlertType::INFORMATION, text);
-        alert.initOwner(owner(host));
-        alert.setTitle(APP_NAME);
-        alert.setHeaderText(header);
-        (void)wait(alert);
-    }
-
-    void showError(Host& host, const std::string& header, const std::string& text) { showError(static_cast<stage::Window&>(host.stage()), header, text); }
-
-    void showError(stage::Window& window, const std::string& header, const std::string& text)
-    {
-        Alert alert(Alert::AlertType::ERROR, text);
-        alert.initOwner(owner(window));
-        alert.setTitle(APP_NAME);
-        alert.setHeaderText(header);
-        (void)wait(alert);
-    }
+    void inform(Host& host, const std::string& header, const std::string& text) { (void)message(host.widget(), header, text, Box::Icon::Information, {{"OK", Box::Place::Accept}}); }
+    void showError(Host& host, const std::string& header, const std::string& text) { showError(host.widget(), header, text); }
+    void showError(QWidget* window, const std::string& header, const std::string& text) { (void)message(window, header, text, Box::Icon::Error, {{"OK", Box::Place::Accept}}); }
 
     void showHelp(Host& host)
     {
@@ -473,21 +545,23 @@ namespace treemd::ui::dialogs
             {"Ctrl+Shift+M, Ctrl+Shift+T, Ctrl+Shift+R", "Code block, table, horizontal line"},
             {"Tab, Shift+Tab", "Move the lines right or left"},
         };
-        Dialog<ButtonType> dialog;
-        dialog.initOwner(owner(host));
-        dialog.setTitle("Keys");
-        dialog.setHeaderText(std::string("Keys of ") + APP_NAME);
-        dialog.getDialogPane()->getButtonTypes().add(ButtonType::CLOSE);
-        auto grid = std::make_shared<GridPane>();
-        grid->setHgap(18);
-        grid->setVgap(5);
+        Box dialog(owner(host), "Keys", std::string("Keys of ") + APP_NAME);
+        dialog.addClose();
+        auto* content = new QWidget;
+        auto* grid = new QGridLayout(content);
+        grid->setContentsMargins(0, 0, px(10), 0);
+        grid->setHorizontalSpacing(18);
+        grid->setVerticalSpacing(5);
         int row = 0;
         for (const auto& [key, meaning] : keys)
         {
-            grid->add(styledLabel(key, "hit-title"), 0, row);
-            grid->add(std::make_shared<Label>(meaning), 1, row++);
+            grid->addWidget(styledLabel(key, "hit-title"), row, 0);
+            grid->addWidget(label(meaning), row++, 1);
         }
-        dialog.getDialogPane()->setContent(grid);
-        (void)wait(dialog);
+        auto* scroll = new ScrollColumn(content);
+        const int room = dialog.screen()->availableGeometry().height() - px(200);
+        scroll->setMinimumSize(content->sizeHint().width() + px(20), std::min(content->sizeHint().height(), room));
+        dialog.setContent(scroll);
+        (void)dialog.wait();
     }
 }

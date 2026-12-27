@@ -8,26 +8,22 @@
 #
 # The build is in build-probe/, which is kept, so that the next one takes little time. The libraries are built once,
 # into ~/deps/tree-md-mingw, from these sources in ~/deps:
-#   freetype-2.13.3               https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.xz
+#   qt-6.8.2-mingw                https://download.qt.io/, the part qtbase of Qt 6.8.2 for MinGW, unpacked. Qt for Linux has to
+#                                 be installed in the same version, as its tools run while this is built.
 #   sqlite-amalgamation-3550000   https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip
 #   nlohmann_json-v3.11.3         https://github.com/nlohmann/json, tag v3.11.3
 #   curl-mingw-8.22.0             https://curl.se/windows/, the package for win64-mingw, unpacked
-#   harfbuzz-10.2.0               see the README of cna-ui
 # makensis is taken from the system or from ~/deps/nsis, where the packages nsis and nsis-common of Debian are unpacked.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 jobs=${JOBS:-3}
-toolchain=$root/../cna/cmake/toolchains/mingw-w64.cmake
 deps=$HOME/deps
 prefix=$deps/tree-md-mingw
+qt=$deps/qt-6.8.2-mingw
+compiler=$(command -v x86_64-w64-mingw32-g++-posix || command -v x86_64-w64-mingw32-g++) # as in cmake/windows.cmake
 launcher=()
 if command -v ccache > /dev/null; then launcher=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache); else echo "ccache is missing; this takes longer" >&2; fi
 
-if [ ! -e "$prefix/lib/libfreetype.a" ]; then
-    cmake -S "$deps/freetype-2.13.3" -B "$deps/freetype-2.13.3/build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_INSTALL_PREFIX="$prefix" -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON "${launcher[@]}"
-    cmake --build "$deps/freetype-2.13.3/build" --parallel "$jobs" --target install
-fi
 if [ ! -e "$prefix/lib/libsqlite3.a" ]; then
     mkdir -p "$prefix/lib" "$prefix/include"
     x86_64-w64-mingw32-gcc -O2 -DSQLITE_ENABLE_FTS5 -DSQLITE_THREADSAFE=1 -c "$deps/sqlite-amalgamation-3550000/sqlite3.c" -o "$prefix/lib/sqlite3.o"
@@ -44,6 +40,29 @@ curl=$deps/curl-mingw-8.22.0/curl-8.22.0_3-win64-mingw
 [ -e "$root/build-probe/build.ninja" ] || cmake -S "$root" -B "$root/build-probe" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$root/cmake/windows.cmake" -DCMAKE_BUILD_TYPE=Release \
     -DCURL_INCLUDE_DIR="$curl/include" -DCURL_LIBRARY="$curl/lib/libcurl.dll.a" "${launcher[@]}" "$@"
 cmake --build "$root/build-probe" --parallel "$jobs" --target tree-md treemd_tests treemd_ui_tests
+
+# --- the libraries that lie beside the program ---
+runtime=$root/build-probe/runtime
+rm -rf "$runtime"
+mkdir -p "$runtime"/{platforms,imageformats,licenses/Qt}
+cp "$qt"/bin/Qt6{Core,Gui,Widgets}.dll "$runtime/"
+cp "$qt/plugins/platforms/qwindows.dll" "$runtime/platforms/"
+cp "$qt"/plugins/imageformats/{qgif,qjpeg}.dll "$runtime/imageformats/"
+cp "$root"/packaging/windows/qt/* "$runtime/licenses/Qt/"
+cp /usr/share/doc/libqt6core6*/copyright "$runtime/licenses/Qt/qtbase-copyright.txt" # of the same version, see above
+cp /usr/share/doc/gcc-mingw-w64-base/copyright "$runtime/licenses/Qt/gcc-copyright.txt"
+cp /usr/share/doc/mingw-w64-x86-64-dev/copyright "$runtime/licenses/Qt/mingw-w64-copyright.txt"
+for library in libstdc++-6 libgcc_s_seh-1 libwinpthread-1; do cp "$("$compiler" -print-file-name=$library.dll)" "$runtime/"; done
+x86_64-w64-mingw32-strip --strip-unneeded "$runtime"/lib*.dll
+# Nothing may be missing that is not a part of Windows.
+for file in "$root/build-probe/tree-md.exe" "$runtime"/*.dll "$runtime"/*/*.dll; do
+    for needed in $(x86_64-w64-mingw32-objdump -p "$file" | sed -n 's/.*DLL Name: //p'); do
+        case $needed in
+            libcurl-x64.dll) ;; # the installation of the program takes it from its own place
+            Qt6* | lib*) if [ ! -e "$runtime/$needed" ]; then echo "$file needs $needed" >&2; exit 1; fi ;;
+        esac
+    done
+done
 (cd "$root/build-probe" && cpack)
 
 # --- the installer ---

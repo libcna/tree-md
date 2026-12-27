@@ -1,5 +1,10 @@
 # Changes
 
+## Not released yet
+
+- The window is made with **Qt 6** now, and not with a library of its own. It looks and works as before. On Linux Qt comes from the system: the package needs Debian 13, Ubuntu 25.04 or later. On Windows it lies beside
+  the program, a driver with OpenGL is not needed any more, and emoji have their colours in the preview.
+
 ## 0.7.0 (2026-12-27)
 
 - **Duplicate a note**: *Note, Duplicate…* (`Shift+F2`), also in the menu of the tree, asks for a title and puts a note with the same text right behind the present one. The files that the text shows or links to come along;

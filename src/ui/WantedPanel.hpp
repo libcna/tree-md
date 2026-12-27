@@ -1,14 +1,14 @@
 #pragma once
 
-#include "ui/Ui.hpp"
+#include "ui/Widgets.hpp"
+
+class QLineEdit;
 
 namespace treemd::ui
 {
-    using WantedPtr = std::shared_ptr<WantedNote>;
-
     /// The names of notes that are still to be made in the tree that is shown. While the user types a name, it tells which
     /// notes and which wanted ones are called so already.
-    class WantedPanel : public VBox
+    class WantedPanel : public QFrame
     {
     public:
         /// @p treeShown tells which tree the user looks at.
@@ -28,14 +28,15 @@ namespace treemd::ui
         /// The order is kept in the vault.
         [[nodiscard]] Order order() const;
         [[nodiscard]] std::optional<Id> selected() const;
-        [[nodiscard]] std::shared_ptr<ContextMenu> menu();
+        void showMenu(QPoint screen);
+        void mark();
         Host& host_;
         std::function<Id()> treeShown_;
-        std::shared_ptr<TextField> field_;
-        std::shared_ptr<Label> state_, heading_;
-        std::shared_ptr<VBox> hints_;
-        std::shared_ptr<MenuButton> order_;
-        std::shared_ptr<ListView<WantedPtr>> list_;
-        std::shared_ptr<Button> create_, remove_;
+        QLineEdit* field_ = nullptr;
+        QLabel* heading_ = nullptr;
+        QFrame* hints_ = nullptr;
+        MenuButton* order_ = nullptr;
+        RowList* list_ = nullptr;
+        QPushButton *create_ = nullptr, *remove_ = nullptr;
     };
 }

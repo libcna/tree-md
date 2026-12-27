@@ -1,13 +1,11 @@
 #pragma once
 
-#include <CNAUI/stage/Popup.hpp>
-
 #include "ui/Ui.hpp"
 
 namespace treemd::ui
 {
     /// A small list below the caret with what could be meant by the letters typed so far. It never has the focus: the
-    /// editor hands it the keys it wants.
+    /// editor hands it the keys it wants. It is a widget over the others in the window and no window of its own.
     class Completion
     {
     public:
@@ -20,20 +18,21 @@ namespace treemd::ui
         explicit Completion(std::function<void(const Choice&)> choose) : choose_(std::move(choose)) {}
         ~Completion() { hide(); }
         /// Shows the choices below the line that is being written, or above it if there is no room. @p line is in the
-        /// coordinates of the scene. Without choices the list is hidden.
-        void show(Node& owner, const geometry::Bounds& line, std::vector<Choice> choices, const Settings& settings);
+        /// coordinates of @p owner. Without choices the list is hidden.
+        void show(QWidget& owner, const QRect& line, std::vector<Choice> choices);
         void hide();
-        [[nodiscard]] bool isShown() const { return popup_ && popup_->isShowing(); }
+        [[nodiscard]] bool isShown() const;
+        /// The list, for as long as it is shown.
+        [[nodiscard]] QWidget* widget() const;
         void move(int by);
         [[nodiscard]] const std::vector<Choice>& choices() const { return choices_; }
         [[nodiscard]] const Choice& chosen() const { return choices_[chosen_]; }
 
     private:
-        void mark();
+        class List;
         std::function<void(const Choice&)> choose_;
         std::vector<Choice> choices_;
         std::size_t chosen_ = 0;
-        std::shared_ptr<stage::Popup> popup_;
-        std::shared_ptr<VBox> rows_;
+        QPointer<List> list_;
     };
 }

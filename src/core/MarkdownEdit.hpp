@@ -8,7 +8,7 @@
 /// What the buttons of the markdown tool bar do to a text and its selection. The functions change nothing: they
 /// describe the change, so that the editor can apply it as one step that can be undone.
 ///
-/// All positions are byte offsets into the UTF-8 text, as in the text controls of CNAUI; a selection is given as
+/// All positions are byte offsets into the UTF-8 text, as everywhere in the core; a selection is given as
 /// its start and its end with start <= end.
 namespace treemd::edit
 {

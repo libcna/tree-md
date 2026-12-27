@@ -1,104 +1,101 @@
+#include <QHBoxLayout>
+
 #include "core/Diff.hpp"
 #include "ui/Dialogs.hpp"
+#include "ui/Widgets.hpp"
 
 namespace treemd::ui::dialogs
 {
     namespace
     {
-        using VersionPtr = std::shared_ptr<Version>;
+        using Kind = DiffLine::Kind;
 
-        class VersionCell : public ListCell<VersionPtr>
+        /// The changes from one text to another, line by line.
+        class Changes : public QFrame
         {
         public:
-            explicit VersionCell(const Note& now) : now_(now)
+            Changes()
             {
-                detail_->getStyleClass().addAll("dim", "small");
-                setPrefWidth(0);
-                box_->getChildren().addAll(std::vector<NodePtr>{time_, detail_});
+                setClass(this, "diff");
+                lines_ = new QVBoxLayout(this);
+                lines_->setContentsMargins(0, px(6), 0, px(6));
+                lines_->setSpacing(0);
+                lines_->addStretch(1);
+                letters_ = QFont(monospaceFamily());
+                letters_.setPixelSize(px(12));
             }
 
-        protected:
-            void updateItem(const VersionPtr& version, bool empty) override
+            void clear()
             {
-                ListCell::updateItem(version, empty);
-                if (empty || !version)
+                ui::clear(lines_);
+                lines_->addStretch(1);
+            }
+            void add(const std::string& text, const std::string& name)
+            {
+                auto* made = wrappedLabel(text, "diff-line " + name);
+                made->setFont(letters_);
+                made->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+                lines_->insertWidget(lines_->count() - 1, made);
+            }
+            void addGap(const std::string& text) { add(text, "diff-gap"); }
+            void addRemoved(const std::string& text) { add("− " + text, "diff-removed"); }
+            void addAdded(const std::string& text) { add("+ " + text, "diff-added"); }
+
+            /// What was removed and added; of the lines that are the same only those around the changes.
+            void addDiff(const std::string& before, const std::string& after)
+            {
+                constexpr std::size_t around = 3;
+                constexpr int most = 1500;
+                const auto lines = diffLines(before, after);
+                std::vector<bool> isShown(lines.size(), false);
+                for (std::size_t i = 0; i < lines.size(); ++i)
+                    if (lines[i].kind != Kind::Same)
+                        for (std::size_t j = i > around ? i - around : 0; j < std::min(lines.size(), i + around + 1); ++j)
+                            isShown[j] = true;
+                for (std::size_t i = 0; i < lines.size(); ++i)
                 {
-                    setGraphic(nullptr);
-                    return;
+                    if (lines_->count() > most)
+                        return addGap("… and more");
+                    if (isShown[i])
+                        lines[i].kind == Kind::Same ? add("  " + lines[i].text, "diff-same") : lines[i].kind == Kind::Removed ? addRemoved(lines[i].text) : addAdded(lines[i].text);
+                    else if (i == 0 || isShown[i - 1])
+                        addGap("…");
                 }
-                time_->setText(formatTime(version->writtenAt));
-                detail_->setText((version->title != now_.title ? "'" + version->title + "', " : std::string()) + std::to_string(countWords(version->content)) + " words");
-                setGraphic(box_);
             }
 
         private:
-            const Note& now_;
-            std::shared_ptr<Label> time_ = std::make_shared<Label>(), detail_ = std::make_shared<Label>();
-            std::shared_ptr<VBox> box_ = std::make_shared<VBox>(1.0);
+            QVBoxLayout* lines_; ///< with a stretch at the end
+            QFont letters_;
         };
 
-        std::shared_ptr<Label> line(const std::string& text, const std::string& styleClass)
+        QWidget* scrolled(Changes* changes)
         {
-            auto label = std::make_shared<Label>(text);
-            label->getStyleClass().addAll("diff-line", styleClass);
-            label->setFont(Font::font(monospaceFamily(), px(12)));
-            label->setWrapText(true);
-            label->setMaxWidth(Region::MAX_VALUE);
-            return label;
+            auto* scroll = new ScrollColumn(changes);
+            scroll->setFrameShape(QFrame::StyledPanel);
+            return scroll;
         }
 
-        /// What was removed and added since the version; of the lines that are the same only those around the changes.
-        void showDiff(VBox& into, const std::string& before, const std::string& after, std::vector<NodePtr> nodes = {})
+        /// What has changed in the note since the version.
+        void showChanges(Changes& into, const Version& version, const Note& now)
         {
-            constexpr std::size_t around = 3, most = 1500;
-            const auto lines = diffLines(before, after);
-            std::vector<bool> shown(lines.size(), false);
-            for (std::size_t i = 0; i < lines.size(); ++i)
-                if (lines[i].kind != DiffLine::Kind::Same)
-                    for (std::size_t j = i > around ? i - around : 0; j < std::min(lines.size(), i + around + 1); ++j)
-                        shown[j] = true;
-            bool gap = false;
-            for (std::size_t i = 0; i < lines.size() && nodes.size() < most; ++i)
-            {
-                if (!shown[i])
-                {
-                    if (!gap)
-                        nodes.push_back(line("…", "diff-gap"));
-                    gap = true;
-                    continue;
-                }
-                gap = false;
-                const auto kind = lines[i].kind;
-                nodes.push_back(kind == DiffLine::Kind::Same      ? line("  " + lines[i].text, "diff-same")
-                                : kind == DiffLine::Kind::Removed ? line("− " + lines[i].text, "diff-removed")
-                                                                  : line("+ " + lines[i].text, "diff-added"));
-            }
-            if (nodes.size() >= most)
-                nodes.push_back(line("… and more", "diff-gap"));
-            into.getChildren().setAll(nodes);
-        }
-        void showChanges(VBox& into, const Version& version, const Note& now)
-        {
-            std::vector<NodePtr> titles;
+            into.clear();
             if (version.title != now.title)
-                titles = {line("− Title: " + version.title, "diff-removed"), line("+ Title: " + now.title, "diff-added")};
+            {
+                into.addRemoved("Title: " + version.title);
+                into.addAdded("Title: " + now.title);
+            }
             else if (version.content == now.content)
-                titles = {line("This is the present state.", "diff-gap")};
-            if (version.content == now.content)
-                into.getChildren().setAll(titles);
-            else
-                showDiff(into, version.content, now.content, titles);
+                into.addGap("This is the present state.");
+            if (version.content != now.content)
+                into.addDiff(version.content, now.content);
         }
     }
 
-    NodePtr diffView(const std::string& before, const std::string& after)
+    QWidget* diffView(const std::string& before, const std::string& after)
     {
-        auto changes = std::make_shared<VBox>();
-        changes->getStyleClass().add("diff");
-        showDiff(*changes, before, after);
-        auto scroll = std::make_shared<ScrollPane>(changes);
-        scroll->setFitToWidth(true);
-        return scroll;
+        auto* changes = new Changes;
+        changes->addDiff(before, after);
+        return scrolled(changes);
     }
 
     std::optional<Id> showHistory(Host& host, const NoteInfo& info)
@@ -106,60 +103,44 @@ namespace treemd::ui::dialogs
         const auto note = host.vault().store().note(info.id);
         if (!note)
             return std::nullopt;
-        Dialog<Id> dialog;
-        dialog.initOwner(owner(host));
-        dialog.setTitle("History");
-        dialog.setHeaderText("Earlier states of '" + note->title + "'");
-        dialog.setResizable(true);
-        const ButtonType restore("Restore this version", ButtonBar::ButtonData::OK_DONE);
-        dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{restore, ButtonType::CLOSE});
+        Box dialog(owner(host), "History", "Earlier states of '" + note->title + "'");
+        dialog.addClose();
+        auto* restore = dialog.addButton("Restore this version", Box::Place::Accept);
 
-        auto list = std::make_shared<ListView<VersionPtr>>();
-        list->setCellFactory([&note](auto&) { return std::make_shared<VersionCell>(*note); });
-        list->setPlaceholder(styledLabel("No earlier states yet.", "dim"));
-        list->setPrefSize(px(230), px(420));
-        std::vector<VersionPtr> versions;
-        for (auto& version : host.vault().store().versions(note->id))
-            versions.push_back(std::make_shared<Version>(std::move(version)));
-        list->getItems().setAll(versions);
+        const std::vector<Version> versions = host.vault().store().versions(note->id);
+        auto* list = new Sized<RowList>(QSize(px(230), px(420)), "No earlier states yet.");
+        list->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+        for (const auto& version : versions)
+            list->add(Row{{{{formatTime(version.writtenAt)}}, {{(version.title != note->title ? "'" + version.title + "', " : std::string()) + std::to_string(countWords(version.content)) + " words", Run::Look::Small}}}});
 
-        auto changes = std::make_shared<VBox>();
-        changes->getStyleClass().add("diff");
-        auto whole = std::make_shared<TextArea>();
-        whole->setEditable(false);
-        whole->setWrapText(true);
-        whole->setFont(Font::font(monospaceFamily(), px(12)));
-        auto scroll = std::make_shared<ScrollPane>(changes);
-        scroll->setFitToWidth(true);
-        auto view = std::make_shared<TabPane>(std::make_shared<Tab>("Changes since then", scroll), std::make_shared<Tab>("The text then", whole));
-        view->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
-        view->setPrefSize(px(560), px(420));
-        HBox::setHgrow(view, Priority::ALWAYS);
+        auto* changes = new Changes;
+        auto* whole = new TextArea({}, true);
+        whole->setReadOnly(true);
+        auto* view = new Sized<TabWidget>(QSize(px(560), px(420)));
+        view->addTab(scrolled(changes), "Changes since then");
+        view->addTab(whole, "The text then");
 
-        const auto selected = [list = list.get()]() -> VersionPtr {
-            const int index = list->getSelectionModel()->getSelectedIndex();
-            return index >= 0 && index < list->getItems().size() ? list->getItems().get(index) : nullptr;
+        const auto selected = [list, &versions]() -> const Version* {
+            const auto chosen = list->selectedItems();
+            return chosen.isEmpty() ? nullptr : &versions[static_cast<std::size_t>(list->row(chosen.front()))];
         };
-        const auto update = [&, selected] {
-            const auto version = selected();
-            if (version)
+        const auto update = [=, &note] {
+            const Version* version = selected();
+            if (version != nullptr)
                 showChanges(*changes, *version, *note);
-            whole->setText(version ? version->content : std::string());
+            whole->setPlainText(version != nullptr ? qs(version->content) : QString());
         };
-        list->getSelectionModel()->selectedIndexProperty().addListener([update](const auto&, const int&, const int&) { update(); });
+        QObject::connect(list, &QListWidget::itemSelectionChanged, list, update);
         if (!versions.empty())
-            list->getSelectionModel()->select(0);
-        if (const auto button = dialog.getDialogPane()->lookupButton(restore))
-            button->setDisable(versions.empty() || note->isProtected);
-        dialog.setResultConverter([restore, selected](const std::optional<ButtonType>& button) -> std::optional<Id> {
-            const auto version = selected();
-            return button == restore && version ? std::optional(version->id) : std::nullopt;
-        });
+            list->setCurrentRow(0);
+        restore->setEnabled(!versions.empty() && !note->isProtected);
 
-        auto content = std::make_shared<VBox>(6.0, std::make_shared<HBox>(8.0, list, view));
-        if (note->isProtected)
-            content->getChildren().add(styledLabel("The note is protected, so no version can be restored.", "dim"));
-        dialog.getDialogPane()->setContent(content);
-        return wait(dialog);
+        auto* both = row(8, {list, view});
+        static_cast<QHBoxLayout*>(both->layout())->setStretchFactor(view, 1);
+        dialog.setContent(column(6, {both, note->isProtected ? styledLabel("The note is protected, so no version can be restored.", "dim") : nullptr}));
+        dialog.setFirst(list);
+        if (dialog.wait() != restore || selected() == nullptr)
+            return std::nullopt;
+        return selected()->id;
     }
 }

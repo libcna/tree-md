@@ -1,17 +1,24 @@
-#include "core/Help.hpp"
-#include "core/Platform.hpp"
 #include "ui/MainWindow.hpp"
 
 #include <algorithm>
 
+#include <QApplication>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QMenuBar>
+#include <QStackedWidget>
+#include <QTabBar>
+
 #include "core/Backup.hpp"
 #include "core/Connections.hpp"
+#include "core/Help.hpp"
 #include "core/Inbox.hpp"
 #include "core/MarkdownExport.hpp"
+#include "core/Platform.hpp"
 #include "core/Templates.hpp"
 #include "core/WebExport.hpp"
+#include "ui/Clipboard.hpp"
 #include "ui/Dialogs.hpp"
-#include "ui/Emoji.hpp"
 #include "ui/PictureViewer.hpp"
 #include "ui/VaultChooser.hpp"
 
@@ -19,14 +26,6 @@ namespace treemd::ui
 {
     namespace
     {
-        std::shared_ptr<MenuItem> item(const std::string& text, const char* keys, std::function<void()> action)
-        {
-            auto result = std::make_shared<MenuItem>(text);
-            if (*keys != 0)
-                result->setAccelerator(KeyCombination::valueOf(keys));
-            result->setOnAction([action = std::move(action)] { action(); });
-            return result;
-        }
 
         std::string shortened(const std::string& text, int characters)
         {
@@ -61,120 +60,169 @@ namespace treemd::ui
             }
         }
 
-        /// The number on a key, or 0.
-        int digit(const KeyCode& code)
+        QAction* item(const std::string& text, const char* keys, std::function<void()> action)
         {
-            const std::string name(code.getName());
-            return !name.empty() && name.back() >= '0' && name.back() <= '9' ? name.back() - '0' : 0;
+            auto* made = new QAction(qs(text));
+            if (*keys != 0)
+                made->setShortcut(QKeySequence(keys));
+            QObject::connect(made, &QAction::triggered, made, [action = std::move(action)] { action(); });
+            return made;
+        }
+        QAction* line()
+        {
+            auto* made = new QAction;
+            made->setSeparator(true);
+            return made;
+        }
+        /// nullptr among the items is left out: what is not offered here.
+        QMenu* menu(const char* name, const std::vector<QAction*>& items)
+        {
+            auto* made = new QMenu(name);
+            for (QAction* each : items)
+                if (each != nullptr)
+                {
+                    if (each->menu() != nullptr)
+                        each->menu()->setParent(made, each->menu()->windowFlags());
+                    else
+                        each->setParent(made);
+                    made->addAction(each);
+                }
+            return made;
         }
 
         NotePage::Mode modeOf(int number) { return number == 0 ? NotePage::Mode::Edit : number == 2 ? NotePage::Mode::Preview : NotePage::Mode::Split; }
+
+        /// Whether a field with a text has the keys. It would take some of those of the menu for itself.
+        bool isTextField(const QObject* widget)
+        {
+            for (const char* name : {"QLineEdit", "QPlainTextEdit", "QTextEdit"})
+                if (widget->inherits(name))
+                    return true;
+            return false;
+        }
+
+        /// The margins of the layouts are given for the size of the interface at the time when they are made.
+        void resizeMargins(QWidget* root, double before)
+        {
+            for (QLayout* layout : root->findChildren<QLayout*>())
+            {
+                // Kept as they are at 100 %, so that nothing is lost by rounding when the size is changed again and again.
+                if (!layout->property("margins").isValid())
+                    layout->setProperty("margins", QVariant::fromValue(QMarginsF(layout->contentsMargins()) / before));
+                layout->setContentsMargins((layout->property("margins").value<QMarginsF>() * scaleFactor()).toMargins());
+            }
+        }
     }
 
-    MainWindow::MainWindow(stage::Stage& stage, std::unique_ptr<Vault> vault, Environment environment) : stage_(stage), vault_(std::move(vault)), environment_(std::move(environment))
+    MainWindow::MainWindow(std::unique_ptr<Vault> vault, Environment environment) : vault_(std::move(vault)), environment_(std::move(environment))
     {
-        loadEmojiFont();
-        applyScale(environment_.settings);
         vault_->store().setHistoryRules(environment_.settings.historyMinutes, environment_.settings.historyCount);
         environment_.spelling->use(environment_.settings.spelling);
         build();
-        // CNAUI gives a popup the style sheets of its window whenever it opens, but never takes back those of the time
-        // before. A menu that was open in the dark look would stay dark.
-        windows_ = stage::Window::getWindows().addListener([this](const collections::ListChangeListener<stage::Window*>::Change&) {
-            const std::string present = stylesheet(environment_.settings);
-            for (stage::Window* window : std::vector<stage::Window*>(stage::Window::getWindows().asVector()))
-                if (const auto scene = window->getScene(); scene && scene->getStylesheets().contains(present) && scene->getStylesheets().size() > 1)
-                    for (const std::string& sheet : std::vector<std::string>(scene->getStylesheets().asVector()))
-                        if (sheet != present && startsWith(sheet, STYLESHEET_PREFIX))
-                            scene->getStylesheets().remove(sheet);
-        });
+        lastInput_ = nowMillis();
+        qApp->installEventFilter(this);
     }
 
     MainWindow::~MainWindow()
     {
-        retire();
+        isClosing_ = true;
+        restoring_ = true;
+        qApp->removeEventFilter(this);
         for (const auto& open : pages_)
             open->page->close();
         messageTimer_.stop();
         dueTimer_.stop();
         inboxTimer_.stop();
-        tabSelection_.clear();
-        windows_.unsubscribe();
-        keys_.clear();
+        // The parts go before the vault does, which they use.
+        qDeleteAll(findChildren<QWidget*>(Qt::FindDirectChildrenOnly));
     }
 
     void MainWindow::build()
     {
-        tree_ = std::make_shared<NoteTree>(*this);
-        search_ = std::make_shared<SearchPanel>(*this);
-        favorites_ = std::make_shared<FavoritesPanel>(*this);
-        tags_ = std::make_shared<TagsPanel>(*this);
-        searchTab_ = std::make_shared<Tab>("Search", search_);
-        tasks_ = std::make_shared<TasksPanel>(*this, [this] { return tree_->treeId(); });
-        tasksTab_ = std::make_shared<Tab>("Tasks", tasks_);
-        wanted_ = std::make_shared<WantedPanel>(*this, [this] { return tree_->treeId(); });
-        wantedTab_ = std::make_shared<Tab>("Wanted", wanted_);
+        tree_ = new NoteTree(*this);
+        search_ = new SearchPanel(*this);
+        favorites_ = new FavoritesPanel(*this);
+        tags_ = new TagsPanel(*this);
+        tasks_ = new TasksPanel(*this, [this] { return tree_->treeId(); });
+        wanted_ = new WantedPanel(*this, [this] { return tree_->treeId(); });
         tree_->setOnTreeShown([this] { wanted_->refresh(); });
-        side_ = std::make_shared<TabPane>(std::make_shared<Tab>("Notes", tree_), searchTab_, std::make_shared<Tab>("★", favorites_), std::make_shared<Tab>("Tags", tags_), tasksTab_, wantedTab_);
-        side_->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
-        side_->setMinWidth(180);
-        side_->getStyleClass().add("side-tabs");
+        side_ = new TabWidget;
+        setClass(side_, "side-tabs");
+        side_->setMinimumWidth(180);
+        for (const auto& [panel, name] : std::initializer_list<std::pair<QWidget*, const char*>>{{tree_, "Notes"}, {search_, "Search"}, {favorites_, "★"}, {tags_, "Tags"}, {tasks_, "Tasks"}, {wanted_, "Wanted"}})
+            side_->addTab(panel, name);
 
         panes_ = {makePane(), makePane()};
         tabs_ = panes_[0];
+        sides_ = new Splitter;
+        sides_->addWidget(panes_[0]);
+        sides_->addWidget(panes_[1]);
+        panes_[1]->hide();
         noNote_ = styledLabel("No note is open. Choose one at the left, or press Ctrl+P.", "dim");
-        center_ = std::make_shared<StackPane>(panes_[0], noNote_);
+        noNote_->setAlignment(Qt::AlignCenter);
+        center_ = new QStackedWidget;
+        center_->addWidget(sides_);
+        center_->addWidget(noNote_);
 
-        crumbs_ = std::make_shared<Breadcrumbs>(*this, [this] { go(-1); }, [this] { go(1); }, [this](Id treeId) {
+        crumbs_ = new Breadcrumbs(*this, [this] { go(-1); }, [this] { go(1); }, [this](Id treeId) {
             tree_->showTree(treeId);
-            side_->getSelectionModel()->select(0);
+            side_->setCurrentWidget(tree_);
         });
 
-        split_ = std::make_shared<SplitPane>(side_, center_);
-        SplitPane::setResizableWithParent(*side_, false);
-        split_->setDividerPositions(0.22);
+        split_ = new Splitter;
+        split_->addWidget(side_);
+        split_->addWidget(center_);
+        split_->setStretchFactor(0, 0); // the notes get what the window grows by
+        split_->setStretchFactor(1, 1);
+        split_->setDivider(0.22);
 
         message_ = styledLabel("", "dim");
         state_ = styledLabel("", "dim");
         counts_ = styledLabel("", "dim");
-        newVersion_ = std::make_shared<Button>();
-        newVersion_->getStyleClass().add("link-button");
-        newVersion_->setMinWidth(Region::USE_PREF_SIZE);
-        newVersion_->setVisible(false);
-        newVersion_->setManaged(false);
-        newVersion_->setOnAction([this] {
+        newVersion_ = button({}, [this] {
             later([this] {
                 if (newRelease_)
                     showUpdate(*newRelease_);
             });
         });
-        auto status = std::make_shared<HBox>(message_, spring(), newVersion_, state_, counts_);
-        status->getStyleClass().add("status-bar");
-        messageTimer_.setOnFinished([this] { message_->setText(""); });
+        setClass(newVersion_, "link-button");
+        newVersion_->hide();
+        auto* status = row(14, {message_, newVersion_, state_, counts_});
+        static_cast<QBoxLayout*>(status->layout())->setStretchFactor(message_, 1);
+        status->layout()->setContentsMargins(px(10), px(4), px(10), px(3));
+        setClass(status, "status-bar");
+        messageTimer_.setSingleShot(true);
+        messageTimer_.setInterval(6000);
+        QObject::connect(&messageTimer_, &QTimer::timeout, this, [this] { message_->clear(); });
 
-        root_ = std::make_shared<BorderPane>();
-        const auto badge = [this](const std::string& style) {
-            auto button = toolButton("", "Show the tasks (F9)", [this] { showTasks(); });
-            button->getStyleClass().setAll(std::vector<std::string>{style});
-            button->setMinWidth(Region::USE_PREF_SIZE);
-            return button;
+        const auto badge = [this](const char* name) {
+            auto* made = toolButton("", "Show the tasks (F9)", [this] { showTasks(); });
+            setClass(made, name);
+            return made;
         };
         overdueBadge_ = badge("overdue-badge");
         todayBadge_ = badge("today-badge");
-        HBox::setHgrow(crumbs_, Priority::ALWAYS);
-        auto path = std::make_shared<HBox>(6.0, crumbs_, todayBadge_, overdueBadge_);
-        path->getStyleClass().add("path-line");
-        path->setAlignment(Pos::CENTER_LEFT);
-        reminders_ = std::make_shared<ReminderBar>(*this);
-        root_->setTop(std::make_shared<VBox>(buildMenu(), path, reminders_));
-        root_->setCenter(split_);
-        root_->setBottom(status);
+        auto* path = row(6, {crumbs_, todayBadge_, overdueBadge_});
+        static_cast<QBoxLayout*>(path->layout())->setStretchFactor(crumbs_, 1);
+        path->layout()->setContentsMargins(0, 0, px(8), 0);
+        setClass(path, "path-line");
+        reminders_ = new ReminderBar(*this);
+
+        menuBar_ = buildMenu();
+        auto* all = new QVBoxLayout(this);
+        all->setContentsMargins(0, 0, 0, 0);
+        all->setSpacing(0);
+        for (QWidget* part : {static_cast<QWidget*>(menuBar_), static_cast<QWidget*>(path), static_cast<QWidget*>(reminders_)})
+            all->addWidget(part);
+        all->addWidget(split_, 1);
+        all->addWidget(status);
+
         tree_->reload();
         favorites_->refresh();
         tags_->refresh();
         checkDue();
         lookForUpdateIfDue();
-        dueTimer_.setOnFinished([this] {
+        QObject::connect(&dueTimer_, &QTimer::timeout, this, [this] {
             checkDue();
             lookForUpdateIfDue();
             backUpIfDue();
@@ -182,14 +230,10 @@ namespace treemd::ui
                 lastInput_ = nowMillis(); // the user is busy there
             else if (environment_.settings.lockMinutes > 0 && nowMillis() - lastInput_ > environment_.settings.lockMinutes * 60'000LL && vault_->store().isUnlocked() && lockNotes())
                 showStatus("The encrypted notes are locked again.");
-            dueTimer_.playFromStart();
         });
-        dueTimer_.playFromStart();
-        inboxTimer_.setOnFinished([this] {
-            takeIdeas();
-            inboxTimer_.playFromStart();
-        });
-        inboxTimer_.playFromStart();
+        dueTimer_.start(20'000);
+        QObject::connect(&inboxTimer_, &QTimer::timeout, this, [this] { takeIdeas(); });
+        inboxTimer_.start(2000);
     }
 
     void MainWindow::takeIdeas()
@@ -234,7 +278,7 @@ namespace treemd::ui
             closeMissingPages();
             tree_->showTree(store.info(first)->treeId);
             tree_->reload();
-            side_->getSelectionModel()->select(0);
+            side_->setCurrentWidget(tree_);
             openNote(first, false);
             notesChanged();
             tasksChanged();
@@ -352,9 +396,8 @@ namespace treemd::ui
             if (isNew)
             {
                 newRelease_ = answer.release;
-                newVersion_->setText("Version " + newRelease_->version + " is there");
+                newVersion_->setText(qs("Version " + newRelease_->version + " is there"));
                 newVersion_->setVisible(true);
-                newVersion_->setManaged(true);
             }
             if (!asked)
                 return;
@@ -369,7 +412,7 @@ namespace treemd::ui
         if (environment_.checkForUpdate)
             updateCheck_ = environment_.checkForUpdate(answered);
         else
-            updateCheck_ = update::start(update::LATEST, [](std::function<void()> action) { application::Platform::runLater(std::move(action)); }, answered);
+            updateCheck_ = update::start(update::LATEST, [](std::function<void()> action) { post(std::move(action)); }, answered);
     }
 
     void MainWindow::showUpdate(const update::Release& release)
@@ -504,7 +547,7 @@ namespace treemd::ui
     void MainWindow::showTasks()
     {
         tasks_->showAll();
-        side_->getSelectionModel()->select(tasksTab_);
+        side_->setCurrentWidget(tasks_);
     }
 
     void MainWindow::tasksChanged()
@@ -526,16 +569,15 @@ namespace treemd::ui
         const auto due = tasks.due(nowMillis());
         reminders_->show(due);
 
-        const auto count = [](const std::shared_ptr<Button>& badge, std::size_t number, const std::string& text) {
-            badge->setText(text);
+        const auto count = [](QPushButton* badge, std::size_t number, const std::string& text) {
+            badge->setText(qs(text));
             badge->setVisible(number > 0);
-            badge->setManaged(number > 0);
         };
         const auto open = tasks.all(false);
         const auto now = static_cast<std::size_t>(std::ranges::count_if(open, [&](const Task& task) { return task.deadline == day; }));
         count(overdueBadge_, overdue.size(), std::to_string(overdue.size()) + (overdue.size() == 1 ? " task overdue" : " tasks overdue"));
         count(todayBadge_, now, std::to_string(now) + " due today");
-        tasksTab_->setText(overdue.empty() ? "Tasks" : "Tasks (" + std::to_string(overdue.size()) + ")");
+        side_->setTitle(side_->indexOf(tasks_), overdue.empty() ? "Tasks" : "Tasks (" + std::to_string(overdue.size()) + ")");
         if (day_ != day) // also when midnight has passed
         {
             day_ = day;
@@ -560,95 +602,88 @@ namespace treemd::ui
             return;
         if (environment_.settings.sound && environment_.playSound)
             environment_.playSound();
-        if (environment_.settings.notifications && environment_.notify && !starting && !stage_.isFocused())
+        if (environment_.settings.notifications && environment_.notify && !starting && !isActiveWindow())
             environment_.notify(news.size() == 1 ? std::string(APP_NAME) : std::string(APP_NAME) + ": " + std::to_string(news.size()) + " things to look at", join(news, "\n"));
     }
 
-    std::shared_ptr<MenuBar> MainWindow::buildMenu()
+    QMenuBar* MainWindow::buildMenu()
     {
         const auto run = [this](Command which) { return [this, which] { command(which); }; };
-        const auto separator = [] { return std::make_shared<SeparatorMenuItem>(); };
-        const auto menu = [](const std::string& name, std::vector<std::shared_ptr<MenuItem>> items) {
-            auto result = std::make_shared<Menu>(name);
-            std::erase(items, nullptr); // what is not offered here
-            result->getItems().addAll(std::move(items));
-            return result;
-        };
-        auto file = menu("_File", {item("New note", "Shortcut+N", run(Command::NewSibling)), item("New note below", "Shortcut+Shift+N", run(Command::NewChild)), item("Note of today", "Shortcut+Shift+D", run(Command::DailyNote)),
-                                   item("Quick note for the Inbox…", "Shortcut+Shift+A", [this] { later([this] { quickNote(); }); }), item("New note from a template…", "Shortcut+Shift+U", run(Command::FromTemplate)), item("New tree…", "", run(Command::NewTree)),
-                                   separator(), item("Save", "Shortcut+S",
+        auto file = menu("&File", {item("New note", "Ctrl+N", run(Command::NewSibling)), item("New note below", "Ctrl+Shift+N", run(Command::NewChild)), item("Note of today", "Ctrl+Shift+D", run(Command::DailyNote)),
+                                   item("Quick note for the Inbox…", "Ctrl+Shift+A", [this] { later([this] { quickNote(); }); }), item("New note from a template…", "Ctrl+Shift+U", run(Command::FromTemplate)), item("New tree…", "", run(Command::NewTree)),
+                                   line(), item("Save", "Ctrl+S",
                                                      [this] {
                                                          if (saveAll())
                                                              showStatus("Saved.");
                                                      }),
-                                   item("Close tab", "Shortcut+W",
+                                   item("Close tab", "Ctrl+W",
                                         [this] {
-                                            if (const auto tab = tabs_->getSelectionModel()->getSelectedItem())
+                                            if (QWidget* const tab = tabs_->currentWidget())
                                                 closeTab(tab);
                                         }),
-                                   separator(), item("Back up the database", "", [this] { backUp(); }), item("Back up the whole vault…", "", [this] { later([this] { backUpFully(); }); }),
+                                   line(), item("Back up the database", "", [this] { backUp(); }), item("Back up the whole vault…", "", [this] { later([this] { backUpFully(); }); }),
                                    item("Restore a full backup…", "", [this] { later([this] { restoreBackup(); }); }), item("Open another vault…", "", [this] { chooseVault(); }), platform::IN_BROWSER ? nullptr : item("Show the folder of the vault", "", [this] { openExternally(vault_->directory().string()); }),
                                    item("Trash…", "",
                                         [this] {
                                             if (dialogs::showTrash(*this))
                                                 notesChanged();
                                         }),
-                                   item("Settings…", "Shortcut+COMMA", [this] { dialogs::showSettings(*this); }),
+                                   item("Settings…", "Ctrl+,", [this] { dialogs::showSettings(*this); }),
                                    item("Internal API…", "", [this] { later([this] { showApiConsole(); }); }),
-                                   separator(), item("Quit", "Shortcut+Q",
+                                   line(), item("Quit", "Ctrl+Q",
                                                      [this] {
                                                          if (mayClose())
-                                                             application::Platform::exit();
+                                                             QCoreApplication::exit();
                                                      })});
         // It says what it does to the note that it is for; see command().
-        auto protect = item("Protect", "Shortcut+Shift+P", run(Command::ToggleProtected));
-        auto noteMenu = menu("_Note", {item("Open by title…", "Shortcut+P",
+        auto protect = item("Protect", "Ctrl+Shift+P", run(Command::ToggleProtected));
+        auto noteMenu = menu("&Note", {item("Open by title…", "Ctrl+P",
                                             [this] {
                                                 if (const auto id = chooseNote("Open a note"))
                                                     openNote(*id, false);
                                             }),
-                                       item("Recently opened…", "Shortcut+J", [this] { later([this] { chooseRecent(); }); }),
+                                       item("Recently opened…", "Ctrl+J", [this] { later([this] { chooseRecent(); }); }),
                                        item("Wanted notes", "", [this] {
-                                           side_->getSelectionModel()->select(wantedTab_);
+                                           side_->setCurrentWidget(wanted_);
                                            later([this] { wanted_->focusField(); });
                                        }),
                                        item("Sources…", "Shift+F9", run(Command::Sources)),
-                                       separator(), item("Rename", "F2", run(Command::Rename)), item("Duplicate…", "Shift+F2", run(Command::Duplicate)), item("Icon and colour…", "", run(Command::Appearance)), item("Favourite", "Shortcut+D", run(Command::ToggleFavorite)), item("Copy link", "Shortcut+Shift+L", run(Command::CopyLink)),
-                                       item("Export as web pages…", "Shortcut+Shift+E", run(Command::ExportWeb)), item("Export as markdown files…", "Shortcut+Shift+K", run(Command::ExportMarkdown)), item("History…", "Shortcut+Shift+H", run(Command::History)), protect,
-                                       menu("Encryption", {item("Encrypted", "Shortcut+Shift+X", run(Command::ToggleEncrypted)), item("Unlock the encrypted notes…", "", run(Command::Unlock)),
+                                       line(), item("Rename", "F2", run(Command::Rename)), item("Duplicate…", "Shift+F2", run(Command::Duplicate)), item("Icon and colour…", "", run(Command::Appearance)), item("Favourite", "Ctrl+D", run(Command::ToggleFavorite)), item("Copy link", "Ctrl+Shift+L", run(Command::CopyLink)),
+                                       item("Export as web pages…", "Ctrl+Shift+E", run(Command::ExportWeb)), item("Export as markdown files…", "Ctrl+Shift+K", run(Command::ExportMarkdown)), item("History…", "Ctrl+Shift+H", run(Command::History)), protect,
+                                       menu("Encryption", {item("Encrypted", "Ctrl+Shift+X", run(Command::ToggleEncrypted)), item("Unlock the encrypted notes…", "", run(Command::Unlock)),
                                                            item("Lock them now", "", run(Command::Lock)), item("Change the password…", "", [this] { later([this] { dialogs::changePassword(*this); }); }),
                                                            item("Password forgotten…", "", [this] { later([this] {
                                                                     if (finishPages() && dialogs::replacePassword(*this))
                                                                         reloadEncrypted();
-                                                                }); })}),
-                                       separator(), item("Move up", "", run(Command::MoveUp)), item("Move down", "", run(Command::MoveDown)), item("Move one level up", "", run(Command::Outdent)),
-                                       item("Move below the note before", "", run(Command::Indent)), item("Move to…", "F7", run(Command::MoveTo)), separator(), item("Delete", "", run(Command::Trash))});
-        noteMenu->setOnShowing([this, protect](event::Event&) {
+                                                                }); })})->menuAction(),
+                                       line(), item("Move up", "", run(Command::MoveUp)), item("Move down", "", run(Command::MoveDown)), item("Move one level up", "", run(Command::Outdent)),
+                                       item("Move below the note before", "", run(Command::Indent)), item("Move to…", "F7", run(Command::MoveTo)), line(), item("Delete", "", run(Command::Trash))});
+        QObject::connect(noteMenu, &QMenu::aboutToShow, this, [this, protect] {
             const auto open = current();
             const auto note = vault_->store().info(open ? open->page->noteId() : tree_->selected().value_or(0));
             protect->setText(note && note->isProtected ? "Unprotect" : "Protect");
         });
-        auto tasks = menu("_Tasks", {item("New task…", "Shortcut+F9", run(Command::NewTask)), item("New task for this note…", "", run(Command::NewNoteTask)),
-                                     item("Remind me of this note…", "Shortcut+Shift+Y", run(Command::NewReminder)), separator(), item("Show the tasks and reminders", "F9", [this] { showTasks(); }),
-                                     item("Calendar…", "Shortcut+Shift+C", [this] { later([this] { showCalendar(); }); })});
-        auto search = menu("_Search", {item("Go to a heading…", "Shortcut+Shift+O",
+        auto tasks = menu("&Tasks", {item("New task…", "Ctrl+F9", run(Command::NewTask)), item("New task for this note…", "", run(Command::NewNoteTask)),
+                                     item("Remind me of this note…", "Ctrl+Shift+Y", run(Command::NewReminder)), line(), item("Show the tasks and reminders", "F9", [this] { showTasks(); }),
+                                     item("Calendar…", "Ctrl+Shift+C", [this] { later([this] { showCalendar(); }); })});
+        auto search = menu("&Search", {item("Go to a heading…", "Ctrl+Shift+O",
                                             [this] {
                                                 if (const auto open = current())
                                                     open->page->chooseHeading();
                                             }),
-                                       item("Find in the note", "Shortcut+F",
+                                       item("Find in the note", "Ctrl+F",
                                             [this] {
                                                 if (const auto open = current())
                                                     open->page->showFind();
                                             }),
-                                       item("Search all notes", "Shortcut+Shift+F",
+                                       item("Search all notes", "Ctrl+Shift+F",
                                             [this] {
-                                                side_->getSelectionModel()->select(searchTab_);
+                                                side_->setCurrentWidget(search_);
                                                 later([this] { search_->focusField(); });
                                             }),
                                        item("Search with conditions…", "Shift+F3",
                                             [this] {
-                                                side_->getSelectionModel()->select(searchTab_);
+                                                side_->setCurrentWidget(search_);
                                                 later([this] { search_->compose(); });
                                             }),
                                        item("Next spelling mistake", "Shift+F7",
@@ -656,7 +691,7 @@ namespace treemd::ui
                                                 if (const auto open = current())
                                                     open->page->nextMistake();
                                             }),
-                                       separator(), item("Graph of notes…", "Shortcut+Shift+W",
+                                       line(), item("Graph of notes…", "Ctrl+Shift+W",
                                                          [this] {
                                                              later([this] {
                                                                  const auto open = current();
@@ -666,7 +701,7 @@ namespace treemd::ui
                                                                      openNote(*chosen, false);
                                                              });
                                                          }),
-                                       item("Replace in many notes…", "Shortcut+R",
+                                       item("Replace in many notes…", "Ctrl+R",
                                                          [this] {
                                                              if (!finishPages() || !dialogs::replaceInNotes(*this, tree_->treeId()))
                                                                  return;
@@ -689,9 +724,9 @@ namespace treemd::ui
                     open->page->format(which);
             });
         };
-        auto headings = menu("Heading", {format("Next level", "Shortcut+H", Format::NextHeading), separator(), format("Heading 1", "Shortcut+1", Format::Heading1), format("Heading 2", "Shortcut+2", Format::Heading2),
-                                         format("Heading 3", "Shortcut+3", Format::Heading3), format("Heading 4", "Shortcut+4", Format::Heading4), format("Heading 5", "Shortcut+5", Format::Heading5),
-                                         format("Heading 6", "Shortcut+6", Format::Heading6), format("No heading", "Shortcut+0", Format::NoHeading)});
+        auto headings = menu("Heading", {format("Next level", "Ctrl+H", Format::NextHeading), line(), format("Heading 1", "Ctrl+1", Format::Heading1), format("Heading 2", "Ctrl+2", Format::Heading2),
+                                         format("Heading 3", "Ctrl+3", Format::Heading3), format("Heading 4", "Ctrl+4", Format::Heading4), format("Heading 5", "Ctrl+5", Format::Heading5),
+                                         format("Heading 6", "Ctrl+6", Format::Heading6), format("No heading", "Ctrl+0", Format::NoHeading)});
         using edit::TableAction;
         const auto table = [this](const std::string& text, const char* keys, TableAction action) {
             return item(text, keys, [this, action] {
@@ -699,49 +734,49 @@ namespace treemd::ui
                     open->page->editTable(action);
             });
         };
-        auto tables = menu("Table", {format("New table", "Shortcut+Shift+T", Format::Table), format("From the clipboard", "", Format::TableFromClipboard), format("From a CSV file…", "", Format::TableFromFile),
+        auto tables = menu("Table", {format("New table", "Ctrl+Shift+T", Format::Table), format("From the clipboard", "", Format::TableFromClipboard), format("From a CSV file…", "", Format::TableFromFile),
                                      format("Table of notes", "", Format::TableOfNotes),
-                                     table("Put the columns below each other", "", TableAction::Align), separator(),
-                                     table("Row above", "", TableAction::RowAbove), table("Row below", "Shortcut+ENTER", TableAction::RowBelow), table("Move the row up", "", TableAction::MoveRowUp),
-                                     table("Move the row down", "", TableAction::MoveRowDown), table("Delete the row", "", TableAction::DeleteRow), separator(),
+                                     table("Put the columns below each other", "", TableAction::Align), line(),
+                                     table("Row above", "", TableAction::RowAbove), table("Row below", "Ctrl+Return", TableAction::RowBelow), table("Move the row up", "", TableAction::MoveRowUp),
+                                     table("Move the row down", "", TableAction::MoveRowDown), table("Delete the row", "", TableAction::DeleteRow), line(),
                                      table("Column to the left", "", TableAction::ColumnLeft), table("Column to the right", "", TableAction::ColumnRight), table("Move the column left", "", TableAction::MoveColumnLeft),
-                                     table("Move the column right", "", TableAction::MoveColumnRight), table("Delete the column", "", TableAction::DeleteColumn), separator(),
+                                     table("Move the column right", "", TableAction::MoveColumnRight), table("Delete the column", "", TableAction::DeleteColumn), line(),
                                      table("Align left", "", TableAction::AlignLeft), table("Centre", "", TableAction::AlignCenter), table("Align right", "", TableAction::AlignRight)});
-        auto formats = menu("F_ormat", {format("Bold", "Shortcut+B", Format::Bold), format("Italic", "Shortcut+I", Format::Italic), format("Strikethrough", "Shortcut+Shift+S", Format::Strikethrough),
-                                        format("Code", "Shortcut+M", Format::Code), headings, separator(), format("Bullet list", "Shortcut+U", Format::BulletList),
-                                        format("Numbered list", "Shortcut+O", Format::NumberedList), format("Task list", "Shortcut+T", Format::TaskList), format("Quotation", "Shortcut+Shift+Q", Format::Quote), separator(),
-                                        format("Link to an address", "Shortcut+K", Format::Link), format("Link to a note…", "Shortcut+L", Format::NoteLink), format("Attachment…", "Shortcut+Shift+I", Format::Attachment),
-                                        separator(), format("Code block", "Shortcut+Shift+M", Format::CodeBlock),
+        auto formats = menu("F&ormat", {format("Bold", "Ctrl+B", Format::Bold), format("Italic", "Ctrl+I", Format::Italic), format("Strikethrough", "Ctrl+Shift+S", Format::Strikethrough),
+                                        format("Code", "Ctrl+M", Format::Code), headings->menuAction(), line(), format("Bullet list", "Ctrl+U", Format::BulletList),
+                                        format("Numbered list", "Ctrl+O", Format::NumberedList), format("Task list", "Ctrl+T", Format::TaskList), format("Quotation", "Ctrl+Shift+Q", Format::Quote), line(),
+                                        format("Link to an address", "Ctrl+K", Format::Link), format("Link to a note…", "Ctrl+L", Format::NoteLink), format("Attachment…", "Ctrl+Shift+I", Format::Attachment),
+                                        line(), format("Code block", "Ctrl+Shift+M", Format::CodeBlock),
                                         item("Run the code block", "F5",
                                              [this] {
                                                  if (const auto open = current())
                                                      open->page->runBlock();
-                                             }), tables, format("Horizontal line", "Shortcut+Shift+R", Format::Rule)});
+                                             }), tables->menuAction(), format("Horizontal line", "Ctrl+Shift+R", Format::Rule)});
         const auto claude = [this](const std::string& text, const char* keys, std::function<void(NotePage&)> action) {
             return item(text, keys, [this, action = std::move(action)] {
                 if (const auto open = current())
                     action(*open->page);
             });
         };
-        auto intelligence = menu("_AI", {item("Ask Claude about your notes…", "F12", [this] { later([this] { showTalk(); }); }), separator(),
-                                         claude("Write a new text here…", "Shortcut+G", [](NotePage& page) { page.writeWithClaude(); }), separator(),
-                                         claude("Correct the selected text", "Shortcut+Shift+G", [](NotePage& page) { page.askClaude(false); }),
-                                         claude("Own instruction for the selected text…", "Shortcut+Shift+J", [](NotePage& page) { page.askClaude(true); }), separator(),
+        auto intelligence = menu("&AI", {item("Ask Claude about your notes…", "F12", [this] { later([this] { showTalk(); }); }), line(),
+                                         claude("Write a new text here…", "Ctrl+G", [](NotePage& page) { page.writeWithClaude(); }), line(),
+                                         claude("Correct the selected text", "Ctrl+Shift+G", [](NotePage& page) { page.askClaude(false); }),
+                                         claude("Own instruction for the selected text…", "Ctrl+Shift+J", [](NotePage& page) { page.askClaude(true); }), line(),
                                          item("Settings of Claude…", "", [this] { dialogs::showSettings(*this, "Claude"); })});
-        std::vector<std::shared_ptr<MenuItem>> sizes;
+        std::vector<QAction*> sizes;
         for (const int percent : {80, 90, 100, 110, 125, 150, 175, 200, 250})
             sizes.push_back(item(std::to_string(percent) + " %", "", [this, percent] {
                 Settings settings = environment_.settings;
                 settings.scale = percent;
                 setSettings(settings);
             }));
-        auto view = menu("_View", {item("Source, split, preview", "Shortcut+E", [this] { cycleMode(); }), item("Show the note at the other side", "Shortcut+Shift+B", run(Command::OpenBeside)),
+        auto view = menu("&View", {item("Source, split, preview", "Ctrl+E", [this] { cycleMode(); }), item("Show the note at the other side", "Ctrl+Shift+B", run(Command::OpenBeside)),
                                    item("Tree or text", "F6",
                                         [this] {
                                             const auto open = current();
-                                            if (!tree_->isFocusWithin() || !open)
+                                            if (!tree_->hasTreeFocus() || !open)
                                             {
-                                                side_->getSelectionModel()->select(0);
+                                                side_->setCurrentWidget(tree_);
                                                 tree_->focusTree();
                                             }
                                             else
@@ -757,114 +792,149 @@ namespace treemd::ui
                                                     details_ = shown;
                                             }
                                         }),
-                                   separator(), item("Larger letters", "Shortcut+PLUS", [this] { zoom(1); }), item("Smaller letters", "Shortcut+MINUS", [this] { zoom(-1); }),
-                                   item("Letters of the usual size", "", [this] { zoom(0); }), separator(),
-                                   menu("Size of the whole interface", sizes), item("Light or dark", "F8",
+                                   line(), item("Larger letters", "Ctrl++", [this] { zoom(1); }), item("Smaller letters", "Ctrl+-", [this] { zoom(-1); }),
+                                   item("Letters of the usual size", "", [this] { zoom(0); }), line(),
+                                   menu("Size of the whole interface", sizes)->menuAction(), item("Light or dark", "F8",
                                         [this] {
                                             Settings settings = environment_.settings;
                                             settings.dark = !settings.dark;
                                             setSettings(settings);
                                         }),
-                                   item("Full screen", "F11", [this] { stage_.setFullScreen(!stage_.isFullScreen()); })});
-        auto help = menu("_Help", {item("Keys", "F1", [this] { dialogs::showHelp(*this); }),
+                                   item("Full screen", "F11", [this] { window()->setWindowState(window()->windowState() ^ Qt::WindowFullScreen); })});
+        auto help = menu("&Help", {item("Keys", "F1", [this] { dialogs::showHelp(*this); }),
                                    item("Make the help tree 'Tree MD'…", "", [this] { later([this] { makeHelpTree(); }); }),
                                    item("Look for a new version…", "", [this] { later([this] { lookForUpdate(true); }); }),
                                    item("About Tree MD", "", [this] {
                                        dialogs::inform(*this, std::string(APP_NAME) + " " + appVersion(), "Markdown notes in trees.\n\nThis vault: " + vault_->directory().string());
                                    })});
-        return std::make_shared<MenuBar>(file, noteMenu, formats, buildSheetMenu(), intelligence, tasks, search, view, help);
+        auto* bar = new QMenuBar;
+        for (QMenu* each : std::initializer_list<QMenu*>{file, noteMenu, formats, buildSheetMenu(), intelligence, tasks, search, view, help})
+        {
+            each->setParent(bar, each->windowFlags());
+            bar->addMenu(each);
+        }
+        return bar;
     }
 
-    void MainWindow::installKeys(scene::Scene& scene)
+
+    bool MainWindow::eventFilter(QObject* watched, QEvent* event)
     {
-        lastInput_ = nowMillis();
-        const auto active = [this](const auto&) { lastInput_ = nowMillis(); };
-        keys_.emplace_back(scene.addEventFilter(KeyEvent::KEY_PRESSED, active));
-        keys_.emplace_back(scene.addEventFilter(MouseEvent::MOUSE_PRESSED, active));
-        keys_.emplace_back(scene.addEventFilter(scene::input::ScrollEvent::SCROLL, active));
-        // A text field takes these for select all, copy, cut and redo even with Shift, so the menu has to come first.
-        keys_.emplace_back(scene.addEventFilter(KeyEvent::KEY_PRESSED, [&scene](KeyEvent& event) {
-            const KeyCode code = event.getCode();
-            if (!event.isShortcutDown() || !event.isShiftDown() || event.isAltDown() || (code != KeyCode::A && code != KeyCode::C && code != KeyCode::X && code != KeyCode::Y))
-                return;
-            std::function<void()> action;
-            for (const auto& [keys, run] : scene.getAccelerators())
-                if (keys.match(event))
-                    action = run;
-            if (!action)
-                return;
-            event.consume();
-            action();
-        }));
-        keys_.emplace_back(scene.addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
-            const KeyCode code = event.getCode();
-            // Plus and minus are at different places on different keyboards.
-            if (event.isShortcutDown() && !event.isAltDown() && (code == KeyCode::EQUALS || code == KeyCode::PLUS || code == KeyCode::ADD))
-                zoom(1);
-            else if (event.isShortcutDown() && !event.isAltDown() && (code == KeyCode::MINUS || code == KeyCode::SUBTRACT))
-                zoom(-1);
-            else if (event.isControlDown() && !event.isAltDown() && code == KeyCode::TAB)
-                selectTab(event.isShiftDown() ? -1 : 1);
-            else if (event.isAltDown() && !event.isControlDown() && !event.isShiftDown() && !event.isMetaDown())
+        auto* const widget = qobject_cast<QWidget*>(watched);
+        if (widget == nullptr || isClosing_ || (widget != window() && !isAncestorOf(widget)) || widget->window() != window())
+            return false;
+        switch (event->type())
+        {
+        case QEvent::MouseButtonPress:
+        case QEvent::Wheel: lastInput_ = nowMillis(); break;
+        case QEvent::ShortcutOverride:
+            // A field for text takes some of the keys of the menu for itself, such as Ctrl+K, unless it is not asked. The cells of a
+            // sheet know which of them they need.
+            if (const auto book = currentBook(); isTextField(widget) && !(book && book->page->isAncestorOf(widget)) && isKeyOfMenu(static_cast<QKeyEvent&>(*event)))
             {
-                if (const auto book = currentBook(); book && !code.isDigitKey() && book->page->isFocusWithin())
-                    return; // no note is moved from a sheet
-                if (code == KeyCode::UP)
-                    command(Command::MoveUp);
-                else if (code == KeyCode::DOWN)
-                    command(Command::MoveDown);
-                else if (code == KeyCode::LEFT || code == KeyCode::RIGHT)
-                {
-                    const bool left = code == KeyCode::LEFT;
-                    if (tree_->isFocusWithin())
-                        command(left ? Command::Outdent : Command::Indent);
-                    else
-                        go(left ? -1 : 1);
-                }
-                else if (code.isDigitKey() && digit(code) >= 1)
-                {
-                    if (digit(code) <= tabs_->getTabs().size())
-                        tabs_->getSelectionModel()->select(digit(code) - 1);
-                }
+                event->ignore();
+                return true;
+            }
+            return false;
+        case QEvent::KeyPress:
+        {
+            // Once, and not for each of the parts that the widget with the focus lies in.
+            QWidget* const target = QApplication::focusWidget();
+            if (widget != (target != nullptr ? target : window()))
+                return false;
+            lastInput_ = nowMillis();
+            break;
+        }
+        default: return false;
+        }
+        if (event->type() != QEvent::Wheel)
+            for (TabWidget* pane : panes_) // the focus may have come with Tab
+                if (pane == widget || pane->isAncestorOf(widget))
+                    activate(pane);
+        return event->type() == QEvent::KeyPress && keyPressed(static_cast<QKeyEvent&>(*event));
+    }
+
+    bool MainWindow::isKeyOfMenu(const QKeyEvent& event) const
+    {
+        const QKeySequence keys(event.keyCombination());
+        return std::ranges::any_of(menuBar_->findChildren<QAction*>(), [&](const QAction* action) { return action->isEnabled() && action->shortcuts().contains(keys); });
+    }
+
+    bool MainWindow::keyPressed(const QKeyEvent& event)
+    {
+        const bool isControl = event.modifiers() & Qt::ControlModifier, isShift = event.modifiers() & Qt::ShiftModifier, isAlt = event.modifiers() & Qt::AltModifier;
+        const int key = event.key();
+        // Plus and minus are at different places on different keyboards.
+        if (isControl && !isAlt && (key == Qt::Key_Equal || key == Qt::Key_Plus))
+            zoom(1);
+        else if (isControl && !isAlt && key == Qt::Key_Minus)
+            zoom(-1);
+        else if (isControl && !isAlt && (key == Qt::Key_Tab || key == Qt::Key_Backtab))
+            selectTab(isShift || key == Qt::Key_Backtab ? -1 : 1);
+        else if (isAlt && !isControl && !isShift && !(event.modifiers() & Qt::MetaModifier))
+        {
+            const bool isDigit = key >= Qt::Key_0 && key <= Qt::Key_9;
+            if (const auto book = currentBook(); book && !isDigit && book->page->isAncestorOf(QApplication::focusWidget()))
+                return false; // no note is moved from a sheet
+            if (key == Qt::Key_Up)
+                command(Command::MoveUp);
+            else if (key == Qt::Key_Down)
+                command(Command::MoveDown);
+            else if (key == Qt::Key_Left || key == Qt::Key_Right)
+            {
+                const bool isLeft = key == Qt::Key_Left;
+                if (tree_->hasTreeFocus())
+                    command(isLeft ? Command::Outdent : Command::Indent);
                 else
-                    return;
+                    go(isLeft ? -1 : 1);
+            }
+            else if (isDigit && key != Qt::Key_0)
+            {
+                if (key - Qt::Key_0 <= tabs_->count())
+                    tabs_->setCurrentIndex(key - Qt::Key_1);
             }
             else
-                return;
-            event.consume();
-        }));
+                return false;
+        }
+        else
+            return false;
+        return true;
     }
 
     // --- the two sides ---------------------------------------------------------------------------------------------
 
-    std::shared_ptr<TabPane> MainWindow::makePane()
+    TabWidget* MainWindow::makePane()
     {
-        auto pane = std::make_shared<TabPane>();
-        pane->getStyleClass().add("notes-side");
-        pane->setTabClosingPolicy(TabPane::TabClosingPolicy::ALL_TABS);
-        pane->setTabDragPolicy(TabPane::TabDragPolicy::REORDER);
-        pane->setMinWidth(px(160));
-        const std::weak_ptr<TabPane> weak = pane;
-        tabSelection_.emplace_back(pane->getSelectionModel()->selectedItemProperty().addListener([this, weak](const auto&, const std::shared_ptr<Tab>&, const std::shared_ptr<Tab>& tab) {
-            if (weak.lock() == tabs_)
+        auto* pane = new TabWidget;
+        pane->setObjectName("notes");
+        setClass(pane, "notes-side");
+        pane->setTabsClosable(true);
+        pane->setMovable(true);
+        pane->setMinimumWidth(px(160));
+        pane->tabBar()->setSelectionBehaviorOnRemove(QTabBar::SelectLeftTab);
+        QObject::connect(pane, &QTabWidget::currentChanged, this, [this, pane] {
+            if (pane == tabs_)
                 currentChanged();
-            else if (const auto open = pageOf(tab); open && !restoring_)
+            else if (const auto open = pageOf(pane->currentWidget()); open && !restoring_)
                 open->page->refresh();
-        }));
-        const auto use = [this, weak](const auto&) {
-            if (const auto used = weak.lock())
-                activate(used);
+        });
+        const auto closeLater = [this, pane](int index) {
+            later([this, tab = QPointer(pane->widget(index))] {
+                if (tab)
+                    closeTab(tab);
+            });
         };
-        tabSelection_.emplace_back(pane->addEventFilter(MouseEvent::MOUSE_PRESSED, use));
-        tabSelection_.emplace_back(pane->addEventFilter(KeyEvent::KEY_PRESSED, use)); // the focus may have come with Tab
+        QObject::connect(pane, &QTabWidget::tabCloseRequested, this, closeLater);
+        pane->setOnMiddleClick(closeLater);
+        pane->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
+        QObject::connect(pane->tabBar(), &QWidget::customContextMenuRequested, this, [this, pane](QPoint place) { showTabMenu(pane, place); });
         return pane;
     }
 
-    std::shared_ptr<TabPane> MainWindow::paneOf(const std::shared_ptr<Tab>& tab) const { return panes_[1]->getTabs().contains(tab) ? panes_[1] : panes_[0]; }
+    TabWidget* MainWindow::paneOf(const QWidget* tab) const { return panes_[1]->indexOf(tab) >= 0 ? panes_[1] : panes_[0]; }
 
-    void MainWindow::activate(const std::shared_ptr<TabPane>& pane)
+    void MainWindow::activate(TabWidget* pane)
     {
-        if (pane == tabs_ || pane->getTabs().isEmpty())
+        if (pane == tabs_ || pane->count() == 0)
             return;
         tabs_ = pane;
         arrangeSides();
@@ -873,57 +943,42 @@ namespace treemd::ui
 
     void MainWindow::arrangeSides()
     {
-        if (panes_[0]->getTabs().isEmpty() && isDivided())
+        if (panes_[0]->count() == 0 && isDivided())
+        {
             std::swap(panes_[0], panes_[1]); // what is left is at the left
-        if (tabs_->getTabs().isEmpty())
+            sides_->insertWidget(0, panes_[0]);
+        }
+        if (tabs_->count() == 0)
             tabs_ = panes_[0];
-        const bool divided = isDivided();
-        // The parts of a split pane of CNAUI cannot be taken away while it is shown, so it is made when it is needed.
-        if (divided && !sides_)
+        const bool isNowDivided = isDivided();
+        if (isNowDivided != panes_[1]->isVisibleTo(sides_))
         {
+            if (!isNowDivided)
+                divider_ = sides_->divider();
+            panes_[0]->show();
+            panes_[1]->setVisible(isNowDivided);
+            if (isNowDivided)
+                sides_->setDivider(divider_);
+            // Two notes beside each other leave little room; F4 shows the details then.
             for (const auto& open : pages_)
-                open->page->setDetailsShown(false); // there is little room now; F4 shows them
-            center_->getChildren().remove(panes_[0]);
-            sides_ = std::make_shared<SplitPane>(panes_[0], panes_[1]);
-            sides_->setDividerPositions(divider_);
-            center_->getChildren().add(0, sides_);
+                open->page->setDetailsShown(!isNowDivided && details_);
         }
-        else if (!divided && sides_)
-        {
-            keepDivider();
-            center_->getChildren().remove(sides_);
-            const auto before = std::exchange(sides_, nullptr);
-            for (const auto& pane : panes_)
-                if (auto* const parent = dynamic_cast<Pane*>(pane->getParent()))
-                    parent->getChildren().remove(pane);
-            center_->getChildren().add(0, panes_[0]);
-            for (const auto& open : pages_)
-                open->page->setDetailsShown(details_);
-            application::Platform::runLater([before] {}); // its divider may be what is held with the mouse
-        }
-        for (const auto& pane : panes_)
-        {
-            auto& classes = pane->getStyleClass();
-            const bool marked = divided && pane == tabs_;
-            if (marked != classes.contains("active-side"))
-                marked ? (void)classes.add("active-side") : (void)classes.remove(std::string("active-side"));
-        }
-        noNote_->setVisible(pages_.empty() && books_.empty());
+        for (TabWidget* pane : panes_)
+            setClass(pane, isNowDivided && pane == tabs_ ? "notes-side active-side" : "notes-side");
+        center_->setCurrentWidget(pages_.empty() && books_.empty() ? static_cast<QWidget*>(noNote_) : sides_);
     }
 
     void MainWindow::keepDivider()
     {
-        if (!sides_)
-            return;
-        if (const auto positions = sides_->getDividerPositions(); !positions.empty())
-            divider_ = positions.front();
+        if (isDivided())
+            divider_ = sides_->divider();
     }
 
     std::vector<MainWindow::OpenPagePtr> MainWindow::visiblePages() const
     {
         std::vector<OpenPagePtr> shown;
         for (const auto& pane : {tabs_, tabs_ == panes_[0] ? panes_[1] : panes_[0]})
-            if (const auto open = pageOf(pane->getSelectionModel()->getSelectedItem()))
+            if (const auto open = pageOf(pane->currentWidget()))
                 shown.push_back(open);
         return shown;
     }
@@ -931,12 +986,16 @@ namespace treemd::ui
     void MainWindow::showPage(const OpenPagePtr& open)
     {
         const auto before = current();
-        const auto pane = paneOf(open->tab);
+        TabWidget* const pane = paneOf(open->page);
         restoring_ = true; // once is enough, at the end
         activate(pane);
-        pane->getSelectionModel()->select(open->tab);
+        pane->setCurrentWidget(open->page);
         restoring_ = false;
         arrangeSides();
+        // The keys go to the side that is active now; a key at the other one would make that active again.
+        TabWidget* const other = pane == panes_[0] ? panes_[1] : panes_[0];
+        if (QWidget* const focus = window()->focusWidget(); focus != nullptr && other->isAncestorOf(focus))
+            open->page->focusEditor();
         currentChanged(open != before);
     }
 
@@ -945,13 +1004,13 @@ namespace treemd::ui
         const auto note = vault_->store().info(noteId);
         if (!note || note->deleted)
             return;
-        const auto target = tabs_ == panes_[0] ? panes_[1] : panes_[0];
+        TabWidget* const target = tabs_ == panes_[0] ? panes_[1] : panes_[0];
         const auto found = std::ranges::find_if(pages_, [&](const OpenPagePtr& open) { return open->page->noteId() == noteId; });
         if (found == pages_.end())
         {
-            const bool first = target->getTabs().isEmpty();
+            const bool first = target->count() == 0;
             const auto open = addPage(noteId, target);
-            if (first && !tabs_->getTabs().isEmpty())
+            if (first && tabs_->count() > 0)
             {
                 // Half of the window has little room, and mostly the note is only read there.
                 open->page->setMode(NotePage::Mode::Preview);
@@ -961,10 +1020,10 @@ namespace treemd::ui
             return showPage(open);
         }
         const auto open = *found;
-        const auto from = paneOf(open->tab);
+        TabWidget* const from = paneOf(open->page);
         if (from == target)
             return showPage(open);
-        if (from->getTabs().size() == 1 && target->getTabs().isEmpty())
+        if (from->count() == 1 && target->count() == 0)
         {
             // A note has one editor only, so there must be another one for the other side.
             const auto other = chooseNote("Which note shall be shown beside '" + note->title + "'?");
@@ -976,36 +1035,34 @@ namespace treemd::ui
         }
         if (!isDivided())
             details_ = open->page->isDetailsShown();
-        restoring_ = true;
-        from->getTabs().remove(open->tab);
-        target->getTabs().add(open->tab);
-        restoring_ = false;
+        moveTab(open->page, target);
         showPage(open);
     }
 
     // --- pages ---------------------------------------------------------------------------------------------------
 
-    MainWindow::OpenPagePtr MainWindow::pageOf(const std::shared_ptr<Tab>& tab) const
+    MainWindow::OpenPagePtr MainWindow::pageOf(const QWidget* tab) const
     {
-        const auto found = std::ranges::find_if(pages_, [&](const OpenPagePtr& open) { return open->tab == tab; });
+        const auto found = std::ranges::find_if(pages_, [&](const OpenPagePtr& open) { return open->page == tab; });
         return found != pages_.end() ? *found : nullptr;
     }
 
-    MainWindow::OpenPagePtr MainWindow::current() const { return pageOf(tabs_->getSelectionModel()->getSelectedItem()); }
+    MainWindow::OpenPagePtr MainWindow::current() const { return pageOf(tabs_->currentWidget()); }
 
     NotePage* MainWindow::currentPage() const
     {
         const auto open = current();
-        return open ? open->page.get() : nullptr;
+        return open ? open->page : nullptr;
     }
 
-    MainWindow::OpenPagePtr MainWindow::addPage(Id noteId, const std::shared_ptr<TabPane>& pane)
+    MainWindow::OpenPagePtr MainWindow::addPage(Id noteId, TabWidget* pane)
     {
-        auto before = pageOf(pane->getSelectionModel()->getSelectedItem());
+        // Those of the session come one after the other, each with its own mode.
+        auto before = restoring_ ? nullptr : pageOf(pane->currentWidget());
         if (!before && !restoring_)
             before = current();
         auto open = std::make_shared<OpenPage>();
-        open->page = std::make_shared<NotePage>(*this, noteId);
+        open->page = new NotePage(*this, noteId);
         if (before)
         {
             mode_ = before->page->mode();
@@ -1014,61 +1071,102 @@ namespace treemd::ui
         }
         open->page->setMode(mode_);
         open->page->setDetailsShown(details_ && !isDivided());
-        open->tab = std::make_shared<Tab>("", open->page);
         open->history = {vault_->store().info(noteId)->uuid};
-        const std::weak_ptr<Tab> weak = open->tab;
-        prepareTab(open->tab, [this, weak] {
-            const auto tab = weak.lock();
-            const auto moved = tab ? pageOf(tab) : nullptr;
-            if (!moved)
-                return;
-            activate(paneOf(tab));
-            openBeside(moved->page->noteId());
-        });
         pages_.push_back(open);
+        addTab(open->page, pane);
         updateTab(*open);
-        const auto shown = pane->getSelectionModel()->getSelectedItem();
-        const int at = shown ? pane->getTabs().indexOf(shown) : -1;
-        pane->getTabs().add(at >= 0 ? at + 1 : pane->getTabs().size(), open->tab);
         return open;
     }
 
-    void MainWindow::prepareTab(const std::shared_ptr<Tab>& tab, std::function<void()> moveToOtherSide)
+    void MainWindow::addTab(QWidget* page, TabWidget* pane)
     {
-        const std::weak_ptr<Tab> weak = tab;
-        tab->setOnCloseRequest([this, weak](event::Event& event) {
-            event.consume(); // closeTab() takes the tab away itself, after saving
-            later([this, weak] {
-                if (const auto closed = weak.lock())
-                    closeTab(closed);
-            });
-        });
-        const auto closeOthers = [this, weak](bool own) {
-            std::vector<std::shared_ptr<Tab>> closing;
-            const auto kept = weak.lock();
-            if (!kept)
+        // Behind the one that is shown. It is not shown yet; the first one of a side shows itself, which nobody has to hear.
+        const bool before = std::exchange(restoring_, true);
+        pane->insertTab(before ? pane->count() : pane->currentIndex() + 1, page, QString());
+        restoring_ = before;
+    }
+
+    void MainWindow::showTabMenu(TabWidget* pane, QPoint place)
+    {
+        const QPointer<QWidget> tab = pane->widget(pane->tabBar()->tabAt(place));
+        if (!tab)
+            return;
+        const auto closeOthers = [this, tab](bool isOwnToo) {
+            if (!tab)
                 return;
-            for (const auto& each : paneOf(kept)->getTabs()) // of this side
-                if (own || each != kept)
-                    closing.push_back(each);
-            for (const auto& each : closing)
+            const TabWidget* const from = paneOf(tab); // only those of this side
+            QWidgetList closing;
+            for (int i = 0; i < from->count(); ++i)
+                if (isOwnToo || from->widget(i) != tab)
+                    closing.append(from->widget(i));
+            for (QWidget* each : closing)
                 closeTab(each);
         };
-        auto menu = std::make_shared<ContextMenu>();
-        menu->getItems().addAll(std::vector<std::shared_ptr<MenuItem>>{item("Close", "",
-                                                                            [this, weak] {
-                                                                                if (const auto closed = weak.lock())
-                                                                                    closeTab(closed);
-                                                                            }),
-                                                                       item("Close the others", "", [closeOthers] { closeOthers(false); }), item("Close all", "", [closeOthers] { closeOthers(true); }),
-                                                                       std::make_shared<SeparatorMenuItem>(), item("Move to the other side", "", [this, move = std::move(moveToOtherSide)] { later(move); })});
-        tab->setContextMenu(menu);
+        auto* menu = new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        const auto put = [&](const char* text, std::function<void()> action) { menu->addAction(text, this, [this, action = std::move(action)] { later(action); }); };
+        put("Close", [this, tab] {
+            if (tab)
+                closeTab(tab);
+        });
+        put("Close the others", [closeOthers] { closeOthers(false); });
+        put("Close all", [closeOthers] { closeOthers(true); });
+        menu->addSeparator();
+        put("Move to the other side", [this, tab] {
+            if (tab)
+                moveToOtherSide(tab);
+        });
+        menu->popup(pane->tabBar()->mapToGlobal(place));
+    }
+
+    void MainWindow::moveToOtherSide(QWidget* tab)
+    {
+        if (const auto moved = pageOf(tab))
+        {
+            activate(paneOf(tab));
+            return openBeside(moved->page->noteId());
+        }
+        TabWidget *const from = paneOf(tab), *const to = from == panes_[0] ? panes_[1] : panes_[0];
+        if (from->count() == 1 && to->count() == 0)
+            return showStatus("Open a note first, so that there is something for both sides.");
+        if (const auto shown = current(); shown && !isDivided())
+            details_ = shown->page->isDetailsShown();
+        moveTab(tab, to);
+        restoring_ = true;
+        to->setCurrentWidget(tab);
+        tabs_ = to;
+        restoring_ = false;
+        arrangeSides();
+        currentChanged();
+    }
+
+    void MainWindow::moveTab(QWidget* tab, TabWidget* to)
+    {
+        const bool before = std::exchange(restoring_, true);
+        paneOf(tab)->removeTab(paneOf(tab)->indexOf(tab));
+        to->addTab(tab, QString());
+        restoring_ = before;
+        if (const auto open = pageOf(tab))
+            updateTab(*open);
+        if (const auto book = bookOf(tab))
+            updateTab(*book);
+    }
+
+    void MainWindow::removeTab(QWidget* tab)
+    {
+        const bool before = std::exchange(restoring_, true);
+        paneOf(tab)->removeTab(paneOf(tab)->indexOf(tab));
+        restoring_ = before;
+        tab->hide();
+        tab->deleteLater(); // the page may be what has called this
     }
 
     void MainWindow::updateTab(OpenPage& open)
     {
-        open.tab->setText(shortened(open.page->title(), 24));
-        open.tab->setTooltip(std::make_shared<Tooltip>(vault_->store().pathText(open.page->noteId())));
+        TabWidget* const pane = paneOf(open.page);
+        const int at = pane->indexOf(open.page);
+        pane->setTitle(at, shortened(open.page->title(), 24));
+        pane->setTabToolTip(at, qs(vault_->store().pathText(open.page->noteId())));
     }
 
     bool MainWindow::showIn(OpenPage& open, Id noteId, bool remember)
@@ -1108,7 +1206,7 @@ namespace treemd::ui
             else
                 currentChanged();
         }
-        else if (const auto last = lastPage_.lock(); !newTab && !shown && last && std::ranges::find(pages_, last) != pages_.end() && paneOf(last->tab) == tabs_)
+        else if (const auto last = lastPage_.lock(); !newTab && !shown && last && std::ranges::find(pages_, last) != pages_.end() && paneOf(last->page) == tabs_)
         {
             // Beside a sheet the note takes the place of the one before, as it does without the sheet.
             showPage(last);
@@ -1138,7 +1236,7 @@ namespace treemd::ui
         }
     }
 
-    void MainWindow::closePage(const std::shared_ptr<Tab>& tab)
+    void MainWindow::closePage(QWidget* tab)
     {
         const auto open = pageOf(tab);
         if (!open)
@@ -1147,16 +1245,12 @@ namespace treemd::ui
             return; // the status line tells why; the text is only in this page
         open->page->close();
         std::erase(pages_, open);
-        restoring_ = true;
-        paneOf(tab)->getTabs().remove(tab);
-        restoring_ = false;
+        removeTab(tab);
         arrangeSides();
         currentChanged();
-        // The page may be what called this; it goes when the call is over.
-        application::Platform::runLater([open] {});
     }
 
-    void MainWindow::closeTab(const std::shared_ptr<Tab>& tab)
+    void MainWindow::closeTab(QWidget* tab)
     {
         const auto book = bookOf(tab);
         if (!book)
@@ -1164,57 +1258,34 @@ namespace treemd::ui
         if (!book->page->finish())
             return;
         std::erase(books_, book);
-        restoring_ = true;
-        paneOf(tab)->getTabs().remove(tab);
-        restoring_ = false;
+        removeTab(tab);
         arrangeSides();
         currentChanged();
-        application::Platform::runLater([book] {});
     }
 
     // --- sheets -------------------------------------------------------------------------------------------------------
 
-    MainWindow::OpenBookPtr MainWindow::bookOf(const std::shared_ptr<Tab>& tab) const
+    MainWindow::OpenBookPtr MainWindow::bookOf(const QWidget* tab) const
     {
-        const auto found = std::ranges::find_if(books_, [&](const OpenBookPtr& open) { return open->tab == tab; });
+        const auto found = std::ranges::find_if(books_, [&](const OpenBookPtr& open) { return open->page == tab; });
         return found != books_.end() ? *found : nullptr;
     }
 
     void MainWindow::updateTab(OpenBook& open)
     {
-        open.tab->setText(shortened(open.page->title(), 24));
-        open.tab->setTooltip(std::make_shared<Tooltip>(open.page->title()));
+        TabWidget* const pane = paneOf(open.page);
+        const int at = pane->indexOf(open.page);
+        pane->setTitle(at, shortened(open.page->title(), 24));
+        pane->setTabToolTip(at, qs(open.page->title()));
     }
 
-    MainWindow::OpenBookPtr MainWindow::addBook(Id treeId, const std::shared_ptr<TabPane>& pane)
+    MainWindow::OpenBookPtr MainWindow::addBook(Id treeId, TabWidget* pane)
     {
         auto open = std::make_shared<OpenBook>();
-        open->page = std::make_shared<SheetPage>(*this, treeId);
-        open->tab = std::make_shared<Tab>("", open->page);
-        const std::weak_ptr<Tab> weak = open->tab;
-        prepareTab(open->tab, [this, weak] {
-            const auto tab = weak.lock();
-            if (!tab)
-                return;
-            const auto from = paneOf(tab), to = from == panes_[0] ? panes_[1] : panes_[0];
-            if (from->getTabs().size() == 1 && to->getTabs().isEmpty())
-                return showStatus("Open a note first, so that there is something for both sides.");
-            if (const auto shown = current(); shown && !isDivided())
-                details_ = shown->page->isDetailsShown();
-            restoring_ = true;
-            from->getTabs().remove(tab);
-            to->getTabs().add(tab);
-            to->getSelectionModel()->select(tab);
-            tabs_ = to;
-            restoring_ = false;
-            arrangeSides();
-            currentChanged();
-        });
+        open->page = new SheetPage(*this, treeId);
         books_.push_back(open);
+        addTab(open->page, pane);
         updateTab(*open);
-        const auto shown = pane->getSelectionModel()->getSelectedItem();
-        const int at = shown ? pane->getTabs().indexOf(shown) : -1;
-        pane->getTabs().add(at >= 0 ? at + 1 : pane->getTabs().size(), open->tab);
         return open;
     }
 
@@ -1234,19 +1305,18 @@ namespace treemd::ui
                 book.addSheet();
             open = addBook(treeId, tabs_);
         }
-        const auto pane = paneOf(open->tab);
+        TabWidget* const pane = paneOf(open->page);
         restoring_ = true;
         activate(pane);
-        pane->getSelectionModel()->select(open->tab);
+        pane->setCurrentWidget(open->page);
         restoring_ = false;
         arrangeSides();
         currentChanged();
-        later([page = open->page] { page->focusGrid(); });
+        ui::later(open->page, [page = open->page] { page->focusGrid(); });
     }
 
-    std::shared_ptr<Menu> MainWindow::buildSheetMenu()
+    QMenu* MainWindow::buildSheetMenu()
     {
-        const auto separator = [] { return std::make_shared<SeparatorMenuItem>(); };
         const auto in = [this](const std::string& text, std::function<void(SheetPage&)> action) {
             return item(text, "", [this, action = std::move(action)] {
                 later([this, action] {
@@ -1257,20 +1327,16 @@ namespace treemd::ui
                 });
             });
         };
-        auto menu = std::make_shared<Menu>("Sh_eets");
-        menu->getItems().addAll(std::vector<std::shared_ptr<MenuItem>>{
-            item("Sheets of this tree", "Shift+F4", [this] { command(Command::Sheets); }), separator(), in("New sheet", [](SheetPage& page) { page.addSheet(); }),
+        return menu("Sh&eets", {
+            item("Sheets of this tree", "Shift+F4", [this] { command(Command::Sheets); }), line(), in("New sheet", [](SheetPage& page) { page.addSheet(); }),
             in("Rename the sheet…", [](SheetPage& page) { page.renameSheet(); }), in("Copy the sheet", [](SheetPage& page) { page.copySheet(); }), in("Move it to the left", [](SheetPage& page) { page.moveSheet(-1); }),
-            in("Move it to the right", [](SheetPage& page) { page.moveSheet(1); }), in("Delete the sheet…", [](SheetPage& page) { page.deleteSheet(); }), separator(),
+            in("Move it to the right", [](SheetPage& page) { page.moveSheet(1); }), in("Delete the sheet…", [](SheetPage& page) { page.deleteSheet(); }), line(),
             in("Add a row", [](SheetPage& page) { page.addRows(1); }), in("Add 10 rows", [](SheetPage& page) { page.addRows(10); }), in("Insert rows above", [](SheetPage& page) { page.insertRows(false); }),
-            in("Delete the selected rows", [](SheetPage& page) { page.deleteRows(); }), separator(), in("Add a column", [](SheetPage& page) { page.addColumns(1); }),
+            in("Delete the selected rows", [](SheetPage& page) { page.deleteRows(); }), line(), in("Add a column", [](SheetPage& page) { page.addColumns(1); }),
             in("Add 10 columns", [](SheetPage& page) { page.addColumns(10); }), in("Insert columns to the left", [](SheetPage& page) { page.insertColumns(false); }),
-            in("Delete the selected columns", [](SheetPage& page) { page.deleteColumns(); }), separator(), in("Filter and order…", [](SheetPage& page) { page.filter(); }),
-            in("Filter and sort again", [](SheetPage& page) { page.arrange(); }), in("Show all rows", [](SheetPage& page) { page.showAllRows(); }), in("Allowed values…", [](SheetPage& page) { page.editRule(); }), separator(), in("New chart…", [](SheetPage& page) { page.editChart(); })});
-        return menu;
+            in("Delete the selected columns", [](SheetPage& page) { page.deleteColumns(); }), line(), in("Filter and order…", [](SheetPage& page) { page.filter(); }),
+            in("Filter and sort again", [](SheetPage& page) { page.arrange(); }), in("Show all rows", [](SheetPage& page) { page.showAllRows(); }), in("Allowed values…", [](SheetPage& page) { page.editRule(); }), line(), in("New chart…", [](SheetPage& page) { page.editChart(); })});
     }
-
-    // --- pages that go ------------------------------------------------------------------------------------------------
 
     void MainWindow::closeMissingPages()
     {
@@ -1284,8 +1350,7 @@ namespace treemd::ui
         {
             open->page->grid()->cancelEdit();
             std::erase(books_, open);
-            paneOf(open->tab)->getTabs().remove(open->tab);
-            application::Platform::runLater([open] {});
+            removeTab(open->page);
         }
         std::vector<OpenPagePtr> gone;
         for (const auto& open : pages_)
@@ -1295,8 +1360,7 @@ namespace treemd::ui
         {
             open->page->close();
             std::erase(pages_, open);
-            paneOf(open->tab)->getTabs().remove(open->tab);
-            application::Platform::runLater([open] {});
+            removeTab(open->page);
         }
         restoring_ = before;
         if (gone.empty() && goneBooks.empty())
@@ -1337,18 +1401,19 @@ namespace treemd::ui
         saveSession();
     }
 
-    void MainWindow::updateTitle()
+    QString MainWindow::title() const
     {
         const auto open = current();
         const auto book = currentBook();
-        stage_.setTitle(open || book ? (open ? open->page->title() : book->page->title()) + " – " + APP_NAME : std::string(APP_NAME));
+        return qs(open || book ? (open ? open->page->title() : book->page->title()) + " – " + APP_NAME : std::string(APP_NAME));
     }
+
+    void MainWindow::updateTitle() { window()->setWindowTitle(title()); }
 
     void MainWindow::selectTab(int by)
     {
-        const int count = tabs_->getTabs().size();
-        if (count > 1)
-            tabs_->getSelectionModel()->select((tabs_->getSelectionModel()->getSelectedIndex() + by + count) % count);
+        if (const int count = tabs_->count(); count > 1)
+            tabs_->setCurrentIndex((tabs_->currentIndex() + by + count) % count);
     }
 
     void MainWindow::cycleMode()
@@ -1389,14 +1454,12 @@ namespace treemd::ui
             openNote(*id, false);
     }
 
-    void MainWindow::showPicture(const std::shared_ptr<scene::image::Image>& image, double width)
+    void MainWindow::showPicture(const QImage& image, double width)
     {
-        Node* const owner = stage_.getScene() ? stage_.getScene()->getFocusOwner() : nullptr;
-        const std::weak_ptr<Node> before = owner != nullptr ? owner->shared_from_this() : nullptr;
-        std::make_shared<PictureViewer>(image, width, [before] {
-            if (const auto node = before.lock(); node && node->getScene() != nullptr)
-                node->requestFocus();
-        })->showOver(*root_);
+        new PictureViewer(this, image, width, [before = QPointer(QApplication::focusWidget())] {
+            if (before)
+                before->setFocus();
+        });
     }
 
     // --- the session -----------------------------------------------------------------------------------------------
@@ -1407,10 +1470,11 @@ namespace treemd::ui
             return;
         // In the order of the tabs, which the user can change: "<UUID>:<mode>", separated by commas.
         Store& store = vault_->store();
-        const auto listOf = [&](const std::shared_ptr<TabPane>& pane) {
+        const auto listOf = [&](const TabWidget* pane) {
             std::vector<std::string> notes;
-            for (const auto& tab : pane->getTabs())
+            for (int i = 0; i < pane->count(); ++i)
             {
+                const QWidget* const tab = pane->widget(i);
                 if (const auto open = pageOf(tab))
                     if (const auto note = store.info(open->page->noteId()))
                         notes.push_back(note->uuid + ":" + std::to_string(static_cast<int>(open->page->mode())));
@@ -1421,9 +1485,9 @@ namespace treemd::ui
         };
         Transaction transaction(store.database());
         store.setSetting("session.tabs", listOf(panes_[0]));
-        store.setSetting("session.active", std::to_string(panes_[0]->getSelectionModel()->getSelectedIndex()));
+        store.setSetting("session.active", std::to_string(panes_[0]->currentIndex()));
         store.setSetting("session.tabs.right", listOf(panes_[1]));
-        store.setSetting("session.active.right", std::to_string(panes_[1]->getSelectionModel()->getSelectedIndex()));
+        store.setSetting("session.active.right", std::to_string(panes_[1]->currentIndex()));
         store.setSetting("session.side", tabs_ == panes_[0] ? "0" : "1");
         keepDivider();
         store.setSetting("session.sides", std::to_string(divider_));
@@ -1433,8 +1497,7 @@ namespace treemd::ui
         if (const auto open = current(); open && !isDivided()) // beside another note they are mostly hidden
             details_ = open->page->isDetailsShown();
         store.setSetting("session.details", details_ ? "1" : "0");
-        if (const auto positions = split_->getDividerPositions(); !positions.empty())
-            store.setSetting("session.split", std::to_string(positions.front()));
+        store.setSetting("session.split", std::to_string(split_->divider()));
         transaction.commit();
     }
 
@@ -1448,9 +1511,9 @@ namespace treemd::ui
             if (isUuid(uuid))
                 recent_.push_back(uuid);
         const std::string treeUuid = store.setting("session.tree");
-        split_->setDividerPositions(std::clamp(toDouble(store.setting("session.split", "0.22"), 0.22), 0.05, 0.8));
-        const auto restore = [&](const std::shared_ptr<TabPane>& pane, const std::string& list, int active) {
-            std::shared_ptr<Tab> selected;
+        split_->setDivider(std::clamp(toDouble(store.setting("session.split", "0.22"), 0.22), 0.05, 0.8));
+        const auto restore = [&](TabWidget* pane, const std::string& list, int active) {
+            QWidget* selected = nullptr;
             int number = 0;
             for (const auto& entry : split(list, ','))
             {
@@ -1460,11 +1523,10 @@ namespace treemd::ui
                     for (const auto& tree : store.trees())
                         if (tree.uuid == parts.front() && std::ranges::none_of(books_, [&](const OpenBookPtr& open) { return open->page->treeId() == tree.id; }))
                         {
-                            pane->getSelectionModel()->clearSelection();
                             const auto open = addBook(tree.id, pane);
                             open->page->showSheet(toInt(parts[2], 0));
                             if (number == active || !selected)
-                                selected = open->tab;
+                                selected = open->page;
                         }
                     ++number;
                     continue;
@@ -1473,15 +1535,14 @@ namespace treemd::ui
                 if (note && !note->deleted && std::ranges::none_of(pages_, [&](const OpenPagePtr& open) { return open->page->noteId() == note->id; }))
                 {
                     mode_ = modeOf(parts.size() > 1 ? toInt(parts[1], 1) : 1);
-                    pane->getSelectionModel()->clearSelection(); // so that the new tab goes to the end with its own mode
                     const auto open = addPage(note->id, pane);
                     if (number == active || !selected)
-                        selected = open->tab;
+                        selected = open->page;
                 }
                 ++number;
             }
-            if (selected)
-                pane->getSelectionModel()->select(selected);
+            if (selected != nullptr)
+                pane->setCurrentWidget(selected);
         };
         restore(panes_[0], saved, toInt(store.setting("session.active"), 0));
         restore(panes_[1], store.setting("session.tabs.right"), toInt(store.setting("session.active.right"), 0));
@@ -1489,7 +1550,7 @@ namespace treemd::ui
         {
             mode_ = NotePage::Mode::Split;
             if (const auto notes = store.children(tree_->treeId(), std::nullopt); !notes.empty())
-                panes_[0]->getSelectionModel()->select(addPage(notes.front().id, panes_[0])->tab);
+                panes_[0]->setCurrentWidget(addPage(notes.front().id, panes_[0])->page);
         }
         tabs_ = store.setting("session.side") == "1" && isDivided() ? panes_[1] : panes_[0];
         divider_ = std::clamp(toDouble(store.setting("session.sides", "0.5"), 0.5), 0.1, 0.9);
@@ -1580,7 +1641,7 @@ namespace treemd::ui
                     open->page->refreshConnections();
             }
 
-        if (side_->getSelectionModel()->getSelectedItem() == searchTab_)
+        if (side_->currentWidget() == search_)
             search_->refresh();
         wanted_->refresh(); // a link may want a note
         if (tablesWait_ || restoring_)
@@ -1604,22 +1665,24 @@ namespace treemd::ui
     {
         const auto open = current();
         const auto book = currentBook();
-        state_->setText(book ? (book->page->isWriting() ? "Being written" : "Saved") : !open ? "" : open->page->isModified() ? "Not saved yet" : "Saved");
-        counts_->setText(open ? open->page->countsText() : book ? book->page->countsText() : std::string());
+        state_->setText(!book && !open ? "" : book ? (book->page->isWriting() ? "Being written" : "Saved") : open->page->isModified() ? "Not saved yet" : "Saved");
+        counts_->setText(qs(open ? open->page->countsText() : book ? book->page->countsText() : std::string()));
     }
 
     std::unique_ptr<ai::Job> MainWindow::startAi(const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done)
     {
         if (environment_.startAi)
             return environment_.startAi(request, std::move(progress), std::move(done));
-        return ai::start(request, [](std::function<void()> action) { application::Platform::runLater(std::move(action)); }, std::move(progress), std::move(done));
+        return ai::start(request, [](std::function<void()> action) { post(std::move(action)); }, std::move(progress), std::move(done));
     }
 
     void MainWindow::setSettings(const Settings& settings)
     {
-        applyScale(settings);
-        if (const auto& scene = stage_.getScene(); scene && (environment_.settings.dark != settings.dark || environment_.settings.scale != settings.scale))
-            scene->getStylesheets().setAll(stylesheet(settings));
+        const double before = scaleFactor();
+        if (environment_.settings.dark != settings.dark || environment_.settings.scale != settings.scale)
+            applyTheme(settings);
+        if (before != scaleFactor())
+            resizeMargins(this, before);
         if (environment_.settings.aiModel != settings.aiModel || environment_.settings.aiEffort != settings.aiEffort)
             environment_.aiChoice->reset(); // the last word counts
         environment_.settings = settings;
@@ -1635,13 +1698,13 @@ namespace treemd::ui
 
     void MainWindow::showStatus(const std::string& text)
     {
-        message_->setText(text);
-        messageTimer_.playFromStart();
+        message_->setText(qs(text));
+        messageTimer_.start();
     }
 
     void MainWindow::searchFor(const std::string& query)
     {
-        side_->getSelectionModel()->select(searchTab_);
+        side_->setCurrentWidget(search_);
         search_->setQuery(query);
     }
 
@@ -1801,7 +1864,7 @@ namespace treemd::ui
 
     void MainWindow::showCreated(Id noteId, std::optional<std::size_t> caret)
     {
-        side_->getSelectionModel()->select(0);
+        side_->setCurrentWidget(tree_);
         tree_->reload();
         openNote(noteId, false);
         notesChanged();
@@ -1839,7 +1902,7 @@ namespace treemd::ui
             const auto at = std::ranges::find_if(siblings, [&](const NoteInfo& each) { return each.id == note->id; });
             created = store.createNote(note->treeId, note->parentId, "Untitled", static_cast<int>(at - siblings.begin()) + 1).id;
         }
-        side_->getSelectionModel()->select(0);
+        side_->setCurrentWidget(tree_);
         tree_->reload();
         openNote(created, false);
         notesChanged();
@@ -1912,7 +1975,7 @@ namespace treemd::ui
             if (!platform::IN_BROWSER)
                 vault_->store().setSetting("backup.full.folder", folder.front().string());
             FullBackup backup(*vault_, FullBackup::freeFile(*vault_, folder.front(), nowMillis()));
-            const bool done = dialogs::work(stage_, "The whole vault is being backed up.", [&backup](const WorkProgress& progress, const std::atomic<bool>& cancelled) { return backup.write(progress, cancelled); });
+            const bool done = dialogs::work(this, "The whole vault is being backed up.", [&backup](const WorkProgress& progress, const std::atomic<bool>& cancelled) { return backup.write(progress, cancelled); });
             if (!done)
             {
                 showStatus("The backup was cancelled.");
@@ -1935,7 +1998,7 @@ namespace treemd::ui
 
     void MainWindow::restoreBackup()
     {
-        const auto directory = dialogs::restoreVault(stage_);
+        const auto directory = dialogs::restoreVault(this);
         if (directory && dialogs::confirm(*this, "The backup is restored.", "The vault is in " + directory->string() + ". Do you want to open it now?", "Open it") && mayClose())
             environment_.switchVault(*directory);
     }
@@ -2261,7 +2324,7 @@ namespace treemd::ui
         }
         case Command::ToggleEncrypted: toggleEncrypted(*note); return;
         case Command::CopyLink:
-            scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(store.linkTo(id)));
+            copyToClipboard(store.linkTo(id));
             showStatus("The link " + store.linkTo(id) + " is in the clipboard.");
             return;
         default: return;
@@ -2271,17 +2334,18 @@ namespace treemd::ui
 
     void MainWindow::chooseVault()
     {
-        Dialog<std::filesystem::path> dialog;
-        dialog.initOwner(dialogs::owner(*this));
-        dialog.setTitle("Vaults");
-        dialog.setHeaderText("Which vault do you want to open?");
-        dialog.setResizable(true);
-        dialog.getDialogPane()->getButtonTypes().add(ButtonType::CANCEL);
-        dialog.setResultConverter([](const std::optional<ButtonType>&) -> std::optional<std::filesystem::path> { return std::nullopt; });
-        auto chooser = std::make_shared<VaultChooser>(stage_, environment_.knownVaults(), VaultChooser::Actions{[&dialog](const std::filesystem::path& directory) { dialog.setResult(directory); }, environment_.forgetVault});
-        dialog.getDialogPane()->setContent(chooser);
-        dialog.setOnShown([chooser](DialogEvent&) { application::Platform::runLater([chooser] { chooser->focus(); }); });
-        if (const auto directory = dialogs::wait(dialog); directory && mayClose())
+        dialogs::Box dialog(dialogs::owner(*this), "Vaults", "Which vault do you want to open?");
+        dialog.addCancel();
+        std::optional<std::filesystem::path> directory;
+        auto* chooser = new VaultChooser(environment_.knownVaults(), {[&](const std::filesystem::path& chosen) {
+                                                                          directory = chosen;
+                                                                          dialog.accept();
+                                                                      },
+                                                                      environment_.forgetVault});
+        dialog.setContent(chooser);
+        ui::later(chooser, [chooser] { chooser->focus(); });
+        (void)dialog.wait();
+        if (directory && mayClose())
             environment_.switchVault(*directory);
     }
 }

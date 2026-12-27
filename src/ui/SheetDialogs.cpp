@@ -3,7 +3,18 @@
 #include <algorithm>
 #include <array>
 
-#include <CNAUI/scene/control/RadioButton.hpp>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPlainTextEdit>
+#include <QRadioButton>
+#include <QSignalBlocker>
+
+#include "ui/Look.hpp"
+#include "ui/Widgets.hpp"
 
 namespace treemd::ui::dialogs
 {
@@ -32,24 +43,180 @@ namespace treemd::ui::dialogs
                                                                      {Test::AtMost, "at most"}}};
 
         template <typename E, std::size_t N>
-        std::shared_ptr<ComboBox<std::string>> boxOf(const std::array<std::pair<E, const char*>, N>& names, E present)
+        QComboBox* boxOf(const std::array<std::pair<E, const char*>, N>& names, E present)
         {
-            auto box = std::make_shared<ComboBox<std::string>>();
+            auto* box = new QComboBox;
             for (const auto& [which, name] : names)
-            {
-                box->getItems().add(name);
-                if (which == present)
-                    box->setValue(name);
-            }
+                box->addItem(name, static_cast<int>(which));
+            box->setCurrentIndex(box->findData(static_cast<int>(present)));
             return box;
         }
-        template <typename E, std::size_t N>
-        E chosen(const std::array<std::pair<E, const char*>, N>& names, const ComboBox<std::string>& box)
+        template <typename E>
+        E chosen(const QComboBox* box)
         {
-            const std::string value = box.getValue();
-            const auto found = std::ranges::find_if(names, [&](const auto& each) { return each.second == value; });
-            return found != names.end() ? found->first : names.front().first;
+            return static_cast<E>(box->currentData().toInt());
         }
+
+        /// A field with room for so many letters.
+        QLineEdit* fieldOf(const std::string& text, int letters)
+        {
+            auto* field = new QLineEdit(qs(text));
+            field->setFixedWidth(field->fontMetrics().horizontalAdvance('W') * letters + px(15));
+            return field;
+        }
+
+        /// A value with its check box, and behind it in how many rows it is.
+        class ValueDelegate : public QStyledItemDelegate
+        {
+        public:
+            using QStyledItemDelegate::QStyledItemDelegate;
+            static constexpr int NUMBER = Qt::UserRole, ROWS = Qt::UserRole + 1;
+
+            void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+            {
+                const Theme& t = theme();
+                QStyleOptionViewItem all = option;
+                initStyleOption(&all, index);
+                all.widget->style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &all, painter, all.widget);
+                const QRect box = boxOf(all.rect);
+                paint::checkBox(*painter, box, all.checkState, false, true);
+                const bool isChosen = (all.state & QStyle::State_Selected) != 0 && (all.state & QStyle::State_Active) != 0 && all.widget->hasFocus();
+                const QFont small = smallOf(all.font);
+                const QString rows = index.data(ROWS).toString();
+                const int left = box.right() + 1 + px(6), gap = px(12), most = all.rect.right() + 1 - left - gap - px(8) - QFontMetrics(small).horizontalAdvance(rows);
+                const QString text = all.fontMetrics.elidedText(all.text, Qt::ElideRight, most);
+                painter->setFont(all.font);
+                painter->setPen(isChosen ? t.onAccent : t.text);
+                painter->drawText(all.rect.adjusted(left - all.rect.left(), 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, text);
+                painter->setFont(small);
+                painter->setPen(isChosen ? t.onAccent : t.dim);
+                painter->drawText(all.rect.adjusted(left - all.rect.left() + all.fontMetrics.horizontalAdvance(text) + gap, 0, 0, 0),
+                                  Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, rows);
+            }
+
+            [[nodiscard]] QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override { return {0, px(24)}; }
+
+            bool editorEvent(QEvent* event, QAbstractItemModel* model, const QStyleOptionViewItem& option, const QModelIndex& index) override
+            {
+                if (event->type() != QEvent::MouseButtonRelease && event->type() != QEvent::MouseButtonDblClick)
+                    return QStyledItemDelegate::editorEvent(event, model, option, index);
+                // A click on the text does the same as one on the box.
+                QStyleOptionViewItem all = option;
+                initStyleOption(&all, index);
+                const QRect box = boxOf(all.rect);
+                const auto& mouse = static_cast<QMouseEvent&>(*event);
+                const double x = mouse.position().x();
+                if (event->type() != QEvent::MouseButtonRelease || mouse.button() != Qt::LeftButton || x < box.left() ||
+                    x > box.right() + px(6) + all.fontMetrics.horizontalAdvance(all.text))
+                    return false;
+                return model->setData(index, all.checkState == Qt::Checked ? Qt::Unchecked : Qt::Checked, Qt::CheckStateRole);
+            }
+
+        protected:
+            void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override
+            {
+                QStyledItemDelegate::initStyleOption(option, index);
+                if (option->text.isEmpty())
+                    option->text = "(empty)";
+            }
+
+        private:
+            [[nodiscard]] static QRect boxOf(const QRect& row)
+            {
+                const int size = px(18);
+                return {row.left() + px(8), row.top() + (row.height() - size) / 2, size, size};
+            }
+            [[nodiscard]] static QFont smallOf(QFont font)
+            {
+                font.setPixelSize(px(11));
+                return font;
+            }
+        };
+    }
+
+    std::optional<Rule> editRule(Host& host, const std::string& column, const Rule& present)
+    {
+        Box dialog(owner(host), "Allowed values", "What may stand in the column '" + column + "'?");
+        dialog.addCancel();
+        auto* accept = dialog.addButton("OK", Box::Place::Accept);
+
+        auto* kind = boxOf(KINDS, present.kind);
+        auto* test = boxOf(TESTS, present.test);
+        auto* first = fieldOf(present.kind == Kind::List || present.kind == Kind::Custom ? std::string() : present.first, 12);
+        auto* second = fieldOf(present.second, 12);
+        auto* conjunction = label("and");
+        auto* bounds = row(6, {test, first, conjunction, second, spring()});
+        auto* list = new TextArea("One value in each line");
+        list->setPlainText(qs(present.kind == Kind::List ? present.first : std::string()));
+        list->setFixedHeight(7 * list->fontMetrics().height() + px(16));
+        auto* formula = new QLineEdit(qs(present.kind == Kind::Custom ? present.first : std::string()));
+        formula->setPlaceholderText("=B2>A2");
+        auto* empty = new QCheckBox("Empty cells are allowed");
+        empty->setChecked(present.allowsEmpty);
+        auto *hint = wrappedLabel("", "dim small"), *problem = wrappedLabel("", "error-text");
+        auto* content = ui::column(8, {row(0, {kind, spring()}), bounds, list, formula, hint, empty, problem, spring()});
+        content->setMinimumWidth(px(460) - 22);
+        dialog.setContent(content);
+
+        const auto read = [=] {
+            Rule rule;
+            rule.kind = chosen<Kind>(kind);
+            rule.allowsEmpty = empty->isChecked();
+            if (rule.kind == Kind::List)
+                rule.first = str(list->toPlainText());
+            else if (rule.kind == Kind::Custom)
+                rule.first = trim(str(formula->text()));
+            else if (rule.kind != Kind::Any)
+            {
+                rule.test = chosen<Test>(test);
+                if (rule.test != Test::None)
+                    rule.first = trim(str(first->text()));
+                if (rule.test == Test::Between || rule.test == Test::NotBetween)
+                    rule.second = trim(str(second->text()));
+            }
+            return rule;
+        };
+        const auto show = [=] {
+            const Rule rule = read();
+            const bool isCompared = rule.kind != Kind::Any && rule.kind != Kind::List && rule.kind != Kind::Custom,
+                       hasTwo = rule.test == Test::Between || rule.test == Test::NotBetween;
+            bounds->setVisible(isCompared);
+            first->setVisible(isCompared && rule.test != Test::None);
+            conjunction->setVisible(isCompared && hasTwo);
+            second->setVisible(isCompared && hasTwo);
+            list->setVisible(rule.kind == Kind::List);
+            formula->setVisible(rule.kind == Kind::Custom);
+            hint->setText(rule.kind == Kind::Date     ? "Days are written as 2026-12-31 or 31.12.2026."
+                          : rule.kind == Kind::Time   ? "Times are written as 18:05."
+                          : rule.kind == Kind::List   ? "The cells of the column offer these values: Alt+Down opens the list."
+                          : rule.kind == Kind::Length ? "The number of characters in the cell."
+                          : rule.kind == Kind::Custom ? "A formula that is TRUE for what is allowed. Write it for the row 2; it moves along for the others."
+                                                      : "");
+            hint->setVisible(!hint->text().isEmpty());
+            problem->clear();
+        };
+        QObject::connect(kind, &QComboBox::currentIndexChanged, content, show);
+        QObject::connect(test, &QComboBox::currentIndexChanged, content, show);
+        show();
+
+        // A rule that means nothing is told here, and the dialog stays open.
+        dialog.setCheck([&](QPushButton* button) {
+            if (button != accept)
+                return true;
+            const std::string wrong = sheet::problemOf(read());
+            problem->setText(qs(wrong));
+            return wrong.empty();
+        });
+        if (dialog.wait() != accept)
+            return std::nullopt;
+        return read();
+    }
+
+    std::optional<FilterChoice> chooseFilter(Host& host, const std::string& column, const std::vector<FilterValue>& values, const FilterChoice& present)
+    {
+        Box dialog(owner(host), "Filter and order", "Which rows are shown, by the column '" + column + "'?");
+        dialog.addCancel();
+        auto* accept = dialog.addButton("OK", Box::Place::Accept);
 
         struct Item
         {
@@ -57,224 +224,77 @@ namespace treemd::ui::dialogs
             std::string key; ///< that the search field looks into
             bool isShown = true;
         };
-        using ItemPtr = std::shared_ptr<Item>;
-
-        /// A value with a check box.
-        class ValueCell : public ListCell<ItemPtr>
-        {
-        public:
-            explicit ValueCell(std::function<void()> changed)
-            {
-                box_->setMnemonicParsing(false);
-                box_->setFocusTraversable(false);
-                box_->setOnAction([this, changed = std::move(changed)] {
-                    if (const auto item = getItem())
-                        item->isShown = box_->isSelected();
-                    changed();
-                });
-                count_->getStyleClass().addAll("dim", "small");
-                line_->setAlignment(Pos::CENTER_LEFT);
-                setPrefWidth(0);
-            }
-
-        protected:
-            void updateItem(const ItemPtr& item, bool empty) override
-            {
-                ListCell::updateItem(item, empty);
-                if (empty || !item)
-                {
-                    setGraphic(nullptr);
-                    return;
-                }
-                box_->setText(item->value.text.empty() ? "(empty)" : item->value.text);
-                box_->setSelected(item->isShown);
-                count_->setText(std::to_string(item->value.rows));
-                setGraphic(line_);
-            }
-
-        private:
-            std::shared_ptr<CheckBox> box_ = std::make_shared<CheckBox>();
-            std::shared_ptr<Label> count_ = std::make_shared<Label>();
-            std::shared_ptr<HBox> line_ = std::make_shared<HBox>(6.0, box_, spring(), count_);
-        };
-    }
-
-    std::optional<sheet::Rule> editRule(Host& host, const std::string& column, const sheet::Rule& present)
-    {
-        Dialog<ButtonType> dialog;
-        dialog.initOwner(owner(host));
-        dialog.setTitle("Allowed values");
-        dialog.setHeaderText("What may stand in the column '" + column + "'?");
-        dialog.setResizable(true);
-        const ButtonType accept("OK", ButtonBar::ButtonData::OK_DONE);
-        dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{accept, ButtonType::CANCEL});
-
-        auto kind = boxOf(KINDS, present.kind);
-        auto test = boxOf(TESTS, present.test);
-        auto first = std::make_shared<TextField>(present.kind == Kind::List || present.kind == Kind::Custom ? std::string() : present.first), second = std::make_shared<TextField>(present.second);
-        first->setPrefColumnCount(12);
-        second->setPrefColumnCount(12);
-        auto conjunction = std::make_shared<Label>("and");
-        auto bounds = std::make_shared<HBox>(6.0, test, first, conjunction, second);
-        bounds->setAlignment(Pos::CENTER_LEFT);
-        auto list = std::make_shared<TextArea>(present.kind == Kind::List ? present.first : std::string());
-        list->setPromptText("One value in each line");
-        list->setPrefRowCount(7);
-        auto formula = std::make_shared<TextField>(present.kind == Kind::Custom ? present.first : std::string());
-        formula->setPromptText("=B2>A2");
-        auto empty = std::make_shared<CheckBox>("Empty cells are allowed");
-        empty->setSelected(present.allowsEmpty);
-        auto hint = styledLabel("", "dim small"), problem = styledLabel("", "error-text");
-        hint->setWrapText(true);
-        problem->setWrapText(true);
-        auto content = std::make_shared<VBox>(8.0, kind, bounds, list, formula, hint, empty, problem);
-        content->setPrefWidth(px(460));
-        dialog.getDialogPane()->setContent(content);
-
-        const auto read = [=, kind = kind.get(), test = test.get(), first = first.get(), second = second.get(), list = list.get(), formula = formula.get(), empty = empty.get()] {
-            Rule rule;
-            rule.kind = chosen(KINDS, *kind);
-            rule.allowsEmpty = empty->isSelected();
-            if (rule.kind == Kind::List)
-                rule.first = list->getText();
-            else if (rule.kind == Kind::Custom)
-                rule.first = trim(formula->getText());
-            else if (rule.kind != Kind::Any)
-            {
-                rule.test = chosen(TESTS, *test);
-                if (rule.test != Test::None)
-                    rule.first = trim(first->getText());
-                if (rule.test == Test::Between || rule.test == Test::NotBetween)
-                    rule.second = trim(second->getText());
-            }
-            return rule;
-        };
-        const auto show = [=, bounds = bounds.get(), first = first.get(), second = second.get(), conjunction = conjunction.get(), list = list.get(), formula = formula.get(), hint = hint.get(), problem = problem.get()] {
-            const Rule rule = read();
-            const auto place = [](Node& node, bool isShown) {
-                node.setVisible(isShown);
-                node.setManaged(isShown);
-            };
-            const bool isCompared = rule.kind != Kind::Any && rule.kind != Kind::List && rule.kind != Kind::Custom, hasTwo = rule.test == Test::Between || rule.test == Test::NotBetween;
-            place(*bounds, isCompared);
-            place(*first, isCompared && rule.test != Test::None);
-            place(*conjunction, isCompared && hasTwo);
-            place(*second, isCompared && hasTwo);
-            place(*list, rule.kind == Kind::List);
-            place(*formula, rule.kind == Kind::Custom);
-            hint->setText(rule.kind == Kind::Date     ? "Days are written as 2026-12-31 or 31.12.2026."
-                          : rule.kind == Kind::Time   ? "Times are written as 18:05."
-                          : rule.kind == Kind::List   ? "The cells of the column offer these values: Alt+Down opens the list."
-                          : rule.kind == Kind::Length ? "The number of characters in the cell."
-                          : rule.kind == Kind::Custom ? "A formula that is TRUE for what is allowed. Write it for the row 2; it moves along for the others."
-                                                      : "");
-            place(*hint, !hint->getText().empty());
-            problem->setText("");
-        };
-        kind->valueProperty().addListener([show](const auto&, const std::string&, const std::string&) { show(); });
-        test->valueProperty().addListener([show](const auto&, const std::string&, const std::string&) { show(); });
-        show();
-
-        // A rule that means nothing is told here, and the dialog stays open.
-        const auto button = dialog.getDialogPane()->lookupButton(accept);
-        button->addEventFilter(event::ActionEvent::ACTION, [read, problem = problem.get()](event::ActionEvent& event) {
-            const std::string wrong = sheet::problemOf(read());
-            problem->setText(wrong);
-            if (!wrong.empty())
-                event.consume();
-        });
-        if (wait(dialog) != accept)
-            return std::nullopt;
-        return read();
-    }
-
-    std::optional<FilterChoice> chooseFilter(Host& host, const std::string& column, const std::vector<FilterValue>& values, const FilterChoice& present)
-    {
-        Dialog<ButtonType> dialog;
-        dialog.initOwner(owner(host));
-        dialog.setTitle("Filter and order");
-        dialog.setHeaderText("Which rows are shown, by the column '" + column + "'?");
-        dialog.setResizable(true);
-        const ButtonType accept("OK", ButtonBar::ButtonData::OK_DONE);
-        dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{accept, ButtonType::CANCEL});
-
-        std::vector<ItemPtr> all;
+        std::vector<Item> all;
         for (const auto& each : values)
-            all.push_back(std::make_shared<Item>(Item{each, searchKey(each.text), !present.shown || present.shown->contains(each.text)}));
+            all.push_back({each, searchKey(each.text), !present.shown || present.shown->contains(each.text)});
 
-        auto group = std::make_shared<ToggleGroup>();
-        const auto order = [&](const std::string& text, bool isChosen) {
-            auto button = std::make_shared<RadioButton>(text);
-            button->setToggleGroup(group);
-            button->setSelected(isChosen);
-            return button;
-        };
-        auto none = order("As in the sheet", !present.isDescending), rising = order("Ascending", present.isDescending == false), falling = order("Descending", present.isDescending == true);
-        auto orders = std::make_shared<HBox>(12.0, std::make_shared<Label>("Order:"), none, rising, falling);
-        orders->setAlignment(Pos::CENTER_LEFT);
+        auto *none = new QRadioButton("As in the sheet"), *rising = new QRadioButton("Ascending"), *falling = new QRadioButton("Descending");
+        (!present.isDescending ? none : *present.isDescending ? falling : rising)->setChecked(true);
+        auto* orders = row(12, {label("Order:"), none, rising, falling, spring()});
 
-        auto field = std::make_shared<TextField>();
-        field->setPromptText("Find a value");
-        auto list = std::make_shared<ListView<ItemPtr>>();
-        list->setPrefHeight(px(300));
-        VBox::setVgrow(list, Priority::ALWAYS);
-        auto state = styledLabel("", "dim small");
-        const auto count = [&all, state = state.get()] {
+        auto* field = new QLineEdit;
+        field->setPlaceholderText("Find a value");
+        auto* list = new Sized<RowList>(QSize(px(420) - 22, px(300)));
+        list->setItemDelegate(new ValueDelegate(list));
+        auto* state = styledLabel("", "dim small");
+        const auto count = [&all, state] {
             int rows = 0, shown = 0;
             for (const auto& each : all)
             {
-                rows += each->value.rows;
-                shown += each->isShown ? each->value.rows : 0;
+                rows += each.value.rows;
+                shown += each.isShown ? each.value.rows : 0;
             }
-            state->setText(std::to_string(shown) + " of " + std::to_string(rows) + " rows");
+            state->setText(qs(std::to_string(shown) + " of " + std::to_string(rows) + " rows"));
         };
-        list->setCellFactory([count](auto&) { return std::make_shared<ValueCell>(count); });
-        const auto fill = [&all, list = list.get(), field = field.get()] {
-            const std::string wanted = searchKey(trim(field->getText()));
-            std::vector<ItemPtr> found;
-            for (const auto& each : all)
-                if (wanted.empty() || each->key.find(wanted) != std::string::npos)
-                    found.push_back(each);
-            list->getItems().setAll(found);
-        };
-        field->textProperty().addListener([fill](const auto&, const std::string&, const std::string&) { fill(); });
-        // The buttons are for what the field has found.
-        const auto mark = [list = list.get(), count](bool isShown) {
-            for (const auto& each : list->getItems())
-                each->isShown = isShown;
-            list->refresh();
+        const auto itemOf = [&all](const QListWidgetItem* shown) -> Item& { return all[static_cast<std::size_t>(shown->data(ValueDelegate::NUMBER).toInt())]; };
+        QObject::connect(list, &QListWidget::itemChanged, list, [itemOf, count](const QListWidgetItem* changed) {
+            itemOf(changed).isShown = changed->checkState() == Qt::Checked;
             count();
-        };
-        list->addEventFilter(KeyEvent::KEY_PRESSED, [list = list.get(), count](KeyEvent& event) {
-            const int index = list->getSelectionModel()->getSelectedIndex();
-            if (event.getCode() != KeyCode::SPACE || index < 0 || index >= list->getItems().size())
-                return;
-            auto& item = *list->getItems().get(index);
-            item.isShown = !item.isShown;
-            list->refresh();
-            count();
-            event.consume();
         });
-        auto buttons = std::make_shared<HBox>(6.0, toolButton("All", "Show the rows of all values that are in the list", [mark] { mark(true); }),
-                                              toolButton("None", "Leave out the rows of all values that are in the list", [mark] { mark(false); }), spring(), state);
-        buttons->setAlignment(Pos::CENTER_LEFT);
+        const auto fill = [&all, list, field] {
+            const QSignalBlocker quiet(list);
+            const std::string wanted = searchKey(trim(str(field->text())));
+            list->clear();
+            for (std::size_t i = 0; i < all.size(); ++i)
+            {
+                if (!wanted.empty() && all[i].key.find(wanted) == std::string::npos)
+                    continue;
+                auto* made = new QListWidgetItem(qs(all[i].value.text), list);
+                made->setData(ValueDelegate::NUMBER, static_cast<int>(i));
+                made->setData(ValueDelegate::ROWS, all[i].value.rows);
+                made->setCheckState(all[i].isShown ? Qt::Checked : Qt::Unchecked);
+            }
+        };
+        QObject::connect(field, &QLineEdit::textChanged, list, fill);
+        // The buttons are for what the field has found.
+        const auto mark = [list, itemOf, count](bool isShown) {
+            {
+                const QSignalBlocker quiet(list);
+                for (int i = 0; i < list->count(); ++i)
+                {
+                    list->item(i)->setCheckState(isShown ? Qt::Checked : Qt::Unchecked);
+                    itemOf(list->item(i)).isShown = isShown;
+                }
+            }
+            count();
+        };
+        auto* buttons = row(6, {toolButton("All", "Show the rows of all values that are in the list", [mark] { mark(true); }),
+                                toolButton("None", "Leave out the rows of all values that are in the list", [mark] { mark(false); }), spring(), state});
         fill();
         count();
-        auto content = std::make_shared<VBox>(8.0, orders, field, buttons, list);
-        content->setPrefWidth(px(420));
-        dialog.getDialogPane()->setContent(content);
-        dialog.setOnShown([field](DialogEvent&) { application::Platform::runLater([field] { field->requestFocus(); }); });
-        if (wait(dialog) != accept)
+        dialog.setContent(ui::column(8, {orders, field, buttons, list}));
+        dialog.setFirst(field);
+        if (dialog.wait() != accept)
             return std::nullopt;
         FilterChoice choice;
-        if (!none->isSelected())
-            choice.isDescending = falling->isSelected();
-        if (std::ranges::any_of(all, [](const ItemPtr& each) { return !each->isShown; }))
+        if (!none->isChecked())
+            choice.isDescending = falling->isChecked();
+        if (std::ranges::any_of(all, [](const Item& each) { return !each.isShown; }))
         {
             choice.shown.emplace();
             for (const auto& each : all)
-                if (each->isShown)
-                    choice.shown->insert(each->value.text);
+                if (each.isShown)
+                    choice.shown->insert(each.value.text);
         }
         return choice;
     }

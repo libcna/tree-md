@@ -3,11 +3,16 @@
 #include "ui/SheetChart.hpp"
 #include "ui/SheetGrid.hpp"
 
+class QTabBar;
+
 namespace treemd::ui
 {
+    class MenuButton;
+    class Splitter;
+
     /// The sheets of a tree in a tab: a tool bar, the line with the text of the present cell, the cells, and the names of the
     /// sheets at the bottom. Everything is stored as soon as it is done.
-    class SheetPage : public BorderPane, public Deferred
+    class SheetPage : public QWidget
     {
     public:
         SheetPage(Host& host, Id treeId);
@@ -18,7 +23,7 @@ namespace treemd::ui
         /// "Sheets of Home".
         [[nodiscard]] std::string title() const;
         [[nodiscard]] sheet::Workbook& book() { return book_; }
-        [[nodiscard]] const std::shared_ptr<SheetGrid>& grid() const { return grid_; }
+        [[nodiscard]] SheetGrid* grid() const { return grid_; }
 
         void showSheet(int index);
         [[nodiscard]] int sheetIndex() const { return grid_->index(); }
@@ -62,10 +67,15 @@ namespace treemd::ui
         void freeze(int columns);
         /// @}
 
+    protected:
+        /// For the line with the text and the names of the sheets.
+        bool eventFilter(QObject* watched, QEvent* event) override;
+        void keyPressEvent(QKeyEvent* event) override;
+
     private:
-        [[nodiscard]] NodePtr buildTools();
-        [[nodiscard]] NodePtr buildLine();
-        [[nodiscard]] NodePtr buildTabs();
+        [[nodiscard]] QFrame* buildTools();
+        [[nodiscard]] QFrame* buildLine();
+        [[nodiscard]] QFrame* buildTabs();
         /// Something was changed: all parts show the present state.
         void refresh();
         void refreshTabs();
@@ -76,29 +86,41 @@ namespace treemd::ui
         void showHint();
         /// Takes over what was written in the line above the cells.
         bool finishLine();
-        void tabsMoved();
+        /// The sheet that a tab stands for; -1 if there is none any more.
+        [[nodiscard]] int sheetOf(int tab) const;
+        /// The selected tab was dragged to this place, or only clicked.
+        void tabMoved(int to);
+        void showTabMenu(QPoint place);
         /// Removes rows or columns, and tells if a chart went with them.
         void removeWithCharts(const std::function<void()>& change);
-        void fillMenu(ContextMenu& menu);
+        void fillMenu(QMenu& menu);
+        void fillFrozenMenu();
 
         Host& host_;
         std::string treeUuid_;
         sheet::Workbook book_;
-        std::shared_ptr<SheetGrid> grid_;
-        std::shared_ptr<StackPane> middle_;
-        std::shared_ptr<SheetCharts> charts_;
-        std::shared_ptr<SplitPane> split_;
-        bool areChartsShown_ = true;
-        NodePtr empty_; ///< in the place of the cells if there is no sheet
-        std::shared_ptr<Label> place_, hint_;
-        std::shared_ptr<TextField> line_;
-        std::shared_ptr<ToggleButton> bold_, italic_, strikethrough_, chartsButton_;
-        std::shared_ptr<Button> undo_, redo_, allRows_, arrange_;
-        std::shared_ptr<MenuButton> frozen_;
-        std::vector<NodePtr> forSheet_; ///< what is of no use without a sheet
-        std::shared_ptr<TabPane> tabs_;
-        std::shared_ptr<ContextMenu> tabMenu_;
-        bool refreshing_ = false;
+        SheetGrid* grid_ = nullptr;
         bool isLineTyped_ = false; ///< the line has something that is not in the cell yet
+        QWidget* empty_ = nullptr; ///< in the place of the cells if there is no sheet
+        SheetCharts* charts_ = nullptr;
+        Splitter* split_ = nullptr;
+        bool areChartsShown_ = true;
+        QFrame *tools_ = nullptr, *lineBar_ = nullptr, *tabsBar_ = nullptr;
+        QLabel *place_ = nullptr, *hint_ = nullptr;
+        QLineEdit* line_ = nullptr;
+        QPushButton *undo_ = nullptr, *redo_ = nullptr, *bold_ = nullptr, *italic_ = nullptr, *strikethrough_ = nullptr;
+        QPushButton *allRows_ = nullptr, *arrange_ = nullptr, *chartsButton_ = nullptr;
+        MenuButton* frozen_ = nullptr;
+        std::vector<QWidget*> forSheet_; ///< what is of no use without a sheet
+        QTabBar* tabs_ = nullptr;        ///< the data of each is the UUID of its sheet
+        QMenu* tabMenu_ = nullptr;
+        /// A tab that the mouse has pressed: where it was, and the place of the mouse.
+        struct Held
+        {
+            int x;
+            QRect box;
+        };
+        std::optional<Held> held_;
+        bool refreshing_ = false;
     };
 }

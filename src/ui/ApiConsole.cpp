@@ -1,7 +1,14 @@
-#include <CNAUI/scene/control/ComboBox.hpp>
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QLineEdit>
+#include <QMenu>
+#include <QShortcut>
+#include <QVBoxLayout>
 
 #include "core/ApiScript.hpp"
+#include "ui/Clipboard.hpp"
 #include "ui/Dialogs.hpp"
+#include "ui/Widgets.hpp"
 
 namespace treemd::ui::dialogs
 {
@@ -56,85 +63,78 @@ namespace treemd::ui::dialogs
                                        "\n"
                                        "{\"text\": \"More salt.\"}\n";
 
-        std::shared_ptr<TextArea> codeArea(const std::string& prompt, double height)
-        {
-            auto area = std::make_shared<TextArea>();
-            area->setFont(Font::font(monospaceFamily(), px(12)));
-            area->setWrapText(true);
-            area->setPromptText(prompt);
-            area->setPrefSize(px(760), px(height));
-            return area;
-        }
+        TextArea* codeArea(const std::string& prompt, double height) { return new Sized<TextArea>(QSize(px(998), px(height)), prompt, true); }
 
         /// The fields for one request.
-        class RequestForm : public VBox
+        class RequestForm : public QFrame
         {
         public:
-            RequestForm(Host& host, Id note, Id tree) : VBox(6.0)
+            RequestForm(Host& host, Id note, Id tree)
             {
                 const auto info = note != 0 ? host.vault().store().info(note) : std::nullopt;
                 const auto shown = host.vault().store().tree(info ? info->treeId : tree);
                 noteId_ = info ? info->uuid : "<id>";
                 treeId_ = shown ? shown->uuid : "<id>";
-                method_ = std::make_shared<ComboBox<std::string>>();
-                method_->getItems().addAll(std::vector<std::string>{"GET", "POST", "PATCH", "DELETE"});
-                method_->getSelectionModel()->select(0);
-                address_ = std::make_shared<TextField>("/trees");
-                address_->setPromptText("The address, such as /trees");
-                HBox::setHgrow(address_, Priority::ALWAYS);
-                auto examples = std::make_shared<MenuButton>("Examples");
-                examples->setMinWidth(Region::USE_PREF_SIZE);
-                std::shared_ptr<Menu> group;
+                method_ = new QComboBox;
+                method_->addItems({"GET", "POST", "PATCH", "DELETE"});
+                method_->setMinimumWidth(px(98));
+                address_ = new QLineEdit("/trees");
+                address_->setPlaceholderText("The address, such as /trees");
+                auto* examples = new MenuButton("Examples");
+                auto* groups = new QMenu(examples);
+                QMenu* group = nullptr;
                 for (const auto& each : EXAMPLES)
                 {
-                    if (!group || group->getText() != each.group)
-                        examples->getItems().add(group = std::make_shared<Menu>(each.group));
-                    auto item = std::make_shared<MenuItem>(each.text);
-                    item->setOnAction([this, &each] { show(each); });
-                    group->getItems().add(item);
+                    if (group == nullptr || group->title() != each.group)
+                        group = groups->addMenu(each.group);
+                    group->addAction(each.text, this, [this, &each] { showExample(each); });
                 }
-                auto line = std::make_shared<HBox>(4.0, method_, address_, examples);
-                line->setAlignment(Pos::CENTER_LEFT);
-                parameters_ = std::make_shared<VBox>(3.0);
-                auto more = toolButton("+ Parameter", "One more parameter, which is written behind '?' in the address", [this] { addParameter({}, {}); });
-                match_ = std::make_shared<TextField>();
-                match_->setPromptText("if you like: the ETag of the note as you have seen it");
-                HBox::setHgrow(match_, Priority::ALWAYS);
-                auto matching = std::make_shared<HBox>(6.0, more, spring(), std::make_shared<Label>("If-Match"), match_);
-                matching->setAlignment(Pos::CENTER_LEFT);
+                examples->setMenu(groups);
+                auto* parameters = new QFrame;
+                parameters_ = new QVBoxLayout(parameters);
+                parameters_->setContentsMargins(0, 0, 0, 0);
+                parameters_->setSpacing(3);
+                auto* more = toolButton("+ Parameter", "One more parameter, which is written behind '?' in the address", [this] { addParameter({}, {}); });
+                match_ = new Sized<QLineEdit>(QSize(px(500), address_->sizeHint().height()));
+                match_->setPlaceholderText("if you like: the ETag of the note as you have seen it");
                 body_ = codeArea("The body in JSON, for POST and PATCH", 120);
-                VBox::setVgrow(body_, Priority::ALWAYS);
-                getChildren().addAll(std::vector<NodePtr>{line, parameters_, matching, body_});
-                setPadding(Insets(8));
+
+                auto* all = new QVBoxLayout(this);
+                all->setContentsMargins(8, 8, 8, 8);
+                all->setSpacing(6);
+                all->addWidget(row(4, {method_, address_, examples}));
+                all->addWidget(parameters);
+                all->addWidget(row(6, {more, spring(), label("If-Match"), match_}));
+                all->addWidget(body_, 1);
             }
 
             [[nodiscard]] api::Request request() const
             {
                 api::Request result;
-                result.method = method_->getValue();
-                api::setAddress(result, address_->getText());
+                result.method = str(method_->currentText());
+                api::setAddress(result, str(address_->text()));
                 for (const auto& [name, value] : fields_)
-                    if (!trim(name->getText()).empty())
-                        result.query[trim(name->getText())] = value->getText();
-                result.ifMatch = trim(match_->getText());
-                result.body = trim(body_->getText());
+                    if (const std::string key = trim(str(name->text())); !key.empty())
+                        result.query[key] = str(value->text());
+                result.ifMatch = trim(str(match_->text()));
+                result.body = trim(str(body_->toPlainText()));
                 return result;
             }
-            void show(const api::Request& request)
+            void showRequest(const api::Request& request)
             {
-                method_->setValue(request.method);
-                address_->setText(request.path);
-                parameters_->getChildren().clear();
+                method_->setCurrentText(qs(request.method));
+                address_->setText(qs(request.path));
+                clear(parameters_);
                 fields_.clear();
                 for (const auto& [name, value] : request.query)
                     addParameter(name, value);
-                match_->setText(request.ifMatch);
-                body_->setText(request.body);
+                match_->setText(qs(request.ifMatch));
+                body_->setPlainText(qs(request.body));
             }
-            [[nodiscard]] const std::shared_ptr<TextField>& address() const { return address_; }
+            [[nodiscard]] QLineEdit* address() const { return address_; }
 
         private:
-            void show(const Example& example)
+            void showExample(const Example& example)
             {
                 const auto put = [this](std::string text) {
                     for (const auto& [name, id] : {std::pair<std::string, std::string>{"{note}", noteId_}, {"{tree}", treeId_}})
@@ -146,73 +146,62 @@ namespace treemd::ui::dialogs
                 request.method = example.method;
                 api::setAddress(request, put(example.address));
                 request.body = put(example.body);
-                show(request);
+                showRequest(request);
             }
             void addParameter(const std::string& name, const std::string& value)
             {
-                auto key = std::make_shared<TextField>(name), text = std::make_shared<TextField>(value);
-                key->setPromptText("Name");
-                key->setPrefWidth(px(130));
-                text->setPromptText("Value");
-                HBox::setHgrow(text, Priority::ALWAYS);
-                auto remove = std::make_shared<Button>("✕");
-                remove->getStyleClass().add("chip-remove");
-                remove->setFocusTraversable(false);
-                auto row = std::make_shared<HBox>(4.0, key, text, remove);
-                row->setAlignment(Pos::CENTER_LEFT);
-                remove->setOnAction([this, row = std::weak_ptr<HBox>(row), key = key.get()] {
-                    std::erase_if(fields_, [key](const auto& field) { return field.first.get() == key; });
-                    application::Platform::runLater([parameters = parameters_, row] {
-                        if (const auto there = row.lock())
-                            parameters->getChildren().remove(there);
-                    });
+                auto *key = new QLineEdit(qs(name)), *text = new QLineEdit(qs(value));
+                key->setPlaceholderText("Name");
+                key->setFixedWidth(px(130));
+                text->setPlaceholderText("Value");
+                auto* remove = button("✕");
+                setClass(remove, "chip-remove");
+                remove->setFocusPolicy(Qt::NoFocus);
+                auto* line = row(4, {key, text, remove});
+                QObject::connect(remove, &QPushButton::clicked, line, [this, line, key] {
+                    std::erase_if(fields_, [key](const auto& field) { return field.first == key; });
+                    line->hide();
+                    line->deleteLater();
                 });
                 fields_.emplace_back(key, text);
-                parameters_->getChildren().add(row);
+                parameters_->addWidget(line);
             }
 
             std::string noteId_, treeId_;
-            std::shared_ptr<ComboBox<std::string>> method_;
-            std::shared_ptr<TextField> address_, match_;
-            std::shared_ptr<VBox> parameters_;
-            std::vector<std::pair<std::shared_ptr<TextField>, std::shared_ptr<TextField>>> fields_;
-            std::shared_ptr<TextArea> body_;
+            QComboBox* method_;
+            QLineEdit *address_, *match_;
+            QVBoxLayout* parameters_;
+            std::vector<std::pair<QLineEdit*, QLineEdit*>> fields_;
+            TextArea* body_;
         };
     }
 
     void showApiConsole(Host& host, Id note, Id tree, RequestDraft& draft, const std::function<api::Response(const api::Request&)>& ask)
     {
-        Dialog<ButtonType> dialog;
-        dialog.initOwner(owner(host));
-        dialog.setTitle("Internal API");
-        dialog.setHeaderText("Read and change the notes with requests like those of REST. They stay in Tree MD: there is no server.");
-        dialog.setResizable(true);
-        dialog.getDialogPane()->getButtonTypes().add(ButtonType::CLOSE);
+        Box dialog(owner(host), "Internal API", "Read and change the notes with requests like those of REST. They stay in Tree MD: there is no server.");
+        dialog.addClose();
 
-        auto form = std::make_shared<RequestForm>(host, note, tree);
+        auto* form = new RequestForm(host, note, tree);
         if (draft.one)
-            form->show(*draft.one);
-        auto script = codeArea("", 200);
-        script->setText(draft.several.empty() ? SCRIPT : draft.several);
-        VBox::setVgrow(script, Priority::ALWAYS);
-        auto explanation = styledLabel("They are done one after the other, up to the first that fails; what was done before it stays. '###' begins a request and may give it a name: {{name.id}} is then the id in its answer.", "dim small");
-        explanation->setWrapText(true);
-        auto several = std::make_shared<VBox>(6.0, explanation, script);
-        several->setPadding(Insets(8));
-        auto pages = std::make_shared<TabPane>(std::make_shared<Tab>("One request", form), std::make_shared<Tab>("Several requests", several));
-        pages->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
-        pages->getSelectionModel()->select(draft.isSeveral ? 1 : 0);
+            form->showRequest(*draft.one);
+        auto* script = codeArea("", 200);
+        script->setPlainText(qs(draft.several.empty() ? SCRIPT : draft.several));
+        auto* several = column(6, {wrappedLabel("They are done one after the other, up to the first that fails; what was done before it stays. '###' begins a request and may give it a name: {{name.id}} is then the id in its answer.", "dim small"), script});
+        several->layout()->setContentsMargins(8, 8, 8, 8);
+        auto* pages = new TabWidget;
+        pages->addTab(form, "One request");
+        pages->addTab(several, "Several requests");
+        pages->setCurrentIndex(draft.isSeveral ? 1 : 0);
 
-        auto answer = codeArea("The answer comes here.", 230);
-        answer->getStyleClass().add("api-answer");
-        answer->setEditable(false);
-        VBox::setVgrow(answer, Priority::ALWAYS);
-        const auto send = [&, pages = pages.get(), form = form.get(), script = script.get(), answer = answer.get()] {
+        auto* answer = codeArea("The answer comes here.", 230);
+        setClass(answer, "api-answer");
+        answer->setReadOnly(true);
+        const auto send = [&, pages, form, script, answer] {
             std::string text;
             try
             {
-                const bool isOne = pages->getSelectionModel()->getSelectedIndex() == 0;
-                const auto steps = isOne ? std::vector<api::Step>{{"", form->request()}} : api::readRequests(script->getText());
+                const bool isOne = pages->currentIndex() == 0;
+                const auto steps = isOne ? std::vector<api::Step>{{"", form->request()}} : api::readRequests(str(script->toPlainText()));
                 const auto outcomes = api::run(steps, ask);
                 for (const auto& outcome : outcomes)
                     text += (isOne ? "" : (text.empty() ? "### " : "\n### ") + outcome.request.method + " " + api::addressOf(outcome.request) + "\n") + api::described(outcome.response);
@@ -225,40 +214,27 @@ namespace treemd::ui::dialogs
             {
                 text = error.what();
             }
-            answer->setText(text);
-            answer->positionCaret(0);
+            answer->setPlainText(qs(text));
         };
-        auto go = std::make_shared<Button>("Send");
-        go->setTooltip(std::make_shared<Tooltip>("Do it now (Ctrl+Enter)"));
-        go->setOnAction(send);
-        auto add = toolButton("Add to the several requests", "Writes this request as a text behind the others", [pages = pages.get(), form = form.get(), script = script.get()] {
-            const std::string before = trim(script->getText());
-            script->setText((before.empty() || before == trim(SCRIPT) ? "" : before + "\n\n") + "###\n" + api::written(form->request()));
-            pages->getSelectionModel()->select(1);
+        auto* go = button("Send", send);
+        setTip(go, "Do it now (Ctrl+Enter)");
+        for (const auto key : {Qt::Key_Return, Qt::Key_Enter})
+            QObject::connect(new QShortcut(QKeySequence(Qt::CTRL | key), &dialog), &QShortcut::activated, go, send);
+        auto* add = toolButton("Add to the several requests", "Writes this request as a text behind the others", [pages, form, script] {
+            const std::string before = trim(str(script->toPlainText()));
+            script->setPlainText(qs((before.empty() || before == trim(SCRIPT) ? "" : before + "\n\n") + "###\n" + api::written(form->request())));
+            pages->setCurrentIndex(1);
         });
-        add->visibleProperty().bind(pages->getSelectionModel()->selectedIndexProperty().isEqualTo(0));
-        auto bar = std::make_shared<HBox>(8.0, go, add, spring(), toolButton("Copy the answer", "", [answer = answer.get()] {
-                                              scene::input::ClipboardContent content;
-                                              content.putString(answer->getText());
-                                              scene::input::Clipboard::getSystemClipboard().setContent(content);
-                                          }));
-        bar->setAlignment(Pos::CENTER_LEFT);
-        auto content = std::make_shared<VBox>(6.0, pages, bar, answer);
+        add->setVisible(!draft.isSeveral);
+        QObject::connect(pages, &QTabWidget::currentChanged, add, [add](int index) { add->setVisible(index == 0); });
+        auto* bar = row(8, {go, add, spring(), toolButton("Copy the answer", "", [answer] { copyToClipboard(str(answer->toPlainText())); })});
+        QWidget* warning = nullptr;
         if (!host.vault().store().keepsHistory())
-        {
-            auto warning = styledLabel("The history is switched off (Settings, History). A text that a request replaces cannot be brought back.", "overdue");
-            warning->setWrapText(true);
-            content->getChildren().add(1, warning);
-        }
-        content->addEventFilter(KeyEvent::KEY_PRESSED, [send](KeyEvent& event) {
-            if (event.getCode() != KeyCode::ENTER || !event.isShortcutDown())
-                return;
-            event.consume();
-            send();
-        });
-        dialog.getDialogPane()->setContent(content);
-        dialog.setOnShown([address = form->address()](DialogEvent&) { application::Platform::runLater([address] { address->requestFocus(); }); });
-        (void)wait(dialog);
-        draft = {form->request(), script->getText(), pages->getSelectionModel()->getSelectedIndex() == 1};
+            warning = wrappedLabel("The history is switched off (Settings, History). A text that a request replaces cannot be brought back.", "overdue");
+        dialog.setContent(column(6, {pages, warning, bar, answer}));
+        form->address()->selectAll();
+        dialog.setFirst(form->address());
+        (void)dialog.wait();
+        draft = {form->request(), str(script->toPlainText()), pages->currentIndex() == 1};
     }
 }

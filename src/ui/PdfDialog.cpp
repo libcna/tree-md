@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <fstream>
 
+#include <QLineEdit>
+
 #include "core/Pdf.hpp"
 #include "ui/Dialogs.hpp"
 
@@ -19,7 +21,7 @@ namespace treemd::ui::dialogs
             std::shared_ptr<pdf::Document> document;
             if (std::filesystem::file_size(file) > MOST_READ)
                 throw std::runtime_error("The file is larger than " + formatSize(static_cast<std::int64_t>(MOST_READ)) + ".");
-            (void)work(host.stage(), "The PDF is being read.", [&](const WorkProgress&, const std::atomic<bool>&) {
+            (void)work(host.widget(), "The PDF is being read.", [&](const WorkProgress&, const std::atomic<bool>&) {
                 std::ifstream in(file, std::ios::binary);
                 std::string bytes(static_cast<std::size_t>(std::filesystem::file_size(file)), '\0');
                 if (!in.read(bytes.data(), static_cast<std::streamsize>(bytes.size())))
@@ -39,44 +41,40 @@ namespace treemd::ui::dialogs
             chosen.name = file.filename().string();
             chosen.of = document->pages();
 
-            const ButtonType agree("Add", ButtonBar::ButtonData::OK_DONE);
-            Dialog<ButtonType> dialog;
-            dialog.initOwner(owner(host));
-            dialog.setTitle("Claude");
-            dialog.setHeaderText("Which pages of '" + chosen.name + "'?");
-            dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{agree, ButtonType::CANCEL});
-            auto field = std::make_shared<TextField>(chosen.of <= 20 ? pdf::pagesText(pdf::pagesIn("1-", chosen.of)) : std::string());
-            field->setPromptText("1-10, 15");
-            auto hint = std::make_shared<Label>("The PDF has " + std::to_string(chosen.of) + (chosen.of == 1 ? " page." : " pages. They are counted from the first one of the file; the numbers printed on them may be others.") + " Only the pages that you choose are sent.");
-            auto told = styledLabel("", "dim");
-            for (const auto& label : {hint, told})
-            {
-                label->setWrapText(true);
-                label->setPrefWidth(px(440));
-                label->setMinHeight(Region::USE_PREF_SIZE);
-            }
-            const auto button = dialog.getDialogPane()->lookupButton(agree);
+            Box dialog(owner(host), "Claude", "Which pages of '" + chosen.name + "'?");
+            dialog.addCancel();
+            auto* agree = dialog.addButton("Add", Box::Place::Accept);
+            auto* field = new QLineEdit(chosen.of <= 20 ? qs(pdf::pagesText(pdf::pagesIn("1-", chosen.of))) : QString());
+            field->setPlaceholderText("1-10, 15");
+            field->selectAll();
+            auto* hint = wrappedLabel("The PDF has " + std::to_string(chosen.of) + (chosen.of == 1 ? " page." : " pages. They are counted from the first one of the file; the numbers printed on them may be others.") + " Only the pages that you choose are sent.");
+            auto* told = wrappedLabel("", "dim");
+            for (auto* each : {hint, told})
+                each->setMinimumWidth(px(440));
+            const auto tell = [told](const std::string& text) { told->setText(qs(text)); };
             const auto look = [&] {
                 std::string problem;
                 try
                 {
-                    chosen.pages = pdf::pagesIn(field->getText(), chosen.of);
+                    chosen.pages = pdf::pagesIn(str(field->text()), chosen.of);
                     problem = ai::Pages::problem(pagesBefore + chosen.pages.size(), 0);
                 }
                 catch (const std::exception& failure)
                 {
                     problem = failure.what();
                 }
-                told->setText(problem.empty() ? std::to_string(chosen.pages.size()) + (chosen.pages.size() == 1 ? " page, " : " pages, ") + tokensOf(chosen.pages.size()) : problem);
-                button->setDisable(!problem.empty());
+                tell(problem.empty() ? std::to_string(chosen.pages.size()) + (chosen.pages.size() == 1 ? " page, " : " pages, ") + tokensOf(chosen.pages.size()) : problem);
+                agree->setEnabled(problem.empty());
             };
-            field->textProperty().addListener([&](const auto&, const std::string&, const std::string&) { look(); });
+            QObject::connect(field, &QLineEdit::textChanged, field, look);
             look();
-            button->addEventFilter(event::ActionEvent::ACTION, [&](event::ActionEvent& event) {
+            dialog.setCheck([&](QPushButton* pressed) {
+                if (pressed != agree)
+                    return true;
                 std::string problem;
                 try
                 {
-                    (void)work(host.stage(), "The pages are being taken out of the PDF.", [&](const WorkProgress&, const std::atomic<bool>&) {
+                    (void)work(host.widget(), "The pages are being taken out of the PDF.", [&](const WorkProgress&, const std::atomic<bool>&) {
                         chosen.data = document->pick(chosen.pages);
                         return true;
                     });
@@ -86,14 +84,13 @@ namespace treemd::ui::dialogs
                 {
                     problem = failure.what();
                 }
-                if (problem.empty())
-                    return;
-                told->setText(problem);
-                event.consume();
+                if (!problem.empty())
+                    tell(problem);
+                return problem.empty();
             });
-            dialog.getDialogPane()->setContent(std::make_shared<VBox>(px(8), hint, field, told));
-            dialog.setOnShown([field](DialogEvent&) { application::Platform::runLater([field] { field->requestFocus(); }); });
-            return wait(dialog) == agree ? std::optional(std::move(chosen)) : std::nullopt;
+            dialog.setContent(column(px(8), {hint, field, told}));
+            dialog.setFirst(field);
+            return dialog.wait() == agree ? std::optional(std::move(chosen)) : std::nullopt;
         }
     }
 

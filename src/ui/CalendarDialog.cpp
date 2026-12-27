@@ -1,7 +1,13 @@
+#include <array>
+
+#include <QGridLayout>
+#include <QKeyEvent>
+#include <QMouseEvent>
+
 #include "core/Calendar.hpp"
 #include "core/Templates.hpp"
 #include "ui/Dialogs.hpp"
-#include "ui/TaskViews.hpp"
+#include "ui/Widgets.hpp"
 
 namespace treemd::ui::dialogs
 {
@@ -20,152 +26,197 @@ namespace treemd::ui::dialogs
         }
         std::string styleOf(const CalendarEntry& entry) { return entry.overdue ? "overdue" : entry.done || entry.again ? "dim" : entry.kind == CalendarEntry::Kind::Reminder ? "calendar-reminder" : "calendar-entry"; }
 
-        /// The sheet of a month and what the chosen day has.
-        class Sheet : public VBox
+        /// The box of a day: its number and the first things that it has.
+        class DayBox : public QFrame
         {
         public:
-            Sheet(Host& host, std::function<void(CalendarChoice)> finish) : VBox(8.0), host_(host), finish_(std::move(finish)), day_(today())
+            /// @p choose is for a click, @p open for a double click.
+            DayBox(std::function<void()> choose, std::function<void()> open) : choose_(std::move(choose)), open_(std::move(open))
             {
+                setAttribute(Qt::WA_Hover);
+                setCursor(Qt::PointingHandCursor);
+                setMinimumSize(px(60), px(72));
+                auto* all = new QVBoxLayout(this);
+                all->setContentsMargins(px(5) + 1, px(2) + 1, px(5) + 1, px(2) + 1);
+                all->setSpacing(0);
+                all->addWidget(number_, 0, Qt::AlignLeft);
+                for (auto*& line : lines_)
+                    all->addWidget(line = cutLabel(""));
+                all->addStretch(1);
+            }
+            [[nodiscard]] QSize sizeHint() const override { return {px(108), px(72)}; }
+
+            void show(const std::string& number, const std::string& style, bool isChosen, const std::vector<CalendarEntry>& entries)
+            {
+                number_->setText(qs(number));
+                setClass(number_, style);
+                setClass(this, isChosen ? "calendar-day calendar-chosen" : "calendar-day");
+                const int count = static_cast<int>(entries.size()), shown = count > MOST_LINES ? MOST_LINES - 1 : count;
+                for (int i = 0; i < MOST_LINES; ++i)
+                {
+                    auto* const line = lines_[static_cast<std::size_t>(i)];
+                    line->setVisible(i < count);
+                    if (i < shown)
+                    {
+                        const auto& entry = entries[static_cast<std::size_t>(i)];
+                        line->setText(qs(sign(entry) + (entry.kind == CalendarEntry::Kind::DailyNote ? "Note" : entry.text)));
+                        setClass(line, styleOf(entry) + " small");
+                    }
+                    else if (i < count)
+                    {
+                        line->setText(qs("… " + std::to_string(count - shown) + " more"));
+                        setClass(line, "dim small");
+                    }
+                }
+            }
+
+        protected:
+            void mousePressEvent(QMouseEvent*) override { isPressed_ = true; }
+            void mouseReleaseEvent(QMouseEvent* event) override
+            {
+                if (std::exchange(isPressed_, false) && rect().contains(event->position().toPoint()))
+                    choose_();
+            }
+            void mouseDoubleClickEvent(QMouseEvent*) override { open_(); }
+
+        private:
+            std::function<void()> choose_, open_;
+            QLabel* number_ = label("");
+            std::array<QLabel*, MOST_LINES> lines_{};
+            bool isPressed_ = false;
+        };
+
+        /// The sheet of a month and what the chosen day has.
+        class Sheet : public QWidget
+        {
+        public:
+            Sheet(Host& host, std::function<void(CalendarChoice)> finish) : host_(host), finish_(std::move(finish)), day_(today())
+            {
+                setFocusPolicy(Qt::StrongFocus);
                 const auto go = [this](const std::string& text, const std::string& tip, std::function<std::string()> to) { return toolButton(text, tip, [this, to = std::move(to)] { choose(to()); }); };
-                month_ = std::make_shared<Label>();
-                month_->getStyleClass().add("calendar-month");
-                auto bar = std::make_shared<HBox>(4.0, go("◀", "The month before (Page Up)", [this] { return addMonths(day_, -1); }), go("▶", "The next month (Page Down)", [this] { return addMonths(day_, 1); }),
-                                                  go("Today", "Home", [] { return today(); }), month_);
-                bar->setAlignment(Pos::CENTER_LEFT);
-                grid_ = std::make_shared<GridPane>();
-                grid_->getStyleClass().add("calendar");
-                VBox::setVgrow(grid_, Priority::ALWAYS);
-                list_ = std::make_shared<VBox>(3.0);
-                getChildren().addAll(std::vector<NodePtr>{bar, grid_, list_});
-                setFocusTraversable(true);
-                addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
-                    const auto to = [&]() -> std::string {
-                        switch (event.getCode())
-                        {
-                        case KeyCode::LEFT: return addDays(day_, -1);
-                        case KeyCode::RIGHT: return addDays(day_, 1);
-                        case KeyCode::UP: return addDays(day_, -7);
-                        case KeyCode::DOWN: return addDays(day_, 7);
-                        case KeyCode::PAGE_UP: return addMonths(day_, -1);
-                        case KeyCode::PAGE_DOWN: return addMonths(day_, 1);
-                        case KeyCode::HOME: return today();
-                        default: return {};
-                        }
-                    }();
-                    if (event.getCode() == KeyCode::ENTER && isFocused())
-                        finish_({std::nullopt, day_});
-                    else if (to.empty())
-                        return;
-                    else
-                        choose(to);
-                    event.consume();
-                });
+                month_ = styledLabel("", "calendar-month");
+                auto* all = new QVBoxLayout(this);
+                all->setContentsMargins(0, 0, 0, 0);
+                all->setSpacing(8);
+                all->addWidget(row(4, {go("◀", "The month before (Page Up)", [this] { return addMonths(day_, -1); }), go("▶", "The next month (Page Down)", [this] { return addMonths(day_, 1); }),
+                                       go("Today", "Home", [] { return today(); }), month_, spring()}));
+
+                static constexpr const char* WEEKDAYS[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+                auto* sheet = new QFrame;
+                setClass(sheet, "calendar");
+                auto* grid = new QGridLayout(sheet);
+                grid->setContentsMargins(0, 0, 0, 0);
+                grid->setSpacing(3);
+                for (int i = 0; i < 7; ++i)
+                {
+                    grid->addWidget(styledLabel(WEEKDAYS[i], "dim"), 0, i);
+                    grid->setColumnStretch(i, 1);
+                }
+                for (int i = 0; i < 42; ++i)
+                {
+                    const auto day = [this, i] { return addDays(firstOfSheet(day_), i); };
+                    auto*& box = boxes_[static_cast<std::size_t>(i)];
+                    box = new DayBox([this, day] { choose(day()); }, [this, day] { finish_({std::nullopt, day()}); });
+                    grid->addWidget(box, 1 + i / 7, i % 7);
+                    grid->setRowStretch(1 + i / 7, 1);
+                }
+                all->addWidget(sheet, 1);
+
+                auto* entries = new QWidget;
+                entries->setMinimumHeight(px(96));
+                list_ = new QVBoxLayout(entries);
+                list_->setContentsMargins(0, 0, 0, 0);
+                list_->setSpacing(3);
+                all->addWidget(entries);
                 show();
             }
 
+        protected:
+            void keyPressEvent(QKeyEvent* event) override
+            {
+                if (!moveBy(*event))
+                    QWidget::keyPressEvent(event);
+            }
+
         private:
+            /// Goes to another day; false if the key does not mean that.
+            bool moveBy(const QKeyEvent& event)
+            {
+                const auto to = [&]() -> std::string {
+                    switch (event.key())
+                    {
+                    case Qt::Key_Left: return addDays(day_, -1);
+                    case Qt::Key_Right: return addDays(day_, 1);
+                    case Qt::Key_Up: return addDays(day_, -7);
+                    case Qt::Key_Down: return addDays(day_, 7);
+                    case Qt::Key_PageUp: return addMonths(day_, -1);
+                    case Qt::Key_PageDown: return addMonths(day_, 1);
+                    case Qt::Key_Home: return today();
+                    default: return {};
+                    }
+                }();
+                if ((event.key() == Qt::Key_Return || event.key() == Qt::Key_Enter) && hasFocus())
+                    finish_({std::nullopt, day_});
+                else if (to.empty())
+                    return false;
+                else
+                    choose(to);
+                return true;
+            }
+
             void choose(const std::string& day)
             {
                 if (day < "1970-01-01" || day > "2999-12-31")
                     return;
                 day_ = day;
-                // Later: the button or the box that was clicked is made anew.
-                application::Platform::runLater([this, self = shared_from_this()] {
-                    show();
-                    requestFocus();
-                });
+                show();
+                setFocus();
             }
 
             void show()
             {
-                static constexpr const char* WEEKDAYS[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
                 static constexpr const char* MONTHS[] = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
                 const std::string first = firstOfSheet(day_), now = today(), month = day_.substr(0, 7);
                 const auto days = calendar(host_.vault().store(), first, addDays(first, 41), now);
-                month_->setText(std::string(MONTHS[std::stoi(day_.substr(5, 2)) - 1]) + " " + day_.substr(0, 4));
-                std::vector<NodePtr> boxes;
-                for (int i = 0; i < 7; ++i)
-                {
-                    auto name = styledLabel(WEEKDAYS[i], "dim");
-                    GridPane::setColumnIndex(*name, i);
-                    GridPane::setRowIndex(*name, 0);
-                    boxes.push_back(name);
-                }
+                month_->setText(qs(std::string(MONTHS[std::stoi(day_.substr(5, 2)) - 1]) + " " + day_.substr(0, 4)));
                 for (int i = 0; i < 42; ++i)
                 {
                     const std::string day = addDays(first, i);
-                    auto number = std::make_shared<Label>(std::to_string(std::stoi(day.substr(8))));
-                    number->getStyleClass().add(day == now ? "calendar-today" : startsWith(day, month) ? "calendar-number" : "dim");
-                    auto box = std::make_shared<VBox>(0.0, number);
-                    box->getStyleClass().add("calendar-day");
-                    if (day == day_)
-                        box->getStyleClass().add("calendar-chosen");
-                    if (const auto found = days.find(day); found != days.end())
-                    {
-                        const int count = static_cast<int>(found->second.size());
-                        for (int k = 0; k < std::min(count, count > MOST_LINES ? MOST_LINES - 1 : MOST_LINES); ++k)
-                        {
-                            const auto& entry = found->second[static_cast<std::size_t>(k)];
-                            auto line = styledLabel(sign(entry) + (entry.kind == CalendarEntry::Kind::DailyNote ? "Note" : entry.text), styleOf(entry) + " small");
-                            line->setMinWidth(0);
-                            box->getChildren().add(line);
-                        }
-                        if (count > MOST_LINES)
-                            box->getChildren().add(styledLabel("… " + std::to_string(count - MOST_LINES + 1) + " more", "dim small"));
-                    }
-                    box->setPrefSize(px(108), px(72));
-                    box->setMinSize(px(60), px(72));
-                    box->setOnMouseClicked([this, day](MouseEvent& event) {
-                        if (event.getClickCount() == 2)
-                            finish_({std::nullopt, day});
-                        else
-                            choose(day);
-                    });
-                    GridPane::setColumnIndex(*box, i % 7);
-                    GridPane::setRowIndex(*box, 1 + i / 7);
-                    GridPane::setHgrow(*box, Priority::ALWAYS);
-                    GridPane::setVgrow(*box, Priority::ALWAYS);
-                    boxes.push_back(box);
+                    const auto found = days.find(day);
+                    boxes_[static_cast<std::size_t>(i)]->show(std::to_string(std::stoi(day.substr(8))), day == now ? "calendar-today" : startsWith(day, month) ? "calendar-number" : "dim", day == day_,
+                                                              found == days.end() ? std::vector<CalendarEntry>() : found->second);
                 }
-                grid_->getChildren().setAll(boxes);
-                showDay(days);
+                const auto found = days.find(day_);
+                showDay(found == days.end() ? std::vector<CalendarEntry>() : found->second);
             }
 
-            void showDay(const std::map<std::string, std::vector<CalendarEntry>>& days)
+            void showDay(const std::vector<CalendarEntry>& entries)
             {
-                const auto found = days.find(day_);
-                const auto entries = found == days.end() ? std::vector<CalendarEntry>() : found->second;
+                clear(list_);
                 const bool hasNote = std::ranges::any_of(entries, [](const auto& entry) { return entry.kind == CalendarEntry::Kind::DailyNote; });
-                auto head = std::make_shared<HBox>(6.0, styledLabel(Moment::ofDay(day_).weekday + ", " + day_, "side-heading"), spring(),
-                                                   toolButton(hasNote ? "Open the note" : "Make the note", "The note of this day (Enter, or a double click)", [this] { finish_({std::nullopt, day_}); }),
-                                                   toolButton("+ Task", "A task with this day as its deadline", [this] {
-                                                       Task task;
-                                                       task.deadline = day_;
-                                                       editAndSave(task);
-                                                   }));
-                head->setAlignment(Pos::CENTER_LEFT);
-                std::vector<NodePtr> rows{head};
+                list_->addWidget(row(6, {styledLabel(Moment::ofDay(day_).weekday + ", " + day_, "side-heading"), spring(),
+                                         toolButton(hasNote ? "Open the note" : "Make the note", "The note of this day (Enter, or a double click)", [this] { finish_({std::nullopt, day_}); }),
+                                         toolButton("+ Task", "A task with this day as its deadline", [this] {
+                                             Task task;
+                                             task.deadline = day_;
+                                             editAndSave(task);
+                                         })}));
                 for (const auto& entry : entries)
                 {
                     if (entry.kind == CalendarEntry::Kind::DailyNote)
                         continue;
-                    auto link = std::make_shared<Button>(sign(entry) + entry.text);
-                    link->setMnemonicParsing(false);
-                    link->getStyleClass().add("link-button");
-                    if (entry.kind == CalendarEntry::Kind::Task)
-                        link->setOnAction([this, id = entry.id] {
-                            if (const auto task = Tasks(host_.vault().store()).task(id))
-                                editAndSave(*task);
-                        });
-                    else
-                        link->setOnAction([this, id = entry.noteId] { finish_({id, {}}); });
+                    auto* link = linkButton(sign(entry) + entry.text, [this, entry] {
+                        if (entry.kind != CalendarEntry::Kind::Task)
+                            finish_({entry.noteId, {}});
+                        else if (const auto task = Tasks(host_.vault().store()).task(entry.id))
+                            editAndSave(*task);
+                    });
+                    filterKeys(link, [this](QKeyEvent& event) { return moveBy(event); });
                     const std::string note = entry.noteId != 0 ? host_.vault().store().pathText(entry.noteId) : "";
-                    auto row = std::make_shared<HBox>(6.0, link, styledLabel((entry.kind == CalendarEntry::Kind::Reminder ? "reminder" : entry.done ? "done" : entry.overdue ? "overdue" : entry.again ? "comes again" : "deadline") + (note.empty() ? "" : "  ·  " + note), "dim small"));
-                    row->setAlignment(Pos::CENTER_LEFT);
-                    rows.push_back(row);
+                    const std::string kind = entry.kind == CalendarEntry::Kind::Reminder ? "reminder" : entry.done ? "done" : entry.overdue ? "overdue" : entry.again ? "comes again" : "deadline";
+                    list_->addWidget(row(6, {link, cutLabel(kind + (note.empty() ? "" : "  ·  " + note), "dim small"), spring()}));
                 }
-                list_->getChildren().setAll(rows);
-                list_->setMinHeight(px(96));
+                list_->addStretch(1);
             }
 
             void editAndSave(Task task)
@@ -194,54 +245,50 @@ namespace treemd::ui::dialogs
             Host& host_;
             std::function<void(CalendarChoice)> finish_;
             std::string day_;
-            std::shared_ptr<Label> month_;
-            std::shared_ptr<GridPane> grid_;
-            std::shared_ptr<VBox> list_;
+            QLabel* month_;
+            std::array<DayBox*, 42> boxes_{};
+            QVBoxLayout* list_;
         };
     }
 
     std::optional<CalendarChoice> showCalendar(Host& host)
     {
-        Dialog<CalendarChoice> dialog;
-        dialog.initOwner(owner(host));
-        dialog.setTitle("Calendar");
-        dialog.setResizable(true);
-        dialog.getDialogPane()->getButtonTypes().add(ButtonType::CLOSE);
-        dialog.setResultConverter([](const std::optional<ButtonType>&) -> std::optional<CalendarChoice> { return std::nullopt; });
-        const auto sheet = std::make_shared<Sheet>(host, [&dialog](const CalendarChoice& choice) { dialog.setResult(choice); });
-        dialog.getDialogPane()->setContent(sheet);
-        dialog.setOnShown([sheet](DialogEvent&) { application::Platform::runLater([sheet] { sheet->requestFocus(); }); });
-        return wait(dialog);
+        Box dialog(owner(host), "Calendar", "");
+        dialog.addClose();
+        std::optional<CalendarChoice> chosen;
+        auto* sheet = new Sheet(host, [&](const CalendarChoice& choice) {
+            chosen = choice;
+            dialog.finish(nullptr);
+        });
+        dialog.setContent(sheet);
+        dialog.setFirst(sheet);
+        (void)dialog.wait();
+        return chosen;
     }
 
     std::optional<std::string> capture(Host& host)
     {
-        const ButtonType keep("Keep", ButtonBar::ButtonData::OK_DONE);
-        Dialog<ButtonType> dialog;
-        dialog.initOwner(owner(host));
-        dialog.setTitle("Quick note");
-        dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{keep, ButtonType::CANCEL});
-        auto text = captureField();
-        dialog.getDialogPane()->setContent(std::make_shared<VBox>(6.0, styledLabel("It becomes a note below \"Inbox\". The first line is its title.", "dim"), text));
-        text->addEventFilter(KeyEvent::KEY_PRESSED, [&dialog, keep](KeyEvent& event) {
-            if (event.getCode() == KeyCode::ENTER && event.isShortcutDown())
-            {
-                dialog.setResult(keep);
-                event.consume();
-            }
+        Box dialog(owner(host), "Quick note", "");
+        dialog.addCancel();
+        auto* keep = dialog.addButton("Keep", Box::Place::Accept);
+        auto* text = captureField();
+        dialog.setContent(column(6, {styledLabel("It becomes a note below \"Inbox\". The first line is its title.", "dim"), text}));
+        filterKeys(text, [&dialog, keep](QKeyEvent& event) {
+            const bool isDone = (event.key() == Qt::Key_Return || event.key() == Qt::Key_Enter) && event.modifiers() & Qt::ControlModifier;
+            if (isDone)
+                dialog.finish(keep);
+            return isDone;
         });
-        dialog.setOnShown([text](DialogEvent&) { application::Platform::runLater([text] { text->requestFocus(); }); });
-        if (wait(dialog) != keep || trim(text->getText()).empty())
+        dialog.setFirst(text);
+        if (dialog.wait() != keep || trim(str(text->toPlainText())).empty())
             return std::nullopt;
-        return text->getText();
+        return str(text->toPlainText());
     }
 
-    std::shared_ptr<TextArea> captureField()
+    QPlainTextEdit* captureField()
     {
-        auto text = std::make_shared<TextArea>();
-        text->setWrapText(true);
-        text->setPromptText("What is on your mind? Ctrl+Enter keeps it.");
-        text->setPrefSize(px(460), px(150));
+        auto* text = new TextArea("What is on your mind? Ctrl+Enter keeps it.");
+        text->setMinimumSize(px(460), px(150));
         return text;
     }
 }

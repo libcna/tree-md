@@ -1,11 +1,14 @@
-// Choosing folders and files. The dialog of CNAUI is not used: what it asks in windows of its own ("New Folder", or that a file
-// does not exist) belongs to the wrong window, and then neither window takes keys or the mouse any more.
+// Choosing folders and files. The dialog of the system is not used, so that it looks and works the same everywhere.
 #include <algorithm>
 
-#include <CNAUI/scene/control/SelectionMode.hpp>
+#include <QBoxLayout>
+#include <QCheckBox>
+#include <QKeyEvent>
+#include <QLineEdit>
 
 #include "core/Platform.hpp"
 #include "ui/Dialogs.hpp"
+#include "ui/Widgets.hpp"
 #if defined(__EMSCRIPTEN__)
 #include "browser/Browser.hpp"
 #endif
@@ -21,176 +24,178 @@ namespace treemd::ui::dialogs
             bool folder = false;
             std::int64_t size = 0;
         };
-        using EntryPtr = std::shared_ptr<Entry>;
 
-        class EntryCell : public ListCell<EntryPtr>
+        /// The folders of those from @p each on, and the files if @p files, by their names.
+        std::vector<Entry> entriesOf(fs::directory_iterator each, bool files, bool hidden)
+        {
+            std::vector<Entry> entries;
+            for (std::error_code error; !error && each != fs::directory_iterator(); each.increment(error))
+            {
+                std::error_code ignored;
+                const std::string name = each->path().filename().string();
+                const bool isFolder = each->is_directory(ignored);
+                if ((name.starts_with('.') && !hidden) || (!isFolder && (!files || !each->is_regular_file(ignored))))
+                    continue;
+                entries.push_back({each->path(), isFolder, isFolder ? 0 : static_cast<std::int64_t>(each->file_size(ignored))});
+            }
+            std::ranges::sort(entries, {}, [](const Entry& entry) { return std::pair(!entry.folder, searchKey(entry.path.filename().string())); });
+            return entries;
+        }
+
+        /// Shows the content of folders until the user has chosen one, or files in one.
+        class Browser : public Box
         {
         public:
-            EntryCell()
+            Browser(QWidget* owner, const std::string& title, const std::string& action, bool files) : Box(owner, title, title), files_(files)
             {
-                size_->getStyleClass().addAll("dim", "small");
-                line_->getChildren().addAll(std::vector<NodePtr>{name_, spring(), size_});
-                setPrefWidth(0);
+                addCancel();
+                accept_ = addButton(action, Place::Accept);
+                place_ = new QLineEdit;
+                list_ = new Sized<RowList>(QSize(px(620), px(340)), files ? "Nothing here" : "No folders here");
+                if (files)
+                    list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
+                hidden_ = new QCheckBox("Show hidden");
+                message_ = wrappedLabel("", "error-text");
+
+                auto* top = row(4, {toolButton("▲", "The folder above (Backspace in the list)", [this] { showFolder(shown_.parent_path()); })});
+                for (const auto& drive : platform::drives())
+                    top->layout()->addWidget(toolButton(drive.root_name().string(), "The drive " + drive.root_name().string(), [this, drive] { showFolder(drive); }));
+                top->layout()->addWidget(toolButton("Home", "Your home folder", [this] { showFolder(platform::home()); }));
+                top->layout()->addWidget(place_);
+                if (!files)
+                    top->layout()->addWidget(toolButton("New folder…", "Make a folder in this one", [this] { makeFolder(); }));
+                setContent(column(6, {top, list_, hidden_, message_}));
+                setFirst(list_);
+
+                connect(list_, &QListWidget::itemSelectionChanged, this, [this] { enable(); });
+                connect(list_, &QListWidget::itemDoubleClicked, this, [this] { enter(); });
+                connect(hidden_, &QCheckBox::clicked, this, [this] { showFolder(shown_); });
+                filterKeys(list_, [this](QKeyEvent& event) {
+                    if (event.key() == Qt::Key_Return || event.key() == Qt::Key_Enter)
+                        enter();
+                    else if (event.key() == Qt::Key_Backspace)
+                        showFolder(shown_.parent_path());
+                    else if (event.key() == Qt::Key_Down && list_->selectedItems().isEmpty() && list_->count() > 0)
+                        list_->setCurrentRow(0);
+                    else
+                        return false;
+                    return true;
+                });
+                filterKeys(place_, [this](QKeyEvent& event) {
+                    if (event.key() != Qt::Key_Return && event.key() != Qt::Key_Enter)
+                        return false;
+                    goToTyped();
+                    return true;
+                });
             }
 
-        protected:
-            void updateItem(const EntryPtr& entry, bool empty) override
+            /// Shows a folder; false, with a message, if that is not possible.
+            bool showFolder(const fs::path& wanted)
             {
-                ListCell::updateItem(entry, empty);
-                setGraphic(empty || !entry ? nullptr : NodePtr(line_));
-                if (empty || !entry)
-                    return;
-                name_->setText((entry->folder ? "▸ " : "    ") + entry->path.filename().string());
-                size_->setText(entry->folder ? std::string() : formatSize(entry->size));
+                std::error_code error;
+                const fs::path folder = fs::weakly_canonical(wanted, error);
+                const fs::directory_iterator first(folder, error);
+                if (error)
+                {
+                    message_->setText(qs("'" + wanted.string() + "' cannot be opened: " + error.message()));
+                    return false;
+                }
+                shown_ = folder;
+                list_->clear(); // before the entries: it asks for those that are selected
+                entries_ = entriesOf(first, files_, hidden_->isChecked());
+                message_->clear();
+                place_->setText(qs(folder.string()));
+                for (const auto& entry : entries_)
+                    list_->add({{{{(entry.folder ? "▸ " : "    ") + entry.path.filename().string()}}}, entry.folder ? std::string() : formatSize(entry.size)});
+                enable();
+                return true;
+            }
+
+            std::vector<fs::path> choose()
+            {
+                if (wait() != accept_)
+                    return {};
+                return !files_ ? std::vector{shown_} : typed_.empty() ? selected() : std::vector{typed_};
             }
 
         private:
-            std::shared_ptr<Label> name_ = std::make_shared<Label>(), size_ = std::make_shared<Label>();
-            std::shared_ptr<HBox> line_ = std::make_shared<HBox>(6.0);
-        };
-
-        std::vector<fs::path> browse(stage::Window& window, const std::string& title, const std::string& action, const fs::path& start, bool files)
-        {
-            Dialog<std::vector<fs::path>> dialog;
-            dialog.initOwner(owner(window));
-            dialog.setTitle(title);
-            dialog.setHeaderText(title);
-            dialog.setResizable(true);
-            const ButtonType accept(action, ButtonBar::ButtonData::OK_DONE);
-            dialog.getDialogPane()->getButtonTypes().addAll(std::vector<ButtonType>{accept, ButtonType::CANCEL});
-
-            auto place = std::make_shared<TextField>();
-            HBox::setHgrow(place, Priority::ALWAYS);
-            auto list = std::make_shared<ListView<EntryPtr>>();
-            list->setCellFactory([](auto&) { return std::make_shared<EntryCell>(); });
-            list->setPlaceholder(styledLabel(files ? "Nothing here" : "No folders here", "dim"));
-            list->setPrefSize(px(620), px(340));
-            if (files)
-                list->getSelectionModel()->setSelectionMode(SelectionMode::MULTIPLE);
-            auto hidden = std::make_shared<CheckBox>("Show hidden");
-            auto message = styledLabel("", "error-text");
-            message->setWrapText(true);
-
-            fs::path shown;
-            const auto open = [&shown, files, place = place.get(), list = list.get(), hidden = hidden.get(), message = message.get()](const fs::path& wanted) {
-                std::error_code error;
-                const fs::path folder = fs::weakly_canonical(wanted, error);
-                std::vector<EntryPtr> entries;
-                fs::directory_iterator each(folder, error);
-                if (error)
-                {
-                    message->setText("'" + wanted.string() + "' cannot be opened: " + error.message());
-                    return false;
-                }
-                for (; !error && each != fs::directory_iterator(); each.increment(error))
-                {
-                    std::error_code ignored;
-                    const std::string name = each->path().filename().string();
-                    const bool isFolder = each->is_directory(ignored);
-                    if ((name.starts_with('.') && !hidden->isSelected()) || (!isFolder && (!files || !each->is_regular_file(ignored))))
-                        continue;
-                    entries.push_back(std::make_shared<Entry>(Entry{each->path(), isFolder, isFolder ? 0 : static_cast<std::int64_t>(each->file_size(ignored))}));
-                }
-                std::ranges::sort(entries, {}, [](const EntryPtr& entry) { return std::pair(!entry->folder, searchKey(entry->path.filename().string())); });
-                shown = folder;
-                message->setText("");
-                place->setText(folder.string());
-                list->getItems().setAll(entries);
-                if (!entries.empty())
-                    list->scrollTo(0);
-                return true;
-            };
-            if (!open(start))
-                open(platform::home());
-
-            const auto selected = [list = list.get()] {
+            /// The files that are selected.
+            [[nodiscard]] std::vector<fs::path> selected() const
+            {
                 std::vector<fs::path> chosen;
-                for (const int index : list->getSelectionModel()->getSelectedIndices())
-                    if (index >= 0 && index < list->getItems().size() && !list->getItems().get(index)->folder)
-                        chosen.push_back(list->getItems().get(index)->path);
+                for (int i = 0; i < list_->count(); ++i)
+                    if (const auto& entry = entries_[static_cast<std::size_t>(i)]; !entry.folder && list_->item(i)->isSelected())
+                        chosen.push_back(entry.path);
                 return chosen;
-            };
-            const auto enter = [&dialog, open, selected, files, list = list.get()] {
-                const int index = list->getSelectionModel()->getSelectedIndex();
-                if (index < 0 || index >= list->getItems().size())
+            }
+            void enable() { accept_->setEnabled(!files_ || !selected().empty()); }
+
+            /// Goes into the folder that is selected, or takes the files.
+            void enter()
+            {
+                const auto* item = list_->currentItem();
+                if (item == nullptr || !item->isSelected())
                     return;
-                const auto entry = list->getItems().get(index);
-                if (entry->folder)
-                    open(entry->path);
-                else if (files)
-                    dialog.setResult(selected());
-            };
-            list->setOnMouseClicked([enter](MouseEvent& event) {
-                if (event.getButton() == MouseButton::PRIMARY && event.getClickCount() == 2)
-                    enter();
-            });
-            list->addEventFilter(KeyEvent::KEY_PRESSED, [enter, open, &shown](KeyEvent& event) {
-                if (event.getCode() == KeyCode::ENTER)
-                    enter();
-                else if (event.getCode() == KeyCode::BACK_SPACE)
-                    open(shown.parent_path());
+                const Entry entry = entries_[static_cast<std::size_t>(list_->currentRow())];
+                if (entry.folder)
+                    showFolder(entry.path);
                 else
-                    return;
-                event.consume();
-            });
-            // A path can be typed: a folder is opened, a file is chosen.
-            place->addEventFilter(KeyEvent::KEY_PRESSED, [&dialog, &shown, open, files, place = place.get()](KeyEvent& event) {
-                if (event.getCode() != KeyCode::ENTER)
-                    return;
-                event.consume();
-                fs::path wanted = trim(place->getText());
+                    finish(accept_);
+            }
+
+            /// A path can be typed: a folder is opened, a file is chosen.
+            void goToTyped()
+            {
+                fs::path wanted = trim(str(place_->text()));
                 if (wanted.string().starts_with("~"))
                     wanted = platform::home() / fs::path(wanted.string().substr(1)).relative_path();
                 if (wanted.is_relative())
-                    wanted = shown / wanted;
+                    wanted = shown_ / wanted;
                 std::error_code error;
-                if (files && fs::is_regular_file(wanted, error))
-                    dialog.setResult(std::vector{wanted});
-                else
-                    open(wanted);
-            });
-            hidden->setOnAction([open, &shown] { open(shown); });
-
-            auto top = std::make_shared<HBox>(4.0, toolButton("▲", "The folder above (Backspace in the list)", [open, &shown] { open(shown.parent_path()); }),
-                                              toolButton("Home", "Your home folder", [open] { open(platform::home()); }), place);
-            top->setAlignment(Pos::CENTER_LEFT);
-            int at = 1;
-            for (const auto& drive : platform::drives())
-                top->getChildren().add(at++, toolButton(drive.root_name().string(), "The drive " + drive.root_name().string(), [open, drive] { open(drive); }));
-            if (!files)
-                top->getChildren().add(toolButton("New folder…", "Make a folder in this one", [&window, open, &shown, message = message.get()] {
-                    const auto name = askText(window, "New folder", "Name:");
-                    if (!name)
-                        return;
-                    std::error_code error;
-                    const fs::path folder = shown / sanitizeFileName(*name);
-                    if (fs::create_directory(folder, error))
-                        open(folder);
-                    else
-                        message->setText("'" + folder.string() + "' could not be made" + (error ? ": " + error.message() : std::string(", as it is there already.")));
-                }));
-            auto content = std::make_shared<VBox>(6.0, top, list, hidden, message);
-            VBox::setVgrow(list, Priority::ALWAYS);
-            dialog.getDialogPane()->setContent(content);
-            if (files)
-                if (const auto button = dialog.getDialogPane()->lookupButton(accept))
+                if (files_ && fs::is_regular_file(wanted, error))
                 {
-                    button->setDisable(true);
-                    list->getSelectionModel()->selectedIndexProperty().addListener([button = button.get(), selected](const auto&, const int&, const int&) { button->setDisable(selected().empty()); });
+                    typed_ = wanted;
+                    finish(accept_);
                 }
-            dialog.setResultConverter([&shown, accept, files, selected](const std::optional<ButtonType>& button) -> std::optional<std::vector<fs::path>> {
-                if (button != accept)
-                    return std::nullopt;
-                return files ? selected() : std::vector{shown};
-            });
-            dialog.setOnShown([list](DialogEvent&) { application::Platform::runLater([list] { list->requestFocus(); }); });
-            return wait(dialog).value_or(std::vector<fs::path>{});
+                else
+                    showFolder(wanted);
+            }
+
+            void makeFolder()
+            {
+                const auto name = askText(this, "New folder", "Name:");
+                if (!name)
+                    return;
+                std::error_code error;
+                const fs::path folder = shown_ / sanitizeFileName(*name);
+                if (fs::create_directory(folder, error))
+                    showFolder(folder);
+                else
+                    message_->setText(qs("'" + folder.string() + "' could not be made" + (error ? ": " + error.message() : std::string(", as it is there already."))));
+            }
+
+            bool files_;
+            fs::path shown_, typed_;
+            std::vector<Entry> entries_; ///< of the rows of the list
+            QPushButton* accept_;
+            QLineEdit* place_;
+            RowList* list_;
+            QCheckBox* hidden_;
+            QLabel* message_;
+        };
+
+        std::vector<fs::path> browse(QWidget* window, const std::string& title, const std::string& action, const fs::path& start, bool files)
+        {
+            Browser browser(owner(window), title, action, files);
+            if (!browser.showFolder(start))
+                browser.showFolder(platform::home());
+            return browser.choose();
         }
     }
 
-    std::optional<std::filesystem::path> chooseFolder(Host& host, const std::string& title, const std::filesystem::path& start) { return chooseFolder(static_cast<stage::Window&>(host.stage()), title, start); }
+    std::optional<std::filesystem::path> chooseFolder(Host& host, const std::string& title, const std::filesystem::path& start) { return chooseFolder(host.widget(), title, start); }
 
-    std::optional<std::filesystem::path> chooseFolder(stage::Window& window, const std::string& title, const std::filesystem::path& start)
+    std::optional<std::filesystem::path> chooseFolder(QWidget* window, const std::string& title, const std::filesystem::path& start)
     {
         const auto chosen = browse(window, title, "Select this folder", start.empty() ? platform::home() : start, false);
         return chosen.empty() ? std::nullopt : std::optional(chosen.front());
@@ -203,10 +208,10 @@ namespace treemd::ui::dialogs
             std::filesystem::remove_all(folder, error);
     }
 
-    Given chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start) { return chooseFiles(static_cast<stage::Window&>(host.stage()), title, start); }
+    Given chooseFiles(Host& host, const std::string& title, const std::filesystem::path& start) { return chooseFiles(host.widget(), title, start); }
 
 #if defined(__EMSCRIPTEN__)
-    Given chooseFiles(stage::Window&, const std::string&, const std::filesystem::path&)
+    Given chooseFiles(QWidget*, const std::string&, const std::filesystem::path&)
     {
         const auto folder = browser::upload();
         std::vector<std::filesystem::path> files;
@@ -227,7 +232,7 @@ namespace treemd::ui::dialogs
     }
     void handOver(const std::filesystem::path& path) { browser::download(path); }
 #else
-    Given chooseFiles(stage::Window& window, const std::string& title, const std::filesystem::path& start) { return Given(browse(window, title, "Choose", start.empty() ? platform::home() : start, true)); }
+    Given chooseFiles(QWidget* window, const std::string& title, const std::filesystem::path& start) { return Given(browse(window, title, "Choose", start.empty() ? platform::home() : start, true)); }
     Given chooseTarget(Host& host, const std::string& title, const std::filesystem::path& start)
     {
         const auto folder = chooseFolder(host, title, start);

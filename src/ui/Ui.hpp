@@ -1,149 +1,105 @@
-// What every part of the user interface of tree-md uses: the headers of CNAUI, short names for its
-// namespaces, and a few helpers that build small nodes.
+// What every part of the user interface of tree-md uses: texts between the core and Qt, a few helpers that build small
+// widgets, and what the parts of the window ask of it.
 #pragma once
 
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include <CNAUI/animation/PauseTransition.hpp>
-#include <CNAUI/application/Application.hpp>
-#include <CNAUI/application/Platform.hpp>
-#include <CNAUI/beans/binding/Bindings.hpp>
-#include <CNAUI/geometry/Insets.hpp>
-#include <CNAUI/geometry/Pos.hpp>
-#include <CNAUI/scene/Cursor.hpp>
-#include <CNAUI/scene/Scene.hpp>
-#include <CNAUI/scene/control/Alert.hpp>
-#include <CNAUI/scene/control/Button.hpp>
-#include <CNAUI/scene/control/ButtonType.hpp>
-#include <CNAUI/scene/control/CheckBox.hpp>
-#include <CNAUI/scene/control/ContextMenu.hpp>
-#include <CNAUI/scene/control/Dialog.hpp>
-#include <CNAUI/scene/control/Label.hpp>
-#include <CNAUI/scene/control/ListCell.hpp>
-#include <CNAUI/scene/control/ListView.hpp>
-#include <CNAUI/scene/control/MenuBar.hpp>
-#include <CNAUI/scene/control/MenuButton.hpp>
-#include <CNAUI/scene/control/ScrollPane.hpp>
-#include <CNAUI/scene/control/Separator.hpp>
-#include <CNAUI/scene/control/SplitPane.hpp>
-#include <CNAUI/scene/control/TabPane.hpp>
-#include <CNAUI/scene/control/TextArea.hpp>
-#include <CNAUI/scene/control/TextField.hpp>
-#include <CNAUI/scene/control/TextInputDialog.hpp>
-#include <CNAUI/scene/control/TitledPane.hpp>
-#include <CNAUI/scene/control/ToggleButton.hpp>
-#include <CNAUI/scene/control/ToggleGroup.hpp>
-#include <CNAUI/scene/control/ToolBar.hpp>
-#include <CNAUI/scene/control/Tooltip.hpp>
-#include <CNAUI/scene/control/TreeCell.hpp>
-#include <CNAUI/scene/control/TreeItem.hpp>
-#include <CNAUI/scene/control/TreeView.hpp>
-#include <CNAUI/scene/input/Clipboard.hpp>
-#include <CNAUI/scene/input/DragEvent.hpp>
-#include <CNAUI/scene/input/KeyCode.hpp>
-#include <CNAUI/scene/input/KeyCombination.hpp>
-#include <CNAUI/scene/input/KeyEvent.hpp>
-#include <CNAUI/scene/input/MouseEvent.hpp>
-#include <CNAUI/scene/layout/BorderPane.hpp>
-#include <CNAUI/scene/layout/FlowPane.hpp>
-#include <CNAUI/scene/layout/GridPane.hpp>
-#include <CNAUI/scene/layout/HBox.hpp>
-#include <CNAUI/scene/layout/Priority.hpp>
-#include <CNAUI/scene/layout/Region.hpp>
-#include <CNAUI/scene/layout/StackPane.hpp>
-#include <CNAUI/scene/layout/VBox.hpp>
-#include <CNAUI/scene/paint/Color.hpp>
-#include <CNAUI/scene/text/Font.hpp>
-#include <CNAUI/scene/text/Text.hpp>
-#include <CNAUI/scene/text/TextFlow.hpp>
-#include <CNAUI/stage/Stage.hpp>
-#include <CNAUI/util/Duration.hpp>
+#include <QFrame>
+#include <QImage>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QPointer>
+#include <QPushButton>
+#include <QString>
+#include <QTimer>
+#include <QWidget>
 
 #include "core/Ai.hpp"
 #include "core/Settings.hpp"
 #include "core/Spelling.hpp"
 #include "core/Util.hpp"
 #include "core/Vault.hpp"
+#include "ui/Theme.hpp"
 
-namespace cnaui::scene::image
-{
-    class Image;
-}
+class QBoxLayout;
+
 
 namespace treemd::ui
 {
-    using namespace cnaui;
-    using namespace cnaui::scene::control;
-    using namespace cnaui::scene::layout;
-    using cnaui::geometry::Insets;
-    using cnaui::geometry::Pos;
-    using cnaui::scene::Node;
-    using cnaui::scene::NodePtr;
-    using cnaui::scene::input::KeyCode;
-    using cnaui::scene::input::KeyCombination;
-    using cnaui::scene::input::KeyEvent;
-    using cnaui::scene::input::MouseButton;
-    using cnaui::scene::input::MouseEvent;
-    using cnaui::scene::paint::Color;
-    using cnaui::scene::text::Font;
-    using cnaui::scene::text::FontPosture;
-    using cnaui::scene::text::FontWeight;
-    using cnaui::scene::text::Text;
-    using cnaui::scene::text::TextFlow;
-
-    /// The style sheet of the application, as an address that a scene takes.
-    [[nodiscard]] std::string stylesheet(const Settings& settings);
-    inline constexpr const char* STYLESHEET_PREFIX = "data:text/css";
-    /// A length in the size that the user has chosen for the interface. Set by applyScale(); 1 at first.
-    [[nodiscard]] double px(double length);
-    /// Controls of CNAUI measure themselves by their letters, so everything grows with the letters of all windows, which
-    /// are set here. The style sheets of the scenes have to be set again after it.
-    void applyScale(const Settings& settings);
-
-    /// The family of the font with letters of one width.
-    [[nodiscard]] const std::string& monospaceFamily();
-
-    /// A flat button of a tool bar with a tooltip.
-    [[nodiscard]] std::shared_ptr<Button> toolButton(const std::string& text, const std::string& tooltip, std::function<void()> action);
-    /// A region that takes the room that is left in an HBox or a tool bar.
-    [[nodiscard]] std::shared_ptr<Region> spring();
-    /// A label with a style class.
-    [[nodiscard]] std::shared_ptr<Label> styledLabel(const std::string& text, const std::string& styleClass);
-
     /// The name of the application as the user sees it.
     inline constexpr const char* APP_NAME = "Tree MD";
 
-    /// Runs actions in the next frame, but only as long as the object that asked for them is there. For handlers that
-    /// make the part of the window anew that they belong to.
-    class Deferred
-    {
-    public:
-        void later(std::function<void()> action);
-        /// For listeners that may be called after the object is gone: expired then.
-        [[nodiscard]] std::weak_ptr<int> lifetime() const { return lifetime_; }
+    /// @name Texts
+    /// The core has UTF-8 in std::string, Qt has UTF-16 in QString. A place in a text of the core is a byte.
+    /// @{
+    [[nodiscard]] inline QString qs(std::string_view text) { return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())); }
+    [[nodiscard]] inline std::string str(const QString& text) { return text.toStdString(); }
+    /// The text for a button, a menu or a tab, where Qt takes a single "&" for the sign of a key.
+    [[nodiscard]] QString plain(std::string_view text);
+    /// The byte in the UTF-8 form of @p text for a place in it, and back. Linear: for many places go on from the last one.
+    [[nodiscard]] std::size_t byteOf(QStringView text, qsizetype place);
+    [[nodiscard]] qsizetype placeOf(std::string_view text, std::size_t byte);
+    /// @}
 
-    protected:
-        ~Deferred() = default;
-        /// What was asked for is forgotten, although the object still exists: it is on its way out.
-        void retire() { lifetime_.reset(); }
+    /// @name Classes
+    /// The names by which the rules of Theme.cpp know a widget, several with a blank between them.
+    /// @{
+    void setClass(QWidget* widget, const std::string& names);
+    [[nodiscard]] bool hasClass(const QWidget* widget, const std::string& name);
+    /// @}
 
-    private:
-        std::shared_ptr<int> lifetime_ = std::make_shared<int>();
-    };
+    /// @name Small widgets
+    /// All of them belong to the layout or the widget that they are put into.
+    /// @{
+    /// A flat button of a tool bar with a tooltip.
+    [[nodiscard]] QPushButton* toolButton(const std::string& text, const std::string& tooltip, std::function<void()> action = {});
+    [[nodiscard]] QPushButton* button(const std::string& text, std::function<void()> action = {});
+    /// A text that is shown as it is, without HTML.
+    [[nodiscard]] QLabel* label(const std::string& text);
+    [[nodiscard]] QLabel* styledLabel(const std::string& text, const std::string& names);
+    /// The same, broken into lines.
+    [[nodiscard]] QLabel* wrappedLabel(const std::string& text, const std::string& names = {});
+    /// Takes the room that is left in a line or in a column.
+    [[nodiscard]] QWidget* spring();
+    /// The upright line between groups of a tool bar.
+    [[nodiscard]] QWidget* separator();
+    /// Widgets beside each other or below each other. nullptr in the list is left out.
+    [[nodiscard]] QFrame* row(int spacing, std::initializer_list<QWidget*> widgets);
+    [[nodiscard]] QFrame* column(int spacing, std::initializer_list<QWidget*> widgets);
+    /// Takes all widgets out of a layout and deletes them a moment later, as one of them may be what is being clicked.
+    void clear(QLayout* layout);
+    /// The sign of a lock, for what is protected.
+    [[nodiscard]] QWidget* lockIcon();
+    void drawLock(QPainter& painter, const QRectF& box, const QColor& color);
+    /// Says something at the pointer, as a tooltip; wide texts are broken into lines.
+    void setTip(QWidget* widget, const std::string& text);
+    /// @}
+
+    /// Runs an action after the present event, but only if @p context still exists then. For handlers that make the part of
+    /// the window anew that they belong to.
+    void later(QObject* context, std::function<void()> action);
+    /// The same from any thread, for as long as the program runs.
+    void post(std::function<void()> action);
+    /// Lets @p handler see the keys before @p widget does; true if it has used the key up. The menu of the window comes first:
+    /// a key of it does not come here.
+    void filterKeys(QWidget* widget, std::function<bool(QKeyEvent&)> handler);
 
     class WebPicture;
 
     /// What the parts of the window ask of the window: going to notes and telling that something has changed.
-    class Host : public Deferred
+    class Host
     {
     public:
         virtual ~Host() = default;
+        /// The window itself, as what belongs to it needs it.
+        [[nodiscard]] virtual QWidget* widget() = 0;
+        void later(std::function<void()> action) { ui::later(widget(), std::move(action)); }
         [[nodiscard]] virtual Vault& vault() = 0;
-        [[nodiscard]] virtual stage::Stage& stage() = 0;
         [[nodiscard]] virtual const Settings& settings() const = 0;
         /// Takes over other settings: they are stored, and everything is shown by them.
         virtual void setSettings(const Settings& settings) = 0;
@@ -185,7 +141,7 @@ namespace treemd::ui
         /// A picture on the web; nullptr if the user does not want such ones to be loaded.
         [[nodiscard]] virtual std::shared_ptr<WebPicture> webPicture(const std::string& address) = 0;
         /// Shows a picture over the whole window until the user clicks. @p width is how wide it is by itself.
-        virtual void showPicture(const std::shared_ptr<scene::image::Image>& image, double width) = 0;
+        virtual void showPicture(const QImage& image, double width) = 0;
         /// The model and the effort for Claude: those that the user has chosen since the start of the application, else those of
         /// the settings.
         [[nodiscard]] virtual ai::Choice aiChoice() const = 0;
@@ -240,7 +196,4 @@ namespace treemd::ui
         /// @p id is a note, or a tree for the commands on trees; 0 means the note or the tree that is shown.
         virtual void command(Command command, Id id = 0) = 0;
     };
-
-    /// The picture of a lock, for what is protected.
-    [[nodiscard]] std::shared_ptr<Region> lockIcon();
 }
