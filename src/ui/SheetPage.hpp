@@ -42,6 +42,14 @@ namespace treemd::ui
         void insertColumns(bool behind);
         void deleteRows();
         void deleteColumns();
+        /// Asks by the values of a column which rows are shown, and in which order; the present column without a number.
+        void filter(std::optional<int> column = std::nullopt);
+        /// Shows all rows, in the order of the sheet.
+        void showAllRows();
+        /// Filters and sorts by what the cells are now.
+        void arrange();
+        /// Asks what the selected columns take.
+        void editRule();
         /// So many columns at the left do not scroll.
         void freeze(int columns);
         /// @}
@@ -55,6 +63,8 @@ namespace treemd::ui
         void refreshTabs();
         /// Another cell is the present one.
         void moved();
+        /// What is to be said about the present cell: what is wrong with it, or what it takes.
+        void showHint();
         /// Takes over what was written in the line above the cells.
         bool finishLine();
         void tabsMoved();
@@ -66,10 +76,10 @@ namespace treemd::ui
         std::shared_ptr<SheetGrid> grid_;
         std::shared_ptr<StackPane> middle_;
         NodePtr empty_; ///< in the place of the cells if there is no sheet
-        std::shared_ptr<Label> place_;
+        std::shared_ptr<Label> place_, hint_;
         std::shared_ptr<TextField> line_;
         std::shared_ptr<ToggleButton> bold_, italic_, strikethrough_;
-        std::shared_ptr<Button> undo_, redo_;
+        std::shared_ptr<Button> undo_, redo_, allRows_, arrange_;
         std::shared_ptr<MenuButton> frozen_;
         std::vector<NodePtr> forSheet_; ///< what is of no use without a sheet
         std::shared_ptr<TabPane> tabs_;

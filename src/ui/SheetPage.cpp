@@ -2,7 +2,8 @@
 
 #include <algorithm>
 
-#include "ui/Dialogs.hpp"
+#include "core/SheetFormula.hpp"
+#include "ui/SheetDialogs.hpp"
 
 namespace treemd::ui
 {
@@ -16,6 +17,33 @@ namespace treemd::ui
             return item;
         }
 
+        /// "ROUND(number; [digits])" for the innermost function in a formula whose bracket is still open.
+        std::string openFunction(const std::string& text)
+        {
+            if (!sheet::isFormula(text))
+                return {};
+            std::vector<std::string> names;
+            std::string name;
+            bool isText = false;
+            for (const char c : text)
+            {
+                if (c == '"')
+                    isText = !isText;
+                if (isText)
+                    continue;
+                if (c == '(')
+                    names.push_back(foldCase(name));
+                else if (c == ')' && !names.empty())
+                    names.pop_back();
+                (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' ? name += c : name = {};
+            }
+            for (auto open = names.rbegin(); open != names.rend(); ++open)
+                for (const auto& each : sheet::functionList())
+                    if (foldCase(each.name) == *open)
+                        return each.name + "(" + each.arguments + ")";
+            return {};
+        }
+
         std::string counted(std::size_t count, const std::string& what) { return count == 1 ? "the " + what : std::to_string(count) + " " + what + "s"; }
     }
 
@@ -24,7 +52,7 @@ namespace treemd::ui
         getStyleClass().add("sheet-page");
         if (const auto tree = host.vault().store().tree(treeId))
             treeUuid_ = tree->uuid;
-        grid_ = std::make_shared<SheetGrid>(host, book_, SheetGrid::Callbacks{[this] { refresh(); }, [this] { moved(); }, [this](ContextMenu& menu) { fillMenu(menu); }});
+        grid_ = std::make_shared<SheetGrid>(host, book_, SheetGrid::Callbacks{[this] { refresh(); }, [this] { moved(); }, [this](ContextMenu& menu) { fillMenu(menu); }, [this](int column) { filter(column); }});
         auto make = std::make_shared<Button>("New sheet");
         make->setOnAction([this] { addSheet(); });
         auto none = std::make_shared<VBox>(10.0, styledLabel("This tree has no sheets.", "dim"), make);
@@ -97,11 +125,15 @@ namespace treemd::ui
         auto rows = tool("+ 10 rows", "Add 10 rows at the end", [this] { addRows(10); });
         auto column = tool("+ Column", "Add a column at the end", [this] { addColumns(1); });
         auto columns = tool("+ 10 columns", "Add 10 columns at the end", [this] { addColumns(10); });
-        forSheet_ = {bold_, italic_, strikethrough_, row, rows, column, columns, frozen_};
+        auto filters = tool("Filter…", "Choose which rows are shown by the values of this column, and sort them (Alt+Down in the heading)", [this] { filter(); });
+        allRows_ = tool("Show all rows", "Without filters and in the order of the sheet", [this] { showAllRows(); });
+        arrange_ = tool("Apply again", "Filter and sort by what the cells are now", [this] { arrange(); });
+        auto rule = tool("Allowed values…", "Choose what may stand in this column", [this] { editRule(); });
+        forSheet_ = {bold_, italic_, strikethrough_, row, rows, column, columns, frozen_, filters, rule};
         auto bar = std::make_shared<FlowPane>(1.0, 1.0);
         bar->getStyleClass().add("markdown-bar");
         bar->setAlignment(Pos::CENTER_LEFT);
-        bar->getChildren().addAll(std::vector<NodePtr>{undo_, redo_, separator(), bold_, italic_, strikethrough_, separator(), row, rows, column, columns, separator(), frozen_});
+        bar->getChildren().addAll(std::vector<NodePtr>{undo_, redo_, separator(), bold_, italic_, strikethrough_, separator(), row, rows, column, columns, separator(), frozen_, rule, separator(), filters, allRows_, arrange_});
         return bar;
     }
 
@@ -114,8 +146,10 @@ namespace treemd::ui
         line_->setPromptText("Text of the cell");
         HBox::setHgrow(line_, Priority::ALWAYS);
         line_->textProperty().addListener([this](const auto&, const std::string&, const std::string&) {
-            if (!refreshing_ && line_->isFocused())
-                isLineTyped_ = true;
+            if (refreshing_ || !line_->isFocused())
+                return;
+            isLineTyped_ = true;
+            showHint();
         });
         line_->focusedProperty().addListener([this, alive = lifetime()](const auto&, const bool&, const bool& focused) {
             if (!alive.expired() && !focused)
@@ -126,14 +160,15 @@ namespace treemd::ui
             if (!isEnter && event.getCode() != KeyCode::ESCAPE)
                 return;
             event.consume();
-            if (!isEnter)
-                isLineTyped_ = false;
-            else if (!finishLine())
+            if (isEnter && !finishLine())
                 return;
-            moved();
+            isLineTyped_ = false;
+            grid_->cancelEdit(); // and with it what was said about the text
             focusGrid();
         });
-        auto bar = std::make_shared<HBox>(6.0, place_, line_);
+        hint_ = styledLabel("", "small");
+        hint_->setMaxWidth(px(460));
+        auto bar = std::make_shared<HBox>(6.0, place_, line_, hint_);
         bar->getStyleClass().add("cell-line");
         bar->setAlignment(Pos::CENTER_LEFT);
         forSheet_.push_back(bar);
@@ -210,6 +245,12 @@ namespace treemd::ui
         for (int count = 1; count <= std::min(5, present.columnCount() - 1); ++count)
             items.push_back(menuItem((present.frozen == count ? "● " : "    ") + (count == 1 ? std::string("A") : "A to " + sheet::columnName(count - 1)), [this, count] { freeze(count); }));
         frozen_->getItems().setAll(items);
+        const bool isArranged = present.sort || std::ranges::any_of(present.columns, [](const sheet::Column& column) { return column.filter.has_value(); });
+        for (const auto& button : {allRows_, arrange_})
+        {
+            button->setVisible(isArranged);
+            button->setManaged(isArranged);
+        }
         moved();
     }
 
@@ -268,8 +309,33 @@ namespace treemd::ui
             bold_->setSelected(all(sheet::BOLD));
             italic_->setSelected(all(sheet::ITALIC));
             strikethrough_->setSelected(all(sheet::STRIKETHROUGH));
+            showHint();
         }
         host_.pageChanged();
+    }
+
+    void SheetPage::showHint()
+    {
+        const auto place = grid_->place();
+        const std::string text = isLineTyped_ ? line_->getText() : grid_->text();
+        const bool isTyping = isLineTyped_ || grid_->isEditing();
+        std::string hint = grid_->refusal();
+        bool isWrong = !hint.empty();
+        if (!isWrong && !isTyping)
+        {
+            hint = sheet::problemOfFormula(text);
+            if (hint.empty())
+                hint = book_.problemAt(sheetIndex(), place);
+            isWrong = !hint.empty();
+        }
+        if (hint.empty())
+            hint = openFunction(isTyping ? text : std::string());
+        if (hint.empty() && place.row > 0)
+            if (const auto& rule = grid_->sheet().columns[static_cast<std::size_t>(place.column)].rule; !rule.isNone())
+                hint = "Takes " + sheet::describe(rule) + (rule.allowsEmpty ? "" : ", not empty");
+        hint_->setText(hint);
+        hint_->setTooltip(hint.empty() ? nullptr : std::make_shared<Tooltip>(hint));
+        hint_->getStyleClass().setAll(std::vector<std::string>{"label", "small", isWrong ? "error-text" : "dim"});
     }
 
     void SheetPage::applySettings()
@@ -424,7 +490,8 @@ namespace treemd::ui
             return;
         const auto rows = grid_->selectedRows();
         const int at = rows.empty() ? 1 : behind ? *rows.rbegin() + 1 : *rows.begin();
-        grid_->attempt([&] { book_.insertRows(sheetIndex(), at, std::max(1, static_cast<int>(rows.size()))); });
+        if (grid_->attempt([&] { book_.insertRows(sheetIndex(), at, std::max(1, static_cast<int>(rows.size()))); }))
+            grid_->go({at, grid_->place().column}); // with a filter or an order they are at the end
     }
 
     void SheetPage::insertColumns(bool behind)
@@ -449,6 +516,81 @@ namespace treemd::ui
     {
         if (book_.count() > 0 && finish())
             grid_->attempt([&] { book_.removeColumns(sheetIndex(), grid_->selectedColumns()); });
+    }
+
+    void SheetPage::filter(std::optional<int> column)
+    {
+        if (book_.count() == 0 || !finish())
+            return;
+        const int index = sheetIndex(), which = column.value_or(grid_->place().column);
+        const auto& present = book_.sheet(index);
+        dialogs::FilterChoice choice{present.columns[static_cast<std::size_t>(which)].filter, std::nullopt};
+        if (present.sort && present.sort->column == which)
+            choice.isDescending = present.sort->isDescending;
+        std::vector<dialogs::FilterValue> values;
+        for (const auto& [text, rows] : sheet::valuesOf(book_, index, which))
+            values.push_back({text, rows});
+        const auto chosen = dialogs::chooseFilter(host_, present.nameOf(which), values, choice);
+        if (chosen)
+            grid_->attempt([&] {
+                book_.together([&] {
+                    book_.setFilter(index, which, chosen->shown);
+                    if (chosen->isDescending)
+                        book_.setSort(index, sheet::Sort{which, *chosen->isDescending});
+                    else if (choice.isDescending)
+                        book_.setSort(index, std::nullopt);
+                });
+            });
+        focusGrid();
+    }
+
+    void SheetPage::showAllRows()
+    {
+        if (book_.count() > 0 && finish())
+            grid_->attempt([&] {
+                book_.together([&] {
+                    book_.clearFilters(sheetIndex());
+                    book_.setSort(sheetIndex(), std::nullopt);
+                });
+            });
+    }
+
+    void SheetPage::arrange()
+    {
+        if (book_.count() > 0 && finish())
+            grid_->refresh(true);
+    }
+
+    void SheetPage::editRule()
+    {
+        if (book_.count() == 0 || !finish())
+            return;
+        const int index = sheetIndex();
+        const auto columns = grid_->selectedColumns();
+        const int first = *columns.begin();
+        const auto& present = book_.sheet(index);
+        const auto rule = dialogs::editRule(host_, present.nameOf(first) + (columns.size() > 1 ? "' and " + std::to_string(columns.size() - 1) + " more to the right of '" + present.nameOf(first) : ""),
+                                            present.columns[static_cast<std::size_t>(first)].rule);
+        if (rule && grid_->attempt([&] {
+                book_.together([&] {
+                    for (const int column : columns)
+                    {
+                        sheet::Rule own = *rule;
+                        if (own.kind == sheet::Rule::Kind::Custom)
+                            own.first = sheet::movedText(own.first, {1, first}, {1, column});
+                        book_.setRule(index, column, own);
+                    }
+                });
+            }))
+        {
+            int wrong = 0;
+            for (int row = 1; row < book_.sheet(index).rowCount(); ++row)
+                for (const int column : columns)
+                    wrong += book_.problemAt(index, {row, column}).empty() ? 0 : 1;
+            if (wrong > 0)
+                host_.showStatus(wrong == 1 ? "1 cell does not fit. It is marked." : std::to_string(wrong) + " cells do not fit. They are marked.");
+        }
+        focusGrid();
     }
 
     void SheetPage::freeze(int columns)
@@ -479,6 +621,8 @@ namespace treemd::ui
         items.push_back(menuItem(many(columns.size(), "column") + " to the right", [this] { insertColumns(true); }));
         items.push_back(menuItem("Delete " + counted(columns.size(), "column"), [this] { deleteColumns(); }));
         items.push_back(separator());
+        items.push_back(menuItem("Filter and order…", [this] { filter(); }));
+        items.push_back(menuItem("Allowed values…", [this] { editRule(); }));
         if (const int last = *columns.rbegin(); last + 1 < grid_->sheet().columnCount())
             items.push_back(menuItem(last == 0 ? "Fix the column A" : "Fix the columns A to " + sheet::columnName(last), [this, last] { freeze(last + 1); }));
         if (grid_->sheet().frozen > 0)

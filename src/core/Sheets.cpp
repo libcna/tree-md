@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
+#include "core/SheetEvaluation.hpp"
 #include "core/Util.hpp"
 
 namespace treemd::sheet
@@ -133,7 +135,7 @@ namespace treemd::sheet
         {
         case Kind::Any: return {};
         case Kind::List: return rule.choices().empty() ? "The list needs at least one value." : "";
-        case Kind::Custom: return isFormula(trim(rule.first)) ? "" : "The condition is a formula, which begins with '=', such as =B2>A2.";
+        case Kind::Custom: return isFormula(rule.first) ? problemOfFormula(rule.first) : "The condition is a formula, which begins with '=', such as =B2>A2.";
         default: break;
         }
         if (rule.test == Test::None)
@@ -238,13 +240,171 @@ namespace treemd::sheet
 
     std::string movedText(const std::string& text, const Place& from, const Place& to)
     {
-        (void)from;
-        (void)to;
-        return text;
+        const int rows = to.row - from.row, columns = to.column - from.column;
+        return withReferences(text, [&](Reference& reference) {
+            const auto move = [&](Reference::Point& point) {
+                point.row += point.isRowFixed || reference.isColumns ? 0 : rows;
+                point.column += point.isColumnFixed ? 0 : columns;
+                return point.row >= 0 && point.row < MOST_ROWS && point.column >= 0 && point.column < MOST_COLUMNS;
+            };
+            const bool isFromThere = move(reference.from), isToThere = move(reference.to);
+            return isFromThere && isToThere;
+        });
     }
 
-    Value Workbook::value(int index, const Place& place) const { return valueOf(sheet(index).cell(place).text); }
-    std::string Workbook::shown(int index, const Place& place) const { return shownText(sheet(index).cell(place).text); }
+    // --- values -------------------------------------------------------------------------------------------------------
+
+    namespace
+    {
+        bool isRowEmpty(const Sheet& sheet, int row)
+        {
+            const auto& cells = sheet.rows[static_cast<std::size_t>(row)];
+            return !cells || std::ranges::all_of(*cells, [](const Cell& cell) { return cell.text.empty(); });
+        }
+        std::string shownBy(Calculator& calculator, int index, const Place& place)
+        {
+            const std::string& text = calculator.book()[static_cast<std::size_t>(index)]->cell(place).text;
+            return isFormula(text) ? calculator.value(index, place).shown() : shownText(text);
+        }
+
+        bool passes(Test test, const Value& value, const Value& first, const Value& second)
+        {
+            switch (test)
+            {
+            case Test::None: return true;
+            case Test::Between: return compare(value, std::min(first, second, [](const Value& a, const Value& b) { return a.number < b.number; })) >= 0 &&
+                                       compare(value, std::max(first, second, [](const Value& a, const Value& b) { return a.number < b.number; })) <= 0;
+            case Test::NotBetween: return !passes(Test::Between, value, first, second);
+            case Test::Equal: return compare(value, first) == 0;
+            case Test::NotEqual: return compare(value, first) != 0;
+            case Test::Greater: return compare(value, first) > 0;
+            case Test::Less: return compare(value, first) < 0;
+            case Test::AtLeast: return compare(value, first) >= 0;
+            case Test::AtMost: return compare(value, first) <= 0;
+            }
+            return true;
+        }
+
+        bool isAllowed(Calculator& calculator, int index, const Place& place, const Rule& rule)
+        {
+            using Shape = Value::Shape;
+            const Value value = calculator.value(index, place);
+            const bool isPlain = value.isNumber() && (value.shape == Shape::Plain || value.shape == Shape::Percent);
+            const auto test = [&](const Value& what) { return passes(rule.test, what, valueOf(rule.first), valueOf(rule.second)); };
+            switch (rule.kind)
+            {
+            case Kind::Any: return true;
+            case Kind::Integer: return isPlain && nearlyEqual(value.number, std::round(value.number)) && test(value);
+            case Kind::Decimal: return isPlain && test(value);
+            case Kind::Date: return value.isNumber() && (value.shape == Shape::Day || value.shape == Shape::Moment) && test(value);
+            case Kind::Time: return value.isNumber() && value.shape == Shape::Time && test(value);
+            case Kind::Length: return test(Value::of(static_cast<double>(countCharacters(shownBy(calculator, index, place)))));
+            case Kind::List:
+            {
+                const std::string shown = foldCase(trim(shownBy(calculator, index, place)));
+                return std::ranges::any_of(rule.choices(), [&](const std::string& choice) {
+                    const Value wanted = valueOf(choice);
+                    return foldCase(choice) == shown || (wanted.isNumber() && value.isNumber() && nearlyEqual(wanted.number, value.number));
+                });
+            }
+            case Kind::Custom:
+            {
+                const Value result = calculator.evaluate(movedText(rule.first, {1, place.column}, place), index, place);
+                return (result.isNumber() || result.kind == Value::Kind::Boolean) && result.number != 0;
+            }
+            }
+            return true;
+        }
+
+        std::string problemOf(Calculator& calculator, int index, const Place& place)
+        {
+            const Sheet& sheet = *calculator.book()[static_cast<std::size_t>(index)];
+            if (place.row < 1 || place.row >= sheet.rowCount() || place.column < 0 || place.column >= sheet.columnCount())
+                return {};
+            const Rule& rule = sheet.columns[static_cast<std::size_t>(place.column)].rule;
+            const std::string& text = sheet.cell(place).text;
+            if (rule.isNone())
+                return {};
+            if (text.empty())
+                return rule.allowsEmpty || isRowEmpty(sheet, place.row) ? "" : "The column '" + sheet.nameOf(place.column) + "' has no empty cells.";
+            if (isAllowed(calculator, index, place, rule))
+                return {};
+            return "'" + shownBy(calculator, index, place) + "' does not fit. The column '" + sheet.nameOf(place.column) + "' takes " + describe(rule) + ".";
+        }
+    }
+
+    Calculator& Workbook::calculator() const
+    {
+        if (!calculator_ || calculator_->book() != book_)
+            calculator_ = std::make_unique<Calculator>(book_);
+        return *calculator_;
+    }
+    Workbook::~Workbook() = default;
+
+    Value Workbook::value(int index, const Place& place) const { return calculator().value(index, place); }
+    std::string Workbook::shown(int index, const Place& place) const { return shownBy(calculator(), index, place); }
+    std::string Workbook::problemAt(int index, const Place& place) const { return problemOf(calculator(), index, place); }
+
+    std::vector<int> shownRows(const Workbook& book, int index)
+    {
+        const Sheet& sheet = book.sheet(index);
+        std::vector<int> rows, empty;
+        for (int row = 1; row < sheet.rowCount(); ++row)
+        {
+            if (isRowEmpty(sheet, row))
+            {
+                empty.push_back(row);
+                continue;
+            }
+            bool isShown = true;
+            for (int column = 0; column < sheet.columnCount() && isShown; ++column)
+                if (const auto& filter = sheet.columns[static_cast<std::size_t>(column)].filter)
+                    isShown = filter->contains(book.shown(index, {row, column}));
+            if (isShown)
+                rows.push_back(row);
+        }
+        if (sheet.sort)
+        {
+            std::vector<std::pair<Value, int>> values;
+            for (const int row : rows)
+                values.emplace_back(book.value(index, {row, sheet.sort->column}), row);
+            std::ranges::stable_sort(values, [isDescending = sheet.sort->isDescending](const auto& a, const auto& b) {
+                if (a.first.isEmpty() || b.first.isEmpty())
+                    return !a.first.isEmpty(); // empty ones last, whatever the order
+                const int order = compareForOrder(a.first, b.first);
+                return isDescending ? order > 0 : order < 0;
+            });
+            std::ranges::transform(values, rows.begin(), [](const auto& each) { return each.second; });
+            rows.insert(rows.end(), empty.begin(), empty.end());
+        }
+        else if (std::ranges::any_of(sheet.columns, [](const Column& column) { return column.filter.has_value(); }))
+            rows.insert(rows.end(), empty.begin(), empty.end());
+        else
+        {
+            rows.insert(rows.end(), empty.begin(), empty.end());
+            std::ranges::sort(rows); // the sheet as it is
+        }
+        return rows;
+    }
+
+    std::vector<std::pair<std::string, int>> valuesOf(const Workbook& book, int index, int column)
+    {
+        const Sheet& sheet = book.sheet(index);
+        std::map<std::string, std::pair<Value, int>> found;
+        for (int row = 1; row < sheet.rowCount(); ++row)
+            if (!isRowEmpty(sheet, row))
+            {
+                auto& [value, count] = found[book.shown(index, {row, column})];
+                value = book.value(index, {row, column});
+                ++count;
+            }
+        std::vector<std::pair<std::string, std::pair<Value, int>>> all(found.begin(), found.end());
+        std::ranges::stable_sort(all, [](const auto& a, const auto& b) { return compareForOrder(a.second.first, b.second.first) < 0; });
+        std::vector<std::pair<std::string, int>> result;
+        for (const auto& [text, each] : all)
+            result.emplace_back(text, each.second);
+        return result;
+    }
 
     // --- the database -------------------------------------------------------------------------------------------------
 
@@ -443,6 +603,84 @@ namespace treemd::sheet
         take(std::move(next));
     }
 
+    void Workbook::replace(int index, Sheet sheet, const std::function<bool(Reference&, bool)>& change)
+    {
+        const std::string name = foldCase(this->sheet(index).name);
+        Book next = book_;
+        next.at(static_cast<std::size_t>(index)) = std::make_shared<const Sheet>(std::move(sheet));
+        for (std::size_t i = 0; i < next.size(); ++i)
+        {
+            const auto adapted = [&](const std::string& text, bool isRule) {
+                return withReferences(text, [&](Reference& reference) {
+                    const bool isMeant = reference.sheet.empty() ? static_cast<int>(i) == index : foldCase(reference.sheet) == name;
+                    return !isMeant || change(reference, isRule);
+                });
+            };
+            Sheet copy = *next[i];
+            bool isChanged = false;
+            for (RowPtr& row : copy.rows)
+            {
+                if (!row || std::ranges::none_of(*row, [](const Cell& cell) { return isFormula(cell.text); }))
+                    continue;
+                Row cells = *row;
+                for (Cell& cell : cells)
+                    cell.text = adapted(cell.text, false);
+                if (cells == *row)
+                    continue;
+                row = shared(std::move(cells));
+                isChanged = true;
+            }
+            for (Column& column : copy.columns)
+                if (column.rule.kind == Kind::Custom)
+                    if (std::string text = adapted(column.rule.first, true); text != column.rule.first)
+                    {
+                        column.rule.first = std::move(text);
+                        isChanged = true;
+                    }
+            if (isChanged)
+                next[i] = std::make_shared<const Sheet>(std::move(copy));
+        }
+        take(std::move(next));
+    }
+
+    namespace
+    {
+        /// For a formula after rows or columns were added: @p which is the row or the column of a point.
+        auto added(int Reference::Point::*which, bool Reference::Point::*isFixed, int before, int count)
+        {
+            const bool isRow = which == &Reference::Point::row;
+            return [=](Reference& reference, bool isRule) {
+                if (isRow && reference.isColumns)
+                    return true;
+                for (Reference::Point* const point : {&reference.from, &reference.to})
+                    if (point->*which >= before && !(isRow && isRule && !(point->*isFixed)))
+                        point->*which += count;
+                return true;
+            };
+        }
+        /// After they were removed. Of a range the rest stays, as long as there is one.
+        auto removed(int Reference::Point::*which, bool Reference::Point::*isFixed, const std::set<int>& gone)
+        {
+            const bool isRow = which == &Reference::Point::row;
+            return [=](Reference& reference, bool isRule) {
+                if (isRow && (reference.isColumns || (isRule && !(reference.from.*isFixed))))
+                    return true;
+                auto *first = &reference.from, *last = &reference.to;
+                if (first->*which > last->*which)
+                    std::swap(first, last);
+                while (gone.contains(first->*which) && first->*which <= last->*which)
+                    ++(first->*which);
+                while (gone.contains(last->*which) && last->*which >= first->*which)
+                    --(last->*which);
+                if (first->*which > last->*which)
+                    return false;
+                first->*which = without(first->*which, gone);
+                last->*which = without(last->*which, gone);
+                return true;
+            };
+        }
+    }
+
     Sheet Workbook::copyOf(int index) const
     {
         if (index < 0 || index >= count())
@@ -509,7 +747,11 @@ namespace treemd::sheet
         if (text == sheet.name)
             return;
         sheet.name = text;
-        replace(index, std::move(sheet));
+        replace(index, std::move(sheet), [&](Reference& reference, bool) {
+            if (!reference.sheet.empty())
+                reference.sheet = text;
+            return true;
+        });
     }
 
     void Workbook::moveSheet(int from, int to)
@@ -544,9 +786,12 @@ namespace treemd::sheet
     void Workbook::removeSheet(int index)
     {
         (void)copyOf(index);
-        Book next = book_;
-        next.erase(next.begin() + index);
-        take(std::move(next));
+        together([&] {
+            replace(index, copyOf(index), [](Reference& reference, bool) { return reference.sheet.empty(); });
+            Book next = book_;
+            next.erase(next.begin() + index);
+            take(std::move(next));
+        });
     }
 
     void Workbook::change(int index, const std::vector<Change>& changes)
@@ -577,7 +822,20 @@ namespace treemd::sheet
             return;
         for (auto& [row, cells] : rows)
             sheet.rows[static_cast<std::size_t>(row)] = shared(std::move(cells));
-        replace(index, std::move(sheet));
+        // What the user writes has to fit its column. What does not fit since the rule was made, or since another cell has
+        // changed, is only marked.
+        Book next = book_;
+        next.at(static_cast<std::size_t>(index)) = std::make_shared<const Sheet>(std::move(sheet));
+        const auto& columns = next[static_cast<std::size_t>(index)]->columns;
+        if (std::ranges::any_of(changes, [&](const Change& change) { return change.text && !columns[static_cast<std::size_t>(change.place.column)].rule.isNone(); }))
+        {
+            Calculator calculator(next);
+            for (const Change& change : changes)
+                if (change.text && cellText(*change.text) != this->sheet(index).cell(change.place).text)
+                    if (const std::string problem = problemOf(calculator, index, change.place); !problem.empty())
+                        throw ModelError(placeName(change.place) + ": " + problem);
+        }
+        take(std::move(next));
     }
 
     void Workbook::insertRows(int index, int before, int count)
@@ -594,7 +852,7 @@ namespace treemd::sheet
             if (chart.lastRow >= before)
                 chart.lastRow += count;
         }
-        replace(index, std::move(sheet));
+        replace(index, std::move(sheet), added(&Reference::Point::row, &Reference::Point::isRowFixed, before, count));
     }
 
     void Workbook::removeRows(int index, const std::set<int>& rows)
@@ -625,7 +883,7 @@ namespace treemd::sheet
             }
         }
         sheet.rows = std::move(kept);
-        replace(index, std::move(sheet));
+        replace(index, std::move(sheet), removed(&Reference::Point::row, &Reference::Point::isRowFixed, rows));
     }
 
     void Workbook::insertColumns(int index, int before, int count)
@@ -652,7 +910,7 @@ namespace treemd::sheet
             chart.labels = moved(chart.labels);
             std::ranges::transform(chart.values, chart.values.begin(), moved);
         }
-        replace(index, std::move(sheet));
+        replace(index, std::move(sheet), added(&Reference::Point::column, &Reference::Point::isColumnFixed, before, count));
     }
 
     void Workbook::removeColumns(int index, const std::set<int>& columns)
@@ -690,7 +948,7 @@ namespace treemd::sheet
             std::erase(chart.values, -1);
         }
         std::erase_if(sheet.charts, [](const Chart& chart) { return chart.values.empty(); });
-        replace(index, std::move(sheet));
+        replace(index, std::move(sheet), removed(&Reference::Point::column, &Reference::Point::isColumnFixed, columns));
     }
 
     void Workbook::setWidths(int index, const std::map<int, int>& widths)

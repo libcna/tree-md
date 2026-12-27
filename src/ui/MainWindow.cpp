@@ -1265,7 +1265,8 @@ namespace treemd::ui
             in("Add a row", [](SheetPage& page) { page.addRows(1); }), in("Add 10 rows", [](SheetPage& page) { page.addRows(10); }), in("Insert rows above", [](SheetPage& page) { page.insertRows(false); }),
             in("Delete the selected rows", [](SheetPage& page) { page.deleteRows(); }), separator(), in("Add a column", [](SheetPage& page) { page.addColumns(1); }),
             in("Add 10 columns", [](SheetPage& page) { page.addColumns(10); }), in("Insert columns to the left", [](SheetPage& page) { page.insertColumns(false); }),
-            in("Delete the selected columns", [](SheetPage& page) { page.deleteColumns(); })});
+            in("Delete the selected columns", [](SheetPage& page) { page.deleteColumns(); }), separator(), in("Filter and order…", [](SheetPage& page) { page.filter(); }),
+            in("Filter and sort again", [](SheetPage& page) { page.arrange(); }), in("Show all rows", [](SheetPage& page) { page.showAllRows(); }), in("Allowed values…", [](SheetPage& page) { page.editRule(); })});
         return menu;
     }
 

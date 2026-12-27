@@ -30,14 +30,17 @@ namespace treemd::ui
             std::function<void()> moved;
             /// Fills the menu that opens over the cells.
             std::function<void(ContextMenu&)> fillMenu;
+            /// The button in the heading of a column was clicked, for its filter and its order.
+            std::function<void(int)> filter;
         };
 
         SheetGrid(Host& host, sheet::Workbook& book, Callbacks callbacks);
 
         /// Shows a sheet, at the place where the user was in it.
         void show(int index);
-        /// After a change of the workbook.
-        void refresh();
+        /// After a change of the workbook. The rows keep their places while cells are written, although they would be sorted or
+        /// filtered otherwise now; they are arranged anew when rows, filters or the order change, or with @p anew.
+        void refresh(bool anew = false);
         /// Other colours or sizes.
         void applySettings();
         [[nodiscard]] int index() const { return index_; }
@@ -62,6 +65,10 @@ namespace treemd::ui
         /// Opens the field over the present cell, with its text, or with @p typed in its place.
         void edit(const std::optional<std::string>& typed = std::nullopt);
         [[nodiscard]] bool isEditing() const { return editor_->isVisible(); }
+        /// Why the text in the field was refused; empty after it was changed.
+        [[nodiscard]] const std::string& refusal() const { return refusal_; }
+        /// Lets the user choose one of the values that the column takes, if it has a list of them.
+        void openChoices();
         /// Stores what stands in the field. False if the cell cannot have it: the field stays open then.
         bool finishEdit();
         void cancelEdit();
@@ -73,7 +80,7 @@ namespace treemd::ui
 
         void copy(bool cut);
         void paste();
-        void clear();
+        bool clear();
         void toggleStyle(int style);
         /// Writes the first of the selected cells of each column into those below it.
         void fillDown();
@@ -111,7 +118,9 @@ namespace treemd::ui
                 Letters,
                 Border, ///< between two letters: column is the one whose width it changes
                 Numbers,
-                Cells
+                Cells,
+                Filter, ///< the button in the heading
+                Choices ///< that beside the present cell, for a list
             };
             Kind kind = Kind::Nothing;
             Spot spot;
@@ -136,6 +145,13 @@ namespace treemd::ui
         /// The nearest cell, also for a place outside.
         [[nodiscard]] Spot spotAt(double x, double y) const;
         void measure();
+        [[nodiscard]] bool hasChoices() const;
+        [[nodiscard]] geometry::Bounds choicesButton() const;
+        [[nodiscard]] geometry::Bounds filterButton(int column) const;
+        void drawFilterButton(int column);
+        void drawArrow(const geometry::Bounds& box, bool isUp, const Color& color);
+        void closeChoices();
+        void choose();
         void moveTo(Spot spot, bool extend);
         void reveal(const Spot& spot);
         void scrollTo(double left, double top);
@@ -174,6 +190,17 @@ namespace treemd::ui
         std::shared_ptr<scene::canvas::Canvas> canvas_;
         std::shared_ptr<ScrollBar> across_, down_;
         std::shared_ptr<TextField> editor_;
+        std::shared_ptr<ListView<std::string>> choices_;
+        std::string refusal_;
+        /// For what the lines were made.
+        struct Arrangement
+        {
+            std::string uuid;
+            int rows = 0;
+            std::optional<sheet::Sort> sort;
+            std::vector<std::optional<std::set<std::string>>> filters;
+            friend bool operator==(const Arrangement&, const Arrangement&) = default;
+        } arrangement_;
         std::shared_ptr<ContextMenu> menu_;
         std::unordered_map<std::string, std::string> fitted_; ///< texts that are cut off, by width, font and text
     };

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numeric>
 
 #include <CNAUI/detail/text/TextLayout.hpp>
 
@@ -53,7 +52,22 @@ namespace treemd::ui
         editor_->getStyleClass().add("cell-editor");
         editor_->setVisible(false);
         menu_ = std::make_shared<ContextMenu>();
-        for (const NodePtr& node : std::vector<NodePtr>{canvas_, across_, down_, editor_})
+        choices_ = std::make_shared<ListView<std::string>>();
+        choices_->getStyleClass().add("cell-choices");
+        choices_->setVisible(false);
+        choices_->addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
+            if (event.getCode() != KeyCode::ENTER && event.getCode() != KeyCode::ESCAPE && event.getCode() != KeyCode::TAB)
+                return;
+            event.consume();
+            event.getCode() == KeyCode::ENTER ? choose() : closeChoices();
+        });
+        choices_->addEventHandler(MouseEvent::MOUSE_PRESSED, [](MouseEvent& event) { event.consume(); }); // it is above the cells
+        choices_->addEventHandler(MouseEvent::MOUSE_CLICKED, [this](MouseEvent& event) {
+            event.consume();
+            if (event.getButton() == MouseButton::PRIMARY && event.getY() < choices_->getItems().size() * px(25))
+                later([this] { choose(); });
+        });
+        for (const NodePtr& node : std::vector<NodePtr>{canvas_, across_, down_, editor_, choices_})
         {
             node->setManaged(false);
             getChildren().add(node);
@@ -109,6 +123,7 @@ namespace treemd::ui
         editor_->textProperty().addListener([this](const auto&, const std::string&, const std::string&) {
             if (isEditing())
             {
+                refusal_.clear();
                 placeEditor();
                 callbacks_.moved();
             }
@@ -166,6 +181,10 @@ namespace treemd::ui
         if (x < 0 || y < 0 || x > canvas_->getWidth() || y > canvas_->getHeight())
             return {};
         const Spot spot = spotAt(x, y);
+        if (hasChoices() && choicesButton().contains(x, y))
+            return {Kind::Choices, cursor_};
+        if (spot.line == HEADING && x >= numbersWidth_ && filterButton(spot.column).contains(x, y))
+            return {Kind::Filter, spot};
         if (y < lettersHeight_)
         {
             if (x < numbersWidth_)
@@ -231,12 +250,23 @@ namespace treemd::ui
         refresh();
     }
 
-    void SheetGrid::refresh()
+    void SheetGrid::refresh(bool anew)
     {
         if (book_.count() == 0)
             return;
-        lines_.resize(static_cast<std::size_t>(sheet().rowCount() - 1));
-        std::iota(lines_.begin(), lines_.end(), 1);
+        Arrangement now{sheet().uuid, sheet().rowCount(), sheet().sort, {}};
+        for (const auto& column : sheet().columns)
+            now.filters.push_back(column.filter);
+        if (anew || now != arrangement_)
+        {
+            // The user stays in the same row of the sheet, if it is still shown.
+            const bool isSame = now.uuid == arrangement_.uuid && cursor_ == anchor_ && cursor_.line != HEADING && lines_.size() + 1 == static_cast<std::size_t>(now.rows);
+            const int row = rowOf(cursor_.line);
+            lines_ = sheet::shownRows(book_, index_);
+            arrangement_ = std::move(now);
+            if (const auto found = std::ranges::find(lines_, row); isSame && found != lines_.end())
+                cursor_.line = anchor_.line = static_cast<int>(found - lines_.begin());
+        }
         const auto inside = [this](Spot& spot) {
             spot.line = std::clamp(spot.line, HEADING, lineCount() - 1);
             spot.column = std::clamp(spot.column, 0, sheet().columnCount() - 1);
@@ -261,6 +291,7 @@ namespace treemd::ui
         cursor_ = spot;
         if (!extend)
             anchor_ = spot;
+        refusal_.clear();
         reveal(spot);
         draw();
         callbacks_.moved();
@@ -364,19 +395,19 @@ namespace treemd::ui
         const Cell& cell = sheet().cell(place);
         auto& context = canvas_->getGraphicsContext2D();
         const auto box = boundsOf(line, column);
-        const bool isHeading = line == HEADING;
+        const bool isHeading = line == HEADING, isWrong = !isHeading && !book_.problemAt(index_, place).empty();
         if (!cell.text.empty() && !(isEditing() && cursor_ == Spot{line, column}))
         {
             const auto value = book_.value(index_, place);
             const Font font = fontOf(cell.style, isHeading);
-            const double pad = px(6), room = box.getWidth() - 2 * pad;
+            const double pad = px(6), room = box.getWidth() - 2 * pad - (isHeading ? px(16) : 0);
             const std::string text = fitting(book_.shown(index_, place), font, room, value.isNumber());
             const bool isRight = value.isNumber() && !isHeading, isMiddle = (value.isError() || value.kind == sheet::Value::Kind::Boolean) && !isHeading;
             const double x = isRight ? box.getMaxX() - pad : isMiddle ? box.getCenterX() : box.getMinX() + pad;
             context.setFont(font);
             context.setTextAlign(isRight ? scene::text::TextAlignment::RIGHT : isMiddle ? scene::text::TextAlignment::CENTER : scene::text::TextAlignment::LEFT);
             context.setTextBaseline(geometry::VPos::CENTER);
-            context.setFill(isHeading ? colors_.headingText : value.isError() ? colors_.wrong : colors_.text);
+            context.setFill(isHeading ? colors_.headingText : value.isError() || isWrong ? colors_.wrong : colors_.text);
             context.fillText(text, x, box.getCenterY());
             if ((cell.style & sheet::STRIKETHROUGH) != 0)
             {
@@ -386,10 +417,52 @@ namespace treemd::ui
                 context.strokeLine(from, std::round(box.getCenterY()) + 0.5, from + width, std::round(box.getCenterY()) + 0.5);
             }
         }
+        if (isHeading)
+            drawFilterButton(column);
+        if (isWrong)
+        {
+            const double side = px(7);
+            context.setFill(colors_.wrong);
+            context.fillPolygon({box.getMaxX() - side, box.getMaxX(), box.getMaxX()}, {box.getMinY(), box.getMinY(), box.getMinY() + side});
+        }
         context.setStroke(isHeading ? colors_.frozen : colors_.line);
         context.setLineWidth(1);
         context.strokeLine(box.getMaxX() - 0.5, box.getMinY(), box.getMaxX() - 0.5, box.getMaxY());
         context.strokeLine(box.getMinX(), box.getMaxY() - 0.5, box.getMaxX(), box.getMaxY() - 0.5);
+    }
+
+    geometry::Bounds SheetGrid::filterButton(int column) const
+    {
+        const auto box = boundsOf(HEADING, column);
+        const double side = std::min(px(16), std::max(0.0, box.getWidth() - px(8)));
+        return {box.getMaxX() - side - px(4), box.getCenterY() - side / 2, side, side};
+    }
+
+    void SheetGrid::drawArrow(const geometry::Bounds& box, bool isUp, const Color& color)
+    {
+        const double half = box.getWidth() * 0.26, height = half * (isUp ? -0.6 : 0.6), x = box.getCenterX(), y = box.getCenterY();
+        auto& context = canvas_->getGraphicsContext2D();
+        context.setFill(color);
+        context.fillPolygon({x - half, x + half, x}, {y - height, y - height, y + height});
+    }
+
+    void SheetGrid::drawFilterButton(int column)
+    {
+        const auto box = filterButton(column);
+        const bool isFiltered = sheet().columns[static_cast<std::size_t>(column)].filter.has_value(), isSorted = sheet().sort && sheet().sort->column == column;
+        auto& context = canvas_->getGraphicsContext2D();
+        if (isFiltered)
+        {
+            context.setFill(colors_.cursor);
+            context.fillRoundRect(box.getMinX(), box.getMinY(), box.getWidth(), box.getHeight(), 4, 4);
+        }
+        else if (isSorted)
+        {
+            context.setStroke(colors_.cursor);
+            context.setLineWidth(1);
+            context.strokeRoundRect(box.getMinX() + 0.5, box.getMinY() + 0.5, box.getWidth() - 1, box.getHeight() - 1, 4, 4);
+        }
+        drawArrow(box, isSorted && !sheet().sort->isDescending, isFiltered ? colors_.back : isSorted ? colors_.cursor : colors_.barText);
     }
 
     void SheetGrid::drawCells(int firstLine, int lastLine, int firstColumn, int lastColumn)
@@ -446,7 +519,8 @@ namespace treemd::ui
         // The letters and the numbers.
         const Area chosen = area();
         const Font font = fontOf(0, false);
-        const auto label = [&](const std::string& text, double x, double y, double w, double h, bool isChosen) {
+        const bool isArranged = sheet().sort || lineCount() + 1 < sheet().rowCount();
+        const auto label = [&](const std::string& text, double x, double y, double w, double h, bool isChosen, bool isOther = false) {
             context.setFill(isChosen ? colors_.barChosen : colors_.bar);
             context.fillRect(x, y, w, h);
             context.setStroke(colors_.line);
@@ -456,17 +530,27 @@ namespace treemd::ui
             context.setFont(font);
             context.setTextAlign(scene::text::TextAlignment::CENTER);
             context.setTextBaseline(geometry::VPos::CENTER);
-            context.setFill(isChosen ? colors_.text : colors_.barText);
+            context.setFill(isOther ? colors_.cursor : isChosen ? colors_.text : colors_.barText);
             context.fillText(text, x + w / 2, y + h / 2);
         };
         for (int line = firstLine; line <= lastLine; ++line)
-            label(std::to_string(rowOf(line) + 1), 0, top(line), numbersWidth_, lineHeight_, line >= chosen.top && line <= chosen.bottom);
+            label(std::to_string(rowOf(line) + 1), 0, top(line), numbersWidth_, lineHeight_, line >= chosen.top && line <= chosen.bottom, isArranged); // the numbers of the sheet, in another order
         label("1", 0, top(HEADING), numbersWidth_, headingHeight_, chosen.top == HEADING);
         for (int column = firstColumn; column <= lastColumn; ++column)
             label(sheet::columnName(column), left(column), 0, columnWidth(column), lettersHeight_, column >= chosen.left && column <= chosen.right);
         for (int column = 0; column < frozen; ++column)
             label(sheet::columnName(column), left(column), 0, columnWidth(column), lettersHeight_, column >= chosen.left && column <= chosen.right);
         label("", 0, 0, numbersWidth_, lettersHeight_, false);
+        if (hasChoices())
+        {
+            const auto box = choicesButton();
+            context.setFill(colors_.bar);
+            context.fillRect(box.getMinX(), box.getMinY(), box.getWidth(), box.getHeight());
+            context.setStroke(colors_.cursor);
+            context.setLineWidth(1);
+            context.strokeRect(box.getMinX() + 0.5, box.getMinY() + 0.5, box.getWidth() - 1, box.getHeight() - 1);
+            drawArrow(box, false, colors_.text);
+        }
         if (frozen > 0)
         {
             const double bottom = std::min(height, lineCount() > 0 ? top(lineCount() - 1) + lineHeight_ : lettersHeight_ + headingHeight_);
@@ -492,6 +576,7 @@ namespace treemd::ui
             return;
         if (!finishEdit())
             return event.consume();
+        choices_->setVisible(false);
         requestFocus();
         const Zone zone = zoneAt(event.getX(), event.getY());
         const bool isPrimary = event.getButton() == MouseButton::PRIMARY;
@@ -517,6 +602,8 @@ namespace treemd::ui
         switch (zone.kind)
         {
         case Kind::Nothing: return;
+        case Kind::Filter:
+        case Kind::Choices: return; // when the button of the mouse is released
         case Kind::Corner: return choose({lastLine, lastColumn}, {HEADING, 0});
         case Kind::Border:
             if (!isPrimary)
@@ -581,7 +668,14 @@ namespace treemd::ui
 
     void SheetGrid::released(MouseEvent& event)
     {
-        held_ = {};
+        const Zone held = std::exchange(held_, Zone{});
+        if (held.kind == Zone::Kind::Filter || held.kind == Zone::Kind::Choices)
+        {
+            event.consume();
+            if (const Zone zone = zoneAt(event.getX(), event.getY()); zone.kind != held.kind || zone.spot != held.spot)
+                return;
+            return later([this, held] { held.kind == Zone::Kind::Filter ? callbacks_.filter(held.spot.column) : openChoices(); });
+        }
         if (!resized_)
             return;
         event.consume();
@@ -626,6 +720,12 @@ namespace treemd::ui
     {
         const KeyCode code = event.getCode();
         const bool shift = event.isShiftDown(), ctrl = event.isShortcutDown();
+        if (event.isAltDown() && !ctrl && !shift && code == KeyCode::DOWN)
+        {
+            // In the heading for the filter, below it for the values of a list.
+            event.consume();
+            return cursor_.line == HEADING ? later([this] { callbacks_.filter(cursor_.column); }) : openChoices();
+        }
         if (event.isAltDown())
             return;
         Spot to = cursor_;
@@ -716,6 +816,62 @@ namespace treemd::ui
 
     std::optional<geometry::Bounds> SheetGrid::textInputArea() const { return book_.count() > 0 && !edges_.empty() ? std::optional(boundsOf(cursor_.line, cursor_.column)) : std::nullopt; }
 
+    // --- a list of values ---------------------------------------------------------------------------------------------
+
+    bool SheetGrid::hasChoices() const { return cursor_.line >= 0 && cursor_ == anchor_ && !isEditing() && sheet().columns[static_cast<std::size_t>(cursor_.column)].rule.kind == sheet::Rule::Kind::List; }
+
+    geometry::Bounds SheetGrid::choicesButton() const
+    {
+        const auto box = boundsOf(cursor_.line, cursor_.column);
+        // What is scrolled below the heading or below the fixed columns has none.
+        if (box.getMinY() < lettersHeight_ + headingHeight_ || (cursor_.column >= sheet().frozen && box.getMaxX() < frozenRight()))
+            return {-100, -100, 0, 0};
+        const double width = px(18);
+        return {std::min(box.getMaxX(), canvas_->getWidth() - width), box.getMinY(), width, box.getHeight()};
+    }
+
+    void SheetGrid::openChoices()
+    {
+        if (!hasChoices())
+            return host_.showStatus("The column has no list of values. 'Allowed values' in the menu Sheets makes one.");
+        reveal(cursor_);
+        const auto& rule = sheet().columns[static_cast<std::size_t>(cursor_.column)].rule;
+        auto values = rule.choices();
+        if (rule.allowsEmpty)
+            values.emplace_back();
+        choices_->setFixedCellSize(px(25));
+        choices_->getItems().setAll(values);
+        const auto box = boundsOf(cursor_.line, cursor_.column);
+        const double width = std::max(box.getWidth(), px(140)), wanted = std::min<double>(static_cast<double>(values.size()), 8) * px(25) + 4;
+        const double below = canvas_->getHeight() - box.getMaxY(), above = box.getMinY();
+        const bool isBelow = below >= wanted || below >= above;
+        const double height = std::min(wanted, std::max(px(27), isBelow ? below : above));
+        choices_->resizeRelocate(std::max(0.0, std::min(box.getMinX(), canvas_->getWidth() - width)), isBelow ? box.getMaxY() : box.getMinY() - height, width, height);
+        choices_->setVisible(true);
+        const std::string& text = sheet().cell(place()).text;
+        const auto present = std::ranges::find(values, text);
+        choices_->getSelectionModel()->select(!text.empty() && present != values.end() ? static_cast<int>(present - values.begin()) : 0);
+        choices_->requestFocus();
+    }
+
+    void SheetGrid::closeChoices()
+    {
+        if (!choices_->isVisible())
+            return;
+        choices_->setVisible(false);
+        requestFocus();
+    }
+
+    void SheetGrid::choose()
+    {
+        const int index = choices_->getSelectionModel()->getSelectedIndex();
+        if (!choices_->isVisible() || index < 0 || index >= choices_->getItems().size())
+            return;
+        const std::string value = choices_->getItems().get(index);
+        closeChoices();
+        (void)write(value);
+    }
+
     // --- writing ------------------------------------------------------------------------------------------------------
 
     void SheetGrid::placeEditor()
@@ -734,6 +890,8 @@ namespace treemd::ui
             return;
         reveal(cursor_);
         isOverwriting_ = typed.has_value();
+        refusal_.clear();
+        choices_->setVisible(false);
         const Cell& cell = sheet().cell(place());
         editor_->setFont(fontOf(cell.style, cursor_.line == HEADING));
         editor_->setText(typed.value_or(cell.text));
@@ -807,6 +965,7 @@ namespace treemd::ui
         isFinishing_ = true;
         editor_->setVisible(false);
         isFinishing_ = false;
+        refusal_.clear();
         draw();
         callbacks_.moved();
     }
@@ -820,12 +979,14 @@ namespace treemd::ui
 
     bool SheetGrid::attempt(const std::function<void()>& change)
     {
+        refusal_.clear();
         try
         {
             change();
         }
         catch (const std::exception& problem)
         {
+            refusal_ = problem.what();
             host_.showStatus(problem.what());
             refresh();
             return false;
@@ -841,6 +1002,8 @@ namespace treemd::ui
             return;
         if (where < 0)
             host_.showStatus(forward ? "There is nothing to be done again." : "There is nothing to be undone.");
+        else if (where == index_)
+            refresh(true);
         else if (where != index_)
         {
             show(where);
@@ -861,13 +1024,13 @@ namespace treemd::ui
         attempt([&] { book_.change(index_, changes); });
     }
 
-    void SheetGrid::clear()
+    bool SheetGrid::clear()
     {
         std::vector<sheet::Change> changes;
         for (const Place& place : selected())
             if (!sheet().cell(place).text.empty())
                 changes.push_back({place, std::string(), std::nullopt});
-        attempt([&] { book_.change(index_, changes); });
+        return attempt([&] { book_.change(index_, changes); });
     }
 
     void SheetGrid::fillDown()
@@ -907,8 +1070,8 @@ namespace treemd::ui
         scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(next.text));
         const std::size_t count = next.cells.size() * next.cells.front().size();
         copied() = std::move(next);
-        if (cut)
-            clear();
+        if (cut && !clear())
+            return; // the status line tells why
         host_.showStatus(std::string(cut ? "Cut: " : "Copied: ") + std::to_string(count) + (count == 1 ? " cell." : " cells."));
     }
 

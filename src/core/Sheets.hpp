@@ -145,11 +145,18 @@ namespace treemd::sheet
         std::optional<int> style;
     };
 
+    class Calculator;
+    struct Reference;
+
     /// The sheets of one tree and what the user does with them. Every change is stored at once and can be undone as long as the
     /// workbook is there. All functions that change something throw ModelError if it cannot be, and nothing is changed then.
     class Workbook
     {
     public:
+        ~Workbook();
+        Workbook(const Workbook&) = delete;
+        Workbook& operator=(const Workbook&) = delete;
+
         static constexpr int NEW_ROWS = 10, NEW_COLUMNS = 10;
         static constexpr std::size_t MOST_STEPS = 200; ///< that can be undone
 
@@ -173,6 +180,7 @@ namespace treemd::sheet
 
         /// @name Cells, rows and columns
         /// @{
+        /// Texts that their columns do not take are refused, as those that leave a cell empty which must not be.
         void change(int index, const std::vector<Change>& changes);
         void insertRows(int index, int before, int count);
         /// The heading cannot be removed, and one row below it stays.
@@ -200,6 +208,10 @@ namespace treemd::sheet
         /// The text of one cell as it is written into another one; see movedText().
         [[nodiscard]] std::string textFor(int index, const Place& from, const Place& to) const { return movedText(sheet(index).cell(from).text, from, to); }
 
+        /// Why a cell does not fit what is allowed in its column, as a sentence; empty if it does. A cell that has to be filled
+        /// counts only if something else is in its row.
+        [[nodiscard]] std::string problemAt(int index, const Place& place) const;
+
         /// Does several changes, all or none. They are undone at once.
         void together(const std::function<void()>& changes);
         [[nodiscard]] bool canUndo() const { return !undone_.empty(); }
@@ -215,6 +227,10 @@ namespace treemd::sheet
         /// Stores the next state and makes it the present one.
         void take(Book next);
         void replace(int index, Sheet sheet);
+        /// The same, and the references to cells of the sheet in all formulas are changed, too. For a formula in a rule @p change
+        /// gets true: its rows count from the row 2, whatever rows come and go.
+        void replace(int index, Sheet sheet, const std::function<bool(Reference&, bool)>& change);
+        [[nodiscard]] Calculator& calculator() const;
         void store(const Book& before, const Book& after);
         int step(std::vector<Book>& from, std::vector<Book>& to);
 
@@ -222,8 +238,14 @@ namespace treemd::sheet
         Id treeId_;
         Book book_;
         std::vector<Book> undone_, redone_;
+        mutable std::unique_ptr<Calculator> calculator_; ///< of the present state
         bool isTogether_ = false; ///< the changes belong to one step
     };
+
+    /// The rows below the heading as the filters and the order show them. Empty rows are always there, at the end.
+    [[nodiscard]] std::vector<int> shownRows(const Workbook& book, int index);
+    /// What the cells of a column show, each value once and in order, and in how many rows it is. Empty rows do not count.
+    [[nodiscard]] std::vector<std::pair<std::string, int>> valuesOf(const Workbook& book, int index, int column);
 
     /// How many sheets a tree has with something in them.
     [[nodiscard]] int sheetsWithContent(Store& store, Id treeId);

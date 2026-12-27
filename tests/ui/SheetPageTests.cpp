@@ -308,3 +308,147 @@ TEST_F(SheetPageTest, NotesAreOpenedAndMovedAsBefore)
     std::vector<std::string> order = titlesOf(store().children(treeId(), std::nullopt));
     EXPECT_EQ(order.back(), "Second");
 }
+
+TEST_F(SheetPageTest, FormulasAreCalculatedAndExplained)
+{
+    openSheets();
+    write({1, 0}, "2");
+    write({2, 0}, "=A2*3");
+    EXPECT_EQ(sheets->book().shown(0, {2, 0}), "6");
+    write({1, 0}, "5");
+    EXPECT_EQ(sheets->book().shown(0, {2, 0}), "15");
+    grid().go({2, 0});
+    EXPECT_EQ(field(sheets, "Text of the cell")->getText(), "=A2*3");
+    key(KeyCode::C, ctrl());
+    EXPECT_EQ(clipboard(), "15");
+    grid().go({3, 1});
+    key(KeyCode::V, ctrl());
+    EXPECT_EQ(text(3, 1), "=B3*3") << "the formula goes along, not its value";
+    // Filled down each row has its own cell.
+    write({1, 2}, "=A2&\"!\"");
+    grid().go({1, 2});
+    key(KeyCode::DOWN, [] { Modifiers shift; shift.shift = true; return shift; }());
+    key(KeyCode::D, ctrl());
+    EXPECT_EQ(text(2, 2), "=A3&\"!\"");
+    // While a function is written, its arguments are told; a mistake is explained.
+    grid().go({5, 0});
+    type("=ROUND(");
+    EXPECT_NE(find(sheets, "ROUND(number; [digits])"), nullptr);
+    type("1,5)");
+    key(KeyCode::ENTER);
+    grid().go({5, 0});
+    EXPECT_EQ(sheets->book().shown(0, {5, 0}), "#ERROR!");
+    EXPECT_NE(textsIn(sheets).find("have a point"), std::string::npos) << textsIn(sheets);
+}
+
+TEST_F(SheetPageTest, RowsAreFilteredAndSortedWithoutChangingTheSheet)
+{
+    openSheets();
+    clipboard("name\tn\npear\t2\napple\t3\npear\t1");
+    grid().go({0, 0});
+    grid().paste();
+    frames(2);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        clickText(pane, "Descending");
+        clickText(pane, "OK");
+    });
+    // The button is at the right edge of the heading.
+    const auto heading = grid().localToScreen(grid().boundsOf(SheetGrid::HEADING, 1));
+    click({heading.getMaxX() - 12, heading.getCenterY()});
+    frames(2);
+    EXPECT_EQ(grid().rowOf(0), 2);
+    EXPECT_EQ(grid().rowOf(1), 1);
+    EXPECT_EQ(text(1, 0), "pear") << "the sheet stays";
+    // What is written now does not jump away.
+    write({3, 1}, "9");
+    EXPECT_EQ(grid().rowOf(2), 3);
+    clickText(sheets, "Apply again");
+    EXPECT_EQ(grid().rowOf(0), 3);
+
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        const auto search = field(pane, "Find a value");
+        search->setText("app");
+        frames(2);
+        clickText(pane, "None");
+        clickText(pane, "OK");
+    });
+    grid().go({0, 0});
+    grid().requestFocus();
+    key(KeyCode::DOWN, alt());
+    frames(2);
+    EXPECT_EQ(grid().lineCount(), 8) << "two rows and six empty ones";
+    EXPECT_EQ(grid().sheet().columns[0].filter, (std::set<std::string>{"pear"}));
+    // It is remembered with the sheet.
+    restart();
+    sheets = shown();
+    ASSERT_NE(sheets, nullptr);
+    EXPECT_EQ(grid().lineCount(), 8);
+    EXPECT_EQ(grid().rowOf(0), 3);
+    clickText(sheets, "Show all rows");
+    EXPECT_EQ(grid().lineCount(), 9);
+    EXPECT_EQ(grid().rowOf(0), 1);
+    EXPECT_EQ(find(sheets, "Show all rows"), nullptr);
+}
+
+TEST_F(SheetPageTest, AColumnTakesOnlyWhatIsAllowed)
+{
+    openSheets();
+    write({1, 0}, "50");
+    const auto choose = [](const std::shared_ptr<scene::Parent>& pane, const std::string& name) {
+        std::dynamic_pointer_cast<ComboBox<std::string>>(pane->lookup(".combo-box"))->setValue(name);
+    };
+    answer([this, choose](const std::shared_ptr<scene::Parent>& pane) {
+        choose(pane, "Integer");
+        std::vector<std::shared_ptr<ComboBox<std::string>>> boxes;
+        for (const auto& node : pane->lookupAll(".combo-box"))
+            boxes.push_back(std::dynamic_pointer_cast<ComboBox<std::string>>(node));
+        ASSERT_EQ(boxes.size(), 2u);
+        boxes[1]->setValue("less than");
+        frames(2);
+        clickText(pane, "OK"); // without a number it means nothing
+        EXPECT_NE(textsIn(pane).find("is no number"), std::string::npos) << textsIn(pane);
+        for (const auto& node : pane->lookupAll(".text-field"))
+            if (const auto bound = std::dynamic_pointer_cast<TextField>(node); bound && bound->isVisible() && bound->getText().empty())
+            {
+                bound->setText("10");
+                break;
+            }
+        clickText(pane, "OK");
+    });
+    menu("Allowed values…");
+    frames(3);
+    EXPECT_EQ(grid().sheet().columns[0].rule.first, "10");
+    EXPECT_NE(sheets->book().problemAt(0, {1, 0}), "");
+    grid().go({2, 0});
+    grid().requestFocus();
+    type("11");
+    key(KeyCode::ENTER);
+    EXPECT_TRUE(grid().isEditing()) << "it was refused, and the user can put it right";
+    EXPECT_NE(textsIn(sheets).find("does not fit"), std::string::npos);
+    EXPECT_FALSE(window->finishPages());
+    key(KeyCode::BACK_SPACE);
+    key(KeyCode::ENTER);
+    EXPECT_EQ(text(2, 0), "1");
+
+    answer([this, choose](const std::shared_ptr<scene::Parent>& pane) {
+        choose(pane, "List");
+        frames(2);
+        fieldArea(pane)->setText("open\ndone");
+        clickText(pane, "OK");
+    });
+    grid().go({1, 1});
+    menu("Allowed values…");
+    frames(3);
+    grid().requestFocus();
+    key(KeyCode::DOWN, alt());
+    key(KeyCode::DOWN);
+    key(KeyCode::ENTER);
+    EXPECT_EQ(text(1, 1), "done");
+    EXPECT_TRUE(grid().isFocused());
+    // The button beside the cell does the same.
+    const auto box = grid().localToScreen(grid().boundsOf(0, 1));
+    click({box.getMaxX() + 6, box.getCenterY()});
+    frames(2);
+    clickText(sheets, "open");
+    EXPECT_EQ(text(1, 1), "open");
+}
