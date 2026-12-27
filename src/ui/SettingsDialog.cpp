@@ -12,6 +12,7 @@
 #include "core/CodeColors.hpp"
 #include "core/Platform.hpp"
 #include "ui/Dialogs.hpp"
+#include "ui/Notify.hpp"
 #include "ui/Pickers.hpp"
 #include "ui/Widgets.hpp"
 
@@ -266,7 +267,7 @@ namespace treemd::ui::dialogs
                 form.add("Size of the interface (%)", 0, 10);
                 form.add(scale_ = number(70, 300, before_.scale, px(80), false, 5), 1, 10);
                 scale_->setObjectName("scale");
-                form.add(sound_ = checkBox("A sound when a task is overdue or a reminder comes", before_.sound), 0, 11, 4);
+                form.add(sound_ = checkBox("A sound when a task is overdue or a reminder comes" + (canPlayChime() ? std::string() : std::string("; it needs ") + CHIME_PLAYERS + ", and none is installed"), before_.sound), 0, 11, 4);
                 form.add(notifications_ = checkBox("Also a message of the system while the window is not in front", before_.notifications), 0, 12, 4);
                 form.add(updates_ = checkBox("Look for a new version on GitHub once a day", before_.updates), 0, 13, 4);
                 form.add(webPictures_ = checkBox("Load pictures from the web in the preview; their servers see your address then", before_.webPictures), 0, 14, 4); // these reach over the empty rest, too: else the columns would become wider

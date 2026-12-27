@@ -320,7 +320,7 @@ program in a private X server and takes pictures.
 sudo apt install ./tree-md_0.7.0_amd64.deb
 ```
 
-**Without rights of an administrator**, or on other Linux systems with Qt 6.8 (its library `qt6-base`, for Wayland also `qt6-wayland`): `tree-md-<version>-linux-x86_64.tar.gz` installs or updates it for one user:
+**Without rights of an administrator**, or on other Linux systems with Qt 6.8 (its library `qt6-base`, for Wayland also `qt6-wayland`; for the sound of reminders `pw-play`, `paplay` or `aplay`): `tree-md-<version>-linux-x86_64.tar.gz` installs or updates it for one user:
 
 ```sh
 tar -xzf tree-md-0.7.0-linux-x86_64.tar.gz -C ~/.local --strip-components=1

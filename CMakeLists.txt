@@ -195,9 +195,10 @@ if(TREEMD_BUILD_APP)
             set(CPACK_PACKAGE_DESCRIPTION "Tree MD keeps markdown notes in trees, with tabs, a preview, links between
 notes, tags, tasks, reminders and a fast search. The notes are in one SQLite
 database.")
-            # What the program is linked with is found by dpkg-shlibdeps; Qt loads the part for Wayland while it runs.
+            # What the program is linked with is found by dpkg-shlibdeps; Qt loads the part for Wayland while it runs. One of the
+            # three players is for the sound of reminders, see src/ui/Notify.cpp.
             set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
-            set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland, libnotify-bin, xdg-utils")
+            set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland, libnotify-bin, xdg-utils, pipewire-bin | pulseaudio-utils | alsa-utils")
             set(CPACK_DEBIAN_PACKAGE_SUGGESTS "clang, python3")
         endif()
         include(CPack)

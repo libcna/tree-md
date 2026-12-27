@@ -2041,6 +2041,29 @@ TEST_F(WindowTest, FoldersAreChosenAndMade)
     EXPECT_FALSE(dialogs::chooseFolder(*window, "Where?", directory / "start").has_value());
 }
 
+#if !defined(_WIN32)
+TEST_F(WindowTest, TheSettingsTellIfNothingCanPlayTheSound)
+{
+    const QByteArray path = qgetenv("PATH");
+    const auto hint = [this] {
+        bool isShown = false;
+        answer([&isShown](QWidget* pane) {
+            isShown = static_cast<bool>(find(pane, "A sound when a task is overdue or a reminder comes; it needs pw-play, paplay or aplay, and none is installed"));
+            clickText(pane, "Cancel");
+        });
+        key(Qt::Key_Comma, ctrl());
+        settle();
+        return isShown;
+    };
+    setVariable("PATH", directory.string());
+    EXPECT_TRUE(hint());
+    std::ofstream(directory / "aplay") << "#!/bin/sh\n";
+    std::filesystem::permissions(directory / "aplay", std::filesystem::perms::owner_all);
+    EXPECT_FALSE(hint());
+    qputenv("PATH", path);
+}
+#endif
+
 TEST_F(WindowTest, TheWholeInterfaceGrows)
 {
     show(add("A", "text"));

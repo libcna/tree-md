@@ -6,6 +6,7 @@
 #include <numbers>
 
 #include <QDir>
+#include <QStandardPaths>
 #include <QTemporaryFile>
 #include <QtEndian>
 
@@ -65,6 +66,15 @@ namespace treemd::ui
             return;
         const std::string name = file.fileName().toStdString();
         file.setAutoRemove(!platform::startDetached({"/bin/sh", "-c", R"(pw-play "$1" || paplay "$1" || aplay -q "$1"; rm -f "$1")", "sh", name}));
+#endif
+    }
+
+    bool canPlayChime()
+    {
+#if defined(_WIN32)
+        return true;
+#else
+        return std::ranges::any_of(std::initializer_list<const char*>{"pw-play", "paplay", "aplay"}, [](const char* player) { return !QStandardPaths::findExecutable(player).isEmpty(); });
 #endif
     }
 
