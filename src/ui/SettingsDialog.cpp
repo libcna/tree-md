@@ -235,7 +235,7 @@ namespace treemd::ui::dialogs
                 if (const std::string chosen = trim(str(aiModel_->currentText())); !chosen.empty())
                     after.aiModel = chosen;
                 after.aiEffort = str(aiEffort_->currentText());
-                const std::string prompt = trim(str(aiPrompt_->toPlainText()));
+                const std::string prompt = trim(textOf(*aiPrompt_));
                 after.aiCorrectionPrompt = prompt == ai::CORRECTION_PROMPT ? std::string() : prompt;
                 return after;
             }
@@ -361,7 +361,7 @@ namespace treemd::ui::dialogs
                 aiModel_ = aiModelBox(before_.aiModel);
                 aiEffort_ = aiEffortBox(before_.aiEffort);
                 aiPrompt_ = new TextArea;
-                aiPrompt_->setPlainText(qs(before_.aiCorrectionPrompt.empty() ? std::string(ai::CORRECTION_PROMPT) : before_.aiCorrectionPrompt));
+                setText(*aiPrompt_, before_.aiCorrectionPrompt.empty() ? std::string(ai::CORRECTION_PROMPT) : before_.aiCorrectionPrompt);
                 aiPrompt_->setMinimumSize(px(360), px(170));
                 auto* note = explanation("", px(520));
                 note->setMinimumHeight(px(64)); // of the longer one
@@ -389,7 +389,7 @@ namespace treemd::ui::dialogs
                 form.add(aiEffort_, 1, 4);
                 form.add("Instructions\nfor corrections", 0, 5);
                 form.grid->addWidget(aiPrompt_, 5, 1);
-                form.add(button("Default instructions", [this] { aiPrompt_->setPlainText(ai::CORRECTION_PROMPT); }), 1, 6);
+                form.add(button("Default instructions", [this] { setText(*aiPrompt_, ai::CORRECTION_PROMPT); }), 1, 6);
                 form.add(note, 0, 7, 2);
                 form.grid->setRowStretch(8, 1);
                 return form.page;

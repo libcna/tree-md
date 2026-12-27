@@ -15,6 +15,7 @@
 #include <QSignalBlocker>
 #include <QStyledItemDelegate>
 
+#include "ui/Clipboard.hpp"
 #include "ui/Dialogs.hpp"
 
 namespace treemd::ui
@@ -1167,7 +1168,7 @@ namespace treemd::ui
     void SheetGrid::paste()
     {
         const QMimeData* const content = QApplication::clipboard()->mimeData();
-        const std::string text = content != nullptr ? str(content->text()) : std::string();
+        const std::string text = content != nullptr ? textOf(*content) : std::string();
         const Copied& own = copied();
         const bool isOwn = content != nullptr && !own.cells.empty() && content->data(CELLS_FORMAT).toStdString() == own.mark;
         if (text.empty() && !isOwn)

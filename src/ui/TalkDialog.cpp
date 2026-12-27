@@ -63,7 +63,7 @@ namespace treemd::ui::dialogs
                 working_ = row(px(8), {new Spinner(px(18)), progress_, spring()});
 
                 input_ = new Sized<TextArea>(QSize(px(400), px(64)), "For example: What did I decide about the roof? Which notes have something to do with soup?");
-                input_->setPlainText(qs(state.draft));
+                setText(*input_, state.draft);
                 input_->setMinimumHeight(px(48));
                 filterKeys(input_, [this](QKeyEvent& event) {
                     if ((event.key() != Qt::Key_Return && event.key() != Qt::Key_Enter) || event.modifiers() & Qt::ShiftModifier)
@@ -119,7 +119,7 @@ namespace treemd::ui::dialogs
             {
                 if (job_)
                     return;
-                input_->setPlainText(qs(question));
+                setText(*input_, question);
                 focus();
             }
             void focus()
@@ -133,7 +133,7 @@ namespace treemd::ui::dialogs
             {
                 if (job_)
                     stop();
-                state_.draft = trim(str(input_->toPlainText()));
+                state_.draft = trim(textOf(*input_));
                 state_.onlyTree = where_->currentIndex() == 1;
                 rememberChoice();
             }
@@ -149,7 +149,7 @@ namespace treemd::ui::dialogs
 
             void ask()
             {
-                const std::string question = trim(str(input_->toPlainText()));
+                const std::string question = trim(textOf(*input_));
                 if (job_)
                     return;
                 rememberChoice();

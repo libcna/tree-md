@@ -147,7 +147,7 @@ namespace treemd::ui::dialogs
         auto* conjunction = label("and");
         auto* bounds = row(6, {test, first, conjunction, second, spring()});
         auto* list = new TextArea("One value in each line");
-        list->setPlainText(qs(present.kind == Kind::List ? present.first : std::string()));
+        setText(*list, present.kind == Kind::List ? present.first : std::string());
         list->setFixedHeight(7 * list->fontMetrics().height() + px(16));
         auto* formula = new QLineEdit(qs(present.kind == Kind::Custom ? present.first : std::string()));
         formula->setPlaceholderText("=B2>A2");
@@ -163,7 +163,7 @@ namespace treemd::ui::dialogs
             rule.kind = chosen<Kind>(kind);
             rule.allowsEmpty = empty->isChecked();
             if (rule.kind == Kind::List)
-                rule.first = str(list->toPlainText());
+                rule.first = textOf(*list);
             else if (rule.kind == Kind::Custom)
                 rule.first = trim(str(formula->text()));
             else if (rule.kind != Kind::Any)

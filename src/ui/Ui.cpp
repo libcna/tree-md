@@ -9,15 +9,89 @@
 
 namespace treemd::ui
 {
+    namespace
+    {
+        constexpr char16_t BROKEN = 0xDC00; ///< and a byte from 0x80 on that is no UTF-8
+        constexpr bool isBroken(char16_t c) { return c >= BROKEN + 0x80 && c <= BROKEN + 0xFF; }
+
+        /// How many bytes the letter has that begins there; 0 if it is no UTF-8.
+        int validLength(std::string_view text, std::size_t at)
+        {
+            const auto first = static_cast<unsigned char>(text[at]);
+            if (first < 0x80)
+                return 1;
+            const int length = utf8Length(text, at);
+            if (length == 1)
+                return 0;
+            // Neither a longer form than needed, nor half of a pair, nor beyond the last letter that there can be.
+            const auto second = static_cast<unsigned char>(text[at + 1]);
+            const bool isWrong = first < 0xC2 || (first == 0xE0 && second < 0xA0) || (first == 0xED && second >= 0xA0) || (first == 0xF0 && second < 0x90) || first > 0xF4 || (first == 0xF4 && second >= 0x90);
+            return isWrong ? 0 : length;
+        }
+
+        void appendValid(QString& to, std::string_view text)
+        {
+            static constexpr std::string_view MARK = "\uFEFF";
+            for (; text.starts_with(MARK); text.remove_prefix(MARK.size())) // Qt would leave it out at the beginning
+                to += QChar(QChar::ByteOrderMark);
+            to += QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+        }
+    }
+
+    QString qs(std::string_view text)
+    {
+        QString result;
+        if (QByteArrayView(text.data(), static_cast<qsizetype>(text.size())).isValidUtf8())
+        {
+            appendValid(result, text);
+            return result;
+        }
+        std::size_t done = 0;
+        for (std::size_t at = 0; at < text.size();)
+            if (const int length = validLength(text, at); length > 0)
+                at += static_cast<std::size_t>(length);
+            else
+            {
+                appendValid(result, text.substr(done, at - done));
+                result += QChar(static_cast<char16_t>(BROKEN + static_cast<unsigned char>(text[at])));
+                done = ++at;
+            }
+        appendValid(result, text.substr(done));
+        return result;
+    }
+
+    std::string str(const QString& text)
+    {
+        if (text.isValidUtf16())
+            return text.toStdString();
+        std::string result;
+        qsizetype done = 0;
+        for (qsizetype at = 0; at < text.size(); ++at)
+            if (isBroken(text[at].unicode()) && (at == 0 || !text[at - 1].isHighSurrogate()))
+            {
+                result += text.mid(done, at - done).toStdString() + static_cast<char>(text[at].unicode() - BROKEN);
+                done = at + 1;
+            }
+        return result + text.mid(done).toStdString();
+    }
+
     QString plain(std::string_view text) { return qs(text).replace('&', "&&"); }
 
     std::size_t byteOf(QStringView text, qsizetype place)
     {
         std::size_t bytes = 0;
+        bool isPair = false; // the unit before is the first half of one
         for (qsizetype i = 0; i < std::min(place, text.size()); ++i)
         {
             const char16_t c = text[i].unicode();
-            bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : QChar::isSurrogate(c) ? 2 : 3; // each half of a pair counts for two of the four
+            if (isPair)
+            {
+                bytes += 2; // each half counts for two of the four bytes
+                isPair = false;
+                continue;
+            }
+            isPair = QChar::isHighSurrogate(c) && i + 1 < text.size() && text[i + 1].isLowSurrogate();
+            bytes += c < 0x80 || isBroken(c) ? 1 : c < 0x800 || isPair ? 2 : 3;
         }
         return bytes;
     }
@@ -25,13 +99,19 @@ namespace treemd::ui
     qsizetype placeOf(std::string_view text, std::size_t byte)
     {
         qsizetype place = 0;
-        for (std::size_t i = 0; i < std::min(byte, text.size()); ++i)
+        for (std::size_t at = 0; at < std::min(byte, text.size());)
         {
-            const auto c = static_cast<unsigned char>(text[i]);
-            if ((c & 0xC0) != 0x80)
-                place += c >= 0xF0 ? 2 : 1;
+            const Letter letter = letterAt(text, at);
+            at += static_cast<std::size_t>(letter.bytes);
+            place += letter.units;
         }
         return place;
+    }
+
+    Letter letterAt(std::string_view text, std::size_t byte)
+    {
+        const int length = validLength(text, byte);
+        return {std::max(1, length), length == 4 ? 2 : 1};
     }
 
     void setLetterSize(QWidget* widget, int size)

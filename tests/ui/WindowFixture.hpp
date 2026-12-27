@@ -5,6 +5,7 @@
 #include <QSplitter>
 
 #include "User.hpp"
+#include "ui/EditorText.hpp"
 #include "ui/MainWindow.hpp"
 
 namespace treemd::test
@@ -112,7 +113,7 @@ namespace treemd::test
 
         [[nodiscard]] NotePage* page() const { return window->currentPage(); }
         [[nodiscard]] QPlainTextEdit* editor() const { return styled<QPlainTextEdit>(page(), "editor"); }
-        [[nodiscard]] std::string source() const { return str(editor()->toPlainText()); }
+        [[nodiscard]] std::string source() const { return treemd::ui::textOf(*editor()); }
         /// Writes a text in place of the present one, or behind it, as the user would do it.
         void write(const std::string& text) const
         {
@@ -229,7 +230,7 @@ namespace treemd::test
         }
 
     private:
-        [[nodiscard]] int byteAt(int place) const { return static_cast<int>(byteOf(editor()->toPlainText(), place)); }
+        [[nodiscard]] int byteAt(int place) const { return treemd::ui::byteAt(*editor(), place); }
 
     protected:
         std::filesystem::path directory = std::filesystem::temp_directory_path() / ("treemd-ui-" + newUuid());

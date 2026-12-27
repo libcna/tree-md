@@ -5,6 +5,7 @@
 
 #include "core/Inbox.hpp"
 #include "ui/Dialogs.hpp"
+#include "ui/EditorText.hpp"
 
 namespace treemd::ui
 {
@@ -46,7 +47,7 @@ namespace treemd::ui
     {
         try
         {
-            leaveForInbox(vaultDirectory(), str(text_->toPlainText()));
+            leaveForInbox(vaultDirectory(), textOf(*text_));
             close();
         }
         catch (const std::exception& error)

@@ -1,32 +1,72 @@
 #include "ui/EditorText.hpp"
 
 #include <algorithm>
+#include <utility>
 
-#include <QPlainTextEdit>
+#include <QMimeData>
 #include <QTextBlock>
 #include <QTextDocument>
 
-#include "ui/Ui.hpp"
+#include "ui/Clipboard.hpp"
 
 namespace treemd::ui
 {
     namespace
     {
+        /// Signs that begin a new paragraph in a document of Qt but none in a note, and what stands for them there: halves of
+        /// pairs, which no text has by itself, see qs().
+        constexpr std::pair<char16_t, char16_t> STAND_INS[] = {{0x2029, 0xDD29}, {0xFDD0, 0xDDD0}, {0xFDD1, 0xDDD1}};
+
+        QString fromDocument(QString text)
+        {
+            text.replace(QChar::ParagraphSeparator, u'\n');
+            if (!text.isValidUtf16())
+                for (qsizetype at = 0; at < text.size(); ++at)
+                    for (const auto& [sign, standIn] : STAND_INS)
+                        if (text[at] == standIn && (at == 0 || !text[at - 1].isHighSurrogate()))
+                            text[at] = sign;
+            return text;
+        }
+
         /// The text with the places of its document. QTextDocument::toPlainText() would make ordinary blanks of those that
         /// do not break a line.
-        QString lettersOf(const QPlainTextEdit& editor) { return editor.document()->toRawText().replace(QChar::ParagraphSeparator, u'\n'); }
+        QString lettersOf(const QPlainTextEdit& editor) { return fromDocument(editor.document()->toRawText()); }
+
+        /// @p text for the document of an editor, without signs of control.
+        QString forDocument(std::string_view text)
+        {
+            std::string clean;
+            clean.reserve(text.size());
+            for (const char c : text)
+                if (static_cast<unsigned char>(c) >= 0x20 ? c != 0x7F : c == '\n' || c == '\t')
+                    clean += c;
+            QString result = qs(clean);
+            for (const auto& [sign, standIn] : STAND_INS)
+                result.replace(QChar(sign), QChar(standIn));
+            return result;
+        }
     }
 
     std::string textOf(const QPlainTextEdit& editor) { return str(lettersOf(editor)); }
+    std::string selectedTextOf(const QPlainTextEdit& editor) { return str(fromDocument(editor.textCursor().selectedText())); }
+    void setText(QPlainTextEdit& editor, std::string_view text) { editor.setPlainText(forDocument(text)); }
 
-    void setText(QPlainTextEdit& editor, std::string_view text)
+    void PlainField::insertFromMimeData(const QMimeData* source)
     {
-        std::string clean;
-        clean.reserve(text.size());
-        for (const char c : text)
-            if (static_cast<unsigned char>(c) >= 0x20 ? c != 0x7F : c == '\n' || c == '\t')
-                clean += c;
-        editor.setPlainText(qs(clean));
+        const std::string text = textOf(*source);
+        if (isReadOnly() || text.empty())
+            return;
+        endUndoStep(*this);
+        textCursor().insertText(forDocument(text)); // takes away what is selected
+        ensureCursorVisible();
+        endUndoStep(*this);
+    }
+
+    QMimeData* PlainField::createMimeDataFromSelection() const
+    {
+        auto* const copied = new QMimeData;
+        copied->setText(qs(selectedTextOf(*this)));
+        return copied;
     }
 
     int byteAt(const QPlainTextEdit& editor, int place) { return static_cast<int>(byteOf(lettersOf(editor), place)); }
@@ -59,7 +99,7 @@ namespace treemd::ui
         cursor.setPosition(places.at(static_cast<std::size_t>(end)), QTextCursor::KeepAnchor);
         endUndoStep(editor);
         cursor.beginEditBlock();
-        cursor.insertText(qs(text)); // takes away what is selected
+        cursor.insertText(forDocument(text)); // takes away what is selected
         cursor.endEditBlock();
         endUndoStep(editor);
     }
@@ -74,9 +114,12 @@ namespace treemd::ui
     {
         if (byte < byte_)
             byte_ = 0, place_ = 0;
-        byte = std::min(byte, text_.size());
-        place_ += static_cast<int>(placeOf(text_.substr(byte_), byte - byte_));
-        byte_ = byte;
+        while (byte_ < std::min(byte, text_.size()))
+        {
+            const Letter letter = letterAt(text_, byte_);
+            byte_ += static_cast<std::size_t>(letter.bytes);
+            place_ += letter.units;
+        }
         return place_;
     }
 }

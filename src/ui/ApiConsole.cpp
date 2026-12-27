@@ -117,7 +117,7 @@ namespace treemd::ui::dialogs
                     if (const std::string key = trim(str(name->text())); !key.empty())
                         result.query[key] = str(value->text());
                 result.ifMatch = trim(str(match_->text()));
-                result.body = trim(str(body_->toPlainText()));
+                result.body = trim(textOf(*body_));
                 return result;
             }
             void showRequest(const api::Request& request)
@@ -129,7 +129,7 @@ namespace treemd::ui::dialogs
                 for (const auto& [name, value] : request.query)
                     addParameter(name, value);
                 match_->setText(qs(request.ifMatch));
-                body_->setPlainText(qs(request.body));
+                setText(*body_, request.body);
             }
             [[nodiscard]] QLineEdit* address() const { return address_; }
 
@@ -185,7 +185,7 @@ namespace treemd::ui::dialogs
         if (draft.one)
             form->showRequest(*draft.one);
         auto* script = codeArea("", 200);
-        script->setPlainText(qs(draft.several.empty() ? SCRIPT : draft.several));
+        setText(*script, draft.several.empty() ? SCRIPT : draft.several);
         auto* several = column(6, {wrappedLabel("They are done one after the other, up to the first that fails; what was done before it stays. '###' begins a request and may give it a name: {{name.id}} is then the id in its answer.", "dim small"), script});
         several->layout()->setContentsMargins(8, 8, 8, 8);
         auto* pages = new TabWidget;
@@ -201,7 +201,7 @@ namespace treemd::ui::dialogs
             try
             {
                 const bool isOne = pages->currentIndex() == 0;
-                const auto steps = isOne ? std::vector<api::Step>{{"", form->request()}} : api::readRequests(str(script->toPlainText()));
+                const auto steps = isOne ? std::vector<api::Step>{{"", form->request()}} : api::readRequests(textOf(*script));
                 const auto outcomes = api::run(steps, ask);
                 for (const auto& outcome : outcomes)
                     text += (isOne ? "" : (text.empty() ? "### " : "\n### ") + outcome.request.method + " " + api::addressOf(outcome.request) + "\n") + api::described(outcome.response);
@@ -214,20 +214,20 @@ namespace treemd::ui::dialogs
             {
                 text = error.what();
             }
-            answer->setPlainText(qs(text));
+            setText(*answer, text);
         };
         auto* go = button("Send", send);
         setTip(go, "Do it now (Ctrl+Enter)");
         for (const auto key : {Qt::Key_Return, Qt::Key_Enter})
             QObject::connect(new QShortcut(QKeySequence(Qt::CTRL | key), &dialog), &QShortcut::activated, go, send);
         auto* add = toolButton("Add to the several requests", "Writes this request as a text behind the others", [pages, form, script] {
-            const std::string before = trim(str(script->toPlainText()));
-            script->setPlainText(qs((before.empty() || before == trim(SCRIPT) ? "" : before + "\n\n") + "###\n" + api::written(form->request())));
+            const std::string before = trim(textOf(*script));
+            setText(*script, (before.empty() || before == trim(SCRIPT) ? "" : before + "\n\n") + "###\n" + api::written(form->request()));
             pages->setCurrentIndex(1);
         });
         add->setVisible(!draft.isSeveral);
         QObject::connect(pages, &QTabWidget::currentChanged, add, [add](int index) { add->setVisible(index == 0); });
-        auto* bar = row(8, {go, add, spring(), toolButton("Copy the answer", "", [answer] { copyToClipboard(str(answer->toPlainText())); })});
+        auto* bar = row(8, {go, add, spring(), toolButton("Copy the answer", "", [answer] { copyToClipboard(textOf(*answer)); })});
         QWidget* warning = nullptr;
         if (!host.vault().store().keepsHistory())
             warning = wrappedLabel("The history is switched off (Settings, History). A text that a request replaces cannot be brought back.", "overdue");
@@ -235,6 +235,6 @@ namespace treemd::ui::dialogs
         form->address()->selectAll();
         dialog.setFirst(form->address());
         (void)dialog.wait();
-        draft = {form->request(), str(script->toPlainText()), pages->currentIndex() == 1};
+        draft = {form->request(), textOf(*script), pages->currentIndex() == 1};
     }
 }

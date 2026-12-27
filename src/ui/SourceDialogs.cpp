@@ -160,7 +160,7 @@ namespace treemd::ui::dialogs
         kind->setCurrentText(qs(source.kind));
         year->setFixedWidth(px(118));
         auto* description = new Sized<TextArea>(QSize(px(547), px(84)));
-        description->setPlainText(qs(source.description));
+        setText(*description, source.description);
         auto* form = new Form;
         form->add("Title", title);
         form->add("Kind", kind, Qt::AlignLeft);
@@ -176,7 +176,7 @@ namespace treemd::ui::dialogs
             changed.author = str(author->text());
             changed.year = str(year->text());
             changed.url = str(url->text());
-            changed.description = str(description->toPlainText());
+            changed.description = textOf(*description);
             stored = Sources(store).save(changed);
         });
         dialog.setContent(form);

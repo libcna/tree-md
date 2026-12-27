@@ -50,7 +50,7 @@ namespace treemd::ui
         }
 
         /// The field for the source of a note.
-        class Editor : public QPlainTextEdit
+        class Editor : public PlainField
         {
         public:
             Editor()
@@ -82,19 +82,6 @@ namespace treemd::ui
             }
             /// Files are not dropped into the text: they are for the page.
             [[nodiscard]] bool canInsertFromMimeData(const QMimeData* source) const override { return !hasFiles(*source) && QPlainTextEdit::canInsertFromMimeData(source); }
-            void insertFromMimeData(const QMimeData* source) override
-            {
-                endUndoStep(*this);
-                QPlainTextEdit::insertFromMimeData(source);
-                endUndoStep(*this);
-            }
-            /// The selected text as it is, also with blanks that do not break a line.
-            [[nodiscard]] QMimeData* createMimeDataFromSelection() const override
-            {
-                auto* const copied = new QMimeData;
-                copied->setText(textCursor().selectedText().replace(QChar::ParagraphSeparator, u'\n'));
-                return copied;
-            }
         };
 
         /// The sign on the button that protects a note, in the colour that holds now.
@@ -688,7 +675,7 @@ namespace treemd::ui
             setText(*editor_, note_.content);
             QTextCursor cursor = editor_->textCursor();
             cursor.setPosition(std::min(caret, editor_->document()->characterCount() - 1));
-            if (cursor.position() > 0 && editor_->document()->characterAt(cursor.position()).isLowSurrogate())
+            if (cursor.position() > 0 && editor_->document()->characterAt(cursor.position()).isLowSurrogate() && editor_->document()->characterAt(cursor.position() - 1).isHighSurrogate())
                 cursor.setPosition(cursor.position() - 1); // not inside of a letter
             editor_->setTextCursor(cursor);
             editor_->verticalScrollBar()->setValue(scrolled);
@@ -1497,7 +1484,7 @@ namespace treemd::ui
     void NotePage::showFind()
     {
         findBar_->show();
-        if (const std::string selected = mode_ == Mode::Preview ? preview_->selectedText() : str(editor_->textCursor().selectedText().replace(QChar::ParagraphSeparator, u'\n'));
+        if (const std::string selected = mode_ == Mode::Preview ? preview_->selectedText() : selectedTextOf(*editor_);
             !selected.empty() && selected.find('\n') == std::string::npos)
             findField_->setText(qs(selected));
         findField_->setFocus();

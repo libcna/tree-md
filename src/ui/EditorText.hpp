@@ -1,10 +1,11 @@
 // The text of an editor as the core wants it: the core has UTF-8 and counts bytes, the editor counts units of UTF-16.
+// Nobody else takes a text out of an editor or puts one in: QPlainTextEdit::toPlainText() and setPlainText() change some signs.
 #pragma once
 
 #include <string>
 #include <string_view>
 
-class QPlainTextEdit;
+#include <QPlainTextEdit>
 
 namespace treemd::ui
 {
@@ -15,7 +16,9 @@ namespace treemd::ui
         [[nodiscard]] int length() const { return end - start; }
     };
 
+    /// The text, letter for letter.
     [[nodiscard]] std::string textOf(const QPlainTextEdit& editor);
+    [[nodiscard]] std::string selectedTextOf(const QPlainTextEdit& editor);
     /// Gives the editor another text and an empty history. Signs of control are left out.
     void setText(QPlainTextEdit& editor, std::string_view text);
     /// The byte that belongs to a place in the editor.
@@ -27,6 +30,14 @@ namespace treemd::ui
     void replaceRange(QPlainTextEdit& editor, int start, int end, std::string_view text);
     /// What is typed from now on is undone by itself, not together with what was done before.
     void endUndoStep(QPlainTextEdit& editor);
+
+    /// A field of several lines. What is copied and pasted there is the text itself, too.
+    class PlainField : public QPlainTextEdit
+    {
+    protected:
+        void insertFromMimeData(const QMimeData* source) override;
+        [[nodiscard]] QMimeData* createMimeDataFromSelection() const override;
+    };
 
     /// Finds the places in the editor for bytes of its text. It is quick if they come in ascending order.
     class PlaceFinder

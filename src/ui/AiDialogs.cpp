@@ -48,7 +48,7 @@ namespace treemd::ui::dialogs
                     earlier->add(Row{{{{each}}}});
                 QObject::connect(earlier, &QListWidget::itemSelectionChanged, instruction, [earlier, instruction, known] {
                     if (const auto chosen = earlier->selectedItems(); !chosen.isEmpty())
-                        instruction->setPlainText(qs(known[static_cast<std::size_t>(earlier->row(chosen.front()))]));
+                        setText(*instruction, known[static_cast<std::size_t>(earlier->row(chosen.front()))]);
                 });
                 content->layout()->addWidget(styledLabel("Earlier instructions", "dim small"));
                 content->layout()->addWidget(earlier);
@@ -62,7 +62,7 @@ namespace treemd::ui::dialogs
             dialog.setContent(content);
             dialog.setFirst(instruction);
 
-            const auto wanted = [instruction] { return trim(str(instruction->toPlainText())); };
+            const auto wanted = [instruction] { return trim(textOf(*instruction)); };
             // Ctrl+Enter runs it, as Enter is a new line here.
             filterKeys(instruction, [&](QKeyEvent& event) {
                 if ((event.key() != Qt::Key_Return && event.key() != Qt::Key_Enter) || !(event.modifiers() & Qt::ControlModifier))
@@ -83,7 +83,7 @@ namespace treemd::ui::dialogs
     std::optional<std::string> askInstruction(Host& host, const std::string& text)
     {
         auto* shown = new Sized<TextArea>(QSize(px(520), px(110)));
-        shown->setPlainText(qs(text));
+        setText(*shown, text);
         shown->setReadOnly(true);
         return askFor(host, "What should Claude do with the selected text?", "For example: Translate to English. Make it shorter. Turn it into a list.", host.settings().aiInstructions,
                       {styledLabel("The selected text", "dim small"), shown});
@@ -118,7 +118,7 @@ namespace treemd::ui::dialogs
         if (!text.empty())
         {
             auto* before = new TextArea;
-            before->setPlainText(qs(text));
+            setText(*before, text);
             before->setReadOnly(true);
             pages->addTab(before, "Text before");
         }
@@ -129,7 +129,7 @@ namespace treemd::ui::dialogs
         std::string used;
         // The job goes with this function; its calls stop then.
         const auto job = host.startAi(
-            request, [answer](const std::string& partly) { answer->setPlainText(qs(partly)); },
+            request, [answer](const std::string& partly) { setText(*answer, partly); },
             [&](const ai::Result& result) {
                 used = result.usage.text();
                 cost->setText(qs(used));
@@ -141,7 +141,7 @@ namespace treemd::ui::dialogs
                     return;
                 }
                 const std::string fitting = fit(result.text);
-                answer->setPlainText(qs(fitting));
+                setText(*answer, fitting);
                 answer->setReadOnly(false);
                 state->setText(fitting == text ? "Claude has found nothing to change." : "Check the result. Nothing is changed until you apply it.");
                 apply->setEnabled(true);
@@ -149,6 +149,6 @@ namespace treemd::ui::dialogs
         const bool isWanted = dialog.wait() == apply;
         if (!used.empty())
             host.showStatus("Claude: " + used); // also when the answer was not used: it was paid for
-        return isWanted ? std::optional(str(answer->toPlainText())) : std::nullopt;
+        return isWanted ? std::optional(textOf(*answer)) : std::nullopt;
     }
 }

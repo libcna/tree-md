@@ -1,5 +1,7 @@
 #include "ui/Clipboard.hpp"
 
+#include <algorithm>
+
 #include <QBuffer>
 #include <QClipboard>
 #include <QGuiApplication>
@@ -59,6 +61,17 @@ namespace treemd::ui
         return pasted;
     }
 
-    std::string clipboardText() { return str(QGuiApplication::clipboard()->text()); }
+    std::string clipboardText()
+    {
+        const QMimeData* const clipboard = QGuiApplication::clipboard()->mimeData();
+        return clipboard != nullptr ? textOf(*clipboard) : std::string();
+    }
+
+    std::string textOf(const QMimeData& data)
+    {
+        const bool hasText = std::ranges::any_of(data.formats(), [](const QString& type) { return type.startsWith("text/plain"); });
+        return hasText ? str(data.text()) : std::string();
+    }
+
     void copyToClipboard(const std::string& text) { QGuiApplication::clipboard()->setText(qs(text)); }
 }

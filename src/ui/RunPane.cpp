@@ -147,7 +147,7 @@ namespace treemd::ui
                     whole.erase(whole.begin());
             cut_ = true;
             whole.insert(0, CUT);
-            output_->setPlainText(qs(whole));
+            setText(*output_, whole);
             shown_ = whole.size();
         }
         output_->moveCursor(QTextCursor::End); // the end stays in sight

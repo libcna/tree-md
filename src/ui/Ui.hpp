@@ -36,14 +36,22 @@ namespace treemd::ui
 
     /// @name Texts
     /// The core has UTF-8 in std::string, Qt has UTF-16 in QString. A place in a text of the core is a byte.
+    /// qs() and str() undo each other, whatever the text is: what comes from Qt unchanged is stored unchanged. A byte that is no
+    /// UTF-8 is half of a pair in the QString, U+DC80 to U+DCFF, which no text has by itself; it is shown as "�".
     /// @{
-    [[nodiscard]] inline QString qs(std::string_view text) { return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())); }
-    [[nodiscard]] inline std::string str(const QString& text) { return text.toStdString(); }
+    [[nodiscard]] QString qs(std::string_view text);
+    [[nodiscard]] std::string str(const QString& text);
     /// The text for a button, a menu or a tab, where Qt takes a single "&" for the sign of a key.
     [[nodiscard]] QString plain(std::string_view text);
     /// The byte in the UTF-8 form of @p text for a place in it, and back. Linear: for many places go on from the last one.
     [[nodiscard]] std::size_t byteOf(QStringView text, qsizetype place);
     [[nodiscard]] qsizetype placeOf(std::string_view text, std::size_t byte);
+    /// How much room the letter at a byte has in both forms.
+    struct Letter
+    {
+        int bytes = 1, units = 1;
+    };
+    [[nodiscard]] Letter letterAt(std::string_view text, std::size_t byte);
     /// @}
 
     /// @name Classes

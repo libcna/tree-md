@@ -62,7 +62,9 @@ namespace treemd::ui
         {
             QString result = qs(text);
             for (QChar& c : result)
-                if (c == u'\n' || c == u'\r' || c == QChar::ParagraphSeparator)
+                if (c == QChar::LineSeparator || c == QChar::ParagraphSeparator)
+                    c = QChar(0x200B); // markdown does not know them, so nothing is seen of them
+                else if (c == u'\n' || c == u'\r')
                     c = BREAK;
                 else if (c.unicode() == 0xFDD0 || c.unicode() == 0xFDD1 || c == QChar::ObjectReplacementCharacter) // signs of Qt itself
                     c = QChar::ReplacementCharacter;

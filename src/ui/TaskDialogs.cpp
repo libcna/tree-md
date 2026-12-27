@@ -142,7 +142,7 @@ namespace treemd::ui::dialogs
                               }),
                               spring()}));
         auto* description = new TextArea;
-        description->setPlainText(qs(task.description));
+        setText(*description, task.description);
         description->setMinimumSize(px(400), 5 * description->fontMetrics().lineSpacing() + px(9));
         grid->setRowStretch(count, 1);
         field("Description", description);
@@ -168,7 +168,7 @@ namespace treemd::ui::dialogs
         result.repeatDays = repeat->value();
         result.asap = asap->isChecked();
         result.group = trim(str(group->currentText()));
-        result.description = str(description->toPlainText());
+        result.description = textOf(*description);
         result.noteId = noteId;
         if (const int index = tree->currentIndex(); index >= 0)
             result.treeId = trees[static_cast<std::size_t>(index)].id;

@@ -4,12 +4,12 @@
 #include <QElapsedTimer>
 #include <QLayout>
 #include <QListWidget>
-#include <QPlainTextEdit>
 #include <QScrollArea>
 #include <QSplitter>
 #include <QStyledItemDelegate>
 #include <QTabWidget>
 
+#include "ui/EditorText.hpp"
 #include "ui/Ui.hpp"
 
 namespace treemd::ui
@@ -161,7 +161,7 @@ namespace treemd::ui
     [[nodiscard]] QPushButton* linkButton(const std::string& text, std::function<void()> action = {});
 
     /// A field of several lines, with the round box of a field. Enter is a new line in it.
-    class TextArea : public QPlainTextEdit
+    class TextArea : public PlainField
     {
     public:
         explicit TextArea(const std::string& prompt = {}, bool isMonospaced = false);

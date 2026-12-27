@@ -280,9 +280,9 @@ namespace treemd::ui::dialogs
             return isDone;
         });
         dialog.setFirst(text);
-        if (dialog.wait() != keep || trim(str(text->toPlainText())).empty())
+        if (dialog.wait() != keep || trim(textOf(*text)).empty())
             return std::nullopt;
-        return str(text->toPlainText());
+        return textOf(*text);
     }
 
     QPlainTextEdit* captureField()

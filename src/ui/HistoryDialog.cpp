@@ -124,7 +124,7 @@ namespace treemd::ui::dialogs
             const Version* version = selected();
             if (version != nullptr)
                 showChanges(*changes, *version, *note);
-            whole->setPlainText(version != nullptr ? qs(version->content) : QString());
+            setText(*whole, version != nullptr ? version->content : std::string());
         };
         QObject::connect(list, &QListWidget::itemSelectionChanged, list, update);
         if (!versions.empty())
