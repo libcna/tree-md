@@ -52,7 +52,12 @@ namespace treemd::ui
         getStyleClass().add("sheet-page");
         if (const auto tree = host.vault().store().tree(treeId))
             treeUuid_ = tree->uuid;
-        grid_ = std::make_shared<SheetGrid>(host, book_, SheetGrid::Callbacks{[this] { refresh(); }, [this] { moved(); }, [this](ContextMenu& menu) { fillMenu(menu); }, [this](int column) { filter(column); }});
+        grid_ = std::make_shared<SheetGrid>(host, book_, SheetGrid::Callbacks{[this] { refresh(); }, [this] { moved(); }, [this](ContextMenu& menu) { fillMenu(menu); }, [this](int column) { filter(column); }, [this] {
+                                                                                                    if (finishLine())
+                                                                                                        return true;
+                                                                                                    line_->requestFocus(); // to be put right there
+                                                                                                    return false;
+                                                                                                }});
         auto make = std::make_shared<Button>("New sheet");
         make->setOnAction([this] { addSheet(); });
         auto none = std::make_shared<VBox>(10.0, styledLabel("This tree has no sheets.", "dim"), make);
@@ -115,8 +120,8 @@ namespace treemd::ui
                 focusGrid();
             });
         };
-        undo_ = tool("↶", "Take the last change back (Ctrl+Z)", [this] { grid_->undo(false); });
-        redo_ = tool("↷", "Do it again (Ctrl+Y)", [this] { grid_->undo(true); });
+        undo_ = tool("↶", "Take the last change back (Ctrl+Z)", [this] { if (finish()) grid_->undo(false); });
+        redo_ = tool("↷", "Do it again (Ctrl+Y)", [this] { if (finish()) grid_->undo(true); });
         bold_ = style("B", "Bold: the whole cell (Ctrl+B)", "-fx-font-weight: bold;", sheet::BOLD);
         italic_ = style("I", "Italic: the whole cell (Ctrl+I)", "-fx-font-style: italic;", sheet::ITALIC);
         strikethrough_ = style("S", "Strikethrough: the whole cell (Ctrl+Shift+S)", "", sheet::STRIKETHROUGH);
@@ -409,15 +414,15 @@ namespace treemd::ui
             return true;
         const std::string text = line_->getText();
         isLineTyped_ = false;
-        const bool isStored = grid_->write(text);
-        if (!isStored && line_->isFocused())
-        {
-            refreshing_ = true;
-            line_->setText(text); // to be put right
-            refreshing_ = false;
-            isLineTyped_ = true;
-        }
-        return isStored;
+        if (grid_->write(text))
+            return true;
+        // It stays there to be put right, wherever the user has gone.
+        refreshing_ = true;
+        line_->setText(text);
+        refreshing_ = false;
+        isLineTyped_ = true;
+        showHint();
+        return false;
     }
 
     bool SheetPage::finish() { return book_.count() == 0 || (finishLine() && grid_->finishEdit()); }

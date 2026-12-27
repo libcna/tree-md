@@ -110,6 +110,7 @@ namespace treemd::sheet
     {
         Term root;
         std::vector<Reference> references;
+        std::vector<std::size_t> needed; ///< the references to single cells that are needed in any case, as in =A1+B1
         std::string problem;           ///< if it cannot be calculated at all
         const char* error = "#ERROR!"; ///< what the cell shows then
     };
@@ -123,7 +124,7 @@ namespace treemd::sheet
         [[nodiscard]] Operand operand(const Term& term);
         /// One value, which may be an error.
         [[nodiscard]] Value single(const Term& term);
-        [[nodiscard]] const Value& cell(int sheet, const Place& place) { return calculator_.value(sheet, place); }
+        [[nodiscard]] const Value& cell(int sheet, const Place& place, const Area* next = nullptr) { return calculator_.value(sheet, place, next); }
         [[nodiscard]] const Place& place() const { return place_; }
         /// Where a reference points to; nothing if there is no such sheet.
         [[nodiscard]] static std::optional<Area> areaOf(const Calculator& calculator, const Reference& reference, int sheet);

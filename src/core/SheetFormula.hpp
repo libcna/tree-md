@@ -38,6 +38,8 @@ namespace treemd::sheet
     };
     [[nodiscard]] std::vector<FunctionInfo> functionList();
 
+    struct Area;
+
     /// Calculates the cells of a book. A value is calculated when it is asked for and kept; for another state of the book there has
     /// to be another calculator. Chains of formulas may be as long as they like.
     class Calculator
@@ -48,7 +50,8 @@ namespace treemd::sheet
         Calculator(const Calculator&) = delete;
         Calculator& operator=(const Calculator&) = delete;
 
-        [[nodiscard]] const Value& value(int sheet, const Place& place);
+        /// If a formula goes through several cells, @p next are those that it will most likely ask for after this one.
+        [[nodiscard]] const Value& value(int sheet, const Place& place, const Area* next = nullptr);
         /// A formula that stands in no cell, as if it stood in this one.
         [[nodiscard]] Value evaluate(const std::string& formula, int sheet, const Place& place);
 
@@ -74,14 +77,10 @@ namespace treemd::sheet
             int sheet;
             Place place;
         };
-        /// Ends the calculation of a formula that has asked for a cell whose value is not known yet.
-        struct Needed
-        {
-            Key key;
-        };
+        struct Needed;
         struct Step;
         [[nodiscard]] Slot* slot(int sheet, const Place& place);
-        /// The next cell with a formula that this one refers to and that can be calculated ahead.
+        /// The next cell that is calculated before this formula, or before it is begun again.
         [[nodiscard]] std::optional<Key> ahead(Step& step);
         void calculate(const Key& key);
 

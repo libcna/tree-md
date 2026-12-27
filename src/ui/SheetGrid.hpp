@@ -32,6 +32,8 @@ namespace treemd::ui
             std::function<void(ContextMenu&)> fillMenu;
             /// The button in the heading of a column was clicked, for its filter and its order.
             std::function<void(int)> filter;
+            /// Asks before the mouse or a key does something here. False while a text for the present cell is refused elsewhere.
+            std::function<bool()> isFree;
         };
 
         SheetGrid(Host& host, sheet::Workbook& book, Callbacks callbacks);

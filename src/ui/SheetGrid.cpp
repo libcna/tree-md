@@ -104,8 +104,9 @@ namespace treemd::ui
             const std::string& typed = event.getCharacter();
             if (isEditing() || typed.empty() || static_cast<unsigned char>(typed.front()) < 0x20 || typed.front() == 0x7F || event.isControlDown() != event.isAltDown() || event.isMetaDown())
                 return;
-            edit(typed);
             event.consume();
+            if (callbacks_.isFree())
+                edit(typed);
         });
         addEventHandler(scene::input::ContextMenuEvent::CONTEXT_MENU_REQUESTED, [this](scene::input::ContextMenuEvent& event) {
             if (event.isKeyboardTrigger())
@@ -580,7 +581,7 @@ namespace treemd::ui
         using Kind = Zone::Kind;
         if (event.getTarget() != nullptr && isEditing() && editor_->getBoundsInParent().contains(event.getX(), event.getY()))
             return;
-        if (!finishEdit())
+        if (!finishEdit() || !callbacks_.isFree())
             return event.consume();
         choices_->setVisible(false);
         requestFocus();
@@ -724,6 +725,8 @@ namespace treemd::ui
 
     void SheetGrid::keyPressed(KeyEvent& event)
     {
+        if (!event.getCode().isModifierKey() && !callbacks_.isFree())
+            return event.consume();
         const KeyCode code = event.getCode();
         const bool shift = event.isShiftDown(), ctrl = event.isShortcutDown();
         if (event.isAltDown() && !ctrl && !shift && code == KeyCode::DOWN)

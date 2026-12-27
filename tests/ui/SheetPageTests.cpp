@@ -569,3 +569,38 @@ TEST_F(SheetPageTest, ATreeStaysIfACellCannotBeStored)
     frames(5);
     EXPECT_EQ(store().trees().size(), 1u);
 }
+
+TEST_F(SheetPageTest, ARefusedTextStaysInTheLine)
+{
+    openSheets();
+    sheet::Rule rule;
+    rule.kind = sheet::Rule::Kind::Integer;
+    sheets->book().setRule(0, 0, rule);
+    (void)store().createTree("Work");
+    grid().go({1, 0});
+    const auto line = field(sheets, "Text of the cell");
+    click(*line);
+    type("text");
+    click(placeOf(4, 3));
+    EXPECT_EQ(line->getText(), "text");
+    EXPECT_TRUE(line->isFocused());
+    EXPECT_EQ(grid().place(), (Place{1, 0})) << "the text is for this cell";
+    EXPECT_NE(textsIn(sheets).find("does not fit"), std::string::npos);
+    // Also when the user goes to another part of the window.
+    click(*window->root()->lookup(".tree-view"));
+    EXPECT_FALSE(line->isFocused());
+    EXPECT_EQ(line->getText(), "text");
+    EXPECT_FALSE(window->finishPages());
+    window->command(Host::Command::DeleteTree, treeId());
+    frames(5); // without a question
+    EXPECT_EQ(store().trees().size(), 2u);
+    grid().requestFocus();
+    key(KeyCode::DOWN);
+    EXPECT_TRUE(line->isFocused());
+    EXPECT_EQ(grid().place(), (Place{1, 0}));
+    key(KeyCode::ESCAPE);
+    EXPECT_EQ(line->getText(), "");
+    EXPECT_TRUE(window->finishPages());
+    click(placeOf(4, 3));
+    EXPECT_EQ(grid().place(), (Place{5, 3}));
+}

@@ -544,3 +544,49 @@ TEST_F(FormulaTest, ChartsKeepToTheirRows)
     book.undo();
     EXPECT_EQ(book.sheet(now).charts.size(), 3u);
 }
+
+TEST_F(FormulaTest, WhatIsLeftOutTakesNoRoom)
+{
+    // More than all calculated texts together may have.
+    book.insertRows(now, 1, 5'000);
+    std::vector<Change> changes;
+    for (int row = 1; row <= 5'000; ++row)
+    {
+        changes.push_back({{row, 1}, "=REPT(\"x\";32000)", std::nullopt});
+        changes.push_back({{row, 2}, "=B" + std::to_string(row + 1) + "&\"\"", std::nullopt});
+    }
+    book.change(now, changes);
+    write("A2", "=IF(FALSE;SUM(B2:B5001);\"ok\")");
+    write("A3", "=IF(FALSE;SUM(C2:C5001);REPT(\"y\";1000))");
+    write("A4", "=INDEX(C2:C5001;4000)");
+    write("A5", "=MATCH(\"x*\";C2:C5001;0)");
+    write("A6", "=IFERROR(LEN(B9);COUNTA(B2:B5001))&ROWS(C2:C5001)");
+    EXPECT_EQ(shown("A2"), "ok");
+    EXPECT_EQ(shown("A3").size(), 1'000u);
+    EXPECT_EQ(shown("A4").size(), 32'000u);
+    EXPECT_EQ(shown("A5"), "1");
+    EXPECT_EQ(shown("A6"), "320005000");
+    // Also when nearly everything is full, short texts have room.
+    write("A7", "=COUNTA(B2:B5001)");
+    EXPECT_EQ(shown("A7"), "5000");
+    write("A8", "=IF(TRUE;\"short\";1)");
+    (void)shown("A7");
+    EXPECT_EQ(shown("A8"), "short");
+}
+
+TEST_F(FormulaTest, AreasOfFormulasAreCalculatedQuickly)
+{
+    book.insertRows(now, 10, MOST_ROWS - 10);
+    std::vector<Change> changes;
+    for (int row = 1; row < MOST_ROWS; ++row)
+        for (const int column : {1, 2})
+            changes.push_back({{row, column}, "=ROW()*" + std::to_string(column), std::nullopt});
+    book.change(now, changes);
+    write("A2", "=SUM(B2:C10000)");
+    write("A3", "=COUNTIF(C:C;\">0\")");
+    write("A4", "=MATCH(9999;B:B;0)");
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(shown("A2"), "150014997");
+    EXPECT_EQ(shown("A3") + "|" + shown("A4"), "9999|9999");
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+}

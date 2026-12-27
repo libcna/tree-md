@@ -478,6 +478,19 @@ namespace treemd::sheet
         return result + formula.substr(done);
     }
 
+    namespace
+    {
+        /// What stands in no function: that may leave its arguments out.
+        void findNeeded(const Term& term, Formula& formula)
+        {
+            if (term.kind == Term::Kind::Cells && !formula.references[term.reference].isRange)
+                formula.needed.push_back(term.reference);
+            if (term.kind != Term::Kind::Call)
+                for (const Term& part : term.parts)
+                    findNeeded(part, formula);
+        }
+    }
+
     std::shared_ptr<const Formula> formulaOf(const std::string& text)
     {
         static std::unordered_map<std::string, std::shared_ptr<const Formula>> known;
@@ -487,6 +500,7 @@ namespace treemd::sheet
         try
         {
             Parser(text, *formula).run();
+            findNeeded(formula->root, *formula);
         }
         catch (const Problem& problem)
         {
@@ -760,7 +774,13 @@ namespace treemd::sheet
             return *area;
         throw Fault{"#VALUE!"};
     }
-    const Value& Arguments::at(const Area& area, int row, int column) const { return evaluation_.cell(area.sheet, {area.top + row, area.left + column}); }
+    const Value& Arguments::at(const Area& area, int row, int column) const
+    {
+        // Most functions go down a column, or along the only row.
+        const Place place{area.top + row, area.left + column};
+        const Area next = area.height() > 1 ? Area{area.sheet, place.row, place.column, area.bottom, place.column} : Area{area.sheet, place.row, place.column, place.row, area.right};
+        return evaluation_.cell(area.sheet, place, &next);
+    }
     void Arguments::each(int index, const std::function<void(const Value&, bool)>& action) const
     {
         const Operand found = operand(index);
@@ -774,7 +794,10 @@ namespace treemd::sheet
         const Area& area = std::get<Area>(found);
         for (int row = 0; row < area.height(); ++row)
             for (int column = 0; column < area.width(); ++column)
-                action(check(at(area, row, column)), true);
+            {
+                const Area next{area.sheet, area.top + row, area.left, area.bottom, area.right};
+                action(check(evaluation_.cell(area.sheet, {area.top + row, area.left + column}, &next)), true);
+            }
     }
     Place Arguments::place() const { return evaluation_.place(); }
 
@@ -809,7 +832,14 @@ namespace treemd::sheet
         return &row[static_cast<std::size_t>(place.column)];
     }
 
-    const Value& Calculator::value(int sheet, const Place& place)
+    /// Ends the calculation of a formula that has asked for a cell whose value is not known yet.
+    struct Calculator::Needed
+    {
+        Key key;
+        Area next;
+    };
+
+    const Value& Calculator::value(int sheet, const Place& place, const Area* next)
     {
         static const Value nothing;
         Slot* const found = slot(sheet, place);
@@ -821,7 +851,7 @@ namespace treemd::sheet
             if (isFormula(text))
             {
                 if (isCalculating_)
-                    throw Needed{{sheet, place}}; // it comes first, and the formula that asks for it is calculated again
+                    throw Needed{{sheet, place}, next != nullptr ? *next : Area()}; // it comes first, and the formula that asks for it is calculated again
                 calculate({sheet, place});
             }
             else
@@ -839,57 +869,48 @@ namespace treemd::sheet
         Key key;
         std::shared_ptr<const Formula> formula;
         bool isNeeded; ///< the step before has asked for its value; else it is only calculated ahead
-        /// @name How far its references have been looked through
+        std::size_t done = 0; ///< of the cells that the formula needs in any case
+        /// @name The cells that it goes through, and how many of them are calculated before it is begun again
         /// @{
-        std::size_t reference = 0;
-        std::optional<Area> area;
-        int row = 0, column = 0;
+        Area area;
+        int row = 0, column = 0, left = 0, many = 16;
         /// @}
     };
 
     std::optional<Calculator::Key> Calculator::ahead(Step& step)
     {
-        for (; step.reference < step.formula->references.size(); ++step.reference, step.area.reset())
-        {
-            if (!step.area)
-            {
-                step.area = Evaluation::areaOf(*this, step.formula->references[step.reference], step.key.sheet);
-                if (!step.area)
-                    continue;
-                step.row = step.area->top;
-                step.column = step.area->left;
-            }
-            const Area& area = *step.area;
-            const Sheet& of = *book_[static_cast<std::size_t>(area.sheet)];
-            for (; step.row <= area.bottom && step.row < of.rowCount(); ++step.row, step.column = area.left)
-            {
-                const auto& cells = of.rows[static_cast<std::size_t>(step.row)];
-                while (cells && step.column <= area.right && step.column < static_cast<int>(cells->size()))
+        const auto isWaiting = [&](int sheet, const Place& place) {
+            const Slot* const found = slot(sheet, place);
+            return found != nullptr && found->state == Slot::State::Unknown && !found->isPostponed && isFormula(book_[static_cast<std::size_t>(sheet)]->cell(place).text);
+        };
+        while (step.done < step.formula->needed.size())
+            if (const auto area = Evaluation::areaOf(*this, step.formula->references[step.formula->needed[step.done++]], step.key.sheet))
+                if (const Place place{area->top, area->left}; isWaiting(area->sheet, place))
+                    return Key{area->sheet, place};
+        for (; step.left > 0 && step.row <= step.area.bottom; ++step.row, step.column = step.area.left)
+            while (step.left > 0 && step.column <= step.area.right)
+                if (const Place place{step.row, step.column++}; isWaiting(step.area.sheet, place))
                 {
-                    const Place place{step.row, step.column++};
-                    if (!isFormula((*cells)[static_cast<std::size_t>(place.column)].text))
-                        continue;
-                    if (const Slot& found = *slot(area.sheet, place); found.state == Slot::State::Unknown && !found.isPostponed)
-                        return Key{area.sheet, place};
+                    --step.left;
+                    return Key{step.area.sheet, place};
                 }
-            }
-        }
         return std::nullopt;
     }
 
     void Calculator::calculate(const Key& key)
     {
         // The formulas that wait for others are held here and not on the stack of the program, so a chain over thousands of rows is
-        // no trouble. The cells that a formula refers to are calculated ahead of it, which spares it from being begun again for each
-        // one. But only what it asks for while it is calculated counts for a circle: =IF(FALSE;A2;1) in A2 does not need A2.
-        constexpr std::size_t MOST_TEXTS = 64'000'000;
+        // no trouble. A formula that asks for a cell without a value is begun again when the cell has one. If it goes through many cells,
+        // more and more of them are calculated at once, but never many more than it has asked for: what an IF leaves out costs neither
+        // time nor memory, and makes no circle.
+        constexpr std::size_t MOST_TEXTS = 64'000'000, SHORT = 256;
         std::vector<Step> path;
         const auto begin = [&](const Key& next, bool isNeeded) {
-            path.push_back({next, formulaOf(book_[static_cast<std::size_t>(next.sheet)]->cell(next.place).text), isNeeded, 0, std::nullopt, 0, 0});
+            path.push_back({next, formulaOf(book_[static_cast<std::size_t>(next.sheet)]->cell(next.place).text), isNeeded, 0, {}});
             slot(next.sheet, next.place)->state = Slot::State::OnPath;
         };
         const auto slotOf = [&](const Step& step) -> Slot& { return *slot(step.key.sheet, step.key.place); };
-        const auto calculated = [&](const Step& step) -> std::optional<Key> {
+        const auto calculated = [&](const Step& step) -> std::optional<Needed> {
             struct Mark
             {
                 bool& isSet;
@@ -901,13 +922,18 @@ namespace treemd::sheet
                 Slot& own = slotOf(step);
                 own.value = Evaluation(*this, *step.formula, step.key.sheet, step.key.place).result();
                 own.state = Slot::State::Known;
-                if (own.value.isText() && (textBytes_ += own.value.text.size()) > MOST_TEXTS)
-                    own.value = Value::error("#VALUE!"); // many long texts would take all memory as well
+                if (own.value.isText() && own.value.text.size() > SHORT)
+                {
+                    if (textBytes_ + own.value.text.size() > MOST_TEXTS)
+                        own.value = Value::error("#VALUE!"); // many long texts would take all memory as well
+                    else
+                        textBytes_ += own.value.text.size();
+                }
                 return std::nullopt;
             }
             catch (const Needed& needed)
             {
-                return needed.key;
+                return needed;
             }
         };
         begin(key, true);
@@ -924,10 +950,19 @@ namespace treemd::sheet
                 path.pop_back();
                 continue;
             }
-            const Slot* const wanted = slot(needed->sheet, needed->place);
+            if (!needed->next.isEmpty())
+            {
+                Step& own = path.back();
+                own.area = needed->next;
+                own.row = own.area.top;
+                own.column = own.area.left;
+                own.left = own.many;
+                own.many = std::min(own.many * 2, 1 << 24);
+            }
+            const Slot* const wanted = slot(needed->key.sheet, needed->key.place);
             if (wanted->state != Slot::State::OnPath)
             {
-                begin(*needed, true);
+                begin(needed->key, true);
                 continue;
             }
             std::size_t first = path.size() - 1;
