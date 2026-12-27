@@ -3540,3 +3540,15 @@ TEST(GivenFiles, CopiesGoAwayWithThem)
     }
     EXPECT_FALSE(fs::exists(folder));
 }
+
+TEST_F(WindowTest, RawLinksAreSuggested)
+{
+    add("||", "");
+    show(add("A", ""));
+    editor()->requestFocus();
+    type("[[[[|");
+    frames(3);
+    key(KeyCode::ENTER);
+    EXPECT_EQ(editor()->getText(), "[[[[||]]]]");
+    EXPECT_EQ(editor()->getCaretPosition(), 10);
+}
