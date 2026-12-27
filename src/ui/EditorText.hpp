@@ -31,10 +31,11 @@ namespace treemd::ui
     /// What is typed from now on is undone by itself, not together with what was done before.
     void endUndoStep(QPlainTextEdit& editor);
 
-    /// A field of several lines. What is copied and pasted there is the text itself, too.
+    /// A field of several lines. What is copied and pasted there is the text itself, too, and so is what an input method writes.
     class PlainField : public QPlainTextEdit
     {
     protected:
+        void inputMethodEvent(QInputMethodEvent* event) override;
         void insertFromMimeData(const QMimeData* source) override;
         [[nodiscard]] QMimeData* createMimeDataFromSelection() const override;
     };

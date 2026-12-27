@@ -69,8 +69,23 @@ namespace treemd::ui
 
     std::string textOf(const QMimeData& data)
     {
-        const bool hasText = std::ranges::any_of(data.formats(), [](const QString& type) { return type.startsWith("text/plain"); });
-        return hasText ? str(data.text()) : std::string();
+        QStringList types = data.formats();
+        types.removeIf([](const QString& type) { return !type.startsWith("text/plain"); });
+        if (types.isEmpty())
+            return {};
+        const QString text = data.text();
+        // Other programs give bytes. Where Qt has made the text of them, they are taken themselves: it leaves out a mark at the
+        // beginning and what is no UTF-8. On X11 those of the type without a "charset" may have gone through Qt already.
+        std::ranges::stable_partition(types, [](const QString& type) { return type.contains("charset"); });
+        for (const QString& type : types)
+        {
+            QByteArray bytes = data.data(type);
+            while (bytes.endsWith('\0'))
+                bytes.chop(1);
+            if (QString::fromUtf8(bytes) == text)
+                return bytes.toStdString();
+        }
+        return str(text);
     }
 
     void copyToClipboard(const std::string& text) { QGuiApplication::clipboard()->setText(qs(text)); }

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 
+#include <QInputMethodEvent>
 #include <QMimeData>
 #include <QTextBlock>
 #include <QTextDocument>
@@ -60,6 +61,14 @@ namespace treemd::ui
         textCursor().insertText(forDocument(text)); // takes away what is selected
         ensureCursorVisible();
         endUndoStep(*this);
+    }
+
+    void PlainField::inputMethodEvent(QInputMethodEvent* event)
+    {
+        QInputMethodEvent fitting(event->preeditString(), event->attributes());
+        fitting.setCommitString(forDocument(str(event->commitString())), event->replacementStart(), event->replacementLength());
+        QPlainTextEdit::inputMethodEvent(&fitting);
+        event->setAccepted(fitting.isAccepted());
     }
 
     QMimeData* PlainField::createMimeDataFromSelection() const

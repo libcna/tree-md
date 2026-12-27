@@ -102,6 +102,49 @@ TEST_F(TextTest, WhatIsPastedHasItsSeparatorsButNoSignsOfControl)
     EXPECT_EQ(clipboardText(), "x\nyw\u2029v\uFDD0u\u00A0t");
 }
 
+TEST_F(TextTest, WhatAnotherProgramCopiedIsPastedByteForByte)
+{
+    const Id id = add("A");
+    show(id);
+    editor()->setFocus();
+    // They give bytes, while a copy of our own is a QString.
+    for (const char* type : {"text/plain", "text/plain;charset=utf-8"})
+        for (const std::string& text : {std::string("\uFEFFx\u2029y"), std::string("\uFEFF\uFEFFx"), SPECIAL + BROKEN})
+        {
+            auto* const content = new QMimeData;
+            content->setData(type, QByteArray::fromStdString(text));
+            QApplication::clipboard()->setMimeData(content);
+            EXPECT_EQ(clipboardText(), text) << type;
+            key(Qt::Key_A, ctrl());
+            key(Qt::Key_V, ctrl(true));
+            key(Qt::Key_S, ctrl());
+            EXPECT_EQ(store().note(id)->content, text) << type;
+        }
+    copyToClipboard(SPECIAL + BROKEN);
+    EXPECT_EQ(clipboardText(), SPECIAL + BROKEN);
+}
+
+TEST_F(TextTest, WhatAnInputMethodWritesStaysAsItIs)
+{
+    const Id id = add("A", "one ");
+    show(id);
+    editor()->setFocus();
+    editor()->moveCursor(QTextCursor::End);
+    QInputMethodEvent compose("al", {});
+    QApplication::sendEvent(editor(), &compose);
+    EXPECT_EQ(source(), "one ") << "it is not written yet";
+    QInputMethodEvent commit;
+    commit.setCommitString(QString::fromUtf8("alpha\u2029be\u0001ta\uFDD0"));
+    QApplication::sendEvent(editor(), &commit);
+    key(Qt::Key_S, ctrl());
+    EXPECT_EQ(store().note(id)->content, "one alpha\u2029beta\uFDD0");
+    // It may also replace what stands before the caret.
+    QInputMethodEvent replace;
+    replace.setCommitString("!", -1, 1);
+    QApplication::sendEvent(editor(), &replace);
+    EXPECT_EQ(source(), "one alpha\u2029beta!");
+}
+
 TEST_F(TextTest, FieldsOfDialogsKeepTheirTextsToo)
 {
     Task task;
