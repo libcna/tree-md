@@ -629,7 +629,7 @@ namespace treemd::ui
         case PM_ExclusiveIndicatorWidth:
         case PM_ExclusiveIndicatorHeight: return em(1.33);
         case PM_CheckBoxLabelSpacing:
-        case PM_RadioButtonLabelSpacing: return em(0.417);
+        case PM_RadioButtonLabelSpacing: return em(0.667);
         case PM_ScrollBarExtent: return static_cast<int>(BAR * scaleFactor());
         case PM_ScrollView_ScrollBarSpacing:
         case PM_ScrollView_ScrollBarOverlap: return 0;

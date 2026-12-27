@@ -165,6 +165,8 @@ namespace treemd::ui
     {
     public:
         explicit TextArea(const std::string& prompt = {}, bool isMonospaced = false);
+        /// Not larger than it was told to be at least; Qt would make it larger.
+        [[nodiscard]] QSize sizeHint() const override { return minimumSize().isEmpty() ? QPlainTextEdit::sizeHint() : minimumSize(); }
 
     protected:
         bool event(QEvent* event) override;
