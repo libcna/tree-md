@@ -1,4 +1,5 @@
 #include "WindowFixture.hpp"
+#include <CNAUI/scene/chart/BarChart.hpp>
 
 using namespace treemd;
 using namespace treemd::test;
@@ -451,4 +452,63 @@ TEST_F(SheetPageTest, AColumnTakesOnlyWhatIsAllowed)
     frames(2);
     clickText(sheets, "open");
     EXPECT_EQ(text(1, 1), "open");
+}
+
+TEST_F(SheetPageTest, ChartsStandBesideTheCellsAndFollowThem)
+{
+    openSheets();
+    clipboard("Month\tIncome\tCosts\nMay\t10\t3\nJune\t12\t4\nJuly\t9\t5");
+    grid().go({0, 0});
+    grid().paste();
+    frames(2);
+    grid().go({1, 0});
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(pane->lookup(".sheet-chart"), nullptr) << "it is shown at once what it looks like";
+        field(pane, "Title")->setText("The year");
+        frames(2);
+        clickText(pane, "OK");
+    });
+    press(sheets, "Chart…");
+    frames(3);
+    ASSERT_EQ(grid().sheet().charts.size(), 1u);
+    EXPECT_EQ(grid().sheet().charts[0].values, (std::vector<int>{1, 2}));
+    auto chart = std::dynamic_pointer_cast<scene::chart::BarChart<std::string, double>>(sheets->lookup(".sheet-chart"));
+    ASSERT_NE(chart, nullptr);
+    EXPECT_EQ(chart->getTitle(), "The year");
+    EXPECT_EQ(chart->getData().size(), 2);
+    write({4, 1}, "20");
+    write({4, 0}, "August");
+    chart = std::dynamic_pointer_cast<scene::chart::BarChart<std::string, double>>(sheets->lookup(".sheet-chart"));
+    EXPECT_EQ(chart->getData().get(0)->getData().size(), 4);
+
+    // Each kind can be drawn.
+    for (const std::string kind : {"Stacked bars", "Lines", "Areas", "Pie", "Points"})
+    {
+        answer([this, kind](const std::shared_ptr<scene::Parent>& pane) {
+            std::vector<std::shared_ptr<ComboBox<std::string>>> boxes;
+            for (const auto& node : pane->lookupAll(".combo-box"))
+                boxes.push_back(std::dynamic_pointer_cast<ComboBox<std::string>>(node));
+            boxes[0]->setValue(kind);
+            if (kind == "Points")
+                boxes[1]->setValue("The numbers of the rows");
+            frames(2);
+            clickText(pane, "OK");
+        });
+        clickText(sheets, "Edit…");
+        frames(4);
+        EXPECT_NE(sheets->lookup(".sheet-chart"), nullptr) << kind;
+    }
+    EXPECT_EQ(grid().sheet().charts[0].kind, sheet::Chart::Kind::Points);
+    clickText(sheets, "✕");
+    EXPECT_EQ(sheets->lookup(".sheet-chart"), nullptr);
+    restart();
+    sheets = shown();
+    ASSERT_NE(sheets, nullptr);
+    EXPECT_NE(sheets->lookup(".sheet-chart"), nullptr) << "a sheet with charts opens with them";
+    const auto box = std::dynamic_pointer_cast<scene::Parent>(sheets->lookup(".sheet-chart-box"));
+    clickText(box, "Delete");
+    frames(3);
+    EXPECT_EQ(sheets->lookup(".sheet-chart"), nullptr);
+    grid().undo(false);
+    EXPECT_EQ(grid().sheet().charts.size(), 1u);
 }

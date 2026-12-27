@@ -61,7 +61,11 @@ namespace treemd::ui
         middle_ = std::make_shared<StackPane>(grid_, empty_);
         middle_->setMinSize(0, 0);
         setTop(std::make_shared<VBox>(buildTools(), buildLine()));
-        setCenter(middle_);
+        charts_ = std::make_shared<SheetCharts>(host_, SheetCharts::Callbacks{[this] { editChart(); }, [this] { showCharts(false); }, [this](const std::string& uuid) { editChart(uuid); }, [this](const std::string& uuid) { removeChart(uuid); }});
+        SplitPane::setResizableWithParent(*charts_, false);
+        split_ = std::make_shared<SplitPane>(middle_);
+        split_->getStyleClass().add("sheet-split");
+        setCenter(split_);
         setBottom(buildTabs());
         addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
             const bool isBack = event.getCode() == KeyCode::PAGE_UP;
@@ -129,11 +133,20 @@ namespace treemd::ui
         allRows_ = tool("Show all rows", "Without filters and in the order of the sheet", [this] { showAllRows(); });
         arrange_ = tool("Apply again", "Filter and sort by what the cells are now", [this] { arrange(); });
         auto rule = tool("Allowed values…", "Choose what may stand in this column", [this] { editRule(); });
-        forSheet_ = {bold_, italic_, strikethrough_, row, rows, column, columns, frozen_, filters, rule};
+        auto chart = tool("Chart…", "Draw the selected cells as a chart", [this] { editChart(); });
+        chartsButton_ = std::make_shared<ToggleButton>("Charts");
+        chartsButton_->getStyleClass().add("tool-button");
+        chartsButton_->setFocusTraversable(false);
+        chartsButton_->setTooltip(std::make_shared<Tooltip>("Show or hide the charts of the sheet"));
+        chartsButton_->setOnAction([this] {
+            showCharts(chartsButton_->isSelected());
+            focusGrid();
+        });
+        forSheet_ = {bold_, italic_, strikethrough_, row, rows, column, columns, frozen_, filters, rule, chart};
         auto bar = std::make_shared<FlowPane>(1.0, 1.0);
         bar->getStyleClass().add("markdown-bar");
         bar->setAlignment(Pos::CENTER_LEFT);
-        bar->getChildren().addAll(std::vector<NodePtr>{undo_, redo_, separator(), bold_, italic_, strikethrough_, separator(), row, rows, column, columns, separator(), frozen_, rule, separator(), filters, allRows_, arrange_});
+        bar->getChildren().addAll(std::vector<NodePtr>{undo_, redo_, separator(), bold_, italic_, strikethrough_, separator(), row, rows, column, columns, separator(), frozen_, rule, separator(), filters, allRows_, arrange_, separator(), chart, chartsButton_});
         return bar;
     }
 
@@ -233,6 +246,7 @@ namespace treemd::ui
         if (isEmpty)
         {
             refreshTabs();
+            refreshCharts();
             return moved();
         }
         if (sheetIndex() >= book_.count())
@@ -251,7 +265,28 @@ namespace treemd::ui
             button->setVisible(isArranged);
             button->setManaged(isArranged);
         }
+        refreshCharts();
         moved();
+    }
+
+    void SheetPage::refreshCharts()
+    {
+        const bool hasCharts = book_.count() > 0 && !grid_->sheet().charts.empty(), isShown = hasCharts && areChartsShown_;
+        chartsButton_->setVisible(hasCharts);
+        chartsButton_->setManaged(hasCharts);
+        chartsButton_->setSelected(isShown);
+        if (isShown)
+            charts_->show(book_, sheetIndex(), grid_->rows());
+        auto& items = split_->getItems();
+        if (isShown == (items.size() > 1))
+            return;
+        if (isShown)
+        {
+            items.add(charts_);
+            split_->setDividerPositions({0.6});
+        }
+        else
+            items.remove(charts_);
     }
 
     void SheetPage::refreshTabs()
@@ -559,6 +594,38 @@ namespace treemd::ui
     {
         if (book_.count() > 0 && finish())
             grid_->refresh(true);
+        refreshCharts();
+    }
+
+    void SheetPage::editChart(const std::string& uuid)
+    {
+        if (book_.count() == 0 || !finish())
+            return;
+        const int index = sheetIndex();
+        const auto& all = book_.sheet(index).charts;
+        const auto present = std::ranges::find(all, uuid, &sheet::Chart::uuid);
+        if (!uuid.empty() && present == all.end())
+            return;
+        const auto wanted = dialogs::editChart(host_, book_, index, grid_->rows(), uuid.empty() ? sheet::suggestedChart(book_, index, grid_->selectedColumns(), grid_->selectedRows()) : *present);
+        if (wanted)
+        {
+            areChartsShown_ = true;
+            grid_->attempt([&] { book_.saveChart(index, *wanted); });
+        }
+        focusGrid();
+    }
+
+    void SheetPage::removeChart(const std::string& uuid)
+    {
+        if (book_.count() > 0 && finish())
+            grid_->attempt([&] { book_.removeChart(sheetIndex(), uuid); });
+        focusGrid();
+    }
+
+    void SheetPage::showCharts(bool isShown)
+    {
+        areChartsShown_ = isShown;
+        refreshCharts();
     }
 
     void SheetPage::editRule()
@@ -623,6 +690,7 @@ namespace treemd::ui
         items.push_back(separator());
         items.push_back(menuItem("Filter and order…", [this] { filter(); }));
         items.push_back(menuItem("Allowed values…", [this] { editRule(); }));
+        items.push_back(menuItem("Chart…", [this] { editChart(); }));
         if (const int last = *columns.rbegin(); last + 1 < grid_->sheet().columnCount())
             items.push_back(menuItem(last == 0 ? "Fix the column A" : "Fix the columns A to " + sheet::columnName(last), [this, last] { freeze(last + 1); }));
         if (grid_->sheet().frozen > 0)

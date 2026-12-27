@@ -24,6 +24,8 @@ and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/re
 - **Contents**: the headings of the note in the panel at the right; a click, or `Ctrl+Shift+O`, goes to one.
 - **Searches** are written, or put together from conditions with `Shift+F3`, and kept under a name.
 - **Copies**: `Shift+F2` makes a note with the same text behind the present one.
+- **Sheets**: every tree has its own small spreadsheet (`Shift+F4`) with any number of sheets. The heading stays in sight, columns can be fixed, filtered, sorted and limited to
+  what is allowed in them, formulas calculate as in LibreOffice Calc, and charts stand beside the cells. See below.
 - **Templates**: any note with the tag `template`. `{{date}}`, `{{time}}`, `{{weekday}}` and `{{title}}` in it are filled in and the caret goes to `{{cursor}}`. `Ctrl+Shift+D` opens the note of today, made of
   the template with the title "Daily note" if there is one.
   The preview has headings in colours, emoji in colours and the common tags of HTML.
@@ -166,6 +168,19 @@ is for all of the vault. The notes are locked again when the program ends or was
 
 The key of the vault is random and locked with the password through Argon2id (64 MiB); the texts are sealed with XChaCha20-Poly1305. Both
 come from [Monocypher](https://monocypher.org).
+
+## Sheets
+
+*Sheets* in the menu, `Shift+F4` or **▦** at the tree opens the sheets of the tree in a tab beside the notes. A new sheet has ten rows and ten columns; there may be 10 000 rows and 200 columns.
+
+- The first row is the heading, which never scrolls away. Whole cells can be bold, italic or struck through; that is all there is of formats, and cells cannot be joined.
+- *Allowed values…* limits a column to integers, decimal numbers, days, times, a list, a length of the text, or what a formula allows. What does not fit is refused, and what was there before is marked.
+- The button in each heading filters and sorts. The sheet remembers both, and **only the view changes**: the rows keep their places and their numbers.
+- Formulas have a hundred functions. Numbers in them have a point, and semicolons stand between the arguments: `=ROUND(B2*1.5; 2)`. `Sheet2.B2` is a cell of another sheet.
+- *Chart…* draws the selected cells as bars, lines, areas, a pie or points.
+- Cells are copied from and to other spreadsheets. Files of theirs are neither read nor written.
+
+The sheets are in the database, and so in all backups. They are **not encrypted**, the search does not look into them, and they are not exported. Deleting a tree deletes its sheets.
 
 ## Search
 

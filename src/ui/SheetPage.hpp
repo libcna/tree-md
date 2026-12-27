@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/SheetChart.hpp"
 #include "ui/SheetGrid.hpp"
 
 namespace treemd::ui
@@ -50,6 +51,11 @@ namespace treemd::ui
         void arrange();
         /// Asks what the selected columns take.
         void editRule();
+        /// Asks for a new chart, for what is selected, or for changes of the one with this UUID.
+        void editChart(const std::string& uuid = {});
+        void removeChart(const std::string& uuid);
+        /// The charts of the sheet at the side; they are shown from the start if there are some.
+        void showCharts(bool isShown);
         /// So many columns at the left do not scroll.
         void freeze(int columns);
         /// @}
@@ -61,6 +67,7 @@ namespace treemd::ui
         /// Something was changed: all parts show the present state.
         void refresh();
         void refreshTabs();
+        void refreshCharts();
         /// Another cell is the present one.
         void moved();
         /// What is to be said about the present cell: what is wrong with it, or what it takes.
@@ -75,10 +82,13 @@ namespace treemd::ui
         sheet::Workbook book_;
         std::shared_ptr<SheetGrid> grid_;
         std::shared_ptr<StackPane> middle_;
+        std::shared_ptr<SheetCharts> charts_;
+        std::shared_ptr<SplitPane> split_;
+        bool areChartsShown_ = true;
         NodePtr empty_; ///< in the place of the cells if there is no sheet
         std::shared_ptr<Label> place_, hint_;
         std::shared_ptr<TextField> line_;
-        std::shared_ptr<ToggleButton> bold_, italic_, strikethrough_;
+        std::shared_ptr<ToggleButton> bold_, italic_, strikethrough_, chartsButton_;
         std::shared_ptr<Button> undo_, redo_, allRows_, arrange_;
         std::shared_ptr<MenuButton> frozen_;
         std::vector<NodePtr> forSheet_; ///< what is of no use without a sheet

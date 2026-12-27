@@ -12,6 +12,9 @@
 - **Similar notes** in the details: notes of the same tree that share seldom words or tags with this one and are not linked with it. Everything is found on your computer.
 - Claude can propose to remove aliases of a note. The proposal tells in which notes links are written with such a name.
 - The graph remembers what it shows: this tree, all trees, or what is around the note.
+- **Sheets**: every tree has its own small spreadsheet, in a tab beside the notes (*Sheets* in the menu, `Shift+F4`). It has a heading that stays in sight, fixed columns, filters, an order that changes only what is seen,
+  columns that take only what is allowed, about a hundred functions, and charts. Everything is stored at once and can be undone. Sheets are not encrypted, and the search does not look into them.
+- The database has **format 9** now. Tree MD puts a copy of a vault of an earlier format next to it (`tree-md.sqlite3.v8.bak`) before it upgrades it. Version 0.6.0 cannot open the vault afterwards.
 
 ## 0.6.0 (2026-12-26)
 

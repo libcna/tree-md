@@ -1,7 +1,10 @@
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <cstdio>
 #include <set>
 
+#include "core/SheetChart.hpp"
 #include "core/SheetFormula.hpp"
 
 using namespace treemd;
@@ -350,4 +353,90 @@ TEST_F(FormulaTest, AViewShowsTheRowsInItsOwnOrder)
     book.clearFilters(now);
     book.setSort(now, std::nullopt);
     EXPECT_EQ(shownRows(book, now), (std::vector<int>{1, 2, 3, 4, 5, 6, 7, 8, 9}));
+}
+
+TEST_F(FormulaTest, ChartsTakeTheirNumbersFromTheCells)
+{
+    column("A", {"Month", "May", "June", "May", "", "Sum"});
+    column("B", {"Income", "10", "x", "=B2*2", "", "30"});
+    column("C", {"Costs", "3", "4", "-5", "", "2"});
+    Chart chart = suggestedChart(book, now, {0}, {1});
+    EXPECT_EQ(chart.labels, 0);
+    EXPECT_EQ(chart.values, (std::vector<int>{1, 2})) << "one cell stands for the whole sheet";
+    chart.lastRow = 4;
+    auto data = dataOf(book, now, chart, shownRows(book, now));
+    ASSERT_EQ(data.labels.size(), 3u);
+    EXPECT_NE(data.labels[0], data.labels[2]) << "a chart would draw equal names at one place";
+    EXPECT_TRUE(data.labels[2].starts_with("May"));
+    ASSERT_EQ(data.series.size(), 2u);
+    EXPECT_EQ(data.series[0].name, "Income");
+    EXPECT_EQ(data.series[0].values, (std::vector<std::optional<double>>{10, std::nullopt, 20}));
+    // It follows the filter and the order.
+    book.setSort(now, Sort{1, true});
+    data = dataOf(book, now, chart, shownRows(book, now));
+    EXPECT_EQ(data.series[1].values, (std::vector<std::optional<double>>{4, -5, 3}));
+    book.setSort(now, std::nullopt);
+
+    chart.kind = Chart::Kind::Pie;
+    chart.values = {2};
+    data = dataOf(book, now, chart, shownRows(book, now));
+    EXPECT_EQ(data.labels.size(), 2u);
+    EXPECT_NE(data.note.find("1 negative number is left out"), std::string::npos) << data.note;
+    chart.kind = Chart::Kind::Points;
+    data = dataOf(book, now, chart, shownRows(book, now));
+    EXPECT_TRUE(data.labels.empty());
+    EXPECT_NE(data.note, "");
+    chart.labels = 1;
+    data = dataOf(book, now, chart, shownRows(book, now));
+    EXPECT_EQ(data.places, (std::vector<double>{10, 20}));
+}
+
+TEST_F(FormulaTest, SmallPartsOfAPieArePutTogether)
+{
+    book.insertRows(now, 10, 20);
+    std::vector<std::string> names{"Name"}, parts{"Part"};
+    for (int i = 1; i <= 20; ++i)
+    {
+        names.push_back("n" + std::to_string(i));
+        parts.push_back(std::to_string(i));
+    }
+    column("A", names);
+    column("B", parts);
+    Chart chart = suggestedChart(book, now, {0, 1}, {0, 1, 2, 3});
+    EXPECT_EQ(chart.firstRow, 1);
+    EXPECT_EQ(chart.lastRow, 3);
+    chart.lastRow = -1;
+    chart.kind = Chart::Kind::Pie;
+    const auto data = dataOf(book, now, chart, shownRows(book, now));
+    ASSERT_EQ(data.labels.size(), 8u);
+    EXPECT_EQ(data.labels.front(), "n14");
+    EXPECT_EQ(data.labels.back(), "Others (13)");
+    EXPECT_EQ(data.series.front().values.back(), std::optional<double>(91));
+}
+
+TEST_F(FormulaTest, ALargeSheetStaysQuick)
+{
+    book.insertRows(now, 10, MOST_ROWS - book.sheet(now).rowCount());
+    std::vector<Change> changes;
+    for (int row = 1; row < MOST_ROWS; ++row)
+    {
+        const std::string number = std::to_string(row + 1);
+        changes.push_back({{row, 0}, std::to_string(row % 97), std::nullopt});
+        changes.push_back({{row, 1}, "=A" + number + "*2", std::nullopt});
+        // Each one uses the one before: a chain through the whole sheet.
+        changes.push_back({{row, 2}, row == 1 ? "=B2" : "=C" + std::to_string(row) + "+B" + number, std::nullopt});
+    }
+    book.change(now, changes);
+    book.setSort(now, Sort{2, true});
+    const auto start = std::chrono::steady_clock::now();
+    constexpr int TIMES = 20;
+    for (int i = 0; i < TIMES; ++i)
+    {
+        write("A2", std::to_string(i));
+        (void)shown("C10000");
+        EXPECT_EQ(shownRows(book, now).size(), static_cast<std::size_t>(MOST_ROWS - 1));
+    }
+    const auto each = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count() / TIMES;
+    std::printf("a change in a sheet with 30 000 cells took %d ms\n", static_cast<int>(each));
+    EXPECT_LT(each, 1'000);
 }

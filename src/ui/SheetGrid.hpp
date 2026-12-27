@@ -64,6 +64,8 @@ namespace treemd::ui
         /// @{
         /// Opens the field over the present cell, with its text, or with @p typed in its place.
         void edit(const std::optional<std::string>& typed = std::nullopt);
+        /// The rows below the heading as they are shown.
+        [[nodiscard]] const std::vector<int>& rows() const { return lines_; }
         [[nodiscard]] bool isEditing() const { return editor_->isVisible(); }
         /// Why the text in the field was refused; empty after it was changed.
         [[nodiscard]] const std::string& refusal() const { return refusal_; }

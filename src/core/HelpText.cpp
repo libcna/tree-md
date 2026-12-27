@@ -23,12 +23,13 @@ Tree MD keeps **markdown notes in trees**. This tree is its manual. You can read
 3. [[Links between notes]]: links, aliases, wanted notes, the graph
 4. [[Finding things]]: search, tags, properties
 5. [[Tasks and time]]: tasks, reminders, the calendar, daily notes
-6. [[Running code]]: programs in your notes
-7. [[Keeping notes safe]]: protection, encryption, history, backups
-8. [[Claude]]: help with writing, if you want it
-9. [[Taking notes out]]: web pages and markdown files
-10. [[Behind the window]]: the internal API and the command line
-11. [[Vaults and settings]]: where everything is kept
+6. [[Sheets]]: small spreadsheets with formulas and charts
+7. [[Running code]]: programs in your notes
+8. [[Keeping notes safe]]: protection, encryption, history, backups
+9. [[Claude]]: help with writing, if you want it
+10. [[Taking notes out]]: web pages and markdown files
+11. [[Behind the window]]: the internal API and the command line
+12. [[Vaults and settings]]: where everything is kept
 )md"},
 
 {1, "The window", "🪟", R"md(# The window
@@ -123,6 +124,18 @@ For an idea that has no place yet there is the [[Inbox]].
 | `F5` | run the block of code |
 | `Shift+F7` | the next spelling mistake |
 
+## Sheets
+
+| Keys | What they do |
+|---|---|
+| `Shift+F4` | the sheets of this tree |
+| `Enter`, `Tab`, with `Shift` back | take the cell over and go on |
+| `F2`, `Esc` | change what is in the cell, leave it as it was |
+| `Ctrl` and an arrow, `Ctrl+Home`, `Ctrl+End` | to the end of what is written, to the first cell, to the last |
+| `Ctrl+D` | fill the first selected row down |
+| `Alt+Down` | the list of allowed values; in the heading, filter and order |
+| `Ctrl+Page Up`, `Ctrl+Page Down` | the sheet before, the next one |
+
 ## Time and the rest
 
 | Keys | What they do |
@@ -147,7 +160,7 @@ A **vault** has any number of trees, and each tree has notes. A note belongs to 
 
 The box above the notes chooses the tree. The same box makes, renames, orders and deletes trees.
 
-> Deleting a tree removes all its notes and their files **for good**, also those in the trash. Tree MD asks before.
+> Deleting a tree removes all its notes, their files and its [[Sheets]] **for good**, also those in the trash. Tree MD asks before.
 
 - [[Making and renaming notes]]
 - [[Moving notes]]
@@ -804,6 +817,111 @@ It works from outside, too. Give a key in the settings of your desktop to one of
 | `… \| tree-md --capture -` | takes what another program writes |
 
 Tree MD may be open or not. If it is not, the idea waits for the next start.
+)md"},
+
+{0, "Sheets", "🧮", R"md(# Sheets
+
+Every tree has its own **sheets**: tables for numbers, lists and small calculations, as one file of a spreadsheet for each tree. `Shift+F4`, *Sheets* in the menu, or **▦** at the tree opens them in a tab beside the notes.
+
+- **New sheets** come with **+** at the bottom. They begin with ten rows and ten columns. A double click on a name renames a sheet, dragging moves it, and the right mouse button has the rest.
+- **Rows and columns** are added at the end with the buttons above, one or ten at once. The menu of a cell inserts them in front of or behind the present one, and deletes the selected ones.
+- **The first row is the heading.** It always stays in sight. *Fixed columns* keeps columns at the left in sight, too.
+- **Writing**: type into a cell and press `Enter` or `Tab`. `F2` or a double click changes what is there; the line above the cells does, too. `Esc` leaves it as it was.
+- **Whole cells** can be bold (`Ctrl+B`), italic (`Ctrl+I`) or struck through (`Ctrl+Shift+S`). There are no other formats, and cells cannot be joined.
+- `Ctrl+C`, `Ctrl+X` and `Ctrl+V` work with other spreadsheets, too. `Ctrl+D` fills the first selected row into those below.
+- `Ctrl+Z` and `Ctrl+Y` undo and redo everything, also a deleted sheet, as long as the tab is open.
+
+More: [[Filters and order]], [[Allowed values]], [[Formulas]] and [[Charts]].
+
+> Sheets are in the database of the vault, and so in every backup. They are **not encrypted**, *Search all notes* does not find what is in them, and web pages and markdown files are made without them. A deleted tree takes its sheets along; Tree MD says so before.
+
+A sheet has at most 10 000 rows and 200 columns.
+)md"},
+
+{1, "Filters and order", "🔽", R"md(# Filters and order
+
+The button at the right of each heading, or `Alt+Down` in the heading, shows the values of the column. Untick those whose rows you do not want to see. A coloured button tells that its column filters, and the sheet remembers it.
+
+The same window sorts by the column. **Only what you see changes**: the rows keep their places and their numbers in the sheet, and *Show all rows*, or *As in the sheet*, brings the old order back. So the numbers at the left are not in a row while the sheet is sorted; they are coloured then.
+
+While you write, the rows stay where they are. *Apply again* filters and sorts by what the cells are now.
+
+Empty rows are always there, at the end. Numbers and days are sorted by their size, and stand in front of texts.
+
+[[Formulas]] count hidden rows, too. [[Charts]] show only the rows that you see. [[Sheets]] tells the rest.
+)md"},
+
+{1, "Allowed values", "🚦", R"md(# Allowed values
+
+*Allowed values…* in the tool bar chooses what may stand in a column of a sheet:
+
+- **Integer**, **Decimal number**, **Date** and **Time**, also with bounds: at least 0, between two days
+- **List**: only the values that you write there. The cells offer them with the small button at their right, or with `Alt+Down`.
+- **Text length**: so many characters
+- **Custom formula**: a formula that is TRUE for what is allowed. Write it for the row 2, such as `=B2>A2`; for the other rows it moves along.
+
+You also choose whether cells may be empty. An empty cell counts as missing only if something else is in its row.
+
+What does not fit is not taken: the line above the cells tells why, and you can put it right or press `Esc`. What was there before the rule stays and is marked red, with a corner. The heading may have any text.
+
+See also [[Sheets]].
+)md"},
+
+{1, "Formulas", "🧠", R"md(# Formulas
+
+A cell that begins with `=` is calculated: `=B2*1.21`. It is calculated anew as soon as a cell changes that it uses.
+
+- **Cells**: `B2`, an area `B2:B10`, a whole column `B:B`, and `Sheet2.B2` in another sheet. A name with spaces stands between apostrophes: `'My costs'.B2`.
+- **Copied formulas move along.** `$B$2` always stays the same cell, `$B2` the same column, `B$2` the same row.
+- **Signs**: `+ - * / ^`, `%`, `&` puts texts together, and `= <> < > <= >=` compare.
+- Numbers in formulas have a **point**, and **semicolons** stand between the arguments: `=ROUND(B2*1.5; 2)`. In a cell you may write `3,14` as well as `3.14`.
+- Texts stand between quotation marks: `=IF(B2>100; "much"; "little")`.
+- Days are numbers: `=B2-A2` tells how many days are between two of them, and `=A2+7` is a week later.
+
+While you write a function, the line above the cells tells its arguments. If a formula has a mistake, it tells what is wrong.
+
+## Functions
+
+- **Sums and statistics**: `SUM`, `PRODUCT`, `SUMPRODUCT`, `AVERAGE`, `MEDIAN`, `MIN`, `MAX`, `LARGE`, `SMALL`, `RANK`, `COUNT`, `COUNTA`, `COUNTBLANK`, `STDEV`, `STDEVP`, `VAR`, `VARP`
+- **With conditions**: `COUNTIF`, `COUNTIFS`, `SUMIF`, `SUMIFS`, `AVERAGEIF`, `AVERAGEIFS`
+- **Numbers**: `ABS`, `SIGN`, `ROUND`, `ROUNDUP`, `ROUNDDOWN`, `TRUNC`, `INT`, `CEILING`, `FLOOR`, `MOD`, `POWER`, `SQRT`, `EXP`, `LN`, `LOG10`, `LOG`, `PI`, `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATAN`, `RADIANS`, `DEGREES`
+- **Decisions**: `IF`, `IFS`, `SWITCH`, `CHOOSE`, `IFERROR`, `IFNA`, `AND`, `OR`, `XOR`, `NOT`
+- **Looking up**: `VLOOKUP`, `HLOOKUP`, `XLOOKUP`, `MATCH`, `INDEX`, `ROW`, `COLUMN`, `ROWS`, `COLUMNS`
+- **Texts**: `LEN`, `LEFT`, `RIGHT`, `MID`, `UPPER`, `LOWER`, `PROPER`, `TRIM`, `CONCAT`, `CONCATENATE`, `TEXTJOIN`, `SUBSTITUTE`, `REPLACE`, `FIND`, `SEARCH`, `EXACT`, `REPT`, `VALUE`, `TEXT`
+- **Days and times**: `TODAY`, `NOW`, `DATE`, `DATEVALUE`, `YEAR`, `MONTH`, `DAY`, `TIME`, `HOUR`, `MINUTE`, `SECOND`, `WEEKDAY`, `ISOWEEKNUM`, `EDATE`, `EOMONTH`, `DAYS`, `DATEDIF`, `NETWORKDAYS`
+- **What a cell is**: `ISBLANK`, `ISNUMBER`, `ISTEXT`, `ISLOGICAL`, `ISERROR`, `ISNA`, `ISEVEN`, `ISODD`, `NA`
+
+They mean what they mean in LibreOffice Calc.
+
+## When something is wrong
+
+| The cell shows | Why |
+|---|---|
+| `#DIV/0!` | something is divided by zero, or there is no average of nothing |
+| `#VALUE!` | a text stands where a number should |
+| `#REF!` | the cell, the column or the sheet was deleted |
+| `#NAME?` | there is no function or sheet with this name |
+| `#N/A` | what was looked for is not there |
+| `#NUM!` | the number cannot be calculated |
+| `#CYCLE!` | the cell uses itself, maybe through others |
+| `#ERROR!` | the formula cannot be read |
+
+`=IFERROR(A2/B2; 0)` takes something else instead of an error. See also [[Sheets]].
+)md"},
+
+{1, "Charts", "📊", R"md(# Charts
+
+Select cells of a sheet with their names and numbers, and press *Chart…*. The window shows at once what the chart looks like.
+
+- **Bars** compare, **Stacked bars** show parts and their sum, **Lines** and **Areas** show how something changes, a **Pie** shows parts of a whole, and **Points** show how two numbers go together.
+- **Names** come from one column, for *Points* the numbers across. Each other column with numbers gets a colour of its own, up to eight.
+- *Rows* leaves out what does not belong to it, such as a line with a sum.
+
+The charts stand at the right of the cells and change with them. They show the rows that you see, in the same order: see [[Filters and order]]. *Charts* hides them and shows them again. The mouse over a bar or a point tells its number.
+
+Bars show at most 200 rows, lines and points 1 000. A pie puts everything but its seven largest parts together. If something is left out, the chart says so.
+
+See also [[Sheets]] and [[Formulas]].
 )md"},
 
 {0, "Running code", "▶️", R"md(# Running code

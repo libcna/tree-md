@@ -14,6 +14,8 @@ namespace treemd::ui
         // of CNAUI, such as -fx-control-inner-background.
         constexpr const char* LIGHT = R"css(
 .root {
+    -tm-chart-1: #257de0; -tm-chart-2: #f47230; -tm-chart-3: #00b894; -tm-chart-4: #f2a600; -tm-chart-5: #ee7fac; -tm-chart-6: #008a17; -tm-chart-7: #6a4ce2; -tm-chart-8: #ec4647;
+    -tm-area-1: #257de04d; -tm-area-2: #f472304d; -tm-area-3: #00b8944d; -tm-area-4: #f2a6004d; -tm-area-5: #ee7fac4d; -tm-area-6: #008a174d; -tm-area-7: #6a4ce24d; -tm-area-8: #ec46474d;
     -tm-hover: #dde2e9;
     -tm-pressed: #c6ced8;
     -tm-selected: #cdd9ea;
@@ -50,6 +52,8 @@ namespace treemd::ui
     -fx-default-button: #2b5482;
     -fx-focus-color: #5a9ae0;
     -fx-selection-bar-non-focused: #3c4450;
+    -tm-chart-1: #338ced; -tm-chart-2: #e76624; -tm-chart-3: #00a888; -tm-chart-4: #d28e05; -tm-chart-5: #e24d8b; -tm-chart-6: #0aac23; -tm-chart-7: #9887ef; -tm-chart-8: #eb6263;
+    -tm-area-1: #338ced4d; -tm-area-2: #e766244d; -tm-area-3: #00a8884d; -tm-area-4: #d28e054d; -tm-area-5: #e24d8b4d; -tm-area-6: #0aac234d; -tm-area-7: #9887ef4d; -tm-area-8: #eb62634d;
     -tm-hover: #3a404a;
     -tm-pressed: #4a515d;
     -tm-selected: #34506f;
@@ -110,6 +114,23 @@ namespace treemd::ui
 .cell-place { -fx-text-fill: -tm-soft; -fx-font-weight: bold; }
 .cell-editor { -fx-padding: 0 5 0 5; -fx-background-radius: 0; }
 .sheet-bar { -fx-padding: 0 4 0 4; -fx-background-color: -tm-bar; -fx-border-color: -tm-line transparent transparent transparent; }
+.sheet-chart {
+    CHART_COLOR_1: -tm-chart-1; CHART_COLOR_2: -tm-chart-2; CHART_COLOR_3: -tm-chart-3; CHART_COLOR_4: -tm-chart-4; CHART_COLOR_5: -tm-chart-5; CHART_COLOR_6: -tm-chart-6; CHART_COLOR_7: -tm-chart-7; CHART_COLOR_8: -tm-chart-8;
+    CHART_AREA_1: -tm-area-1; CHART_AREA_2: -tm-area-2; CHART_AREA_3: -tm-area-3; CHART_AREA_4: -tm-area-4; CHART_AREA_5: -tm-area-5; CHART_AREA_6: -tm-area-6; CHART_AREA_7: -tm-area-7; CHART_AREA_8: -tm-area-8;
+    -fx-padding: 2;
+}
+.sheet-chart .chart-title { -fx-font-size: 1.1em; -fx-font-weight: bold; }
+.sheet-chart .chart-content { -fx-padding: 4; }
+.sheet-chart .chart-series-line { -fx-stroke-width: 2; }
+.sheet-chart .chart-series-area-line { -fx-stroke-width: 2; }
+.sheet-chart .chart-legend { -fx-background-color: transparent; }
+.sheet-chart .chart-bar { -fx-background-color: -fx-bar-fill; -fx-background-insets: 0; }
+.sheet-chart .chart-horizontal-grid-lines, .sheet-chart .chart-vertical-grid-lines { -fx-stroke: -tm-line; }
+.sheet-charts { -fx-background-color: -tm-side; }
+.sheet-charts-bar { -fx-padding: 3 6 3 10; -fx-background-color: -tm-bar; -fx-border-color: transparent transparent -tm-line transparent; }
+.sheet-charts-title { -fx-font-weight: bold; }
+.sheet-chart-box { -fx-padding: 6; -fx-background-color: -tm-line, -fx-control-inner-background; -fx-background-insets: 0, 1; -fx-background-radius: 4, 3; }
+.sheet-split { -fx-padding: 0; -fx-background-insets: 0; -fx-box-border: transparent; }
 .sheet-tabs > .tab-header-area { -fx-padding: 0 4 3 4; }
 .sheet-tabs > .tab-header-area > .tab-header-background { -fx-background-color: transparent; }
 .status-bar { -fx-padding: 3 10 3 10; -fx-spacing: 14; -fx-background-color: -tm-bar; -fx-border-color: -tm-line transparent transparent transparent; }

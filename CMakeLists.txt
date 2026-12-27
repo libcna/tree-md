@@ -117,6 +117,7 @@ add_library(treemd_core STATIC
     src/core/QueryParts.cpp
     src/core/Secrets.cpp
     src/core/Settings.cpp
+    src/core/SheetChart.cpp
     src/core/SheetFormula.cpp
     src/core/SheetFunctions.cpp
     src/core/SheetValue.cpp
@@ -202,6 +203,7 @@ if(TREEMD_BUILD_APP)
         src/ui/SecretDialogs.cpp
         src/ui/SettingsDialog.cpp
         src/ui/QueryDialog.cpp
+        src/ui/SheetChart.cpp
         src/ui/SheetDialogs.cpp
         src/ui/SheetGrid.cpp
         src/ui/SheetPage.cpp
