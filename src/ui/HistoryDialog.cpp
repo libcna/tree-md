@@ -132,7 +132,7 @@ namespace treemd::ui::dialogs
         restore->setEnabled(!versions.empty() && !note->isProtected);
 
         auto* both = row(8, {list, view});
-        static_cast<QHBoxLayout*>(both->layout())->setStretchFactor(view, 1);
+        static_cast<QBoxLayout*>(both->layout())->setStretchFactor(view, 1);
         dialog.setContent(column(6, {both, note->isProtected ? styledLabel("The note is protected, so no version can be restored.", "dim") : nullptr}));
         dialog.setFirst(list);
         if (dialog.wait() != restore || selected() == nullptr)

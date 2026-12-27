@@ -109,7 +109,7 @@ namespace treemd::ui::dialogs
         auto* busy = new Spinner(px(22));
         auto* state = wrappedLabel("Claude is working…"); // an error may have several lines
         auto* line = row(8, {busy, state});
-        static_cast<QHBoxLayout*>(line->layout())->setStretchFactor(state, 1);
+        static_cast<QBoxLayout*>(line->layout())->setStretchFactor(state, 1);
         // The answer can still be edited before it is used.
         auto* answer = new TextArea;
         answer->setReadOnly(true);

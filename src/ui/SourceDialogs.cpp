@@ -283,7 +283,7 @@ namespace treemd::ui::dialogs
         sources.show(source);
         auto* both = row(px(12), {column(px(6), {sources.filter, sources.list, row(px(2), {add, edit, visit, spring(), remove})}), column(px(6), {about, styledLabel("Notes that refer to it; a double click opens one", "side-heading"), notes})});
         for (QWidget* half : both->findChildren<QWidget*>(Qt::FindDirectChildrenOnly))
-            static_cast<QHBoxLayout*>(both->layout())->setStretchFactor(half, 1);
+            static_cast<QBoxLayout*>(both->layout())->setStretchFactor(half, 1);
         dialog.setContent(both);
         dialog.setFirst(sources.filter);
         (void)dialog.wait();

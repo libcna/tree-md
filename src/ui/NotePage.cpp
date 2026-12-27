@@ -888,9 +888,9 @@ namespace treemd::ui
         if (life_ == nullptr)
             return QWidget::eventFilter(watched, event);
         // The two sides of the split view move together. Whichever the user touches leads the other one.
-        const bool isPreview = watched == preview_ || preview_->isAncestorOf(static_cast<QWidget*>(watched));
+        // Other events come here while the page is being built, too, when there is no preview yet.
         if (event->type() == QEvent::Wheel || event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress)
-            previewLeads_ = isPreview;
+            previewLeads_ = watched == preview_ || preview_->isAncestorOf(static_cast<QWidget*>(watched));
         switch (event->type())
         {
         case QEvent::Wheel:
@@ -900,7 +900,7 @@ namespace treemd::ui
             if (!(wheel.modifiers() & Qt::ControlModifier) || wheel.angleDelta().y() == 0)
                 break;
             Settings settings = host_.settings();
-            int& size = isPreview ? settings.previewFontSize : settings.editorFontSize;
+            int& size = previewLeads_ ? settings.previewFontSize : settings.editorFontSize;
             size = std::clamp(size + (wheel.angleDelta().y() > 0 ? 1 : -1), 8, 40);
             host_.setSettings(settings);
             return true;
