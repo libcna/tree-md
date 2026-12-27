@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <filesystem>
 
+#include "core/Sheets.hpp"
 #include "core/Tasks.hpp"
 #include "core/Util.hpp"
 
@@ -61,6 +62,23 @@ namespace
             store.setContent(id, text);
             store.encrypt({id});
         };
+        // Since 0.7.0.
+        sheet::Workbook book(store, other);
+        const int prices = book.addSheet("Prices");
+        book.change(prices, {{{0, 0}, "What", {}}, {{0, 1}, "Price", {}}, {{0, 2}, "Twice", {}}, {{1, 0}, "Hay", sheet::BOLD}, {{1, 1}, "12.5", {}}, {{1, 2}, "=B2*2", {}}, {{2, 0}, "Oats", {}}, {{2, 1}, "30", {}}, {{2, 2}, "=SUM(B2:B3)", {}}});
+        sheet::Rule rule;
+        rule.kind = sheet::Rule::Kind::Decimal;
+        rule.test = sheet::Rule::Test::AtLeast;
+        rule.first = "0";
+        book.setRule(prices, 1, rule);
+        book.setFilter(prices, 0, std::set<std::string>{"Hay", "Oats"});
+        book.setSort(prices, sheet::Sort{1, true});
+        book.setFrozen(prices, 1);
+        sheet::Chart chart;
+        chart.kind = sheet::Chart::Kind::Lines;
+        chart.title = "Fodder";
+        chart.values = {1, 2};
+        book.saveChart(prices, chart);
         store.choosePassword("the forgotten one");
         addSecret("Left behind", "the wombat sleeps");
         store.lock();
@@ -177,6 +195,34 @@ TEST(ReleasedVaults, KeepAllTheirContent)
                     const auto states = store.versions(id);
                     EXPECT_TRUE(std::ranges::any_of(states, [](const Version& each) { return each.content.starts_with("before: the "); }));
                 }
+            }
+
+            const auto place = std::ranges::find(trees, "Práce", &Tree::name);
+            ASSERT_NE(place, trees.end());
+            sheet::Workbook book(store, place->id);
+            if (released.filename().string() < "vault-0.7")
+            {
+                EXPECT_EQ(sheet::sheetsWithContent(store, place->id), 0);
+            }
+            else
+            {
+                ASSERT_EQ(sheet::sheetsWithContent(store, place->id), 1);
+                int prices = 0;
+                while (book.sheet(prices).name != "Prices")
+                    ASSERT_LT(++prices, book.count());
+                const sheet::Sheet& found = book.sheet(prices);
+                EXPECT_EQ(found.cell({1, 0}).text, "Hay");
+                EXPECT_EQ(found.cell({1, 0}).style, sheet::BOLD);
+                EXPECT_EQ(book.shown(prices, {1, 2}), "25");
+                EXPECT_EQ(book.shown(prices, {2, 2}), "42.5");
+                EXPECT_EQ(found.columns[1].rule.kind, sheet::Rule::Kind::Decimal);
+                EXPECT_EQ(found.columns[1].rule.first, "0");
+                EXPECT_EQ(found.columns[0].filter, (std::set<std::string>{"Hay", "Oats"}));
+                EXPECT_EQ(found.sort, (sheet::Sort{1, true}));
+                EXPECT_EQ(found.frozen, 1);
+                ASSERT_EQ(found.charts.size(), 1u);
+                EXPECT_EQ(found.charts[0].title, "Fodder");
+                EXPECT_EQ(found.charts[0].values, (std::vector<int>{1, 2}));
             }
 
             auto whole = store.database().query("PRAGMA integrity_check");

@@ -337,13 +337,13 @@ and as an archive in `dist/`. `tools/try_in_browser.js` tries them in a Chromium
 **Debian 13, Ubuntu 24.04 and later**: `tree-md_<version>_amd64.deb`. It puts Tree MD into the menu, and the newer one updates the older one:
 
 ```sh
-sudo apt install ./tree-md_0.6.0_amd64.deb
+sudo apt install ./tree-md_0.7.0_amd64.deb
 ```
 
 **Other Linux systems**, or without rights of an administrator: `tree-md-<version>-linux-x86_64.tar.gz` installs or updates it for one user:
 
 ```sh
-tar -xzf tree-md-0.6.0-linux-x86_64.tar.gz -C ~/.local --strip-components=1
+tar -xzf tree-md-0.7.0-linux-x86_64.tar.gz -C ~/.local --strip-components=1
 ```
 
 After an update from 0.5.0, this removes the files that only that version had, and the folders of them that are empty then:

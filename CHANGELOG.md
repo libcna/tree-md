@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.7.0 (2026-12-27)
 
 - **Duplicate a note**: *Note, Duplicate…* (`Shift+F2`), also in the menu of the tree, asks for a title and puts a note with the same text right behind the present one. The files that the text shows or links to come along;
   tags, properties and sources do if you tick it. The copy of an encrypted note is encrypted, too.
@@ -14,6 +14,7 @@
 - The graph remembers what it shows: this tree, all trees, or what is around the note.
 - **Sheets**: every tree has its own small spreadsheet, in a tab beside the notes (*Sheets* in the menu, `Shift+F4`). It has a heading that stays in sight, fixed columns, filters, an order that changes only what is seen,
   columns that take only what is allowed, about a hundred functions, and charts. Everything is stored at once and can be undone. Sheets are not encrypted, and the search does not look into them.
+- *File, Import from Memory Galaxy…* is gone.
 - The database has **format 9** now. Tree MD puts a copy of a vault of an earlier format next to it (`tree-md.sqlite3.v8.bak`) before it upgrades it. Version 0.6.0 cannot open the vault afterwards.
 
 ## 0.6.0 (2026-12-26)
