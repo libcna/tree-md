@@ -46,12 +46,35 @@ namespace treemd::ai
                 throw std::runtime_error("The file '" + file.string() + "' cannot be written.");
         }
         /// The other side finds the whole file or none.
+        /// Tries it again for some seconds: on Windows a file that has just been written may be held for a moment, for example by a
+        /// program that looks for viruses.
+        bool patiently(const std::function<bool()>& action)
+        {
+            for (int i = 0; i < 250; ++i)
+            {
+                if (action())
+                    return true;
+                std::this_thread::sleep_for(20ms);
+            }
+            return false;
+        }
         void writeAtOnce(const std::filesystem::path& file, const std::string& content)
         {
             auto part = file;
             part += ".part";
             write(part, content);
-            std::filesystem::rename(part, file);
+            std::error_code error;
+            if (!patiently([&] { return std::filesystem::rename(part, file, error), !error; }))
+                throw std::runtime_error("The file '" + file.string() + "' cannot be written.");
+        }
+        /// Reads what writeAtOnce() has written, which is never empty, and removes the file. Empty if it cannot be read.
+        std::string take(const std::filesystem::path& file)
+        {
+            std::string content;
+            (void)patiently([&] { return !(content = contentOf(file).value_or("")).empty(); });
+            std::error_code error;
+            (void)patiently([&] { return std::filesystem::remove(file, error), !error; });
+            return content;
         }
 
         /// A directory that only this user can look into, for as long as the program runs.
@@ -221,9 +244,7 @@ namespace treemd::ai
             std::ranges::sort(calls);
             for (const auto& file : calls)
             {
-                const json call = json::parse(contentOf(file).value_or(""), nullptr, false);
-                std::error_code error;
-                std::filesystem::remove(file, error);
+                const json call = json::parse(take(file), nullptr, false);
                 const ToolAnswer answer = call.is_object() ? useTool(turn, textOf(call, "name"), dump(call.value("arguments", json::object()))) : ToolAnswer{"The call could not be read.", true};
                 writeAtOnce(directory / (ANSWER + file.filename().string().substr(std::string(CALL).size())), dump({{"text", answer.text}, {"isError", answer.isError}}));
             }
@@ -381,8 +402,7 @@ namespace treemd::ai
                         return refused("The conversation has ended.");
                     std::this_thread::sleep_for(10ms);
                 }
-                const json answer = json::parse(contentOf(file).value_or(""));
-                std::filesystem::remove(file);
+                const json answer = json::parse(take(file));
                 return {{"content", {{{"type", "text"}, {"text", answer.at("text")}}}}, {"isError", answer.at("isError")}};
             }
             catch (const std::exception& error)

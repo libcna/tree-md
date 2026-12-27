@@ -368,3 +368,24 @@ TEST(AgentUsage, APlanHasNoPrice)
     ai::Usage usage{{{"claude-opus-5-6", 1'000'000, 0, 0, 0, false}, {"claude-opus-5-6", 5'000'000, 10, 0, 0, true}}};
     EXPECT_EQ(usage.text(), "6000000 tokens in, 10 out, about $4.0000 and the rest from your Claude plan (claude-opus-5-6)");
 }
+
+TEST(AgentTools, AnAnswerThatCannotBeReadYetIsWaitedFor)
+{
+    const RemovedDirectory directory(std::filesystem::temp_directory_path() / ("treemd-tools-" + newUuid()));
+    const std::filesystem::path path = directory;
+    std::filesystem::create_directories(path);
+    std::ofstream(path / "tools.json") << "[]";
+    const auto file = path / "answer-000001.json";
+    std::ofstream(file).close(); // it is there, but what is in it is not
+    std::jthread later([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        std::ofstream(file) << R"({"text":"The roof is red.","isError":false})";
+    });
+    std::istringstream in(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_note","arguments":{}}})" "\n");
+    std::ostringstream out;
+    ai::serveTools(path, in, out);
+    const auto answer = json::parse(out.str());
+    EXPECT_EQ(answer["result"]["content"][0]["text"], "The roof is red.");
+    EXPECT_EQ(answer["result"]["isError"], false);
+    EXPECT_FALSE(std::filesystem::exists(file));
+}
