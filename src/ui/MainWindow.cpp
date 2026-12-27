@@ -2154,8 +2154,9 @@ namespace treemd::ui
             const auto tree = store.tree(id);
             if (!tree)
                 return;
+            if (!finishPages())
+                return; // the status line tells what cannot be stored
             const auto count = store.treeNotes(tree->id).size();
-            (void)finishPages();
             const int filled = sheet::sheetsWithContent(store, tree->id);
             const std::string sheets = filled == 0 ? "" : filled == 1 ? " and its sheet" : " and its " + std::to_string(filled) + " sheets";
             if (!dialogs::confirm(*this, "Delete the tree '" + tree->name + "'?",

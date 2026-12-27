@@ -75,6 +75,8 @@ namespace treemd::ui
         /// Takes over what was written in the line above the cells.
         bool finishLine();
         void tabsMoved();
+        /// Removes rows or columns, and tells if a chart went with them.
+        void removeWithCharts(const std::function<void()>& change);
         void fillMenu(ContextMenu& menu);
 
         Host& host_;

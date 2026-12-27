@@ -512,3 +512,60 @@ TEST_F(SheetPageTest, ChartsStandBesideTheCellsAndFollowThem)
     grid().undo(false);
     EXPECT_EQ(grid().sheet().charts.size(), 1u);
 }
+
+TEST_F(SheetPageTest, TheMenuOfASheetIsForTheOneThatWasClicked)
+{
+    openSheets();
+    write({1, 1}, "first");
+    click(*find(sheets, "+"));
+    write({1, 1}, "second");
+    ASSERT_EQ(sheets->sheetIndex(), 1);
+    click(*find(names(), "Sheet 1"), MouseButton::SECONDARY);
+    EXPECT_EQ(sheets->sheetIndex(), 0) << "the user sees what the menu is for";
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(textsIn(pane).find("Sheet 1"), std::string::npos) << textsIn(pane);
+        clickText(pane, "Delete");
+    });
+    chooseFromMenu("Delete the sheet…");
+    frames(3);
+    EXPECT_EQ(namesText(), "Sheet 2|");
+    EXPECT_EQ(text(1, 1), "second");
+}
+
+TEST_F(SheetPageTest, WhatWasCopiedElsewhereIsPastedAsItIs)
+{
+    openSheets();
+    write({1, 0}, "=1+1");
+    grid().go({1, 0});
+    key(KeyCode::C, ctrl());
+    grid().go({1, 1});
+    key(KeyCode::V, ctrl());
+    EXPECT_EQ(text(1, 1), "=1+1");
+    clipboard("2"); // another program, with the same text by chance
+    grid().go({1, 2});
+    key(KeyCode::V, ctrl());
+    EXPECT_EQ(text(1, 2), "2");
+}
+
+TEST_F(SheetPageTest, ATreeStaysIfACellCannotBeStored)
+{
+    openSheets();
+    sheet::Rule rule;
+    rule.kind = sheet::Rule::Kind::Integer;
+    sheets->book().setRule(0, 0, rule);
+    (void)store().createTree("Work");
+    grid().go({1, 0});
+    grid().requestFocus();
+    type("text");
+    ASSERT_TRUE(grid().isEditing());
+    window->command(Host::Command::DeleteTree, treeId());
+    frames(5); // without a question: the fixture would report it
+    EXPECT_EQ(store().trees().size(), 2u);
+    EXPECT_TRUE(grid().isEditing());
+    EXPECT_NE(textsIn(sheets).find("does not fit"), std::string::npos);
+    key(KeyCode::ESCAPE);
+    answerWith("Delete");
+    window->command(Host::Command::DeleteTree, treeId());
+    frames(5);
+    EXPECT_EQ(store().trees().size(), 1u);
+}

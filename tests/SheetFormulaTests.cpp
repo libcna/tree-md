@@ -440,3 +440,107 @@ TEST_F(FormulaTest, ALargeSheetStaysQuick)
     std::printf("a change in a sheet with 30 000 cells took %d ms\n", static_cast<int>(each));
     EXPECT_LT(each, 1'000);
 }
+
+TEST_F(FormulaTest, OnlyWhatIsAskedForMakesACircle)
+{
+    write("A2", "=IF(FALSE;A2;1)");
+    write("B2", "=ROW(B2)+COLUMNS(A:C)");
+    EXPECT_EQ(shown("A2") + "|" + shown("B2"), "1|5");
+    // Each refers to the other, but only one of them needs it; whichever is asked for first.
+    for (const std::string first : {"C2", "D2"})
+    {
+        write("C2", "=IF(TRUE;7;D2)");
+        write("D2", "=C2+1");
+        (void)shown(first);
+        EXPECT_EQ(shown("C2") + "|" + shown("D2"), "7|8") << first;
+    }
+    // A larger one: the first is needed by all others, and refers to all of them.
+    write("E2", "=IF(F2=1;SUM(E3:E9);100)");
+    for (int row = 3; row <= 9; ++row)
+        write("E" + std::to_string(row), "=E" + std::to_string(row - 1) + "+1");
+    EXPECT_EQ(shown("E2") + "|" + shown("E9"), "100|107");
+    write("F2", "1");
+    EXPECT_EQ(shown("E2") + "|" + shown("E9"), "#CYCLE!|#CYCLE!");
+    write("F2", "2");
+    EXPECT_EQ(shown("E9") + "|" + shown("E2"), "107|100");
+    write("G2", "=IF(TRUE;G2;1)");
+    EXPECT_EQ(shown("G2"), "#CYCLE!");
+}
+
+TEST_F(FormulaTest, ALongCircleIsFoundQuickly)
+{
+    book.insertRows(now, 10, MOST_ROWS - 10);
+    std::vector<Change> changes{{{0, 0}, "=A" + std::to_string(MOST_ROWS), std::nullopt}, {{0, 1}, "=IF(FALSE;B" + std::to_string(MOST_ROWS) + ";1)", std::nullopt}};
+    for (int row = 1; row < MOST_ROWS; ++row)
+        for (const int column : {0, 1})
+            changes.push_back({{row, column}, "=" + placeName({row - 1, column}) + "+1", std::nullopt});
+    const auto start = std::chrono::steady_clock::now();
+    book.change(now, changes);
+    EXPECT_EQ(shown("A5000"), "#CYCLE!");
+    EXPECT_EQ(shown("A1"), "#CYCLE!");
+    EXPECT_EQ(shown("B" + std::to_string(MOST_ROWS)), std::to_string(MOST_ROWS));
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
+}
+
+TEST_F(FormulaTest, TextsDoNotGrowWithoutEnd)
+{
+    EXPECT_EQ(of("LEN(REPT(\"x\";16000)&REPT(\"x\";16000))"), "32000");
+    EXPECT_EQ(of("REPT(\"x\";16000)&REPT(\"x\";16001)"), "#VALUE!");
+    EXPECT_EQ(of("LEN(REPLACE(REPT(\"x\";20000);1;0;REPT(\"x\";20000)))"), "#VALUE!");
+    // Each one doubles the one before.
+    for (const std::string& next : {std::string("=@&@"), std::string("=REPLACE(@;1;0;@)")})
+    {
+        book.insertRows(now, 1, 60);
+        std::vector<Change> changes{{{1, 0}, "x", std::nullopt}};
+        for (int row = 2; row <= 60; ++row)
+        {
+            std::string formula = next;
+            for (std::size_t at; (at = formula.find('@')) != std::string::npos;)
+                formula.replace(at, 1, placeName({row - 1, 0}));
+            changes.push_back({{row, 0}, formula, std::nullopt});
+        }
+        book.change(now, changes);
+        EXPECT_EQ(shown("A16").size(), std::size_t{1} << 14);
+        EXPECT_EQ(shown("A61"), "#VALUE!");
+    }
+    // Many long ones have an end, too.
+    book.insertRows(now, 1, 5'000);
+    std::vector<Change> changes;
+    for (int row = 1; row <= 5'000; ++row)
+        changes.push_back({{row, 2}, "=REPT(\"x\";32000)", std::nullopt});
+    book.change(now, changes);
+    std::size_t bytes = 0;
+    for (int row = 1; row <= 5'000; ++row)
+        bytes += book.shown(now, {row, 2}).size();
+    EXPECT_LT(bytes, 65'000'000u);
+}
+
+TEST_F(FormulaTest, ChartsKeepToTheirRows)
+{
+    column("A", {"Name", "a", "b", "c", "d"});
+    column("B", {"Part", "1", "2", "3", "4"});
+    // One selected row is one row.
+    Chart chart = suggestedChart(book, now, {0, 1}, {1});
+    EXPECT_EQ(chart.firstRow, 1);
+    EXPECT_EQ(chart.lastRow, 1);
+    EXPECT_EQ(dataOf(book, now, chart, shownRows(book, now)).labels, (std::vector<std::string>{"a"}));
+    // One whose rows are deleted does not show the next ones.
+    chart.firstRow = chart.lastRow = 2;
+    book.saveChart(now, chart);
+    chart.firstRow = 1;
+    chart.lastRow = 3;
+    book.saveChart(now, chart);
+    chart.firstRow = 4;
+    chart.lastRow = -1;
+    book.saveChart(now, chart);
+    book.removeRows(now, {2});
+    ASSERT_EQ(book.sheet(now).charts.size(), 2u);
+    EXPECT_EQ(book.sheet(now).charts[0].firstRow, 1);
+    EXPECT_EQ(book.sheet(now).charts[0].lastRow, 2);
+    EXPECT_EQ(book.sheet(now).charts[1].firstRow, 3);
+    book.removeRows(now, {3, 4, 5, 6, 7, 8});
+    EXPECT_EQ(book.sheet(now).charts.size(), 1u) << "one to the end of the sheet goes with the end";
+    book.undo();
+    book.undo();
+    EXPECT_EQ(book.sheet(now).charts.size(), 3u);
+}

@@ -146,7 +146,7 @@ namespace treemd::sheet
                     first = first < 0 ? row : first;
                     last = row;
                 }
-        if (first > 0 && last > first && (first > 1 || last < sheet.rowCount() - 1))
+        if (first > 0 && (first > 1 || last < sheet.rowCount() - 1))
         {
             chart.firstRow = first;
             chart.lastRow = last;

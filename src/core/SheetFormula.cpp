@@ -570,7 +570,13 @@ namespace treemd::sheet
             using Operator = Term::Operator;
             switch (which)
             {
-            case Operator::Join: return Value::of(textOf(a) + textOf(b));
+            case Operator::Join:
+            {
+                const std::string first = textOf(a), second = textOf(b);
+                if (first.size() + second.size() > MOST_RESULT)
+                    throw Fault{"#VALUE!"};
+                return Value::of(first + second);
+            }
             case Operator::Equal: return Value::truth(compare(a, b) == 0);
             case Operator::NotEqual: return Value::truth(compare(a, b) != 0);
             case Operator::Less: return Value::truth(compare(a, b) < 0);
@@ -645,7 +651,13 @@ namespace treemd::sheet
             if (const auto area = areaOf(calculator_, formula_.references[term.reference], sheet_))
                 return *area;
             throw Fault{"#REF!"};
-        case Term::Kind::Call: return term.function->run(Arguments(*this, term.parts));
+        case Term::Kind::Call:
+        {
+            Operand result = term.function->run(Arguments(*this, term.parts));
+            if (const auto* value = std::get_if<Value>(&result); value != nullptr && value->isText() && value->text.size() > MOST_RESULT)
+                throw Fault{"#VALUE!"};
+            return result;
+        }
         case Term::Kind::Negative:
         case Term::Kind::Percent:
         {
@@ -807,7 +819,11 @@ namespace treemd::sheet
         {
             const std::string& text = book_[static_cast<std::size_t>(sheet)]->cell(place).text;
             if (isFormula(text))
+            {
+                if (isCalculating_)
+                    throw Needed{{sheet, place}}; // it comes first, and the formula that asks for it is calculated again
                 calculate({sheet, place});
+            }
             else
             {
                 found->value = valueOf(text);
@@ -817,64 +833,123 @@ namespace treemd::sheet
         return found->value;
     }
 
+    /// A formula that is being calculated.
+    struct Calculator::Step
+    {
+        Key key;
+        std::shared_ptr<const Formula> formula;
+        bool isNeeded; ///< the step before has asked for its value; else it is only calculated ahead
+        /// @name How far its references have been looked through
+        /// @{
+        std::size_t reference = 0;
+        std::optional<Area> area;
+        int row = 0, column = 0;
+        /// @}
+    };
+
+    std::optional<Calculator::Key> Calculator::ahead(Step& step)
+    {
+        for (; step.reference < step.formula->references.size(); ++step.reference, step.area.reset())
+        {
+            if (!step.area)
+            {
+                step.area = Evaluation::areaOf(*this, step.formula->references[step.reference], step.key.sheet);
+                if (!step.area)
+                    continue;
+                step.row = step.area->top;
+                step.column = step.area->left;
+            }
+            const Area& area = *step.area;
+            const Sheet& of = *book_[static_cast<std::size_t>(area.sheet)];
+            for (; step.row <= area.bottom && step.row < of.rowCount(); ++step.row, step.column = area.left)
+            {
+                const auto& cells = of.rows[static_cast<std::size_t>(step.row)];
+                while (cells && step.column <= area.right && step.column < static_cast<int>(cells->size()))
+                {
+                    const Place place{step.row, step.column++};
+                    if (!isFormula((*cells)[static_cast<std::size_t>(place.column)].text))
+                        continue;
+                    if (const Slot& found = *slot(area.sheet, place); found.state == Slot::State::Unknown && !found.isPostponed)
+                        return Key{area.sheet, place};
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
     void Calculator::calculate(const Key& key)
     {
-        // What a formula needs is calculated before it. The cells that wait are held here and not on the stack of the program,
-        // so a chain over thousands of rows is no trouble.
-        std::vector<Key> waiting{key}, path;
-        while (!waiting.empty())
+        // The formulas that wait for others are held here and not on the stack of the program, so a chain over thousands of rows is
+        // no trouble. The cells that a formula refers to are calculated ahead of it, which spares it from being begun again for each
+        // one. But only what it asks for while it is calculated counts for a circle: =IF(FALSE;A2;1) in A2 does not need A2.
+        constexpr std::size_t MOST_TEXTS = 64'000'000;
+        std::vector<Step> path;
+        const auto begin = [&](const Key& next, bool isNeeded) {
+            path.push_back({next, formulaOf(book_[static_cast<std::size_t>(next.sheet)]->cell(next.place).text), isNeeded, 0, std::nullopt, 0, 0});
+            slot(next.sheet, next.place)->state = Slot::State::OnPath;
+        };
+        const auto slotOf = [&](const Step& step) -> Slot& { return *slot(step.key.sheet, step.key.place); };
+        const auto calculated = [&](const Step& step) -> std::optional<Key> {
+            struct Mark
+            {
+                bool& isSet;
+                explicit Mark(bool& flag) : isSet(flag) { isSet = true; }
+                ~Mark() { isSet = false; }
+            } const mark(isCalculating_);
+            try
+            {
+                Slot& own = slotOf(step);
+                own.value = Evaluation(*this, *step.formula, step.key.sheet, step.key.place).result();
+                own.state = Slot::State::Known;
+                if (own.value.isText() && (textBytes_ += own.value.text.size()) > MOST_TEXTS)
+                    own.value = Value::error("#VALUE!"); // many long texts would take all memory as well
+                return std::nullopt;
+            }
+            catch (const Needed& needed)
+            {
+                return needed.key;
+            }
+        };
+        begin(key, true);
+        while (!path.empty())
         {
-            const Key now = waiting.back();
-            Slot& own = *slot(now.sheet, now.place);
-            if (own.state == Slot::State::Known)
+            if (const auto next = ahead(path.back()))
             {
-                waiting.pop_back();
+                begin(*next, false);
                 continue;
             }
-            const auto formula = formulaOf(book_[static_cast<std::size_t>(now.sheet)]->cell(now.place).text);
-            if (own.state == Slot::State::Unknown)
+            const auto needed = calculated(path.back());
+            if (!needed)
             {
-                own.state = Slot::State::OnPath;
-                path.push_back(now);
-                const Slot* circle = nullptr;
-                for (const Reference& reference : formula->references)
-                {
-                    const auto area = Evaluation::areaOf(*this, reference, now.sheet);
-                    if (!area)
-                        continue;
-                    const Sheet& of = *book_[static_cast<std::size_t>(area->sheet)];
-                    for (int row = area->top; row <= area->bottom && row < of.rowCount(); ++row)
-                    {
-                        const auto& cells = of.rows[static_cast<std::size_t>(row)];
-                        for (int column = area->left; cells && column <= area->right && column < static_cast<int>(cells->size()); ++column)
-                        {
-                            if (!isFormula((*cells)[static_cast<std::size_t>(column)].text))
-                                continue;
-                            const Slot* const needed = slot(area->sheet, {row, column});
-                            if (needed->state == Slot::State::OnPath)
-                                circle = needed;
-                            else if (needed->state == Slot::State::Unknown)
-                                waiting.push_back({area->sheet, {row, column}});
-                        }
-                    }
-                }
-                if (circle != nullptr)
-                {
-                    // All cells from there on need each other.
-                    for (bool isDone = false; !isDone; path.pop_back())
-                    {
-                        Slot& each = *slot(path.back().sheet, path.back().place);
-                        isDone = &each == circle;
-                        each.value = Value::error("#CYCLE!");
-                        each.state = Slot::State::Known;
-                    }
-                }
+                path.pop_back();
                 continue;
             }
-            own.value = Evaluation(*this, *formula, now.sheet, now.place).result();
-            own.state = Slot::State::Known;
-            path.pop_back();
-            waiting.pop_back();
+            const Slot* const wanted = slot(needed->sheet, needed->place);
+            if (wanted->state != Slot::State::OnPath)
+            {
+                begin(*needed, true);
+                continue;
+            }
+            std::size_t first = path.size() - 1;
+            while (&slotOf(path[first]) != wanted)
+                --first;
+            const auto from = path.begin() + static_cast<std::ptrdiff_t>(first);
+            if (std::all_of(from + 1, path.end(), [](const Step& step) { return step.isNeeded; }))
+            {
+                // All cells from there on need each other.
+                std::for_each(from, path.end(), [&](const Step& step) {
+                    slotOf(step).value = Value::error("#CYCLE!");
+                    slotOf(step).state = Slot::State::Known;
+                });
+                path.erase(from, path.end());
+                continue;
+            }
+            // One in between was only calculated ahead, and maybe nobody needs it. The wanted cell goes on without it.
+            std::for_each(from + 1, path.end(), [&](const Step& step) {
+                slotOf(step).state = Slot::State::Unknown;
+                slotOf(step).isPostponed = true;
+            });
+            path.erase(from + 1, path.end());
         }
     }
 

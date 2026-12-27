@@ -398,7 +398,7 @@ namespace treemd::sheet
                         result += between;
                     isFirst = false;
                     result += text;
-                    if (result.size() > MOST_BYTES * 4)
+                    if (result.size() > MOST_RESULT)
                         throw Fault{"#VALUE!"};
                 });
             return result;
@@ -863,7 +863,7 @@ namespace treemd::sheet
                      for (std::size_t at; (at = text.find(old, from)) != std::string::npos; from = at + old.size())
                      {
                          result += text.substr(from, at - from) + (which == 0 || ++number == which ? other : old);
-                         if (result.size() > MOST_BYTES * 4)
+                         if (result.size() > MOST_RESULT)
                              throw Fault{"#VALUE!"};
                      }
                      return Value::of(result + text.substr(from));
@@ -879,7 +879,7 @@ namespace treemd::sheet
                 {"REPT", 2, 2, "text; times", [](Args a) -> Operand {
                      const std::string text = a.text(0);
                      const int times = a.integer(1);
-                     if (times < 0 || static_cast<double>(times) * static_cast<double>(text.size()) > static_cast<double>(MOST_BYTES * 4))
+                     if (times < 0 || static_cast<double>(times) * static_cast<double>(text.size()) > static_cast<double>(MOST_RESULT))
                          throw Fault{"#VALUE!"};
                      std::string result;
                      for (int i = 0; i < times && !text.empty(); ++i)

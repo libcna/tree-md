@@ -870,18 +870,19 @@ namespace treemd::sheet
         for (int i = 0; i < sheet.rowCount(); ++i)
             if (!rows.contains(i))
                 kept.push_back(sheet.rows[static_cast<std::size_t>(i)]);
-        for (Chart& chart : sheet.charts)
-        {
-            while (rows.contains(chart.firstRow))
-                ++chart.firstRow;
-            chart.firstRow = std::clamp(without(chart.firstRow, rows), 1, static_cast<int>(kept.size()) - 1);
-            if (chart.lastRow >= 0)
-            {
-                while (rows.contains(chart.lastRow))
-                    --chart.lastRow;
-                chart.lastRow = std::max(chart.firstRow, without(chart.lastRow, rows));
-            }
-        }
+        // A chart whose rows are all gone goes with them; it would show others else.
+        std::erase_if(sheet.charts, [&](Chart& chart) {
+            int first = chart.firstRow, last = chart.lastRow < 0 ? sheet.rowCount() - 1 : chart.lastRow;
+            while (first <= last && rows.contains(first))
+                ++first;
+            while (last >= first && rows.contains(last))
+                --last;
+            if (first > last)
+                return true;
+            chart.firstRow = without(first, rows);
+            chart.lastRow = chart.lastRow < 0 ? -1 : without(last, rows);
+            return false;
+        });
         sheet.rows = std::move(kept);
         replace(index, std::move(sheet), removed(&Reference::Point::row, &Reference::Point::isRowFixed, rows));
     }

@@ -17,7 +17,7 @@ namespace treemd::ui
         /// What was copied, with its formulas and styles, as long as the clipboard has the text of it.
         struct Copied
         {
-            std::string text;
+            std::string mark; ///< stands on the clipboard with the text, until something else is copied anywhere
             std::vector<std::vector<Cell>> cells;
             std::vector<std::vector<Place>> places;
             bool isCut = false;
@@ -26,6 +26,12 @@ namespace treemd::ui
         {
             static Copied last;
             return last;
+        }
+
+        const scene::input::DataFormat& cellsFormat()
+        {
+            static const scene::input::DataFormat format("application/x-tree-md-cells");
+            return format;
         }
 
         double widthOf(const std::string& text, const Font& font) { return cnaui::detail::TextLayout::measure(text, font); }
@@ -1052,6 +1058,8 @@ namespace treemd::ui
     {
         const Area all = area();
         Copied next;
+        next.mark = newUuid();
+        std::string text;
         for (int line = all.top; line <= all.bottom; ++line)
         {
             auto& cells = next.cells.emplace_back();
@@ -1061,13 +1069,13 @@ namespace treemd::ui
                 const Place place{rowOf(line), column};
                 cells.push_back(sheet().cell(place));
                 places.push_back(place);
-                next.text += (column > all.left ? "\t" : "") + book_.shown(index_, place);
+                text += (column > all.left ? "\t" : "") + book_.shown(index_, place);
             }
             if (line < all.bottom)
-                next.text += "\n";
+                text += "\n";
         }
         next.isCut = cut;
-        scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(next.text));
+        scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(text).put(cellsFormat(), next.mark));
         const std::size_t count = next.cells.size() * next.cells.front().size();
         copied() = std::move(next);
         if (cut && !clear())
@@ -1077,11 +1085,14 @@ namespace treemd::ui
 
     void SheetGrid::paste()
     {
-        const std::string text = scene::input::Clipboard::getSystemClipboard().getString();
-        if (text.empty())
-            return host_.showStatus("The clipboard has no text.");
+        const auto& clipboard = scene::input::Clipboard::getSystemClipboard();
+        const std::string text = clipboard.getString();
         const Copied& own = copied();
-        const bool isOwn = own.text == text && !own.cells.empty();
+        const std::any mark = clipboard.getContent(cellsFormat());
+        const auto* const present = std::any_cast<std::string>(&mark);
+        const bool isOwn = present != nullptr && *present == own.mark && !own.cells.empty();
+        if (text.empty() && !isOwn)
+            return host_.showStatus("The clipboard has no text.");
         const auto rows = isOwn ? std::vector<std::vector<std::string>>() : sheet::cellsOf(text);
         const std::size_t height = isOwn ? own.cells.size() : rows.size();
         std::size_t width = 0;

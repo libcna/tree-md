@@ -67,16 +67,27 @@ namespace treemd::sheet
             };
             Value value;
             State state = State::Unknown;
+            bool isPostponed = false; ///< it is calculated when it is asked for, and not ahead
         };
         struct Key
         {
             int sheet;
             Place place;
         };
+        /// Ends the calculation of a formula that has asked for a cell whose value is not known yet.
+        struct Needed
+        {
+            Key key;
+        };
+        struct Step;
         [[nodiscard]] Slot* slot(int sheet, const Place& place);
+        /// The next cell with a formula that this one refers to and that can be calculated ahead.
+        [[nodiscard]] std::optional<Key> ahead(Step& step);
         void calculate(const Key& key);
 
         Book book_;
+        bool isCalculating_ = false;
+        std::size_t textBytes_ = 0; ///< of all calculated texts
         std::vector<std::vector<std::vector<Slot>>> slots_; ///< by sheet, row and column, as long as the rows are
     };
 }

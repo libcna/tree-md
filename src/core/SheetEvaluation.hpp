@@ -21,6 +21,9 @@ namespace treemd::sheet
     };
     using Operand = std::variant<Value, Area>;
 
+    /// The most bytes that a calculated text can have. Formulas that double a text one after the other would take all memory.
+    inline constexpr std::size_t MOST_RESULT = MOST_BYTES * 4;
+
     /// Ends the calculation of a formula with an error as its value.
     struct Fault
     {

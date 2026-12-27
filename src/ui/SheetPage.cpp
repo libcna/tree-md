@@ -219,9 +219,17 @@ namespace treemd::ui
         // The menu is for the sheet that was clicked.
         tabs_->addEventHandler(scene::input::ContextMenuEvent::CONTEXT_MENU_REQUESTED, [this](scene::input::ContextMenuEvent& event) {
             event.consume();
-            if (book_.count() == 0)
-                return;
-            tabMenu_->show(*tabs_, event.getScreenX(), event.getScreenY());
+            for (const Node* node = dynamic_cast<const Node*>(event.getTarget()); node != nullptr && node != tabs_.get(); node = node->getParent())
+                for (int i = 0; i < book_.count(); ++i)
+                    if (node->getId() == book_.sheet(i).uuid)
+                    {
+                        if (i != sheetIndex())
+                            showSheet(i);
+                        if (i != sheetIndex())
+                            return; // the text in a cell was refused
+                        tabMenu_->show(*tabs_, event.getScreenX(), event.getScreenY());
+                        return;
+                    }
         });
         HBox::setHgrow(tabs_, Priority::ALWAYS);
         tabs_->setMinWidth(0);
@@ -544,13 +552,20 @@ namespace treemd::ui
         const auto rows = grid_->selectedRows();
         if (rows.empty())
             return host_.showStatus("The heading cannot be deleted. Select rows below it.");
-        grid_->attempt([&] { book_.removeRows(sheetIndex(), rows); });
+        removeWithCharts([&] { book_.removeRows(sheetIndex(), rows); });
     }
 
     void SheetPage::deleteColumns()
     {
         if (book_.count() > 0 && finish())
-            grid_->attempt([&] { book_.removeColumns(sheetIndex(), grid_->selectedColumns()); });
+            removeWithCharts([&] { book_.removeColumns(sheetIndex(), grid_->selectedColumns()); });
+    }
+
+    void SheetPage::removeWithCharts(const std::function<void()>& change)
+    {
+        const std::size_t before = grid_->sheet().charts.size();
+        if (grid_->attempt(change) && grid_->sheet().charts.size() < before)
+            host_.showStatus("A chart had all its cells there and is gone, too. Ctrl+Z brings them back.");
     }
 
     void SheetPage::filter(std::optional<int> column)
