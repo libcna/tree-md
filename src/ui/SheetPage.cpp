@@ -168,6 +168,7 @@ namespace treemd::ui
                 return;
             isLineTyped_ = true;
             showHint();
+            host_.pageChanged(); // the status line tells that something is not stored yet
         });
         line_->focusedProperty().addListener([this, alive = lifetime()](const auto&, const bool&, const bool& focused) {
             if (!alive.expired() && !focused)
@@ -415,13 +416,17 @@ namespace treemd::ui
         const std::string text = line_->getText();
         isLineTyped_ = false;
         if (grid_->write(text))
+        {
+            host_.pageChanged(); // also if it is the text that the cell has already
             return true;
+        }
         // It stays there to be put right, wherever the user has gone.
         refreshing_ = true;
         line_->setText(text);
         refreshing_ = false;
         isLineTyped_ = true;
         showHint();
+        host_.pageChanged();
         return false;
     }
 

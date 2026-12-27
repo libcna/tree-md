@@ -612,3 +612,39 @@ TEST_F(SheetPageTest, ARefusedTextStaysInTheLine)
     click(placeOf(4, 3));
     EXPECT_EQ(grid().place(), (Place{5, 3}));
 }
+
+TEST_F(SheetPageTest, TheStatusLineTellsWhatIsNotStored)
+{
+    openSheets();
+    sheet::Rule rule;
+    rule.kind = sheet::Rule::Kind::Integer;
+    sheets->book().setRule(0, 0, rule);
+    grid().go({1, 0});
+    const auto line = field(sheets, "Text of the cell");
+    click(*line);
+    EXPECT_TRUE(shows("Saved"));
+    type("x");
+    EXPECT_TRUE(shows("Being written"));
+    key(KeyCode::ENTER);
+    EXPECT_TRUE(shows("Being written")) << "it was refused";
+    key(KeyCode::ESCAPE);
+    EXPECT_TRUE(shows("Saved"));
+    // Back to what is there: nothing has to be stored.
+    click(*line);
+    type("7");
+    key(KeyCode::BACK_SPACE);
+    EXPECT_TRUE(shows("Being written"));
+    click(*window->root()->lookup(".tree-view"));
+    EXPECT_TRUE(shows("Saved"));
+    click(*line);
+    type("7");
+    EXPECT_TRUE(shows("Being written"));
+    key(KeyCode::ENTER);
+    EXPECT_TRUE(shows("Saved"));
+    EXPECT_EQ(text(1, 0), "7");
+    // The same in the cell itself.
+    type("8");
+    EXPECT_TRUE(shows("Being written"));
+    key(KeyCode::ENTER);
+    EXPECT_TRUE(shows("Saved"));
+}
