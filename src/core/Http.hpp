@@ -25,7 +25,7 @@ namespace treemd::http
     };
     /// Waits for the answer, so it is for a thread of its own. Ends soon after @p cancelled is set.
     [[nodiscard]] Answer get(const Question& question, const std::atomic<bool>& cancelled);
-    /// Asks without waiting. @p then gets the answer in a thread of its own; in a browser, where there is none, between two frames.
+    /// Asks without waiting. @p then gets the answer in a thread of its own.
     void inBackground(Question question, std::shared_ptr<const std::atomic<bool>> cancelled, std::function<void(Answer)> then);
 
     /// Something that a thread asks for. When it is destroyed, the answer is not wanted any more.

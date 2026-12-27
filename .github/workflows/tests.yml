@@ -92,7 +92,7 @@ jobs:
         with:
           path: tree-md
       - name: Get the libraries that it is built with
-        run: tree-md/tools/fetch_sources.sh windows
+        run: tree-md/tools/fetch_sources.sh
       - name: Say where the cache of the compiler is
         run: | # the workspace has another path in a container than github.workspace says
           echo "CCACHE_DIR=$GITHUB_WORKSPACE/ccache" >> "$GITHUB_ENV"

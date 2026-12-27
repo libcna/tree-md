@@ -951,7 +951,7 @@ namespace treemd::ui
                 files.emplace_back(str(address.toLocalFile()));
         event->setDropAction(Qt::CopyAction);
         event->accept();
-        attachFiles(dialogs::given(std::move(files)));
+        attachFiles(files);
     }
 
     bool NotePage::editorKey(const QKeyEvent& event)
@@ -1197,7 +1197,7 @@ namespace treemd::ui
         });
     }
 
-    void NotePage::attachFiles(const dialogs::Given& files)
+    void NotePage::attachFiles(const std::vector<std::filesystem::path>& files)
     {
         if (refuseChange())
             return;
@@ -1249,12 +1249,12 @@ namespace treemd::ui
             const auto isPicture = [](const std::filesystem::path& file) { return picture::hasPictureName(file.filename().string()); };
             if (pasted.files.empty() || !std::ranges::all_of(pasted.files, isPicture))
                 return false;
-            attachFiles(dialogs::given(pasted.files));
+            attachFiles(pasted.files);
             return true;
         }
         if (!pasted.files.empty())
         {
-            attachFiles(dialogs::given(pasted.files));
+            attachFiles(pasted.files);
             return true;
         }
         if (pasted.picture.empty())

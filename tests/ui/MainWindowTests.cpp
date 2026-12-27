@@ -3459,23 +3459,6 @@ TEST_F(WindowTest, SettingsThatCannotBeWrittenAreTold)
     EXPECT_TRUE(shows(told));
 }
 
-TEST(GivenFiles, CopiesGoAwayWithThem)
-{
-    namespace fs = std::filesystem;
-    const auto folder = fs::temp_directory_path() / ("treemd-given-" + newUuid());
-    fs::create_directories(folder);
-    std::ofstream(folder / "a.txt") << "a";
-    {
-        ui::dialogs::Given files({folder / "a.txt"}, {folder});
-        const ui::dialogs::Given kept = std::move(files);
-        EXPECT_TRUE(files.empty());
-        EXPECT_EQ(kept.front(), folder / "a.txt");
-        { const ui::dialogs::Given dropped = ui::dialogs::given({folder / "a.txt"}); }
-        EXPECT_TRUE(fs::exists(folder / "a.txt")) << "outside of a browser the file is that of the user";
-    }
-    EXPECT_FALSE(fs::exists(folder));
-}
-
 TEST_F(WindowTest, RawLinksAreSuggested)
 {
     add("||", "");

@@ -12,11 +12,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(TREEMD_BUILD_APP "Build the desktop application (needs Qt 6)" ON)
-if(EMSCRIPTEN)
-    option(TREEMD_BUILD_TESTS "Build the tests of the core library" OFF)
-else()
-    option(TREEMD_BUILD_TESTS "Build the tests of the core library" ON)
-endif()
+option(TREEMD_BUILD_TESTS "Build the tests of the core library" ON)
 set(TREEMD_GOOGLETEST_ROOT "$ENV{HOME}/deps/googletest-v1.15.2" CACHE PATH "googletest source checkout, used when none is installed")
 
 set(TREEMD_TEST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}" CACHE STRING "Where the tests find this directory when they run; . if they are started in it on another computer")
@@ -25,31 +21,9 @@ add_library(treemd_flags INTERFACE)
 target_compile_options(treemd_flags INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor -Woverloaded-virtual -g)
 
 # --- third party -----------------------------------------------------------------------------
-if(EMSCRIPTEN)
-    # A page, see tools/build_for_browser.sh. The browser asks servers itself, so there is no libcurl; the two others are
-    # compiled from their sources, which tools/fetch_sources.sh browser gets.
-    set(TREEMD_SQLITE_ROOT "$ENV{HOME}/deps/sqlite-amalgamation-3550000" CACHE PATH "The amalgamation of SQLite")
-    set(TREEMD_JSON_ROOT "$ENV{HOME}/deps/nlohmann_json-v3.11.3" CACHE PATH "Source checkout of nlohmann/json")
-    foreach(needed "${TREEMD_SQLITE_ROOT}/sqlite3.c" "${TREEMD_JSON_ROOT}/single_include/nlohmann/json.hpp")
-        if(NOT EXISTS "${needed}")
-            message(FATAL_ERROR "tree-md: ${needed} is missing; tools/fetch_sources.sh browser gets it")
-        endif()
-    endforeach()
-    add_library(treemd_sqlite STATIC "${TREEMD_SQLITE_ROOT}/sqlite3.c")
-    target_include_directories(treemd_sqlite SYSTEM PUBLIC "${TREEMD_SQLITE_ROOT}")
-    # One page has the database alone, and its files have no memory to share.
-    target_compile_definitions(treemd_sqlite PUBLIC SQLITE_ENABLE_FTS5 SQLITE_THREADSAFE=0 SQLITE_OMIT_WAL SQLITE_OMIT_LOAD_EXTENSION)
-    target_compile_options(treemd_sqlite PRIVATE -w)
-    add_library(SQLite::SQLite3 ALIAS treemd_sqlite)
-    add_library(treemd_json INTERFACE)
-    target_include_directories(treemd_json SYSTEM INTERFACE "${TREEMD_JSON_ROOT}/single_include")
-    add_library(nlohmann_json::nlohmann_json ALIAS treemd_json)
-    target_compile_options(treemd_flags INTERFACE -fexceptions -g0)
-else()
-    find_package(SQLite3 REQUIRED)
-    find_package(CURL REQUIRED)
-    find_package(nlohmann_json 3.11 REQUIRED)
-endif()
+find_package(SQLite3 REQUIRED)
+find_package(CURL REQUIRED)
+find_package(nlohmann_json 3.11 REQUIRED)
 
 add_library(treemd_md4c STATIC third_party/md4c/md4c.c)
 target_include_directories(treemd_md4c SYSTEM PUBLIC third_party/md4c)
@@ -140,16 +114,7 @@ set_source_files_properties(src/core/Util.cpp PROPERTIES COMPILE_DEFINITIONS "TR
 if(WIN32)
     target_link_libraries(treemd_core PUBLIC bcrypt)
 endif()
-target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c treemd_hunspell treemd_monocypher treemd_webp treemd_svg nlohmann_json::nlohmann_json treemd_flags)
-if(EMSCRIPTEN)
-    # What a browser does in another way.
-    set_source_files_properties(src/core/AiHttp.cpp src/core/Http.cpp src/core/Process.cpp PROPERTIES HEADER_FILE_ONLY ON)
-    target_sources(treemd_core PRIVATE src/browser/AiHttp.cpp src/browser/Browser.cpp src/browser/Http.cpp src/browser/Process.cpp)
-    target_compile_options(treemd_hunspell PRIVATE -fexceptions)
-    target_compile_options(treemd_svg PRIVATE -fexceptions)
-else()
-    target_link_libraries(treemd_core PRIVATE CURL::libcurl)
-endif()
+target_link_libraries(treemd_core PUBLIC SQLite::SQLite3 PRIVATE treemd_md4c treemd_hunspell treemd_monocypher treemd_webp treemd_svg nlohmann_json::nlohmann_json CURL::libcurl treemd_flags)
 
 # --- the application --------------------------------------------------------------------------
 if(TREEMD_BUILD_APP)
@@ -174,7 +139,7 @@ if(TREEMD_BUILD_APP)
         COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${CMAKE_CURRENT_SOURCE_DIR}/third_party/dictionaries" "$<TARGET_FILE_DIR:tree-md>/dictionaries")
 
     # --- the packages: `cpack` in the build directory writes them to dist/ ----------------------------------------------
-    if(NOT EMSCRIPTEN AND (MINGW OR (UNIX AND NOT APPLE)))
+    if(MINGW OR (UNIX AND NOT APPLE))
         if(MINGW)
             # Everything in one folder that can lie anywhere.
             set(program .)

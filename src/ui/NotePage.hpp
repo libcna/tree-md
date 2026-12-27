@@ -15,11 +15,6 @@
 class QMenu;
 class QVBoxLayout;
 
-namespace treemd::ui::dialogs
-{
-    class Given;
-}
-
 namespace treemd::ui
 {
     /// A field that would like to be so many letters wide, and gives way if there is no room.
@@ -138,7 +133,7 @@ namespace treemd::ui
         /// Goes to the next word that is spelled wrong.
         void nextMistake();
         /// Copies files into the vault as attachments of the note and writes them into the text at the caret.
-        void attachFiles(const dialogs::Given& files);
+        void attachFiles(const std::vector<std::filesystem::path>& files);
         void chooseAttachments();
         /// "120 words, 800 characters".
         [[nodiscard]] std::string countsText() const;

@@ -17,9 +17,6 @@
 #include "core/Util.hpp"
 #include "ui/App.hpp"
 #include "ui/CaptureWindow.hpp"
-#ifdef __EMSCRIPTEN__
-#include "browser/Browser.hpp"
-#endif
 
 namespace
 {
@@ -102,9 +99,6 @@ int main(int argc, char** argv)
             window.stop();
             return ended;
         });
-#ifdef __EMSCRIPTEN__
-        treemd::browser::ended();
-#endif
         return code;
     }
     catch (const std::exception& error)

@@ -272,12 +272,8 @@ namespace treemd::platform
 
     std::filesystem::path programFile()
     {
-#if defined(__EMSCRIPTEN__)
-        return "/tree-md/tree-md"; // the folder where CMakeLists.txt puts the fonts and dictionaries
-#else
         std::error_code error;
         return std::filesystem::read_symlink("/proc/self/exe", error);
-#endif
     }
     std::filesystem::path programDirectory() { return programFile().parent_path(); }
 
@@ -320,13 +316,6 @@ namespace treemd::platform
         if (errno != EINVAL && errno != ENOSYS && errno != ENOTSUP)
             throw std::filesystem::filesystem_error("rename", from, to, std::error_code(errno, std::generic_category()));
 #endif
-#if defined(__EMSCRIPTEN__)
-        // The files of a page are its own, and nothing else runs between the look and the renaming.
-        if (std::filesystem::exists(std::filesystem::symlink_status(to)))
-            return false;
-        std::filesystem::rename(from, to);
-        return true;
-#else
         // A second name is not given if there is something of it.
         if (::link(from.c_str(), to.c_str()) == 0)
         {
@@ -337,7 +326,6 @@ namespace treemd::platform
             return false;
         // To look first and then rename would leave a moment in which something could come there and be replaced.
         throw std::filesystem::filesystem_error("rename", from, to, std::error_code(errno, std::generic_category()));
-#endif
     }
 
     bool moveFolder(const std::filesystem::path& from, const std::filesystem::path& to)
@@ -405,9 +393,6 @@ namespace treemd::platform
                 throw std::runtime_error("The system gives no random numbers.");
     }
 
-#if defined(__EMSCRIPTEN__)
-    bool startDetached(const std::vector<std::string>&) { return false; }
-#else
     bool startDetached(const std::vector<std::string>& arguments)
     {
         if (arguments.empty())
@@ -432,7 +417,6 @@ namespace treemd::platform
         }).detach();
         return true;
     }
-#endif
 
     std::string clipboardPage() { return {}; }
 

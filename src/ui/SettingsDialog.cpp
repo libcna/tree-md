@@ -269,7 +269,6 @@ namespace treemd::ui::dialogs
                 form.add(sound_ = checkBox("A sound when a task is overdue or a reminder comes", before_.sound), 0, 11, 4);
                 form.add(notifications_ = checkBox("Also a message of the system while the window is not in front", before_.notifications), 0, 12, 4);
                 form.add(updates_ = checkBox("Look for a new version on GitHub once a day", before_.updates), 0, 13, 4);
-                updates_->setDisabled(platform::IN_BROWSER); // the page is always the version that its server has
                 form.add(webPictures_ = checkBox("Load pictures from the web in the preview; their servers see your address then", before_.webPictures), 0, 14, 4); // these reach over the empty rest, too: else the columns would become wider
                 form.add("Size of letters in the source", 0, 8);
                 form.add(editorSize_ = letterBox(before_.editorFontSize), 1, 8);
@@ -353,7 +352,6 @@ namespace treemd::ui::dialogs
                 aiBy_ = new QComboBox;
                 aiBy_->addItems({"The Claude API, with a key", "Claude Code on this computer, with your Claude plan"});
                 aiBy_->setCurrentIndex(before_.aiByProgram ? 1 : 0);
-                aiBy_->setDisabled(platform::IN_BROWSER); // it starts no programs
                 aiProgram_ = new QLineEdit(qs(before_.aiProgram));
                 const std::string found = ai::findAgent({});
                 aiProgram_->setPlaceholderText(found.empty() ? "It was not found. Where is the program 'claude'?" : qs(found));

@@ -11,7 +11,7 @@ namespace treemd::sheet
 {
     namespace
     {
-        constexpr int MOST_DEPTH = 60; ///< of brackets in brackets; the stack is small in a browser
+        constexpr int MOST_DEPTH = 60; ///< of brackets in brackets
 
         bool isDigit(char c) { return c >= '0' && c <= '9'; }
         bool isLetter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }

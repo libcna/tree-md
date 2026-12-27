@@ -4,6 +4,7 @@
 
 - The window is made with **Qt 6** now, and not with a library of its own. It looks and works as before. On Linux Qt comes from the system: the package needs Debian 13, Ubuntu 25.04 or later. On Windows it lies beside
   the program, a driver with OpenGL is not needed any more, and emoji have their colours in the preview.
+- **Tree MD in a browser is gone.** A vault that is there comes to the desktop with *File, Back up the whole vault…* in the page of version 0.7.0 and *Restore a full backup…* here.
 
 ## 0.7.0 (2026-12-27)
 

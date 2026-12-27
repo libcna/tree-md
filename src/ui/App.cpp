@@ -9,15 +9,13 @@
 #include <QDesktopServices>
 #include <QScreen>
 #include <QStackedLayout>
+#include <QTimer>
 #include <QUrl>
 
 #include "core/Platform.hpp"
 #include "ui/Clipboard.hpp"
 #include "ui/Dialogs.hpp"
 #include "ui/Notify.hpp"
-#if defined(__EMSCRIPTEN__)
-#include "browser/Browser.hpp"
-#endif
 
 namespace treemd::ui
 {
@@ -30,14 +28,12 @@ namespace treemd::ui
             return isNumber ? static_cast<int>(std::lround(value)) : fallback;
         }
 
-#if !defined(__EMSCRIPTEN__)
         /// An address of the web or the path of a file, for the program of the system.
         void openDocument(const std::string& address)
         {
             const bool isFile = std::filesystem::path(address).is_absolute();
             QDesktopServices::openUrl(isFile ? QUrl::fromLocalFile(qs(address)) : QUrl(qs(address)));
         }
-#endif
     }
 
     App::App()
@@ -56,27 +52,18 @@ namespace treemd::ui
         config_.takeAsKnown();
         Settings::forgetServer(config_);
         applyTheme(Settings::read(config_));
-#if !defined(__EMSCRIPTEN__)
         const QSize room = screen()->availableSize();
         resize(std::clamp(number(config_.get("window.width"), 1240), 480, std::max(480, room.width())), std::clamp(number(config_.get("window.height"), 780), 320, std::max(320, room.height())));
-#endif
         // Without a directory the user says which vault it shall be. The last one is not opened by itself: this may be another
         // version of the program, which would upgrade it.
-        // In a browser there is but one vault, as long as the user does not make another.
-        if (!directory && platform::IN_BROWSER && config_.vaults().size() < 2)
-            openVault(AppConfig::defaultVaultDirectory());
-        else if (!directory)
+        if (!directory)
             showChooser();
         else
             openVault(*directory);
-#if defined(__EMSCRIPTEN__)
-        showFullScreen(); // the whole page
-#else
         if (config_.get("window.maximized") == "1")
             showMaximized();
         else
             QWidget::show();
-#endif
         if (chooser_)
             chooser_->focus();
     }
@@ -145,11 +132,7 @@ namespace treemd::ui
             vault->createFirstContent();
             const std::string opened = vault->directory().string();
             MainWindow::Environment environment;
-#if defined(__EMSCRIPTEN__)
-            environment.openDocument = [](const std::string& address) { startsWith(address, "/") ? browser::download(address) : browser::open(address); };
-#else
             environment.openDocument = openDocument;
-#endif
             environment.switchVault = [this](const std::filesystem::path& other) { openVaultLater(other); };
             environment.knownVaults = [this] {
                 config_.refreshVaults();
@@ -188,7 +171,7 @@ namespace treemd::ui
     void App::openVaultLater(const std::filesystem::path& directory)
     {
         // Not while a dialog waits for its answer: it belongs to the window that would go.
-        later(this, [this, directory] {
+        QTimer::singleShot(dialogs::isOpen() ? 50 : 0, this, [this, directory] {
             if (dialogs::isOpen())
                 openVaultLater(directory);
             else

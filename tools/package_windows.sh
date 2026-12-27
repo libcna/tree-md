@@ -4,7 +4,7 @@
 #
 # usage: tools/package_windows.sh [<options of cmake for the first time>...]
 #
-# tools/fetch_sources.sh windows gets the libraries that are named here. JOBS is how many compilers may run at once (3).
+# tools/fetch_sources.sh gets the libraries that are named here. JOBS is how many compilers may run at once (3).
 #
 # The build is in build-probe/, which is kept, so that the next one takes little time. The libraries are built once,
 # into ~/deps/tree-md-mingw, from these sources in ~/deps:
