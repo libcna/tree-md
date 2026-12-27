@@ -1,7 +1,10 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <map>
+#include <random>
 #include <set>
 
 #include "core/SheetChart.hpp"
@@ -589,4 +592,97 @@ TEST_F(FormulaTest, AreasOfFormulasAreCalculatedQuickly)
     EXPECT_EQ(shown("A2"), "150014997");
     EXPECT_EQ(shown("A3") + "|" + shown("A4"), "9999|9999");
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+}
+
+TEST_F(FormulaTest, OnlyWhatIsReadTakesRoom)
+{
+    // Nearly all room is taken.
+    book.insertRows(now, 1, 2'100);
+    std::vector<Change> changes;
+    for (int row = 1; row <= 1'999; ++row)
+        changes.push_back({{row, 3}, "=REPT(\"x\";32000)", std::nullopt});
+    for (int row = 1; row <= 25; ++row)
+        changes.push_back({{row, 1}, "=REPT(\"" + std::string(1, static_cast<char>('a' + row - 1)) + "\";1200)", std::nullopt});
+    changes.push_back({{1, 2}, "=1/0", std::nullopt});
+    for (int row = 2; row <= 25; ++row)
+        changes.push_back({{row, 2}, "=REPT(\"z\";1200)", std::nullopt});
+    book.change(now, changes);
+    const auto after = [&](const std::string& formula) {
+        write("A2", "=COUNTA(D2:D2000)"); // another calculator each time
+        write("A3", formula);
+        EXPECT_EQ(shown("A2"), "1999");
+        return shown("A3").size();
+    };
+    // 32 000 bytes are left: enough for what is read, and not for all that could be read.
+    const std::string filler = "&IF(LEN(E2);\"\";\"\")";
+    write("E2", "=REPT(\"y\";29000)");
+    EXPECT_EQ(after("=IF(MATCH(\"a*\";B2:B26;0)=1;REPT(\"r\";1000);\"\")" + filler), 1'000u);
+    EXPECT_EQ(after("=IFERROR(SUM(C2:C26);REPT(\"r\";1000))" + filler), 1'000u);
+    EXPECT_EQ(after("=IF(INDEX(B2:B26;20)=\"\";\"\";REPT(\"r\";1000))" + filler), 1'000u);
+    EXPECT_EQ(after("=IF(COUNTA(B2:B26)=25;REPT(\"r\";1000);\"\")" + filler), 7u) << "here all of them are read";
+}
+
+TEST_F(FormulaTest, LongChainsThroughFunctions)
+{
+    book.insertRows(now, 10, MOST_ROWS - 10);
+    std::vector<Change> changes{{{0, 0}, "1", std::nullopt}, {{0, 1}, "1", std::nullopt}};
+    for (int row = 1; row < MOST_ROWS; ++row)
+    {
+        const std::string before = std::to_string(row);
+        changes.push_back({{row, 0}, "=IF(ROW()>1;MAX(A" + before + ";((((0)))))+1;A" + before + ")", std::nullopt});
+        // Each one asks for two others, of which one is far away.
+        changes.push_back({{row, 1}, "=B" + before + "+IF(ISODD(ROW());A" + std::to_string(MOST_ROWS) + ";0)*0+1", std::nullopt});
+    }
+    book.change(now, changes);
+    EXPECT_EQ(shown("B" + std::to_string(MOST_ROWS)), std::to_string(MOST_ROWS));
+    // A circle at the far end of a chain. Those before it only use it.
+    write("A1", "=A3");
+    EXPECT_EQ(shown("A" + std::to_string(MOST_ROWS)), "#CYCLE!");
+    write("C1", "=IFERROR(A9000;5)");
+    EXPECT_EQ(shown("C1"), "5");
+    write("A1", "4");
+    EXPECT_EQ(shown("A10"), "13");
+}
+
+TEST_F(FormulaTest, ItDoesNotMatterWhichCellIsAskedForFirst)
+{
+    std::mt19937 random(7);
+    const auto below = [&](int count) { return static_cast<int>(random() % static_cast<unsigned>(count)); };
+    const auto cell = [&] { return placeName({1 + below(9), below(6)}); };
+    const auto area = [&] {
+        const int row = 1 + below(7), column = below(6);
+        return placeName({row, column}) + ":" + placeName({row + below(3), column});
+    };
+    int circles = 0, others = 0;
+    for (int round = 0; round < 150; ++round)
+    {
+        std::vector<Change> changes;
+        for (int row = 1; row < 10; ++row)
+            for (int column = 0; column < 6; ++column)
+            {
+                const std::string number = std::to_string(below(4));
+                const std::vector<std::string> kinds{number, number, "=" + cell() + "+1", "=" + number + "-" + cell(), "=IF(" + cell() + ">1;" + cell() + ";" + number + ")", "=SUM(" + area() + ")",
+                                                     "=IFERROR(MATCH(" + number + ";" + area() + ";0);" + cell() + ")", "=ROW(" + cell() + ")"};
+                changes.push_back({{row, column}, kinds[random() % kinds.size()], std::nullopt});
+            }
+        book.change(now, changes);
+        std::vector<Place> places;
+        for (const auto& each : changes)
+            places.push_back(each.place);
+        std::map<Place, std::string> first;
+        for (int order = 0; order < 4; ++order)
+        {
+            Calculator calculator(book.sheets());
+            for (const Place& place : places)
+            {
+                const std::string found = calculator.value(now, place).shown();
+                if (order == 0)
+                    ++(found == "#CYCLE!" ? circles : others);
+                ASSERT_EQ(first.try_emplace(place, found).first->second, found) << placeName(place) << " " << text(placeName(place)) << " in round " << round;
+            }
+            std::ranges::shuffle(places, random);
+        }
+    }
+    EXPECT_GT(circles, 200);
+    EXPECT_GT(others, 2'000);
 }

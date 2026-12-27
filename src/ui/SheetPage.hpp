@@ -26,6 +26,8 @@ namespace treemd::ui
         /// Stores what is being written. False if it cannot be; the status line tells why then.
         bool finish();
         void applySettings();
+        /// A text is being written that is not stored yet.
+        [[nodiscard]] bool isWriting() const { return isLineTyped_ || grid_->isEditing(); }
         /// For the status line.
         [[nodiscard]] std::string countsText() const { return book_.count() == 0 ? std::string() : grid_->selectionText(); }
 

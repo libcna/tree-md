@@ -38,7 +38,7 @@ namespace treemd::sheet
     };
     [[nodiscard]] std::vector<FunctionInfo> functionList();
 
-    struct Area;
+    struct Formula;
 
     /// Calculates the cells of a book. A value is calculated when it is asked for and kept; for another state of the book there has
     /// to be another calculator. Chains of formulas may be as long as they like.
@@ -50,8 +50,7 @@ namespace treemd::sheet
         Calculator(const Calculator&) = delete;
         Calculator& operator=(const Calculator&) = delete;
 
-        /// If a formula goes through several cells, @p next are those that it will most likely ask for after this one.
-        [[nodiscard]] const Value& value(int sheet, const Place& place, const Area* next = nullptr);
+        [[nodiscard]] const Value& value(int sheet, const Place& place);
         /// A formula that stands in no cell, as if it stood in this one.
         [[nodiscard]] Value evaluate(const std::string& formula, int sheet, const Place& place);
 
@@ -70,22 +69,27 @@ namespace treemd::sheet
             };
             Value value;
             State state = State::Unknown;
-            bool isPostponed = false; ///< it is calculated when it is asked for, and not ahead
         };
         struct Key
         {
             int sheet;
             Place place;
         };
-        struct Needed;
         struct Step;
         [[nodiscard]] Slot* slot(int sheet, const Place& place);
-        /// The next cell that is calculated before this formula, or before it is begun again.
-        [[nodiscard]] std::optional<Key> ahead(Step& step);
-        void calculate(const Key& key);
+        /// Puts a formula on the path, and behind it those that are surely needed for it.
+        void begin(Key key);
+        /// Calculates the last one of the path, which is not on it any more then.
+        void finishLast();
+        /// Calculates all of the path but so many.
+        void finish(std::size_t kept);
+        void finishAll();
+        /// Takes the last one off the path, as a part of a circle or as not calculated.
+        void giveUp(bool isCircle);
 
         Book book_;
-        bool isCalculating_ = false;
+        std::vector<Step> path_; ///< the formulas that are being calculated; each one has asked for the next
+        int nested_ = 0;         ///< how much of the stack of the program they take
         std::size_t textBytes_ = 0; ///< of all calculated texts
         std::vector<std::vector<std::vector<Slot>>> slots_; ///< by sheet, row and column, as long as the rows are
     };

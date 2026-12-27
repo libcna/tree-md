@@ -1604,7 +1604,7 @@ namespace treemd::ui
     {
         const auto open = current();
         const auto book = currentBook();
-        state_->setText(book ? (book->page->grid()->isEditing() ? "Being written" : "Saved") : !open ? "" : open->page->isModified() ? "Not saved yet" : "Saved");
+        state_->setText(book ? (book->page->isWriting() ? "Being written" : "Saved") : !open ? "" : open->page->isModified() ? "Not saved yet" : "Saved");
         counts_->setText(open ? open->page->countsText() : book ? book->page->countsText() : std::string());
     }
 

@@ -586,6 +586,14 @@ TEST_F(SheetPageTest, ARefusedTextStaysInTheLine)
     EXPECT_TRUE(line->isFocused());
     EXPECT_EQ(grid().place(), (Place{1, 0})) << "the text is for this cell";
     EXPECT_NE(textsIn(sheets).find("does not fit"), std::string::npos);
+    // The menu would be for this cell, and not for the one that is clicked.
+    sheets->book().change(0, {{{1, 0}, "7", std::nullopt}});
+    click(placeOf(4, 3), MouseButton::SECONDARY);
+    for (stage::Window* each : std::vector<stage::Window*>(stage::Window::getWindows().asVector()))
+        EXPECT_EQ(dynamic_cast<ContextMenu*>(each), nullptr);
+    EXPECT_EQ(text(1, 0), "7");
+    EXPECT_EQ(line->getText(), "text");
+    EXPECT_TRUE(line->isFocused());
     // Also when the user goes to another part of the window.
     click(*window->root()->lookup(".tree-view"));
     EXPECT_FALSE(line->isFocused());
@@ -599,7 +607,7 @@ TEST_F(SheetPageTest, ARefusedTextStaysInTheLine)
     EXPECT_TRUE(line->isFocused());
     EXPECT_EQ(grid().place(), (Place{1, 0}));
     key(KeyCode::ESCAPE);
-    EXPECT_EQ(line->getText(), "");
+    EXPECT_EQ(line->getText(), "7");
     EXPECT_TRUE(window->finishPages());
     click(placeOf(4, 3));
     EXPECT_EQ(grid().place(), (Place{5, 3}));

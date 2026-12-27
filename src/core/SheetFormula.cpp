@@ -274,6 +274,7 @@ namespace treemd::sheet
             {
                 if (++depth_ > MOST_DEPTH)
                     throw Problem{"The formula has too many brackets in brackets."};
+                formula_.depth = std::max(formula_.depth, depth_);
             }
 
             /// The operators of a level, those that bind weakest first.
@@ -478,19 +479,6 @@ namespace treemd::sheet
         return result + formula.substr(done);
     }
 
-    namespace
-    {
-        /// What stands in no function: that may leave its arguments out.
-        void findNeeded(const Term& term, Formula& formula)
-        {
-            if (term.kind == Term::Kind::Cells && !formula.references[term.reference].isRange)
-                formula.needed.push_back(term.reference);
-            if (term.kind != Term::Kind::Call)
-                for (const Term& part : term.parts)
-                    findNeeded(part, formula);
-        }
-    }
-
     std::shared_ptr<const Formula> formulaOf(const std::string& text)
     {
         static std::unordered_map<std::string, std::shared_ptr<const Formula>> known;
@@ -500,7 +488,11 @@ namespace treemd::sheet
         try
         {
             Parser(text, *formula).run();
-            findNeeded(formula->root, *formula);
+            const Term* first = &formula->root;
+            while (first->kind == Term::Kind::Chain || first->kind == Term::Kind::Negative || first->kind == Term::Kind::Percent)
+                first = &first->parts.front();
+            if (first->kind == Term::Kind::Cells && !formula->references[first->reference].isRange)
+                formula->first = first->reference;
         }
         catch (const Problem& problem)
         {
@@ -774,13 +766,7 @@ namespace treemd::sheet
             return *area;
         throw Fault{"#VALUE!"};
     }
-    const Value& Arguments::at(const Area& area, int row, int column) const
-    {
-        // Most functions go down a column, or along the only row.
-        const Place place{area.top + row, area.left + column};
-        const Area next = area.height() > 1 ? Area{area.sheet, place.row, place.column, area.bottom, place.column} : Area{area.sheet, place.row, place.column, place.row, area.right};
-        return evaluation_.cell(area.sheet, place, &next);
-    }
+    const Value& Arguments::at(const Area& area, int row, int column) const { return evaluation_.cell(area.sheet, {area.top + row, area.left + column}); }
     void Arguments::each(int index, const std::function<void(const Value&, bool)>& action) const
     {
         const Operand found = operand(index);
@@ -794,14 +780,37 @@ namespace treemd::sheet
         const Area& area = std::get<Area>(found);
         for (int row = 0; row < area.height(); ++row)
             for (int column = 0; column < area.width(); ++column)
-            {
-                const Area next{area.sheet, area.top + row, area.left, area.bottom, area.right};
-                action(check(evaluation_.cell(area.sheet, {area.top + row, area.left + column}, &next)), true);
-            }
+                action(check(at(area, row, column)), true);
     }
     Place Arguments::place() const { return evaluation_.place(); }
 
     // --- the calculator -----------------------------------------------------------------------------------------------
+
+    // A cell is calculated when a formula asks for it, and only then: what an IF leaves out, or what stands behind the match of a
+    // MATCH, costs neither time nor memory and makes no circle. This goes from formula to formula on the stack of the program, but
+    // only some steps deep. A longer chain is given up with all its formulas kept in path_, and they are calculated one after the
+    // other from the last one back. So a chain over thousands of rows is no trouble.
+
+    /// A formula that is being calculated.
+    struct Calculator::Step
+    {
+        Key key;
+        std::shared_ptr<const Formula> formula;
+    };
+
+    namespace
+    {
+        /// Ends the calculation: the last formula of the path has to be calculated first.
+        struct TooDeep
+        {
+        };
+        /// Ends the calculation of all formulas of the path from this one on: they need each other.
+        struct Circle
+        {
+            std::size_t first;
+        };
+        constexpr int MOST_NESTED = 64;
+    }
 
     Calculator::Calculator(Book book) : book_(std::move(book)), slots_(book_.size()) {}
     Calculator::~Calculator() = default;
@@ -832,159 +841,127 @@ namespace treemd::sheet
         return &row[static_cast<std::size_t>(place.column)];
     }
 
-    /// Ends the calculation of a formula that has asked for a cell whose value is not known yet.
-    struct Calculator::Needed
-    {
-        Key key;
-        Area next;
-    };
-
-    const Value& Calculator::value(int sheet, const Place& place, const Area* next)
+    const Value& Calculator::value(int sheet, const Place& place)
     {
         static const Value nothing;
         Slot* const found = slot(sheet, place);
         if (found == nullptr)
             return nothing;
-        if (found->state != Slot::State::Known)
+        if (found->state == Slot::State::Known)
+            return found->value;
+        const std::string& text = book_[static_cast<std::size_t>(sheet)]->cell(place).text;
+        if (!isFormula(text))
         {
-            const std::string& text = book_[static_cast<std::size_t>(sheet)]->cell(place).text;
-            if (isFormula(text))
-            {
-                if (isCalculating_)
-                    throw Needed{{sheet, place}, next != nullptr ? *next : Area()}; // it comes first, and the formula that asks for it is calculated again
-                calculate({sheet, place});
-            }
-            else
-            {
-                found->value = valueOf(text);
-                found->state = Slot::State::Known;
-            }
+            found->value = valueOf(text);
+            found->state = Slot::State::Known;
+            return found->value;
         }
+        if (found->state == Slot::State::OnPath)
+        {
+            std::size_t first = path_.size() - 1;
+            while (slot(path_[first].key.sheet, path_[first].key.place) != found)
+                --first;
+            throw Circle{first};
+        }
+        const std::size_t before = path_.size();
+        const int size = 1 + formulaOf(text)->depth;
+        begin({sheet, place});
+        if (before == 0)
+            finishAll();
+        else if (nested_ + size > MOST_NESTED)
+            throw TooDeep{};
+        else
+            finish(before);
         return found->value;
     }
 
-    /// A formula that is being calculated.
-    struct Calculator::Step
+    void Calculator::begin(Key key)
     {
-        Key key;
-        std::shared_ptr<const Formula> formula;
-        bool isNeeded; ///< the step before has asked for its value; else it is only calculated ahead
-        std::size_t done = 0; ///< of the cells that the formula needs in any case
-        /// @name The cells that it goes through, and how many of them are calculated before it is begun again
-        /// @{
-        Area area;
-        int row = 0, column = 0, left = 0, many = 16;
-        /// @}
-    };
-
-    std::optional<Calculator::Key> Calculator::ahead(Step& step)
-    {
-        const auto isWaiting = [&](int sheet, const Place& place) {
-            const Slot* const found = slot(sheet, place);
-            return found != nullptr && found->state == Slot::State::Unknown && !found->isPostponed && isFormula(book_[static_cast<std::size_t>(sheet)]->cell(place).text);
-        };
-        while (step.done < step.formula->needed.size())
-            if (const auto area = Evaluation::areaOf(*this, step.formula->references[step.formula->needed[step.done++]], step.key.sheet))
-                if (const Place place{area->top, area->left}; isWaiting(area->sheet, place))
-                    return Key{area->sheet, place};
-        for (; step.left > 0 && step.row <= step.area.bottom; ++step.row, step.column = step.area.left)
-            while (step.left > 0 && step.column <= step.area.right)
-                if (const Place place{step.row, step.column++}; isWaiting(step.area.sheet, place))
-                {
-                    --step.left;
-                    return Key{step.area.sheet, place};
-                }
-        return std::nullopt;
+        while (true)
+        {
+            Slot* const own = slot(key.sheet, key.place);
+            const std::string& text = book_[static_cast<std::size_t>(key.sheet)]->cell(key.place).text;
+            if (own == nullptr || own->state != Slot::State::Unknown || !isFormula(text))
+                return;
+            const auto formula = formulaOf(text);
+            path_.push_back({key, formula});
+            own->state = Slot::State::OnPath;
+            const auto next = formula->first ? Evaluation::areaOf(*this, formula->references[*formula->first], key.sheet) : std::nullopt;
+            if (!next)
+                return;
+            key = {next->sheet, {next->top, next->left}};
+        }
     }
 
-    void Calculator::calculate(const Key& key)
+    void Calculator::finishLast()
     {
-        // The formulas that wait for others are held here and not on the stack of the program, so a chain over thousands of rows is
-        // no trouble. A formula that asks for a cell without a value is begun again when the cell has one. If it goes through many cells,
-        // more and more of them are calculated at once, but never many more than it has asked for: what an IF leaves out costs neither
-        // time nor memory, and makes no circle.
+        // Short texts always have room. Many long ones would take all memory.
         constexpr std::size_t MOST_TEXTS = 64'000'000, SHORT = 256;
-        std::vector<Step> path;
-        const auto begin = [&](const Key& next, bool isNeeded) {
-            path.push_back({next, formulaOf(book_[static_cast<std::size_t>(next.sheet)]->cell(next.place).text), isNeeded, 0, {}});
-            slot(next.sheet, next.place)->state = Slot::State::OnPath;
+        struct Nested
+        {
+            int& sum;
+            int size;
+            Nested(int& all, int own) : sum(all), size(own) { sum += size; }
+            ~Nested() { sum -= size; }
         };
-        const auto slotOf = [&](const Step& step) -> Slot& { return *slot(step.key.sheet, step.key.place); };
-        const auto calculated = [&](const Step& step) -> std::optional<Needed> {
-            struct Mark
-            {
-                bool& isSet;
-                explicit Mark(bool& flag) : isSet(flag) { isSet = true; }
-                ~Mark() { isSet = false; }
-            } const mark(isCalculating_);
+        const Step step = path_.back(); // a copy: the path grows
+        Slot& own = *slot(step.key.sheet, step.key.place);
+        const Nested nested(nested_, 1 + step.formula->depth);
+        own.value = Evaluation(*this, *step.formula, step.key.sheet, step.key.place).result();
+        if (own.value.isText() && own.value.text.size() > SHORT)
+        {
+            if (textBytes_ + own.value.text.size() > MOST_TEXTS)
+                own.value = Value::error("#VALUE!");
+            else
+                textBytes_ += own.value.text.size();
+        }
+        own.state = Slot::State::Known;
+        path_.pop_back();
+    }
+
+    void Calculator::giveUp(bool isCircle)
+    {
+        Slot& last = *slot(path_.back().key.sheet, path_.back().key.place);
+        last.state = isCircle ? Slot::State::Known : Slot::State::Unknown;
+        if (isCircle)
+            last.value = Value::error("#CYCLE!");
+        path_.pop_back();
+    }
+
+    void Calculator::finish(std::size_t kept)
+    {
+        while (path_.size() > kept)
             try
             {
-                Slot& own = slotOf(step);
-                own.value = Evaluation(*this, *step.formula, step.key.sheet, step.key.place).result();
-                own.state = Slot::State::Known;
-                if (own.value.isText() && own.value.text.size() > SHORT)
-                {
-                    if (textBytes_ + own.value.text.size() > MOST_TEXTS)
-                        own.value = Value::error("#VALUE!"); // many long texts would take all memory as well
-                    else
-                        textBytes_ += own.value.text.size();
-                }
-                return std::nullopt;
+                finishLast();
             }
-            catch (const Needed& needed)
+            catch (const Circle& circle)
             {
-                return needed;
+                while (path_.size() > std::max(kept, circle.first))
+                    giveUp(true);
+                if (circle.first < kept)
+                    throw;
             }
-        };
-        begin(key, true);
-        while (!path.empty())
+    }
+
+    void Calculator::finishAll()
+    {
+        try
         {
-            if (const auto next = ahead(path.back()))
-            {
-                begin(*next, false);
-                continue;
-            }
-            const auto needed = calculated(path.back());
-            if (!needed)
-            {
-                path.pop_back();
-                continue;
-            }
-            if (!needed->next.isEmpty())
-            {
-                Step& own = path.back();
-                own.area = needed->next;
-                own.row = own.area.top;
-                own.column = own.area.left;
-                own.left = own.many;
-                own.many = std::min(own.many * 2, 1 << 24);
-            }
-            const Slot* const wanted = slot(needed->key.sheet, needed->key.place);
-            if (wanted->state != Slot::State::OnPath)
-            {
-                begin(needed->key, true);
-                continue;
-            }
-            std::size_t first = path.size() - 1;
-            while (&slotOf(path[first]) != wanted)
-                --first;
-            const auto from = path.begin() + static_cast<std::ptrdiff_t>(first);
-            if (std::all_of(from + 1, path.end(), [](const Step& step) { return step.isNeeded; }))
-            {
-                // All cells from there on need each other.
-                std::for_each(from, path.end(), [&](const Step& step) {
-                    slotOf(step).value = Value::error("#CYCLE!");
-                    slotOf(step).state = Slot::State::Known;
-                });
-                path.erase(from, path.end());
-                continue;
-            }
-            // One in between was only calculated ahead, and maybe nobody needs it. The wanted cell goes on without it.
-            std::for_each(from + 1, path.end(), [&](const Step& step) {
-                slotOf(step).state = Slot::State::Unknown;
-                slotOf(step).isPostponed = true;
-            });
-            path.erase(from + 1, path.end());
+            while (!path_.empty())
+                try
+                {
+                    finish(0);
+                }
+                catch (const TooDeep&) // there are more formulas in the path now
+                {
+                }
+        }
+        catch (...)
+        {
+            while (!path_.empty())
+                giveUp(false);
+            throw;
         }
     }
 

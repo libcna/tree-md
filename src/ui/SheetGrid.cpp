@@ -714,8 +714,8 @@ namespace treemd::ui
 
     void SheetGrid::showMenu(double screenX, double screenY)
     {
-        if (!finishEdit())
-            return;
+        if (!finishEdit() || !callbacks_.isFree())
+            return; // it would be for another cell than the one that was clicked
         menu_->getItems().clear();
         callbacks_.fillMenu(*menu_);
         menu_->show(*this, screenX, screenY);
