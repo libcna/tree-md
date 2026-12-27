@@ -230,6 +230,7 @@ namespace treemd::ui
             CreateWantedBelow, ///< below the note that is shown
             RemoveWanted,
             ShowWantedLinks, ///< the notes that have a link to it
+            Sheets, ///< of a tree, in a tab
             NewTree,
             RenameTree,
             MoveTreeUp, ///< in the list of trees

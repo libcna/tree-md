@@ -1,0 +1,488 @@
+#include "ui/SheetPage.hpp"
+
+#include <algorithm>
+
+#include "ui/Dialogs.hpp"
+
+namespace treemd::ui
+{
+    namespace
+    {
+        std::shared_ptr<MenuItem> menuItem(const std::string& text, std::function<void()> action)
+        {
+            auto item = std::make_shared<MenuItem>(text);
+            item->setMnemonicParsing(false);
+            item->setOnAction(std::move(action));
+            return item;
+        }
+
+        std::string counted(std::size_t count, const std::string& what) { return count == 1 ? "the " + what : std::to_string(count) + " " + what + "s"; }
+    }
+
+    SheetPage::SheetPage(Host& host, Id treeId) : host_(host), book_(host.vault().store(), treeId)
+    {
+        getStyleClass().add("sheet-page");
+        if (const auto tree = host.vault().store().tree(treeId))
+            treeUuid_ = tree->uuid;
+        grid_ = std::make_shared<SheetGrid>(host, book_, SheetGrid::Callbacks{[this] { refresh(); }, [this] { moved(); }, [this](ContextMenu& menu) { fillMenu(menu); }});
+        auto make = std::make_shared<Button>("New sheet");
+        make->setOnAction([this] { addSheet(); });
+        auto none = std::make_shared<VBox>(10.0, styledLabel("This tree has no sheets.", "dim"), make);
+        none->setAlignment(Pos::CENTER);
+        empty_ = none;
+        middle_ = std::make_shared<StackPane>(grid_, empty_);
+        middle_->setMinSize(0, 0);
+        setTop(std::make_shared<VBox>(buildTools(), buildLine()));
+        setCenter(middle_);
+        setBottom(buildTabs());
+        addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
+            const bool isBack = event.getCode() == KeyCode::PAGE_UP;
+            if (!event.isControlDown() || event.isShiftDown() || event.isAltDown() || (!isBack && event.getCode() != KeyCode::PAGE_DOWN))
+                return;
+            event.consume();
+            if (const int next = sheetIndex() + (isBack ? -1 : 1); next >= 0 && next < book_.count())
+            {
+                showSheet(next);
+                focusGrid();
+            }
+        });
+        refresh();
+    }
+
+    std::string SheetPage::title() const
+    {
+        const auto tree = host_.vault().store().tree(treeId());
+        return "Sheets of " + (tree ? tree->name : std::string("a tree"));
+    }
+
+    // --- the parts ----------------------------------------------------------------------------------------------------
+
+    NodePtr SheetPage::buildTools()
+    {
+        const auto separator = [] {
+            auto line = std::make_shared<Separator>(geometry::Orientation::VERTICAL);
+            line->setPrefHeight(px(20));
+            return line;
+        };
+        const auto style = [this](const std::string& text, const std::string& tip, const std::string& look, int which) {
+            auto button = std::make_shared<ToggleButton>(text);
+            button->getStyleClass().add("tool-button");
+            button->setFocusTraversable(false);
+            button->setTooltip(std::make_shared<Tooltip>(tip));
+            button->setStyle(look);
+            button->setOnAction([this, which] {
+                grid_->toggleStyle(which);
+                moved(); // the button has switched itself, whatever came of it
+                focusGrid();
+            });
+            return button;
+        };
+        const auto tool = [this](const std::string& text, const std::string& tip, std::function<void()> action) {
+            return toolButton(text, tip, [this, action = std::move(action)] {
+                action();
+                focusGrid();
+            });
+        };
+        undo_ = tool("↶", "Take the last change back (Ctrl+Z)", [this] { grid_->undo(false); });
+        redo_ = tool("↷", "Do it again (Ctrl+Y)", [this] { grid_->undo(true); });
+        bold_ = style("B", "Bold: the whole cell (Ctrl+B)", "-fx-font-weight: bold;", sheet::BOLD);
+        italic_ = style("I", "Italic: the whole cell (Ctrl+I)", "-fx-font-style: italic;", sheet::ITALIC);
+        strikethrough_ = style("S", "Strikethrough: the whole cell (Ctrl+Shift+S)", "", sheet::STRIKETHROUGH);
+        frozen_ = std::make_shared<MenuButton>("Fixed columns");
+        frozen_->getStyleClass().add("tool-button");
+        frozen_->setMnemonicParsing(false);
+        frozen_->setFocusTraversable(false);
+        frozen_->setTooltip(std::make_shared<Tooltip>("Columns at the left that stay in sight, as the heading does"));
+        auto row = tool("+ Row", "Add a row at the end", [this] { addRows(1); });
+        auto rows = tool("+ 10 rows", "Add 10 rows at the end", [this] { addRows(10); });
+        auto column = tool("+ Column", "Add a column at the end", [this] { addColumns(1); });
+        auto columns = tool("+ 10 columns", "Add 10 columns at the end", [this] { addColumns(10); });
+        forSheet_ = {bold_, italic_, strikethrough_, row, rows, column, columns, frozen_};
+        auto bar = std::make_shared<FlowPane>(1.0, 1.0);
+        bar->getStyleClass().add("markdown-bar");
+        bar->setAlignment(Pos::CENTER_LEFT);
+        bar->getChildren().addAll(std::vector<NodePtr>{undo_, redo_, separator(), bold_, italic_, strikethrough_, separator(), row, rows, column, columns, separator(), frozen_});
+        return bar;
+    }
+
+    NodePtr SheetPage::buildLine()
+    {
+        place_ = styledLabel("", "cell-place");
+        place_->setAlignment(Pos::CENTER);
+        place_->setMinWidth(px(64));
+        line_ = std::make_shared<TextField>();
+        line_->setPromptText("Text of the cell");
+        HBox::setHgrow(line_, Priority::ALWAYS);
+        line_->textProperty().addListener([this](const auto&, const std::string&, const std::string&) {
+            if (!refreshing_ && line_->isFocused())
+                isLineTyped_ = true;
+        });
+        line_->focusedProperty().addListener([this, alive = lifetime()](const auto&, const bool&, const bool& focused) {
+            if (!alive.expired() && !focused)
+                (void)finishLine();
+        });
+        line_->addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
+            const bool isEnter = event.getCode() == KeyCode::ENTER;
+            if (!isEnter && event.getCode() != KeyCode::ESCAPE)
+                return;
+            event.consume();
+            if (!isEnter)
+                isLineTyped_ = false;
+            else if (!finishLine())
+                return;
+            moved();
+            focusGrid();
+        });
+        auto bar = std::make_shared<HBox>(6.0, place_, line_);
+        bar->getStyleClass().add("cell-line");
+        bar->setAlignment(Pos::CENTER_LEFT);
+        forSheet_.push_back(bar);
+        return bar;
+    }
+
+    NodePtr SheetPage::buildTabs()
+    {
+        tabs_ = std::make_shared<TabPane>();
+        tabs_->setSide(geometry::Side::BOTTOM);
+        tabs_->getStyleClass().add("sheet-tabs");
+        tabs_->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
+        tabs_->setTabDragPolicy(TabPane::TabDragPolicy::REORDER);
+        tabs_->setFocusTraversable(false);
+        tabs_->getSelectionModel()->selectedIndexProperty().addListener([this](const auto&, const auto&, const auto&) {
+            // Later: while a tab is dragged, the places change under it.
+            if (!refreshing_)
+                later([this] {
+                    const int chosen = tabs_->getSelectionModel()->getSelectedIndex();
+                    if (chosen >= 0 && chosen < tabs_->getTabs().size() && chosen != sheetIndex())
+                        for (int i = 0; i < book_.count(); ++i)
+                            if (book_.sheet(i).uuid == tabs_->getTabs().get(chosen)->getId() && i != sheetIndex())
+                                showSheet(i);
+                });
+        });
+        tabs_->addEventFilter(MouseEvent::MOUSE_RELEASED, [this](MouseEvent&) { later([this] { tabsMoved(); }); });
+        tabs_->addEventHandler(MouseEvent::MOUSE_CLICKED, [this](MouseEvent& event) {
+            if (event.getButton() == MouseButton::PRIMARY && event.getClickCount() == 2 && event.isStillSincePress())
+                later([this] { renameSheet(); });
+        });
+        tabMenu_ = std::make_shared<ContextMenu>();
+        tabMenu_->getItems().addAll(std::vector<MenuItemPtr>{
+            menuItem("Rename…", [this] { renameSheet(); }), menuItem("Copy the sheet", [this] { copySheet(); }), std::make_shared<SeparatorMenuItem>(), menuItem("Move to the left", [this] { moveSheet(-1); }),
+            menuItem("Move to the right", [this] { moveSheet(1); }), std::make_shared<SeparatorMenuItem>(), menuItem("Delete the sheet…", [this] { deleteSheet(); })});
+        // The menu is for the sheet that was clicked.
+        tabs_->addEventHandler(scene::input::ContextMenuEvent::CONTEXT_MENU_REQUESTED, [this](scene::input::ContextMenuEvent& event) {
+            event.consume();
+            if (book_.count() == 0)
+                return;
+            tabMenu_->show(*tabs_, event.getScreenX(), event.getScreenY());
+        });
+        HBox::setHgrow(tabs_, Priority::ALWAYS);
+        tabs_->setMinWidth(0);
+        auto add = toolButton("+", "New sheet", [this] { addSheet(); });
+        auto bar = std::make_shared<HBox>(2.0, add, tabs_);
+        bar->getStyleClass().add("sheet-bar");
+        bar->setAlignment(Pos::CENTER_LEFT);
+        return bar;
+    }
+
+    // --- what is shown ------------------------------------------------------------------------------------------------
+
+    void SheetPage::refresh()
+    {
+        const bool isEmpty = book_.count() == 0;
+        empty_->setVisible(isEmpty);
+        grid_->setVisible(!isEmpty);
+        for (const auto& node : forSheet_)
+            node->setDisable(isEmpty);
+        undo_->setDisable(!book_.canUndo());
+        redo_->setDisable(!book_.canRedo());
+        if (isEmpty)
+        {
+            refreshTabs();
+            return moved();
+        }
+        if (sheetIndex() >= book_.count())
+            grid_->show(book_.count() - 1);
+        else
+            grid_->refresh();
+        refreshTabs();
+        const auto& present = grid_->sheet();
+        std::vector<MenuItemPtr> items{menuItem(present.frozen == 0 ? "● None" : "    None", [this] { freeze(0); })};
+        for (int count = 1; count <= std::min(5, present.columnCount() - 1); ++count)
+            items.push_back(menuItem((present.frozen == count ? "● " : "    ") + (count == 1 ? std::string("A") : "A to " + sheet::columnName(count - 1)), [this, count] { freeze(count); }));
+        frozen_->getItems().setAll(items);
+        moved();
+    }
+
+    void SheetPage::refreshTabs()
+    {
+        refreshing_ = true;
+        std::vector<std::string> before, now;
+        for (const auto& tab : tabs_->getTabs())
+            before.push_back(tab->getId());
+        for (const auto& each : book_.sheets())
+            now.push_back(each->uuid);
+        if (before != now)
+        {
+            // The tabs that stay are the same ones, so that they do not go and come again before the eyes of the user.
+            auto& tabs = tabs_->getTabs();
+            for (int i = tabs.size() - 1; i >= 0; --i)
+                if (std::ranges::find(now, tabs.get(i)->getId()) == now.end())
+                    tabs.remove(tabs.get(i));
+            for (const auto& each : book_.sheets())
+                if (std::ranges::find(before, each->uuid) == before.end())
+                {
+                    auto tab = std::make_shared<Tab>(each->name);
+                    tab->setId(each->uuid);
+                    tabs.add(tab);
+                }
+            std::vector<int> order;
+            for (const auto& uuid : now)
+                for (int i = 0; i < tabs.size(); ++i)
+                    if (tabs.get(i)->getId() == uuid)
+                        order.push_back(i);
+            if (!std::ranges::is_sorted(order))
+                tabs.permute(order);
+        }
+        for (int i = 0; i < book_.count(); ++i)
+            tabs_->getTabs().get(i)->setText(book_.sheet(i).name);
+        if (book_.count() > 0)
+            tabs_->getSelectionModel()->select(sheetIndex());
+        refreshing_ = false;
+    }
+
+    void SheetPage::moved()
+    {
+        if (!grid_)
+            return; // it is being made
+        if (book_.count() > 0)
+        {
+            place_->setText(sheet::placeName(grid_->place()));
+            if (!isLineTyped_)
+            {
+                refreshing_ = true;
+                line_->setText(grid_->text());
+                refreshing_ = false;
+            }
+            const auto places = grid_->selected();
+            const auto all = [&](int style) { return std::ranges::all_of(places, [&](const sheet::Place& place) { return (grid_->sheet().cell(place).style & style) != 0; }); };
+            bold_->setSelected(all(sheet::BOLD));
+            italic_->setSelected(all(sheet::ITALIC));
+            strikethrough_->setSelected(all(sheet::STRIKETHROUGH));
+        }
+        host_.pageChanged();
+    }
+
+    void SheetPage::applySettings()
+    {
+        place_->setMinWidth(px(64));
+        grid_->applySettings();
+    }
+
+    void SheetPage::focusGrid()
+    {
+        if (book_.count() > 0 && !grid_->isEditing())
+            grid_->requestFocus();
+    }
+
+    void SheetPage::showSheet(int index)
+    {
+        if (book_.count() == 0)
+            return;
+        if (!finish())
+            return refreshTabs(); // the tab before is the selected one again
+        grid_->show(index);
+        refresh();
+    }
+
+    bool SheetPage::finishLine()
+    {
+        if (!isLineTyped_)
+            return true;
+        const std::string text = line_->getText();
+        isLineTyped_ = false;
+        const bool isStored = grid_->write(text);
+        if (!isStored && line_->isFocused())
+        {
+            refreshing_ = true;
+            line_->setText(text); // to be put right
+            refreshing_ = false;
+            isLineTyped_ = true;
+        }
+        return isStored;
+    }
+
+    bool SheetPage::finish() { return book_.count() == 0 || (finishLine() && grid_->finishEdit()); }
+
+    // --- sheets -------------------------------------------------------------------------------------------------------
+
+    void SheetPage::addSheet()
+    {
+        if (!finish())
+            return;
+        int index = 0;
+        if (grid_->attempt([&] { index = book_.addSheet(); }))
+        {
+            showSheet(index);
+            focusGrid();
+        }
+    }
+
+    void SheetPage::renameSheet()
+    {
+        if (book_.count() == 0 || !finish())
+            return;
+        const int index = sheetIndex();
+        std::string name = book_.sheet(index).name;
+        while (const auto wanted = dialogs::askText(host_, "Rename the sheet", "Name:", name))
+        {
+            name = *wanted;
+            try
+            {
+                book_.renameSheet(index, name);
+                break;
+            }
+            catch (const std::exception& problem)
+            {
+                dialogs::showError(host_, "The sheet cannot have this name.", problem.what());
+            }
+        }
+        refresh();
+        focusGrid();
+    }
+
+    void SheetPage::copySheet()
+    {
+        if (book_.count() == 0 || !finish())
+            return;
+        int index = 0;
+        if (grid_->attempt([&] { index = book_.copySheet(sheetIndex()); }))
+            showSheet(index);
+    }
+
+    void SheetPage::deleteSheet()
+    {
+        if (book_.count() == 0 || !finish())
+            return;
+        const int index = sheetIndex();
+        if (book_.sheet(index).hasContent() && !dialogs::confirm(host_, "Delete the sheet '" + book_.sheet(index).name + "'?", "Everything in it goes with it. As long as this tab stays open, Ctrl+Z brings it back.", "Delete"))
+            return;
+        if (grid_->attempt([&] { book_.removeSheet(index); }))
+            showSheet(std::min(index, book_.count() - 1));
+    }
+
+    void SheetPage::moveSheet(int by)
+    {
+        const int from = sheetIndex(), to = from + by;
+        if (to < 0 || to >= book_.count() || !finish())
+            return;
+        if (grid_->attempt([&] { book_.moveSheet(from, to); }))
+            showSheet(to);
+    }
+
+    void SheetPage::tabsMoved()
+    {
+        std::vector<std::string> before, now;
+        for (const auto& each : book_.sheets())
+            before.push_back(each->uuid);
+        for (const auto& tab : tabs_->getTabs())
+            now.push_back(tab->getId());
+        if (before == now || before.size() != now.size())
+            return;
+        // One tab was dragged: the one that all others keep their order without.
+        for (std::size_t from = 0; from < before.size(); ++from)
+        {
+            const auto to = static_cast<std::size_t>(std::ranges::find(now, before[from]) - now.begin());
+            auto next = before;
+            next.erase(next.begin() + static_cast<std::ptrdiff_t>(from));
+            next.insert(next.begin() + static_cast<std::ptrdiff_t>(std::min(to, next.size())), before[from]);
+            if (next != now)
+                continue;
+            if (finish() && grid_->attempt([&] { book_.moveSheet(static_cast<int>(from), static_cast<int>(to)); }))
+                return showSheet(static_cast<int>(to));
+            break;
+        }
+        refresh();
+    }
+
+    // --- rows and columns ---------------------------------------------------------------------------------------------
+
+    void SheetPage::addRows(int count)
+    {
+        if (finish() && book_.count() > 0)
+            grid_->attempt([&] { book_.insertRows(sheetIndex(), grid_->sheet().rowCount(), count); });
+    }
+
+    void SheetPage::addColumns(int count)
+    {
+        if (finish() && book_.count() > 0)
+            grid_->attempt([&] { book_.insertColumns(sheetIndex(), grid_->sheet().columnCount(), count); });
+    }
+
+    void SheetPage::insertRows(bool behind)
+    {
+        if (book_.count() == 0 || !finish())
+            return;
+        const auto rows = grid_->selectedRows();
+        const int at = rows.empty() ? 1 : behind ? *rows.rbegin() + 1 : *rows.begin();
+        grid_->attempt([&] { book_.insertRows(sheetIndex(), at, std::max(1, static_cast<int>(rows.size()))); });
+    }
+
+    void SheetPage::insertColumns(bool behind)
+    {
+        if (book_.count() == 0 || !finish())
+            return;
+        const auto columns = grid_->selectedColumns();
+        grid_->attempt([&] { book_.insertColumns(sheetIndex(), behind ? *columns.rbegin() + 1 : *columns.begin(), static_cast<int>(columns.size())); });
+    }
+
+    void SheetPage::deleteRows()
+    {
+        if (book_.count() == 0 || !finish())
+            return;
+        const auto rows = grid_->selectedRows();
+        if (rows.empty())
+            return host_.showStatus("The heading cannot be deleted. Select rows below it.");
+        grid_->attempt([&] { book_.removeRows(sheetIndex(), rows); });
+    }
+
+    void SheetPage::deleteColumns()
+    {
+        if (book_.count() > 0 && finish())
+            grid_->attempt([&] { book_.removeColumns(sheetIndex(), grid_->selectedColumns()); });
+    }
+
+    void SheetPage::freeze(int columns)
+    {
+        if (book_.count() > 0 && finish())
+            grid_->attempt([&] { book_.setFrozen(sheetIndex(), columns); });
+    }
+
+    void SheetPage::fillMenu(ContextMenu& menu)
+    {
+        const auto separator = [] { return std::make_shared<SeparatorMenuItem>(); };
+        const auto rows = grid_->selectedRows(), columns = grid_->selectedColumns();
+        const std::size_t newRows = std::max<std::size_t>(1, rows.size());
+        const auto many = [](std::size_t count, const std::string& what) { return count == 1 ? "Insert a " + what : "Insert " + std::to_string(count) + " " + what + "s"; };
+        std::vector<MenuItemPtr> items{menuItem("Cut", [this] { grid_->copy(true); }),
+                                       menuItem("Copy", [this] { grid_->copy(false); }),
+                                       menuItem("Paste", [this] { grid_->paste(); }),
+                                       menuItem("Fill down", [this] { grid_->fillDown(); }),
+                                       menuItem("Clear", [this] { grid_->clear(); }),
+                                       separator()};
+        if (!rows.empty())
+            items.push_back(menuItem(many(newRows, "row") + " above", [this] { insertRows(false); }));
+        items.push_back(menuItem(many(newRows, "row") + " below", [this] { insertRows(true); }));
+        if (!rows.empty())
+            items.push_back(menuItem("Delete " + counted(rows.size(), "row"), [this] { deleteRows(); }));
+        items.push_back(separator());
+        items.push_back(menuItem(many(columns.size(), "column") + " to the left", [this] { insertColumns(false); }));
+        items.push_back(menuItem(many(columns.size(), "column") + " to the right", [this] { insertColumns(true); }));
+        items.push_back(menuItem("Delete " + counted(columns.size(), "column"), [this] { deleteColumns(); }));
+        items.push_back(separator());
+        if (const int last = *columns.rbegin(); last + 1 < grid_->sheet().columnCount())
+            items.push_back(menuItem(last == 0 ? "Fix the column A" : "Fix the columns A to " + sheet::columnName(last), [this, last] { freeze(last + 1); }));
+        if (grid_->sheet().frozen > 0)
+            items.push_back(menuItem("Fix no column", [this] { freeze(0); }));
+        menu.getItems().setAll(items);
+    }
+}

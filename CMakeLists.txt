@@ -200,6 +200,8 @@ if(TREEMD_BUILD_APP)
         src/ui/SecretDialogs.cpp
         src/ui/SettingsDialog.cpp
         src/ui/QueryDialog.cpp
+        src/ui/SheetGrid.cpp
+        src/ui/SheetPage.cpp
         src/ui/SidePanels.cpp
         src/ui/WantedPanel.cpp
         src/ui/TaskDialogs.cpp
@@ -408,7 +410,7 @@ if(TREEMD_BUILD_TESTS)
 
     if(TREEMD_BUILD_APP)
         # The whole window in a host of CNAUI that has no display; the test plays the user.
-        add_executable(treemd_ui_tests src/ui/App.cpp tests/ui/AppTests.cpp tests/ui/MainWindowTests.cpp tests/ui/MarkdownViewTests.cpp tests/ui/MemoryGalaxyDialogTests.cpp)
+        add_executable(treemd_ui_tests src/ui/App.cpp tests/ui/AppTests.cpp tests/ui/MainWindowTests.cpp tests/ui/MarkdownViewTests.cpp tests/ui/MemoryGalaxyDialogTests.cpp tests/ui/SheetPageTests.cpp)
         target_compile_definitions(treemd_ui_tests PRIVATE TREEMD_DICTIONARIES="${TREEMD_TEST_ROOT}/third_party/dictionaries" TREEMD_TEST_DATA="${TREEMD_TEST_ROOT}/tests/data")
         target_link_libraries(treemd_ui_tests PRIVATE treemd_ui GTest::gtest_main treemd_flags)
         if(MINGW)

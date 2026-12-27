@@ -106,6 +106,12 @@ namespace treemd::ui
 .crumb-current { -fx-font-weight: bold; -fx-padding: 2 5 2 5; }
 .crumb-separator { -fx-text-fill: -tm-dim; }
 
+.cell-line { -fx-padding: 3 6 3 6; -fx-background-color: -tm-bar; -fx-border-color: transparent transparent -tm-line transparent; }
+.cell-place { -fx-text-fill: -tm-soft; -fx-font-weight: bold; }
+.cell-editor { -fx-padding: 0 5 0 5; -fx-background-radius: 0; }
+.sheet-bar { -fx-padding: 0 4 0 4; -fx-background-color: -tm-bar; -fx-border-color: -tm-line transparent transparent transparent; }
+.sheet-tabs > .tab-header-area { -fx-padding: 0 4 3 4; }
+.sheet-tabs > .tab-header-area > .tab-header-background { -fx-background-color: transparent; }
 .status-bar { -fx-padding: 3 10 3 10; -fx-spacing: 14; -fx-background-color: -tm-bar; -fx-border-color: -tm-line transparent transparent transparent; }
 .dim { -fx-text-fill: -tm-dim; }
 .notes-side { -fx-border-color: transparent; -fx-border-width: 2 0 0 0; }

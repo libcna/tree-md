@@ -197,6 +197,55 @@ namespace treemd::sheet
         return heading.empty() ? columnName(column) : heading;
     }
 
+    std::vector<std::vector<std::string>> cellsOf(std::string_view text)
+    {
+        std::vector<std::vector<std::string>> rows{{""}};
+        for (std::size_t i = 0; i < text.size(); ++i)
+        {
+            std::string& cell = rows.back().back();
+            const char c = text[i];
+            if (c == '"' && cell.empty() && (i == 0 || text[i - 1] == '\t' || text[i - 1] == '\n'))
+            {
+                // Only if it ends right before the next cell; else the marks belong to the text.
+                std::string inside;
+                std::size_t at = i + 1;
+                bool isClosed = false;
+                for (; at < text.size() && !isClosed; ++at)
+                    if (text[at] != '"')
+                        inside += text[at];
+                    else if (at + 1 < text.size() && text[at + 1] == '"')
+                        inside += text[at++];
+                    else
+                        isClosed = true;
+                if (isClosed && (at == text.size() || text[at] == '\t' || text[at] == '\n' || text[at] == '\r'))
+                {
+                    cell = inside;
+                    i = at - 1;
+                    continue;
+                }
+            }
+            if (c == '\t')
+                rows.back().emplace_back();
+            else if (c == '\n')
+                rows.push_back({""});
+            else if (c != '\r')
+                cell += c;
+        }
+        if (rows.size() > 1 && rows.back() == std::vector<std::string>{""})
+            rows.pop_back(); // the end of the last line
+        return rows;
+    }
+
+    std::string movedText(const std::string& text, const Place& from, const Place& to)
+    {
+        (void)from;
+        (void)to;
+        return text;
+    }
+
+    Value Workbook::value(int index, const Place& place) const { return valueOf(sheet(index).cell(place).text); }
+    std::string Workbook::shown(int index, const Place& place) const { return shownText(sheet(index).cell(place).text); }
+
     // --- the database -------------------------------------------------------------------------------------------------
 
     Workbook::Workbook(Store& store, Id treeId) : store_(store), treeId_(treeId)
@@ -349,7 +398,39 @@ namespace treemd::sheet
     void Workbook::take(Book next)
     {
         store(book_, next); // if this fails, everything stays as it is
+        if (isTogether_)
+        {
+            book_ = std::move(next);
+            return;
+        }
         undone_.push_back(std::exchange(book_, std::move(next)));
+        if (undone_.size() > MOST_STEPS)
+            undone_.erase(undone_.begin());
+        redone_.clear();
+    }
+
+    void Workbook::together(const std::function<void()>& changes)
+    {
+        if (isTogether_)
+            return changes();
+        Book before = book_;
+        Transaction transaction(store_.database());
+        isTogether_ = true;
+        try
+        {
+            changes();
+            transaction.commit();
+            isTogether_ = false;
+        }
+        catch (...)
+        {
+            isTogether_ = false;
+            book_ = std::move(before);
+            throw;
+        }
+        if (book_ == before)
+            return;
+        undone_.push_back(std::move(before));
         if (undone_.size() > MOST_STEPS)
             undone_.erase(undone_.begin());
         redone_.clear();

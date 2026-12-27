@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -131,6 +132,11 @@ namespace treemd::sheet
     using SheetPtr = std::shared_ptr<const Sheet>;
     using Book = std::vector<SheetPtr>;
 
+    /// The cells of a text from the clipboard: lines, with a tabulator between two cells. A cell in quotation marks may have both.
+    [[nodiscard]] std::vector<std::vector<std::string>> cellsOf(std::string_view text);
+    /// The text of a cell that is written into another cell of the sheet: the references of a formula move along.
+    [[nodiscard]] std::string movedText(const std::string& text, const Place& from, const Place& to);
+
     /// The new text or style of a cell.
     struct Change
     {
@@ -188,6 +194,14 @@ namespace treemd::sheet
         void removeChart(int index, const std::string& uuid);
         /// @}
 
+        /// What a cell is worth, and what it shows.
+        [[nodiscard]] Value value(int index, const Place& place) const;
+        [[nodiscard]] std::string shown(int index, const Place& place) const;
+        /// The text of one cell as it is written into another one; see movedText().
+        [[nodiscard]] std::string textFor(int index, const Place& from, const Place& to) const { return movedText(sheet(index).cell(from).text, from, to); }
+
+        /// Does several changes, all or none. They are undone at once.
+        void together(const std::function<void()>& changes);
         [[nodiscard]] bool canUndo() const { return !undone_.empty(); }
         [[nodiscard]] bool canRedo() const { return !redone_.empty(); }
         /// Takes the last change back. The sheet that it was in, or -1 if there is nothing to be undone.
@@ -208,6 +222,7 @@ namespace treemd::sheet
         Id treeId_;
         Book book_;
         std::vector<Book> undone_, redone_;
+        bool isTogether_ = false; ///< the changes belong to one step
     };
 
     /// How many sheets a tree has with something in them.

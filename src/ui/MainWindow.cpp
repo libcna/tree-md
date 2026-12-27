@@ -224,7 +224,7 @@ namespace treemd::ui
             const auto notes = store.treeNotes(there->id).size();
             if (!dialogs::confirm(*this, "There is a tree '" + there->name + "' already. Overwrite it?",
                                   "Its " + std::to_string(notes) + (notes == 1 ? " note" : " notes") +
-                                      " with all attachments, and its notes in the trash, are removed for good, also what you have added or changed there. Then the help is written anew. This cannot be undone.\n\nCancel leaves everything as it is.",
+                                      " with all attachments, and its notes in the trash, are removed for good, also what you have added or changed there. Sheets of the tree stay. Then the help is written anew. This cannot be undone.\n\nCancel leaves everything as it is.",
                                   "Overwrite the tree"))
                 return;
         }
@@ -583,8 +583,8 @@ namespace treemd::ui
                                                      }),
                                    item("Close tab", "Shortcut+W",
                                         [this] {
-                                            if (const auto open = current())
-                                                closePage(open->tab);
+                                            if (const auto tab = tabs_->getSelectionModel()->getSelectedItem())
+                                                closeTab(tab);
                                         }),
                                    separator(), item("Back up the database", "", [this] { backUp(); }), item("Back up the whole vault…", "", [this] { later([this] { backUpFully(); }); }),
                                    item("Restore a full backup…", "", [this] { later([this] { restoreBackup(); }); }), platform::IN_BROWSER ? nullptr : item("Import from Memory Galaxy…", "", [this] { later([this] { importFromMemoryGalaxy(); }); }), item("Open another vault…", "", [this] { chooseVault(); }), platform::IN_BROWSER ? nullptr : item("Show the folder of the vault", "", [this] { openExternally(vault_->directory().string()); }),
@@ -772,7 +772,7 @@ namespace treemd::ui
                                    item("About Tree MD", "", [this] {
                                        dialogs::inform(*this, std::string(APP_NAME) + " " + appVersion(), "Markdown notes in trees.\n\nThis vault: " + vault_->directory().string());
                                    })});
-        return std::make_shared<MenuBar>(file, noteMenu, formats, intelligence, tasks, search, view, help);
+        return std::make_shared<MenuBar>(file, noteMenu, formats, buildSheetMenu(), intelligence, tasks, search, view, help);
     }
 
     void MainWindow::installKeys(scene::Scene& scene)
@@ -807,6 +807,8 @@ namespace treemd::ui
                 selectTab(event.isShiftDown() ? -1 : 1);
             else if (event.isAltDown() && !event.isControlDown() && !event.isShiftDown() && !event.isMetaDown())
             {
+                if (const auto book = currentBook(); book && !code.isDigitKey() && book->page->isFocusWithin())
+                    return; // no note is moved from a sheet
                 if (code == KeyCode::UP)
                     command(Command::MoveUp);
                 else if (code == KeyCode::DOWN)
@@ -906,7 +908,7 @@ namespace treemd::ui
             if (marked != classes.contains("active-side"))
                 marked ? (void)classes.add("active-side") : (void)classes.remove(std::string("active-side"));
         }
-        noNote_->setVisible(pages_.empty());
+        noNote_->setVisible(pages_.empty() && books_.empty());
     }
 
     void MainWindow::keepDivider()
@@ -953,7 +955,8 @@ namespace treemd::ui
             {
                 // Half of the window has little room, and mostly the note is only read there.
                 open->page->setMode(NotePage::Mode::Preview);
-                details_ = current()->page->isDetailsShown();
+                if (const auto shown = current())
+                    details_ = shown->page->isDetailsShown();
             }
             return showPage(open);
         }
@@ -1014,11 +1017,30 @@ namespace treemd::ui
         open->tab = std::make_shared<Tab>("", open->page);
         open->history = {vault_->store().info(noteId)->uuid};
         const std::weak_ptr<Tab> weak = open->tab;
-        open->tab->setOnCloseRequest([this, weak](event::Event& event) {
-            event.consume(); // closePage() takes the tab away itself, after saving
+        prepareTab(open->tab, [this, weak] {
+            const auto tab = weak.lock();
+            const auto moved = tab ? pageOf(tab) : nullptr;
+            if (!moved)
+                return;
+            activate(paneOf(tab));
+            openBeside(moved->page->noteId());
+        });
+        pages_.push_back(open);
+        updateTab(*open);
+        const auto shown = pane->getSelectionModel()->getSelectedItem();
+        const int at = shown ? pane->getTabs().indexOf(shown) : -1;
+        pane->getTabs().add(at >= 0 ? at + 1 : pane->getTabs().size(), open->tab);
+        return open;
+    }
+
+    void MainWindow::prepareTab(const std::shared_ptr<Tab>& tab, std::function<void()> moveToOtherSide)
+    {
+        const std::weak_ptr<Tab> weak = tab;
+        tab->setOnCloseRequest([this, weak](event::Event& event) {
+            event.consume(); // closeTab() takes the tab away itself, after saving
             later([this, weak] {
-                if (const auto tab = weak.lock())
-                    closePage(tab);
+                if (const auto closed = weak.lock())
+                    closeTab(closed);
             });
         });
         const auto closeOthers = [this, weak](bool own) {
@@ -1029,32 +1051,18 @@ namespace treemd::ui
             for (const auto& each : paneOf(kept)->getTabs()) // of this side
                 if (own || each != kept)
                     closing.push_back(each);
-            for (const auto& tab : closing)
-                closePage(tab);
+            for (const auto& each : closing)
+                closeTab(each);
         };
         auto menu = std::make_shared<ContextMenu>();
         menu->getItems().addAll(std::vector<std::shared_ptr<MenuItem>>{item("Close", "",
                                                                             [this, weak] {
-                                                                                if (const auto tab = weak.lock())
-                                                                                    closePage(tab);
+                                                                                if (const auto closed = weak.lock())
+                                                                                    closeTab(closed);
                                                                             }),
                                                                        item("Close the others", "", [closeOthers] { closeOthers(false); }), item("Close all", "", [closeOthers] { closeOthers(true); }),
-                                                                       std::make_shared<SeparatorMenuItem>(), item("Move to the other side", "", [this, weak] {
-                                                                           later([this, weak] {
-                                                                               const auto tab = weak.lock();
-                                                                               const auto moved = tab ? pageOf(tab) : nullptr;
-                                                                               if (!moved)
-                                                                                   return;
-                                                                               activate(paneOf(tab));
-                                                                               openBeside(moved->page->noteId());
-                                                                           });
-                                                                       })});
-        open->tab->setContextMenu(menu);
-        pages_.push_back(open);
-        updateTab(*open);
-        const int at = before ? pane->getTabs().indexOf(before->tab) : -1;
-        pane->getTabs().add(at >= 0 ? at + 1 : pane->getTabs().size(), open->tab);
-        return open;
+                                                                       std::make_shared<SeparatorMenuItem>(), item("Move to the other side", "", [this, move = std::move(moveToOtherSide)] { later(move); })});
+        tab->setContextMenu(menu);
     }
 
     void MainWindow::updateTab(OpenPage& open)
@@ -1100,6 +1108,12 @@ namespace treemd::ui
             else
                 currentChanged();
         }
+        else if (const auto last = lastPage_.lock(); !newTab && !shown && last && std::ranges::find(pages_, last) != pages_.end() && paneOf(last->tab) == tabs_)
+        {
+            // Beside a sheet the note takes the place of the one before, as it does without the sheet.
+            showPage(last);
+            showIn(*last, noteId, true);
+        }
         else if (newTab || !shown)
             showPage(addPage(noteId, tabs_));
         else
@@ -1142,8 +1156,136 @@ namespace treemd::ui
         application::Platform::runLater([open] {});
     }
 
+    void MainWindow::closeTab(const std::shared_ptr<Tab>& tab)
+    {
+        const auto book = bookOf(tab);
+        if (!book)
+            return closePage(tab);
+        if (!book->page->finish())
+            return;
+        std::erase(books_, book);
+        restoring_ = true;
+        paneOf(tab)->getTabs().remove(tab);
+        restoring_ = false;
+        arrangeSides();
+        currentChanged();
+        application::Platform::runLater([book] {});
+    }
+
+    // --- sheets -------------------------------------------------------------------------------------------------------
+
+    MainWindow::OpenBookPtr MainWindow::bookOf(const std::shared_ptr<Tab>& tab) const
+    {
+        const auto found = std::ranges::find_if(books_, [&](const OpenBookPtr& open) { return open->tab == tab; });
+        return found != books_.end() ? *found : nullptr;
+    }
+
+    void MainWindow::updateTab(OpenBook& open)
+    {
+        open.tab->setText(shortened(open.page->title(), 24));
+        open.tab->setTooltip(std::make_shared<Tooltip>(open.page->title()));
+    }
+
+    MainWindow::OpenBookPtr MainWindow::addBook(Id treeId, const std::shared_ptr<TabPane>& pane)
+    {
+        auto open = std::make_shared<OpenBook>();
+        open->page = std::make_shared<SheetPage>(*this, treeId);
+        open->tab = std::make_shared<Tab>("", open->page);
+        const std::weak_ptr<Tab> weak = open->tab;
+        prepareTab(open->tab, [this, weak] {
+            const auto tab = weak.lock();
+            if (!tab)
+                return;
+            const auto from = paneOf(tab), to = from == panes_[0] ? panes_[1] : panes_[0];
+            if (from->getTabs().size() == 1 && to->getTabs().isEmpty())
+                return showStatus("Open a note first, so that there is something for both sides.");
+            if (const auto shown = current(); shown && !isDivided())
+                details_ = shown->page->isDetailsShown();
+            restoring_ = true;
+            from->getTabs().remove(tab);
+            to->getTabs().add(tab);
+            to->getSelectionModel()->select(tab);
+            tabs_ = to;
+            restoring_ = false;
+            arrangeSides();
+            currentChanged();
+        });
+        books_.push_back(open);
+        updateTab(*open);
+        const auto shown = pane->getSelectionModel()->getSelectedItem();
+        const int at = shown ? pane->getTabs().indexOf(shown) : -1;
+        pane->getTabs().add(at >= 0 ? at + 1 : pane->getTabs().size(), open->tab);
+        return open;
+    }
+
+    void MainWindow::openSheets(Id treeId)
+    {
+        const auto tree = vault_->store().tree(treeId);
+        if (!tree)
+            return showStatus("There is no tree.");
+        auto found = std::ranges::find_if(books_, [&](const OpenBookPtr& open) { return open->page->treeId() == treeId; });
+        OpenBookPtr open;
+        if (found != books_.end())
+            open = *found;
+        else
+        {
+            // Nobody wants to begin with nothing. It is not a change of the user, so it cannot be undone.
+            if (sheet::Workbook book(vault_->store(), treeId); book.count() == 0)
+                book.addSheet();
+            open = addBook(treeId, tabs_);
+        }
+        const auto pane = paneOf(open->tab);
+        restoring_ = true;
+        activate(pane);
+        pane->getSelectionModel()->select(open->tab);
+        restoring_ = false;
+        arrangeSides();
+        currentChanged();
+        later([page = open->page] { page->focusGrid(); });
+    }
+
+    std::shared_ptr<Menu> MainWindow::buildSheetMenu()
+    {
+        const auto separator = [] { return std::make_shared<SeparatorMenuItem>(); };
+        const auto in = [this](const std::string& text, std::function<void(SheetPage&)> action) {
+            return item(text, "", [this, action = std::move(action)] {
+                later([this, action] {
+                    if (const auto open = currentBook())
+                        action(*open->page);
+                    else
+                        showStatus("Open the sheets of the tree first (Shift+F4).");
+                });
+            });
+        };
+        auto menu = std::make_shared<Menu>("Sh_eets");
+        menu->getItems().addAll(std::vector<std::shared_ptr<MenuItem>>{
+            item("Sheets of this tree", "Shift+F4", [this] { command(Command::Sheets); }), separator(), in("New sheet", [](SheetPage& page) { page.addSheet(); }),
+            in("Rename the sheet…", [](SheetPage& page) { page.renameSheet(); }), in("Copy the sheet", [](SheetPage& page) { page.copySheet(); }), in("Move it to the left", [](SheetPage& page) { page.moveSheet(-1); }),
+            in("Move it to the right", [](SheetPage& page) { page.moveSheet(1); }), in("Delete the sheet…", [](SheetPage& page) { page.deleteSheet(); }), separator(),
+            in("Add a row", [](SheetPage& page) { page.addRows(1); }), in("Add 10 rows", [](SheetPage& page) { page.addRows(10); }), in("Insert rows above", [](SheetPage& page) { page.insertRows(false); }),
+            in("Delete the selected rows", [](SheetPage& page) { page.deleteRows(); }), separator(), in("Add a column", [](SheetPage& page) { page.addColumns(1); }),
+            in("Add 10 columns", [](SheetPage& page) { page.addColumns(10); }), in("Insert columns to the left", [](SheetPage& page) { page.insertColumns(false); }),
+            in("Delete the selected columns", [](SheetPage& page) { page.deleteColumns(); })});
+        return menu;
+    }
+
+    // --- pages that go ------------------------------------------------------------------------------------------------
+
     void MainWindow::closeMissingPages()
     {
+        std::vector<OpenBookPtr> goneBooks;
+        for (const auto& open : books_)
+            if (const auto tree = vault_->store().tree(open->page->treeId()); !tree || tree->uuid != open->page->treeUuid())
+                goneBooks.push_back(open);
+        // The tab that is shown next may be one that goes as well, so nothing is shown before all are gone.
+        const bool before = std::exchange(restoring_, true);
+        for (const auto& open : goneBooks)
+        {
+            open->page->grid()->cancelEdit();
+            std::erase(books_, open);
+            paneOf(open->tab)->getTabs().remove(open->tab);
+            application::Platform::runLater([open] {});
+        }
         std::vector<OpenPagePtr> gone;
         for (const auto& open : pages_)
             if (const auto note = vault_->store().info(open->page->noteId()); !note || note->deleted)
@@ -1155,8 +1297,11 @@ namespace treemd::ui
             paneOf(open->tab)->getTabs().remove(open->tab);
             application::Platform::runLater([open] {});
         }
-        if (!gone.empty())
-            arrangeSides();
+        restoring_ = before;
+        if (gone.empty() && goneBooks.empty())
+            return;
+        arrangeSides();
+        currentChanged();
     }
 
     void MainWindow::currentChanged(bool refresh)
@@ -1168,8 +1313,16 @@ namespace treemd::ui
         for (const auto& each : std::vector(pages_))
             if (each != open)
                 each->page->save();
+        for (const auto& each : std::vector(books_))
+            if (each != currentBook())
+                (void)each->page->finish();
+        if (open)
+            lastPage_ = open;
         const auto id = open ? std::optional(open->page->noteId()) : std::nullopt;
-        crumbs_->show(id);
+        if (const auto book = currentBook())
+            crumbs_->showPart(book->page->treeId(), "Sheets");
+        else
+            crumbs_->show(id);
         crumbs_->setHistory(open && open->at > 0, open && open->at + 1 < open->history.size());
         if (id)
         {
@@ -1186,7 +1339,8 @@ namespace treemd::ui
     void MainWindow::updateTitle()
     {
         const auto open = current();
-        stage_.setTitle(open ? open->page->title() + " – " + APP_NAME : std::string(APP_NAME));
+        const auto book = currentBook();
+        stage_.setTitle(open || book ? (open ? open->page->title() : book->page->title()) + " – " + APP_NAME : std::string(APP_NAME));
     }
 
     void MainWindow::selectTab(int by)
@@ -1255,9 +1409,13 @@ namespace treemd::ui
         const auto listOf = [&](const std::shared_ptr<TabPane>& pane) {
             std::vector<std::string> notes;
             for (const auto& tab : pane->getTabs())
+            {
                 if (const auto open = pageOf(tab))
                     if (const auto note = store.info(open->page->noteId()))
                         notes.push_back(note->uuid + ":" + std::to_string(static_cast<int>(open->page->mode())));
+                if (const auto book = bookOf(tab))
+                    notes.push_back(book->page->treeUuid() + ":sheets:" + std::to_string(book->page->sheetIndex()));
+            }
             return join(notes, ",");
         };
         Transaction transaction(store.database());
@@ -1296,6 +1454,20 @@ namespace treemd::ui
             for (const auto& entry : split(list, ','))
             {
                 const auto parts = split(entry, ':');
+                if (parts.size() == 3 && parts[1] == "sheets")
+                {
+                    for (const auto& tree : store.trees())
+                        if (tree.uuid == parts.front() && std::ranges::none_of(books_, [&](const OpenBookPtr& open) { return open->page->treeId() == tree.id; }))
+                        {
+                            pane->getSelectionModel()->clearSelection();
+                            const auto open = addBook(tree.id, pane);
+                            open->page->showSheet(toInt(parts[2], 0));
+                            if (number == active || !selected)
+                                selected = open->tab;
+                        }
+                    ++number;
+                    continue;
+                }
                 const auto note = store.infoByUuid(parts.front());
                 if (note && !note->deleted && std::ranges::none_of(pages_, [&](const OpenPagePtr& open) { return open->page->noteId() == note->id; }))
                 {
@@ -1335,6 +1507,8 @@ namespace treemd::ui
         bool saved = true;
         for (const auto& open : std::vector(pages_))
             saved = open->page->finish() && saved;
+        for (const auto& open : std::vector(books_))
+            saved = open->page->finish() && saved;
         try
         {
             saveSession();
@@ -1348,12 +1522,12 @@ namespace treemd::ui
 
     bool MainWindow::finishPages()
     {
-        return std::ranges::all_of(std::vector(pages_), [](const OpenPagePtr& each) { return each->page->finish(); });
+        return std::ranges::all_of(std::vector(pages_), [](const OpenPagePtr& each) { return each->page->finish(); }) && std::ranges::all_of(std::vector(books_), [](const OpenBookPtr& each) { return each->page->finish(); });
     }
 
     bool MainWindow::mayClose()
     {
-        return saveAll() || dialogs::confirm(*this, "Close without saving?", "Some notes could not be saved. What was written last would be lost.", "Close anyway");
+        return saveAll() || dialogs::confirm(*this, "Close without saving?", "Some notes or cells could not be saved. What was written last would be lost.", "Close anyway");
     }
 
     // --- Host --------------------------------------------------------------------------------------------------------
@@ -1375,10 +1549,15 @@ namespace treemd::ui
             checkDue();
             for (const auto& open : pages_)
                 updateTab(*open);
+            for (const auto& each : books_)
+                updateTab(*each);
             const auto open = current();
             // The tree that the user looks at stays, also when the note is in another one.
             const auto note = open ? vault_->store().info(open->page->noteId()) : std::nullopt;
-            crumbs_->show(note ? std::optional(note->id) : std::nullopt);
+            if (const auto book = currentBook())
+                crumbs_->showPart(book->page->treeId(), "Sheets");
+            else
+                crumbs_->show(note ? std::optional(note->id) : std::nullopt);
             for (const auto& each : visiblePages())
                 each->page->refresh();
             if (note && note->treeId == tree_->treeId())
@@ -1423,8 +1602,9 @@ namespace treemd::ui
     void MainWindow::updateStatus()
     {
         const auto open = current();
-        state_->setText(!open ? "" : open->page->isModified() ? "Not saved yet" : "Saved");
-        counts_->setText(open ? open->page->countsText() : std::string());
+        const auto book = currentBook();
+        state_->setText(book ? (book->page->grid()->isEditing() ? "Being written" : "Saved") : !open ? "" : open->page->isModified() ? "Not saved yet" : "Saved");
+        counts_->setText(open ? open->page->countsText() : book ? book->page->countsText() : std::string());
     }
 
     std::unique_ptr<ai::Job> MainWindow::startAi(const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done)
@@ -1445,6 +1625,8 @@ namespace treemd::ui
         vault_->store().setHistoryRules(settings.historyMinutes, settings.historyCount);
         environment_.spelling->use(settings.spelling);
         for (const auto& open : pages_)
+            open->page->applySettings();
+        for (const auto& open : books_)
             open->page->applySettings();
         if (!environment_.saveSettings(settings))
             showStatus("The settings hold now, but their file could not be written. It is tried again when Tree MD ends.");
@@ -1590,7 +1772,7 @@ namespace treemd::ui
         // What is meant is what is shown now, not what is shown when it is done.
         if (id == 0 && which != Command::NewTask && which != Command::Sources) // which are for the tree or for all then
         {
-            const bool tree = which == Command::RenameTree || which == Command::DeleteTree || which == Command::MoveTreeUp || which == Command::MoveTreeDown;
+            const bool tree = which == Command::RenameTree || which == Command::DeleteTree || which == Command::MoveTreeUp || which == Command::MoveTreeDown || which == Command::Sheets;
             const auto open = current();
             id = tree ? tree_->treeId() : open ? open->page->noteId() : tree_->selected().value_or(0);
         }
@@ -1802,6 +1984,7 @@ namespace treemd::ui
         switch (which)
         {
         case Command::OpenBeside: return openBeside(id);
+        case Command::Sheets: return openSheets(id);
         case Command::NewTree:
             if (const auto name = dialogs::askText(*this, "New tree", "Name:"))
             {
@@ -1971,8 +2154,11 @@ namespace treemd::ui
             if (!tree)
                 return;
             const auto count = store.treeNotes(tree->id).size();
+            (void)finishPages();
+            const int filled = sheet::sheetsWithContent(store, tree->id);
+            const std::string sheets = filled == 0 ? "" : filled == 1 ? " and its sheet" : " and its " + std::to_string(filled) + " sheets";
             if (!dialogs::confirm(*this, "Delete the tree '" + tree->name + "'?",
-                                  "Its " + std::to_string(count) + (count == 1 ? " note" : " notes") + " with all attachments, and its notes in the trash, are removed for good. This cannot be undone.", "Delete"))
+                                  "Its " + std::to_string(count) + (count == 1 ? " note" : " notes") + " with all attachments, its notes in the trash" + sheets + " are removed for good. This cannot be undone.", "Delete"))
                 return;
             vault_->deleteTree(tree->id);
             notesChanged();

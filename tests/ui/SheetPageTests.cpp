@@ -1,0 +1,310 @@
+#include "WindowFixture.hpp"
+
+using namespace treemd;
+using namespace treemd::test;
+using sheet::Place;
+
+namespace
+{
+    class SheetPageTest : public WindowTest
+    {
+    protected:
+        std::shared_ptr<SheetPage> sheets;
+
+        void openSheets()
+        {
+            menu("Sheets of this tree");
+            frames(4);
+            sheets = shown();
+            ASSERT_NE(sheets, nullptr);
+        }
+        [[nodiscard]] std::shared_ptr<SheetPage> shown() const { return lookup<SheetPage>(window->root(), ".sheet-page"); }
+        [[nodiscard]] SheetGrid& grid() const { return *sheets->grid(); }
+        [[nodiscard]] std::string text(int row, int column) const { return grid().sheet().cell({row, column}).text; }
+        [[nodiscard]] geometry::Point2D placeOf(int line, int column) const
+        {
+            const auto box = grid().localToScreen(grid().boundsOf(line, column));
+            return {box.getCenterX(), box.getCenterY()};
+        }
+        [[nodiscard]] std::shared_ptr<TabPane> names() const { return lookup<TabPane>(sheets, ".sheet-tabs"); }
+        [[nodiscard]] std::string namesText() const
+        {
+            std::string all;
+            for (const auto& tab : names()->getTabs())
+                all += tab->getText() + "|";
+            return all;
+        }
+        void write(const Place& place, const std::string& what)
+        {
+            grid().go(place);
+            grid().requestFocus();
+            type(what);
+            key(KeyCode::ENTER);
+        }
+        void clipboard(const std::string& content) { scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(content)); }
+        [[nodiscard]] std::string clipboard() const { return scene::input::Clipboard::getSystemClipboard().getString(); }
+    };
+}
+
+TEST_F(SheetPageTest, OpensBesideTheNotesAndComesBackAfterARestart)
+{
+    openSheets();
+    EXPECT_EQ(tabs().size(), 2u);
+    EXPECT_EQ(namesText(), "Sheet 1|");
+    EXPECT_EQ(grid().sheet().rowCount(), 10);
+    EXPECT_EQ(window->currentPage(), nullptr);
+    EXPECT_NE(stage->getTitle().find("Sheets of"), std::string::npos);
+    write({0, 0}, "Name");
+    write({1, 0}, "Apples");
+    menu("Sheets of this tree"); // once is enough
+    EXPECT_EQ(tabs().size(), 2u);
+
+    restart();
+    EXPECT_EQ(tabs().size(), 2u);
+    sheets = shown();
+    ASSERT_NE(sheets, nullptr);
+    EXPECT_EQ(text(1, 0), "Apples");
+    key(KeyCode::W, ctrl());
+    EXPECT_EQ(tabs().size(), 1u);
+    EXPECT_NE(window->currentPage(), nullptr);
+}
+
+TEST_F(SheetPageTest, CellsAreWrittenWithTheKeys)
+{
+    openSheets();
+    EXPECT_TRUE(grid().isFocused());
+    type("Name");
+    EXPECT_TRUE(grid().isEditing());
+    key(KeyCode::TAB);
+    type("Price");
+    key(KeyCode::ENTER); // to the column where Tab has begun
+    EXPECT_EQ(grid().place(), (Place{1, 0}));
+    type("žluť");
+    key(KeyCode::RIGHT); // leaves the cell, as it was begun by typing
+    type("12,5");
+    key(KeyCode::ENTER);
+    EXPECT_EQ(text(0, 0) + text(0, 1) + text(1, 0) + text(1, 1), "NamePricežluť12,5");
+    // F2 goes on with what is there; the arrows move in the text then.
+    key(KeyCode::UP);
+    key(KeyCode::F2);
+    key(KeyCode::LEFT);
+    type("0");
+    key(KeyCode::ESCAPE);
+    EXPECT_EQ(text(1, 1), "12,5");
+    key(KeyCode::F2);
+    type("1");
+    key(KeyCode::ENTER);
+    EXPECT_EQ(text(1, 1), "12,51");
+    key(KeyCode::Z, ctrl());
+    EXPECT_EQ(text(1, 1), "12,5");
+    key(KeyCode::Y, ctrl());
+    EXPECT_EQ(text(1, 1), "12,51");
+    key(KeyCode::UP);
+    key(KeyCode::DELETE);
+    EXPECT_EQ(text(1, 1), "");
+    // The heading is the first row, and nothing is above it.
+    for (int i = 0; i < 5; ++i)
+        key(KeyCode::UP);
+    EXPECT_EQ(grid().place(), (Place{0, 1}));
+    key(KeyCode::END, ctrl());
+    EXPECT_EQ(grid().place(), (Place{1, 1}));
+}
+
+TEST_F(SheetPageTest, TheLineAboveWritesIntoTheCell)
+{
+    openSheets();
+    write({2, 1}, "abc");
+    click(placeOf(1, 1));
+    const auto line = field(sheets, "Text of the cell");
+    EXPECT_EQ(line->getText(), "abc");
+    EXPECT_NE(find(sheets, "B3"), nullptr);
+    click(*line);
+    line->end();
+    type("def");
+    key(KeyCode::ENTER);
+    EXPECT_EQ(text(2, 1), "abcdef");
+    EXPECT_TRUE(grid().isFocused());
+    // What is written there counts also if the user clicks another cell.
+    click(*line);
+    line->end();
+    type("!");
+    click(placeOf(4, 0));
+    EXPECT_EQ(text(2, 1), "abcdef!");
+    EXPECT_EQ(line->getText(), "");
+}
+
+TEST_F(SheetPageTest, TheMouseSelectsAndTheKeysMakeCellsBold)
+{
+    openSheets();
+    click(placeOf(0, 0));
+    click(placeOf(1, 1), MouseButton::PRIMARY, [] { Modifiers shift; shift.shift = true; return shift; }());
+    EXPECT_EQ(grid().selected().size(), 4u);
+    key(KeyCode::B, ctrl());
+    EXPECT_EQ(grid().sheet().cell({1, 0}).style, sheet::BOLD);
+    EXPECT_EQ(grid().sheet().cell({2, 1}).style, sheet::BOLD);
+    clickText(sheets, "S");
+    EXPECT_EQ(grid().sheet().cell({2, 1}).style, sheet::BOLD | sheet::STRIKETHROUGH);
+    key(KeyCode::B, ctrl());
+    EXPECT_EQ(grid().sheet().cell({2, 1}).style, sheet::STRIKETHROUGH);
+    // Double click writes into a cell.
+    const auto place = placeOf(3, 2);
+    host.mouseMoved(place);
+    host.mousePressed(place);
+    host.mouseReleased(place);
+    host.mousePressed(place);
+    host.mouseReleased(place);
+    frames(3);
+    EXPECT_TRUE(grid().isEditing());
+    type("x");
+    click(placeOf(0, 0));
+    EXPECT_EQ(text(4, 2), "x");
+}
+
+TEST_F(SheetPageTest, RowsAndColumnsAreAddedInsertedAndDeleted)
+{
+    openSheets();
+    clickText(sheets, "+ 10 rows");
+    clickText(sheets, "+ Row");
+    clickText(sheets, "+ Column");
+    clickText(sheets, "+ 10 columns");
+    EXPECT_EQ(grid().sheet().rowCount(), 21);
+    EXPECT_EQ(grid().sheet().columnCount(), 21);
+    write({2, 0}, "here");
+    click(placeOf(1, 0), MouseButton::SECONDARY);
+    chooseFromMenu("Insert a row above");
+    EXPECT_EQ(text(3, 0), "here");
+    click(placeOf(1, 0), MouseButton::SECONDARY);
+    chooseFromMenu("Delete the row");
+    EXPECT_EQ(text(2, 0), "here");
+    click(placeOf(1, 0), MouseButton::SECONDARY);
+    chooseFromMenu("Insert a column to the left");
+    EXPECT_EQ(text(2, 1), "here");
+    menu("Delete the selected columns");
+    EXPECT_EQ(text(2, 0), "here");
+    grid().go({0, 0});
+    menu("Delete the selected rows"); // not the heading
+    EXPECT_EQ(grid().sheet().rowCount(), 21);
+}
+
+TEST_F(SheetPageTest, TheHeadingAndFixedColumnsStayInSight)
+{
+    openSheets();
+    clickText(sheets, "+ 10 columns");
+    for (int i = 0; i < 5; ++i)
+        clickText(sheets, "+ 10 rows");
+    const double heading = grid().boundsOf(SheetGrid::HEADING, 0).getMinY();
+    menu("Sheets of this tree");
+    click(placeOf(0, 0), MouseButton::SECONDARY);
+    chooseFromMenu("Fix the column A");
+    EXPECT_EQ(grid().sheet().frozen, 1);
+    const double before = grid().boundsOf(0, 0).getMinX(), other = grid().boundsOf(0, 1).getMinX();
+    grid().go({59, 19});
+    frames(2);
+    EXPECT_EQ(grid().boundsOf(SheetGrid::HEADING, 0).getMinY(), heading);
+    EXPECT_EQ(grid().boundsOf(0, 0).getMinX(), before);
+    EXPECT_LT(grid().boundsOf(0, 1).getMinX(), other);
+    EXPECT_LT(grid().boundsOf(0, 0).getMinY(), heading);
+    const auto last = grid().boundsOf(58, 19);
+    EXPECT_LE(last.getMaxX(), grid().getWidth());
+    EXPECT_LE(last.getMaxY(), grid().getHeight());
+}
+
+TEST_F(SheetPageTest, CellsGoThroughTheClipboard)
+{
+    openSheets();
+    // From another spreadsheet, larger than the sheet.
+    clipboard("a\tb\n1\t\"two\nlines\"\n");
+    grid().go({1, 1});
+    grid().paste();
+    frames(2);
+    EXPECT_EQ(text(1, 1) + text(1, 2) + text(2, 1) + text(2, 2), "ab1two lines");
+    EXPECT_EQ(grid().selected().size(), 4u);
+    key(KeyCode::C, ctrl());
+    EXPECT_EQ(clipboard(), "a\tb\n1\ttwo lines");
+    grid().go({9, 9});
+    answerWith("Add and paste");
+    key(KeyCode::V, ctrl());
+    EXPECT_EQ(grid().sheet().rowCount(), 11);
+    EXPECT_EQ(grid().sheet().columnCount(), 11);
+    EXPECT_EQ(text(10, 10), "two lines");
+    key(KeyCode::Z, ctrl()); // all of it is one step
+    EXPECT_EQ(grid().sheet().rowCount(), 10);
+    EXPECT_EQ(grid().sheet().columnCount(), 10);
+    EXPECT_EQ(text(9, 9), "");
+}
+
+TEST_F(SheetPageTest, SheetsAreAddedRenamedMovedAndDeleted)
+{
+    openSheets();
+    write({1, 1}, "first");
+    click(*find(sheets, "+"));
+    EXPECT_EQ(namesText(), "Sheet 1|Sheet 2|");
+    EXPECT_EQ(sheets->sheetIndex(), 1);
+    EXPECT_EQ(text(1, 1), "");
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        std::dynamic_pointer_cast<TextField>(pane->lookup(".text-field"))->setText("Garden");
+        clickText(pane, "OK");
+    });
+    menu("Rename the sheet…");
+    EXPECT_EQ(namesText(), "Sheet 1|Garden|");
+    menu("Move it to the left");
+    EXPECT_EQ(namesText(), "Garden|Sheet 1|");
+    EXPECT_EQ(sheets->sheetIndex(), 0);
+    key(KeyCode::PAGE_DOWN, ctrl());
+    EXPECT_EQ(text(1, 1), "first");
+    // With the mouse to the other side.
+    const auto garden = find(names(), "Garden");
+    ASSERT_NE(garden, nullptr);
+    drag(*garden, {center(*find(names(), "Sheet 1")).getX() + 40, center(*garden).getY()});
+    EXPECT_EQ(namesText(), "Sheet 1|Garden|");
+    EXPECT_EQ(sheets->book().sheet(1).name, "Garden");
+    wait(800); // else it is a double click, which renames the sheet
+    clickText(names(), "Sheet 1");
+    EXPECT_EQ(sheets->sheetIndex(), 0);
+    answerWith("Delete");
+    menu("Delete the sheet…");
+    EXPECT_EQ(namesText(), "Garden|");
+    grid().requestFocus();
+    key(KeyCode::Z, ctrl());
+    EXPECT_EQ(namesText(), "Sheet 1|Garden|");
+    EXPECT_EQ(text(1, 1), "first");
+}
+
+TEST_F(SheetPageTest, EachTreeHasItsOwnSheets)
+{
+    openSheets();
+    write({1, 1}, "here");
+    const Id other = store().createTree("Work").id;
+    window->command(Host::Command::Sheets, other);
+    frames(4);
+    EXPECT_EQ(tabs().size(), 3u);
+    // A deleted tree takes them along, and the question says so.
+    window->command(Host::Command::Sheets, treeId());
+    frames(4);
+    answer([this](const std::shared_ptr<scene::Parent>& pane) {
+        EXPECT_NE(textsIn(pane).find("its sheet"), std::string::npos) << textsIn(pane);
+        clickText(pane, "Delete");
+    });
+    window->command(Host::Command::DeleteTree, treeId());
+    frames(5);
+    EXPECT_EQ(tabs().size(), 1u);
+    EXPECT_EQ(store().trees().size(), 1u);
+}
+
+TEST_F(SheetPageTest, NotesAreOpenedAndMovedAsBefore)
+{
+    const Id first = add("First"), second = add("Second");
+    show(first);
+    const auto before = tabs().size();
+    openSheets();
+    EXPECT_EQ(tabs().size(), before + 1);
+    show(second); // in the tab of the note that was shown last
+    EXPECT_EQ(tabs().size(), before + 1);
+    EXPECT_EQ(page()->noteId(), second);
+    // Alt with an arrow does not move the note while the user is in the cells.
+    menu("Sheets of this tree");
+    frames(3);
+    key(KeyCode::UP, alt());
+    std::vector<std::string> order = titlesOf(store().children(treeId(), std::nullopt));
+    EXPECT_EQ(order.back(), "Second");
+}

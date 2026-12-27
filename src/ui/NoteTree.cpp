@@ -125,7 +125,8 @@ namespace treemd::ui
         treeButton_->setMaxWidth(Region::MAX_VALUE);
         treeButton_->setTooltip(std::make_shared<Tooltip>("Choose the tree whose notes are shown; make, rename and delete trees"));
         HBox::setHgrow(treeButton_, Priority::ALWAYS);
-        auto top = std::make_shared<HBox>(2.0, treeButton_, toolButton("+", "New note behind the selected one (Ctrl+N)", [this] { host_.command(Host::Command::NewSibling); }),
+        auto top = std::make_shared<HBox>(2.0, treeButton_, toolButton("▦", "The sheets of this tree: tables with formulas and charts (Shift+F4)", [this] { host_.command(Host::Command::Sheets, treeId_); }),
+                                          toolButton("+", "New note behind the selected one (Ctrl+N)", [this] { host_.command(Host::Command::NewSibling); }),
                                           toolButton("+↳", "New note below the selected one (Ctrl+Shift+N)", [this] { host_.command(Host::Command::NewChild); }));
         top->getStyleClass().add("side-tools");
         top->setAlignment(Pos::CENTER_LEFT);
@@ -272,6 +273,8 @@ namespace treemd::ui
                 host_.notesChanged();
             }));
         }
+        items.push_back(std::make_shared<SeparatorMenuItem>());
+        items.push_back(menuItem("Sheets of this tree", [this] { host_.command(Host::Command::Sheets, treeId_); }));
         items.push_back(std::make_shared<SeparatorMenuItem>());
         items.push_back(menuItem("New tree…", [this] { host_.command(Host::Command::NewTree); }));
         items.push_back(menuItem("Rename this tree…", [this] { host_.command(Host::Command::RenameTree, treeId_); }));

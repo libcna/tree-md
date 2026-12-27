@@ -12,6 +12,8 @@ namespace treemd::ui
         Breadcrumbs(Host& host, std::function<void()> back, std::function<void()> forward, std::function<void(Id treeId)> showTree);
         /// Shows the path of a note, or nothing.
         void show(std::optional<Id> noteId);
+        /// Shows a tree and what of it is in the tab.
+        void showPart(Id treeId, const std::string& part);
         void setHistory(bool canGoBack, bool canGoForward);
 
     private:

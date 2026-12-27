@@ -11,6 +11,7 @@
 #include "ui/Breadcrumbs.hpp"
 #include "ui/NotePage.hpp"
 #include "ui/NoteTree.hpp"
+#include "ui/SheetPage.hpp"
 #include "ui/SidePanels.hpp"
 #include "ui/Ui.hpp"
 #include "ui/WebPictures.hpp"
@@ -131,6 +132,25 @@ namespace treemd::ui
         void build();
         [[nodiscard]] std::shared_ptr<MenuBar> buildMenu();
         [[nodiscard]] OpenPagePtr current() const;
+        /// @name The sheets of trees
+        /// Those of a tree are open in one tab at most, beside the notes.
+        /// @{
+        struct OpenBook
+        {
+            std::shared_ptr<Tab> tab;
+            std::shared_ptr<SheetPage> page;
+        };
+        using OpenBookPtr = std::shared_ptr<OpenBook>;
+        [[nodiscard]] OpenBookPtr bookOf(const std::shared_ptr<Tab>& tab) const;
+        [[nodiscard]] OpenBookPtr currentBook() const { return bookOf(tabs_->getSelectionModel()->getSelectedItem()); }
+        void openSheets(Id treeId);
+        OpenBookPtr addBook(Id treeId, const std::shared_ptr<TabPane>& pane);
+        void updateTab(OpenBook& open);
+        [[nodiscard]] std::shared_ptr<Menu> buildSheetMenu();
+        /// @}
+        /// What can be done with a tab, whatever it shows.
+        void prepareTab(const std::shared_ptr<Tab>& tab, std::function<void()> moveToOtherSide);
+        void closeTab(const std::shared_ptr<Tab>& tab);
         [[nodiscard]] OpenPagePtr pageOf(const std::shared_ptr<Tab>& tab) const;
         /// A new tab in @p pane, behind the one that is shown there.
         OpenPagePtr addPage(Id noteId, const std::shared_ptr<TabPane>& pane);
@@ -226,6 +246,8 @@ namespace treemd::ui
         std::shared_ptr<Breadcrumbs> crumbs_;
         std::shared_ptr<Label> message_, state_, counts_;
         std::vector<OpenPagePtr> pages_;
+        std::vector<OpenBookPtr> books_;
+        std::weak_ptr<OpenPage> lastPage_; ///< that was shown, for a note that is opened while a sheet is
         NotePage::Mode mode_ = NotePage::Mode::Split; ///< of new pages: that of the page used last
         bool details_ = true;
         bool restoring_ = false;

@@ -21,6 +21,16 @@ namespace treemd::ui
         forward_->setDisable(!canGoForward);
     }
 
+    void Breadcrumbs::showPart(Id treeId, const std::string& part)
+    {
+        const auto tree = host_.vault().store().tree(treeId);
+        if (!tree)
+            return show(std::nullopt);
+        auto crumb = toolButton(tree->name, "Show this tree", [this, treeId] { showTree_(treeId); });
+        crumb->getStyleClass().setAll("button", "crumb", "crumb-tree");
+        path_->getChildren().setAll(std::vector<NodePtr>{crumb, styledLabel("›", "crumb-separator"), styledLabel(part, "crumb-current")});
+    }
+
     void Breadcrumbs::show(std::optional<Id> noteId)
     {
         std::vector<NodePtr> parts;
