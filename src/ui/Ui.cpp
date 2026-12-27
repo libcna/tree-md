@@ -34,6 +34,13 @@ namespace treemd::ui
         return place;
     }
 
+    void setLetterSize(QWidget* widget, int size)
+    {
+        const QString rule = QString("font-size: %1px").arg(px(size));
+        if (widget->styleSheet() != rule)
+            widget->setStyleSheet(rule);
+    }
+
     void setClass(QWidget* widget, const std::string& names)
     {
         const QString wanted = qs(names);

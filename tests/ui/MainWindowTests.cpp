@@ -1966,6 +1966,45 @@ TEST_F(WindowTest, LettersGrowAndShrink)
     EXPECT_EQ(size(), 15) << "the wheel changes what is below the pointer";
 }
 
+TEST_F(WindowTest, FontsStayWhateverHappensToThePage)
+{
+    const Id first = add("A", "text"), second = add("B", "other");
+    const auto check = [this](const char* when, int size) {
+        SCOPED_TRACE(when);
+        for (const QWidget* each : {static_cast<QWidget*>(editor()), editor()->viewport()}) // what stands there while there is no text is drawn with the font of the second
+        {
+            EXPECT_EQ(each->font().families().value(0), monospaceFamily());
+            EXPECT_EQ(each->font().pixelSize(), size);
+        }
+        EXPECT_DOUBLE_EQ(editor()->tabStopDistance(), 8 * QFontMetricsF(editor()->font()).horizontalAdvance(' '));
+        const auto buttons = page()->findChildren<QPushButton*>();
+        const auto bold = std::ranges::find_if(buttons, [](const QPushButton* each) { return each->text() == "B"; });
+        ASSERT_NE(bold, buttons.end());
+        EXPECT_TRUE((*bold)->font().bold());
+    };
+    show(first);
+    check("in the first tab", 13);
+    window->openNote(second, true);
+    settle();
+    check("in a new tab", 13);
+    Settings changed = window->settings();
+    changed.dark = !changed.dark;
+    window->setSettings(changed);
+    settle();
+    check("in the other look", 13);
+    changed.scale = 200;
+    changed.editorFontSize = 15;
+    window->setSettings(changed);
+    settle();
+    check("twice as large", 30);
+    changed.scale = 100;
+    changed.editorFontSize = 13;
+    window->setSettings(changed);
+    show(first);
+    show(second);
+    check("small again", 13);
+}
+
 TEST_F(WindowTest, FoldersAreChosenAndMade)
 {
     std::filesystem::create_directories(directory / "start" / "inner");

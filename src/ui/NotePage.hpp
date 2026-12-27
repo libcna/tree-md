@@ -173,7 +173,6 @@ namespace treemd::ui
         [[nodiscard]] MarkdownView::Callbacks callbacksOfPreview();
         void load(Id noteId);
         void layoutContent();
-        void setEditorFont();
         /// Lengths that do not come from the rules of Theme.cpp, in the size of the interface.
         void applyScale();
         void applyScaleOfDetails();

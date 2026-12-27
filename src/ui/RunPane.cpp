@@ -39,6 +39,7 @@ namespace treemd::ui
         setClass(output_, "run-output");
 
         input_ = new QLineEdit;
+        setClass(input_, "run-input");
         input_->setPlaceholderText("Input for the program, Enter sends the line");
         connect(input_, &QLineEdit::returnPressed, this, &RunPane::send);
         send_ = button("Send", [this] { send(); });
@@ -65,11 +66,8 @@ namespace treemd::ui
 
     void RunPane::applySettings()
     {
-        QFont font = this->font();
-        font.setFamilies({monospaceFamily(), "Noto Emoji"});
-        font.setPixelSize(px(std::max(8, host_.settings().editorFontSize - 1)));
-        output_->setFont(font);
-        input_->setFont(font);
+        for (QWidget* const each : {static_cast<QWidget*>(output_), static_cast<QWidget*>(input_)})
+            setLetterSize(each, std::max(8, host_.settings().editorFontSize - 1));
         output_->setFixedHeight(px(170));
         layout()->setContentsMargins(px(8), px(6), px(8), px(6));
     }

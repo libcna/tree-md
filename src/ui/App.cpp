@@ -86,10 +86,7 @@ namespace treemd::ui
         chooser_ = new VaultChooser(config_.vaults(), {[this](const std::filesystem::path& directory) { openVaultLater(directory); }, [this](const std::filesystem::path& directory) { forgetVault(directory); }});
         chooser_->setMaximumWidth(px(760));
         auto* title = label(APP_NAME);
-        QFont letters = title->font();
-        letters.setPixelSize(px(26));
-        letters.setBold(true);
-        title->setFont(letters);
+        setClass(title, "chooser-title");
         auto* page = new QWidget;
         auto* all = new QVBoxLayout(page);
         all->setContentsMargins(px(24), px(36), px(24), px(24));

@@ -65,6 +65,12 @@ namespace treemd::ui
             }
 
         protected:
+            void changeEvent(QEvent* event) override
+            {
+                QPlainTextEdit::changeEvent(event);
+                if (event->type() == QEvent::FontChange)
+                    setTabStopDistance(8 * QFontMetricsF(font()).horizontalAdvance(' '));
+            }
             void keyPressEvent(QKeyEvent* event) override
             {
                 // What is typed in one go is undone word by word.
@@ -489,7 +495,7 @@ namespace treemd::ui
     void NotePage::applySettings()
     {
         const Settings& settings = host_.settings();
-        setEditorFont();
+        setLetterSize(editor_, settings.editorFontSize);
         preview_->setLook(MarkdownView::lookOf(settings));
         spellMarks_->ask();
         runPane_->applySettings();
@@ -502,16 +508,6 @@ namespace treemd::ui
             if (mode_ != Mode::Edit)
                 updatePreview();
         }
-    }
-
-    void NotePage::setEditorFont()
-    {
-        QFont font = this->font();
-        font.setFamilies({monospaceFamily(), "Noto Emoji"});
-        font.setPixelSize(px(host_.settings().editorFontSize));
-        editor_->setFont(font);
-        editor_->viewport()->setFont(font); // for what stands there while there is no text
-        editor_->setTabStopDistance(8 * QFontMetricsF(font).horizontalAdvance(' '));
     }
 
     void NotePage::applyScale()
@@ -609,7 +605,6 @@ namespace treemd::ui
         // The caret can be moved in a text that cannot be changed, too.
         editor_->setTextInteractionFlags(isFixed() ? Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard : Qt::TextEditorInteraction);
         setClass(editor_, note_.isProtected ? "editor protected-text" : "editor");
-        setEditorFont(); // that of before the first style sheet comes back with another class
         spellMarks_->setOn(!isFixed());
         markdownBar_->setEnabled(!isFixed());
         encrypted_->setVisible(note_.isEncrypted && !note_.isLocked);

@@ -49,6 +49,7 @@ namespace treemd::ui
 
         /// The rules for the widgets that have a class, see setClass(). @name is a colour of the theme, and lengths in "px" grow
         /// with the interface; those of lines are written as "1ln". Everything else is painted by Look.
+        /// Fonts of widgets belong here, too: one given with setFont() is lost when Qt applies the rules to the widget again, see setLetterSize().
         constexpr const char* RULES = R"css(
 .tool-button { background: transparent; border: none; border-radius: 3px; padding: 4px 8px 4px 8px; }
 .tool-button:hover { background: @hover; }
@@ -61,6 +62,7 @@ namespace treemd::ui
 .note-title:focus { background: @titleField; }
 .markdown-bar { background: @bar; border: none; border-top: 1ln solid @line; border-bottom: 1ln solid @line; }
 .find-bar { background: @find; border: none; border-bottom: 1ln solid @findLine; }
+.editor { font-family: @monospace; }
 .protected-text { color: @soft; }
 
 .breadcrumbs { background: @bar; border: none; border-bottom: 1ln solid @line; }
@@ -108,10 +110,12 @@ namespace treemd::ui
 .diff { background: @field; }
 .diff-added { background: @added; }
 .diff-removed { background: @removed; }
+.monospace { font-family: @monospace; font-size: 12px; }
 .diff-line { padding: 0 8px 0 8px; }
 .diff-gap { background: @bar; padding: 2px 8px 2px 8px; }
 .graph { background: @field; border: 1ln solid @line; }
 .run-pane { background: @side; border: none; border-top: 1ln solid @line; }
+.run-output, .run-input { font-family: @monospace; }
 .run-title { font-weight: bold; }
 .task-title { background: transparent; border: none; padding: 0; text-align: left; color: @text; }
 .task-title:hover { text-decoration: underline; }
@@ -136,6 +140,7 @@ namespace treemd::ui
 .locked-pane { background: @field; }
 .dialog-header { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 @field, stop:1 @headerEnd); border: none; border-bottom: 1ln solid @boxBorder; }
 .dialog-heading { font-size: 15px; }
+.chooser-title { font-size: 26px; font-weight: bold; }
 )css";
 
         QString rules()
@@ -146,6 +151,7 @@ namespace treemd::ui
                 {"lock", t.lock}, {"soft", t.soft}, {"link", t.link}, {"dim", t.dim}, {"side", t.side}, {"tag", t.tag}, {"tagHover", t.tagHover}, {"error", t.error}, {"added", t.added},
                 {"removed", t.removed}, {"field", t.field}, {"focus", t.focus}, {"text", t.text}, {"boxBorder", t.boxBorder}, {"headerEnd", derived(t.field, -4)}, {"disabled", blended(t.text, t.background, 0.45)}};
             QString result = QString::fromLatin1(RULES);
+            result.replace("@monospace", "\"" + monospaceFamily() + "\", \"Noto Emoji\"");
             static const QRegularExpression name("@([A-Za-z]+)"), length("([0-9]+)px");
             QString named;
             qsizetype at = 0;

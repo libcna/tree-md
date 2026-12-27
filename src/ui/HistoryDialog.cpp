@@ -21,8 +21,6 @@ namespace treemd::ui::dialogs
                 lines_->setContentsMargins(0, px(6), 0, px(6));
                 lines_->setSpacing(0);
                 lines_->addStretch(1);
-                letters_ = QFont(monospaceFamily());
-                letters_.setPixelSize(px(12));
             }
 
             void clear()
@@ -32,8 +30,7 @@ namespace treemd::ui::dialogs
             }
             void add(const std::string& text, const std::string& name)
             {
-                auto* made = wrappedLabel(text, "diff-line " + name);
-                made->setFont(letters_);
+                auto* made = wrappedLabel(text, "diff-line monospace " + name);
                 made->setAlignment(Qt::AlignLeft | Qt::AlignTop);
                 lines_->insertWidget(lines_->count() - 1, made);
             }
@@ -65,7 +62,6 @@ namespace treemd::ui::dialogs
 
         private:
             QVBoxLayout* lines_; ///< with a stretch at the end
-            QFont letters_;
         };
 
         QWidget* scrolled(Changes* changes)

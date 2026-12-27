@@ -51,6 +51,9 @@ namespace treemd::ui
     /// @{
     void setClass(QWidget* widget, const std::string& names);
     [[nodiscard]] bool hasClass(const QWidget* widget, const std::string& name);
+    /// The size of its letters, which grow with the interface. For those that the user can change on their own; others have
+    /// theirs from the rules in Theme.cpp.
+    void setLetterSize(QWidget* widget, int size);
     /// @}
 
     /// @name Small widgets

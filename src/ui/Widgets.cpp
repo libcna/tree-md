@@ -550,11 +550,7 @@ namespace treemd::ui
     {
         setPlaceholderText(qs(prompt));
         if (isMonospaced)
-        {
-            QFont letters(monospaceFamily());
-            letters.setPixelSize(px(12));
-            setFont(letters);
-        }
+            setClass(this, "monospace");
         const double em = letterSize();
         document()->setDocumentMargin(std::lround(em * 0.25));
         const int edge = static_cast<int>(std::lround(em * 0.583) - std::lround(em * 0.25));
