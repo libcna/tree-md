@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **Daily notes are kept by year and month**: that of 2026-12-24 is *Daily notes / 2026 / 12 / 24*, the newest first everywhere. The whole date is an alias of the note, so `[[2026-12-24]]` leads to it, and it is what
-  `{{title}}` in the template *Daily note* stands for. The daily notes that are there already are moved to their months when the vault is opened, but for protected ones. Links to them stay as they are.
+- **Daily notes are kept by year and month**: that of 2026-12-24 is *Daily notes / 2026 / 12 / 2026-12-24*, the newest first everywhere. The daily notes that are there already are moved to their months when the vault is
+  opened. Links to them stay as they are.
 
 ## 0.7.1 (2026-12-28)
 

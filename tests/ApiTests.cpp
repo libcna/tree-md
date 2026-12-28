@@ -313,8 +313,7 @@ TEST_F(ApiTest, WantedNotesSearchesAndTheRest)
     EXPECT_EQ(code("POST", "/inbox", R"({"text": " "})"), "400 bad_request");
     const json day = ask("POST", "/daily", R"({"day": "2026-12-24"})");
     EXPECT_EQ(last.status, 201);
-    EXPECT_EQ(day["title"], "24");
-    EXPECT_EQ(day["aliases"], json::array({"2026-12-24"}));
+    EXPECT_EQ(day["title"], "2026-12-24");
     EXPECT_EQ(ask("POST", "/daily", R"({"day": "2026-12-24"})")["id"], day["id"]);
     EXPECT_EQ(last.status, 200);
     EXPECT_FALSE(last.changed);

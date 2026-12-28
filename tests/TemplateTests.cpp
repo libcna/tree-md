@@ -64,24 +64,22 @@ TEST_F(TemplateTest, EveryDayHasOneNote)
 {
     const auto first = dailyNote(vault, tree, DAY);
     EXPECT_FALSE(first.existed);
-    EXPECT_EQ(store.pathText(first.id), "T / Daily notes / 2026 / 12 / 23");
+    EXPECT_EQ(store.pathText(first.id), "T / Daily notes / 2026 / 12 / 2026-12-23");
     EXPECT_TRUE(dailyNote(vault, tree, DAY).existed);
     EXPECT_EQ(dailyNote(vault, tree, DAY).id, first.id);
 
     const Id model = store.createNote(tree, std::nullopt, "daily NOTE").id;
     store.addTag(model, TEMPLATE_TAG);
-    store.setContent(model, "# {{title}}\nPlans for {{weekday}}");
-    store.setProperty(model, "day", "{{title}}");
+    store.setContent(model, "Plans for {{weekday}}");
     // The parent may be renamed and moved.
     const auto month = *store.info(first.id)->parentId, parent = dailyNotesParent(store)->id;
     store.setTitle(parent, "Diary");
     const auto next = dailyNote(vault, tree, {"2026-12-24", "08:00", "Thursday"});
-    EXPECT_EQ(store.pathText(next.id), "T / Diary / 2026 / 12 / 24");
-    EXPECT_EQ(store.note(next.id)->content, "# 2026-12-24\nPlans for Thursday") << "a heading '24' would say little";
-    EXPECT_EQ(store.properties(next.id), (std::vector<Property>{{"day", "2026-12-24"}}));
+    EXPECT_EQ(store.pathText(next.id), "T / Diary / 2026 / 12 / 2026-12-24");
+    EXPECT_EQ(store.note(next.id)->content, "Plans for Thursday");
     EXPECT_EQ(store.children(tree, month).front().id, next.id) << "the newest day first";
     store.trashNote(parent);
-    EXPECT_EQ(store.pathText(dailyNote(vault, tree, DAY).id), "T / Daily notes / 2026 / 12 / 23");
+    EXPECT_EQ(store.pathText(dailyNote(vault, tree, DAY).id), "T / Daily notes / 2026 / 12 / 2026-12-23");
 }
 
 TEST_F(TemplateTest, DaysAreKeptByYearAndMonth)
@@ -94,17 +92,9 @@ TEST_F(TemplateTest, DaysAreKeptByYearAndMonth)
     EXPECT_EQ(titlesBelow(parent), (Titles{"2027", "2026", "2025", "About these notes"}));
     const Id december = *store.info(make("2026-12-05"))->parentId, year = *store.info(december)->parentId;
     EXPECT_EQ(titlesBelow(year), (Titles{"12", "02"}));
-    EXPECT_EQ(titlesBelow(december), (Titles{"24", "12", "05"}));
+    EXPECT_EQ(titlesBelow(december), (Titles{"2026-12-24", "2026-12-12", "2026-12-05"}));
     EXPECT_TRUE(store.info(parent)->expanded && store.info(year)->expanded && store.info(december)->expanded) << "the new day is in sight";
     EXPECT_EQ(dailyNotes(store, "2026-02-28", "2026-12-12").size(), 3u);
-
-    // "05" is there four times, but a link means one of them, also when more of them are made.
-    const Id fifth = make("2026-12-05");
-    EXPECT_EQ(store.linkTo(fifth), "[[2026-12-05]]");
-    EXPECT_EQ(store.linkTo(fifth, "that day"), "[[2026-12-05|that day]]");
-    EXPECT_EQ(store.resolveLink("2026-12-05").size(), 1u);
-    EXPECT_EQ(store.linkTo(make("2026-02-28")), "[[2026-02-28]]") << "although no other note is called 28 yet";
-    EXPECT_EQ(store.linkTo(store.createNote(tree, std::nullopt, "2026-12-31").id), "[[2026-12-31]]");
 }
 
 TEST_F(TemplateTest, OldDailyNotesAreSortedIntoTheirMonths)
@@ -116,8 +106,8 @@ TEST_F(TemplateTest, OldDailyNotesAreSortedIntoTheirMonths)
         store.setContent(id, "text of " + day);
         return id;
     };
-    const Id last = old("2026-12-24"), first = old("2026-12-01"), november = old("2026-11-30"), kept = old("2026-11-02"), about = store.createNote(tree, parent, "2026 and I").id;
-    store.setProtected(kept, true, false);
+    const Id last = old("2026-12-24"), first = old("2026-12-01"), november = old("2026-11-30"), second = old("2026-11-02"), about = store.createNote(tree, parent, "2026 and I").id;
+    store.setProtected(second, true, false); // which does not keep it from being moved
     store.choosePassword("correct horse");
     store.encrypt({november});
     store.lock();
@@ -128,36 +118,33 @@ TEST_F(TemplateTest, OldDailyNotesAreSortedIntoTheirMonths)
     const auto links = store.linkedNotes(source).size();
     EXPECT_EQ(links, 2u);
 
-    EXPECT_EQ(sortDailyNotes(store), 3);
-    EXPECT_EQ(store.pathText(last), "T / Daily notes / 2026 / 12 / 24");
-    EXPECT_EQ(store.pathText(first), "T / Daily notes / 2026 / 12 / 01");
-    EXPECT_EQ(store.pathText(november), "T / Daily notes / 2026 / 11 / 30");
-    EXPECT_EQ(titlesBelow(parent), (Titles{"2026", "2026-11-02", "2026 and I"})) << "nothing of a protected note is changed";
+    EXPECT_EQ(sortDailyNotes(store), 4);
+    EXPECT_EQ(store.pathText(last), "T / Daily notes / 2026 / 12 / 2026-12-24");
+    EXPECT_EQ(store.pathText(first), "T / Daily notes / 2026 / 12 / 2026-12-01");
+    EXPECT_EQ(store.pathText(november), "T / Daily notes / 2026 / 11 / 2026-11-30");
+    EXPECT_EQ(titlesBelow(parent), (Titles{"2026", "2026 and I"}));
     EXPECT_EQ(store.info(about)->parentId, parent);
-    EXPECT_EQ(titlesBelow(*store.info(last)->parentId), (Titles{"24", "01"}));
+    EXPECT_EQ(titlesBelow(*store.info(last)->parentId), (Titles{"2026-12-24", "2026-12-01"}));
+    EXPECT_EQ(titlesBelow(*store.info(second)->parentId), (Titles{"2026-11-30", "2026-11-02"}));
     EXPECT_EQ(store.note(last)->content, "text of 2026-12-24");
     EXPECT_EQ(store.info(last)->updatedAt, 1000) << "the user has not changed it";
-    EXPECT_TRUE(store.info(november)->isEncrypted);
+    EXPECT_TRUE(store.info(november)->isEncrypted && store.info(second)->isProtected);
     EXPECT_EQ(store.note(source)->content, text);
     EXPECT_EQ(store.linkedNotes(source).size(), links);
     EXPECT_EQ(store.backlinks(last).size(), 1u);
     EXPECT_TRUE(store.wantedNotes(tree).empty());
 
     // All of them are the notes of their days, and once is enough.
-    for (const auto& [day, id] : {std::pair("2026-12-24", last), std::pair("2026-12-01", first), std::pair("2026-11-30", november), std::pair("2026-11-02", kept)})
+    for (const auto& [day, id] : {std::pair("2026-12-24", last), std::pair("2026-12-01", first), std::pair("2026-11-30", november), std::pair("2026-11-02", second)})
         EXPECT_EQ(dailyNote(vault, tree, Moment::ofDay(day)).id, id) << day;
     const int count = store.noteCount();
     EXPECT_EQ(sortDailyNotes(store), 0);
     EXPECT_EQ(store.noteCount(), count);
 
     // An older version makes a second note of a day. Neither is lost.
-    const Id second = old("2026-12-24");
+    const Id again = old("2026-12-24");
     EXPECT_EQ(sortDailyNotes(store), 0);
-    EXPECT_EQ(store.info(second)->parentId, parent);
-    EXPECT_EQ(dailyNote(vault, tree, Moment::ofDay("2026-12-24")).id, last);
-    // An earlier state of the note brings its title back.
-    store.restoreVersion(store.versions(last).front().id);
-    EXPECT_EQ(store.info(last)->title, "2026-12-24");
+    EXPECT_EQ(store.info(again)->parentId, parent);
     EXPECT_EQ(dailyNote(vault, tree, Moment::ofDay("2026-12-24")).id, last);
     // Below a protected year nothing can be put.
     const Id later = old("2026-10-10");

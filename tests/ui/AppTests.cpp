@@ -227,7 +227,7 @@ TEST_F(AppTest, DailyNotesOfAnOlderVersionGoToTheirMonths)
         day = store.createNote(tree, parent, "2026-12-24").id;
     }
     start();
-    EXPECT_EQ(app->content()->vault().store().pathText(day), "Notes / Daily notes / 2026 / 12 / 24");
+    EXPECT_EQ(app->content()->vault().store().pathText(day), "Notes / Daily notes / 2026 / 12 / 2026-12-24");
     end();
 }
 

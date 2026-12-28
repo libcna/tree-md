@@ -38,7 +38,7 @@ It has two uses:
 | `GET /notes/{id}/attachments` | the files of a note |
 | `POST /notes/{id}/attachments?name=plan.pdf` | attaches a file, whose content is the body |
 | `GET /attachments/{id}` | where the file is |
-| `POST /daily` | the note of today, or of `day`; it is made if it is not there. That of 2026-12-24 is "Daily notes / 2026 / 12 / 24": its title is `24`, and the date is one of its `aliases` |
+| `POST /daily` | the note of today, or of `day`; it is made if it is not there. That of 2026-12-24 is "Daily notes / 2026 / 12 / 2026-12-24" |
 | `POST /inbox` | makes a note of `text` below "Inbox" |
 
 **Sources**

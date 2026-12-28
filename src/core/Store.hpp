@@ -330,8 +330,8 @@ namespace treemd
         [[nodiscard]] std::vector<NoteInfo> linkedNotes(Id noteId);
         /// All links from note to note. One that could mean several notes leads to each of them.
         [[nodiscard]] std::vector<std::pair<Id, Id>> noteLinks();
-        /// How to write a link to the note: by its title if no other note is called so, by UUID otherwise. A daily note is linked by
-        /// its date, which is an alias of it. The link shows @p label, if there is one.
+        /// How to write a link to the note: by its title if no other note is called so, by UUID otherwise. It shows @p label,
+        /// if there is one.
         [[nodiscard]] std::string linkTo(Id noteId, const std::string& label = {});
         /// @}
 
