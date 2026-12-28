@@ -1,9 +1,12 @@
 # Changes
 
-## Unreleased
+## 0.7.2 (2026-12-28)
 
 - **Daily notes are kept by year and month**: that of 2026-12-24 is *Daily notes / 2026 / 12 / 2026-12-24*, the newest first everywhere. The daily notes that are there already are moved to their months when the vault is
-  opened. Links to them stay as they are.
+  opened. Links to them stay as they are. Version 0.7.1 can open the vault, too, but looks for the note of today right below *Daily notes* and makes a second one there.
+- A note that is dragged into the window of another vault moves nothing there any more. With Wayland, 0.7.1 moved the note of that vault that had the same number. A text field takes the link to the note, now also with X11.
+- What is copied from the preview and looked for there is the text itself, also with rare signs such as a separator of lines (U+2028), for which another sign was copied.
+- The database keeps format 9.
 
 ## 0.7.1 (2026-12-28)
 
