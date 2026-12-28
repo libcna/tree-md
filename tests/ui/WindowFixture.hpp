@@ -209,11 +209,15 @@ namespace treemd::test
         }
         /// Drops a note on what is shown in the tree, so many pixels below its middle. Without a display nothing can be dragged with
         /// the mouse, so the tree is told what it would be told then.
-        static void dropNote(Id note, const Shown& on, int below)
+        void dropNote(Id note, const Shown& on, int below) const { EXPECT_TRUE(drop(*first<NoteTree>(window)->contentOf(note), on, below)); }
+        /// The same for whatever is dragged. Returns whether it was taken.
+        static bool drop(const QMimeData& data, const Shown& on, int below)
         {
-            ASSERT_TRUE(on);
-            QMimeData data;
-            data.setData("application/x-tree-md-note", QByteArray::number(static_cast<qlonglong>(note)));
+            if (!on)
+            {
+                ADD_FAILURE() << "there is nothing to drop it on";
+                return false;
+            }
             const QPoint place = on.center() + QPoint(0, below);
             QDragEnterEvent enter(place, Qt::MoveAction, &data, Qt::LeftButton, {});
             QApplication::sendEvent(on.widget, &enter);
@@ -222,6 +226,7 @@ namespace treemd::test
             QDropEvent drop(place, Qt::MoveAction, &data, Qt::LeftButton, {});
             QApplication::sendEvent(on.widget, &drop);
             settle();
+            return enter.isAccepted() && move.isAccepted() && drop.isAccepted();
         }
         void show(Id note, bool newTab = false)
         {

@@ -1,12 +1,14 @@
 #pragma once
 
 #include <map>
+#include <memory>
 
 #include <QTreeWidget>
 
 #include "ui/Widgets.hpp"
 
 class QMenu;
+class QMimeData;
 
 namespace treemd::ui
 {
@@ -38,6 +40,11 @@ namespace treemd::ui
             Behind
         };
         void drop(Id moved, Id target, Drop where);
+        /// What a note is while it is dragged: a link to it for a text, and its number for this panel.
+        [[nodiscard]] std::unique_ptr<QMimeData> contentOf(Id note) const;
+        /// The note that is dragged; 0 if it is none of this panel. In another window, which shows another vault, the number
+        /// would mean another note.
+        [[nodiscard]] Id noteIn(const QMimeData& content) const;
 
     private:
         class View;
@@ -48,6 +55,7 @@ namespace treemd::ui
         void showMenu(Id noteId, QPoint screen);
 
         Host& host_;
+        const QByteArray key_; ///< tells the notes that are dragged from this panel from those of others
         Id treeId_ = 0;
         std::function<void()> onTreeShown_;
         std::optional<Id> pointed_; ///< the note of the menu that is open

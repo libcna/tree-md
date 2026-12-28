@@ -143,6 +143,26 @@ TEST_F(WindowTest, SiblingsAreReordered)
     EXPECT_EQ(order, (Titles{"Welcome", "A", "B"}));
 }
 
+TEST_F(WindowTest, ANoteOfAnotherWindowIsNotMoved)
+{
+    const Id a = add("A"), b = add("B");
+    const auto dropOnA = [&](const QMimeData& data) { return drop(data, find(first<NoteTree>(window), "A"), 0); };
+    // Its number is that of B here, too.
+    const auto foreign = first<NoteTree>(window)->contentOf(b);
+    EXPECT_EQ(str(foreign->text()), "[[B]]") << "a field of any window takes the link";
+    restart();
+    EXPECT_FALSE(dropOnA(*foreign));
+    EXPECT_FALSE(store().info(b)->parentId.has_value());
+
+    QMimeData older; // as version 0.7.1 gives it
+    older.setData("application/x-tree-md-note", QByteArray::number(static_cast<qlonglong>(b)));
+    EXPECT_FALSE(dropOnA(older));
+    EXPECT_FALSE(store().info(b)->parentId.has_value());
+
+    EXPECT_TRUE(dropOnA(*first<NoteTree>(window)->contentOf(b)));
+    EXPECT_EQ(store().info(b)->parentId, a);
+}
+
 TEST_F(WindowTest, ALinkOpensItsNote)
 {
     const Id target = add("std::vector");

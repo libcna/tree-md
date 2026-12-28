@@ -19,7 +19,7 @@ namespace treemd::ui
 {
     namespace
     {
-        constexpr const char* NOTE_FORMAT = "application/x-tree-md-note"; ///< of a note that is dragged: its number
+        constexpr const char* NOTE_FORMAT = "application/x-tree-md-note"; ///< of a note that is dragged: the key of its panel and its number
 
         // What a row knows of its note, besides its text.
         enum Data
@@ -149,22 +149,20 @@ namespace treemd::ui
             const auto note = tree_.selected();
             if (!note)
                 return;
-            auto* content = new QMimeData;
-            content->setData(NOTE_FORMAT, QByteArray::number(static_cast<qlonglong>(*note)));
-            content->setText(qs(tree_.host_.vault().store().linkTo(*note)));
-            QDrag drag(this);
-            drag.setMimeData(content);
-            drag.exec(Qt::MoveAction | Qt::CopyAction, Qt::MoveAction);
+            // On X11 another program asks for the content only after the note was dropped, when exec() is over. Qt deletes the drag.
+            auto* const drag = new QDrag(this);
+            drag->setMimeData(tree_.contentOf(*note).release());
+            drag->exec(Qt::MoveAction | Qt::CopyAction, Qt::MoveAction);
         }
         void dragEnterEvent(QDragEnterEvent* event) override
         {
-            if (event->mimeData()->hasFormat(NOTE_FORMAT))
+            if (tree_.noteIn(*event->mimeData()) != 0)
                 event->accept();
         }
         void dragMoveEvent(QDragMoveEvent* event) override
         {
             QTreeWidget::dragMoveEvent(event); // scrolls at the edges
-            const Id moved = event->mimeData()->data(NOTE_FORMAT).toLongLong();
+            const Id moved = tree_.noteIn(*event->mimeData());
             const QPoint place = event->position().toPoint();
             target_ = noteAt(place);
             if (moved == 0 || target_ == moved)
@@ -182,7 +180,7 @@ namespace treemd::ui
         }
         void dropEvent(QDropEvent* event) override
         {
-            const Id moved = event->mimeData()->data(NOTE_FORMAT).toLongLong(), target = noteAt(event->position().toPoint());
+            const Id moved = tree_.noteIn(*event->mimeData()), target = noteAt(event->position().toPoint());
             target_ = 0;
             viewport()->update();
             if (moved == 0 || target == 0)
@@ -251,7 +249,7 @@ namespace treemd::ui
         bool isOtherClick_ = false; ///< the button that is held has opened another tab
     };
 
-    NoteTree::NoteTree(Host& host) : host_(host)
+    NoteTree::NoteTree(Host& host) : host_(host), key_(QByteArray::fromStdString(newUuid()))
     {
         setClass(this, "side-bar");
         treeButton_ = new MenuButton("Tree");
@@ -344,6 +342,20 @@ namespace treemd::ui
             view_->viewport()->update();
         });
         menu->popup(screen);
+    }
+
+    std::unique_ptr<QMimeData> NoteTree::contentOf(Id note) const
+    {
+        auto content = std::make_unique<QMimeData>();
+        content->setData(NOTE_FORMAT, key_ + ' ' + QByteArray::number(static_cast<qlonglong>(note)));
+        content->setText(qs(host_.vault().store().linkTo(note)));
+        return content;
+    }
+
+    Id NoteTree::noteIn(const QMimeData& content) const
+    {
+        const QByteArray given = content.data(NOTE_FORMAT), own = key_ + ' ';
+        return given.startsWith(own) ? given.sliced(own.size()).toLongLong() : 0;
     }
 
     void NoteTree::drop(Id moved, Id target, Drop where)
