@@ -1,6 +1,7 @@
 #include <winver.h>
 1 24 "@CMAKE_CURRENT_SOURCE_DIR@/packaging/windows/tree-md.manifest"
-1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/packaging/windows/tree-md.ico"
+// Qt takes the icon of the windows by this name.
+IDI_ICON1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/packaging/windows/tree-md.ico"
 1 VERSIONINFO
 FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
 PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0

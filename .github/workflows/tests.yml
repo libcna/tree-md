@@ -113,6 +113,7 @@ jobs:
           cp -r tree-md/build-probe/runtime/. tree-md/build-probe/treemd_tests.exe tree-md/build-probe/treemd_ui_tests.exe tests/
           cp ~/deps/curl-mingw-8.22.0/*/bin/libcurl-x64.dll ~/deps/qt-6.8.2-mingw/bin/Qt6Test.dll tests/
           cp ~/deps/qt-6.8.2-mingw/plugins/platforms/qoffscreen.dll tests/platforms/
+          cp -r tree-md/build-probe/fonts tests/ # as beside the program; without any font every letter would be a square
       - uses: actions/upload-artifact@v4
         with:
           name: tests-windows
