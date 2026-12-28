@@ -3,6 +3,7 @@
 #include <QClipboard>
 #include <QTextTable>
 
+#include "ui/Clipboard.hpp"
 #include "ui/Pickers.hpp"
 #include "ui/PictureViewer.hpp"
 
@@ -258,6 +259,45 @@ TEST_F(ViewTest, EmojiAreCopiedAsTheyAre)
     clickAt(endOf(colorEmojiFamily().isEmpty() ? "fast 🚀 and 👩‍💻 good" : " good"));
     key(Qt::Key_A, ctrl());
     EXPECT_EQ(copied(), "fast 🚀 and 👩‍💻 good");
+}
+
+TEST_F(ViewTest, SignsThatQtUsesItselfAreCopiedAndFound)
+{
+    // Separators of lines and paragraphs, and the signs for tables and pictures in a document of Qt.
+    const std::string odd = "a\u2028b\u2029c\uFDD0d\uFDD1e\uFFFCf\uFFFDg\u200Bh";
+    show(add("A", "one " + odd + " two  \nthree\n\n`" + odd + "`\n\n```\n" + odd + "\nend\n```\n\n| " + odd + " |\n| - |\n| x |"));
+    page()->setMode(NotePage::Mode::Preview);
+    settle();
+    view()->selectAll();
+    EXPECT_EQ(view()->selectedText(), "one " + odd + " two\nthree\n\n" + odd + "\n\n" + odd + "\nend\n\n" + odd + "\nx");
+    EXPECT_TRUE(view()->copySelected());
+    EXPECT_EQ(clipboardText(), view()->selectedText());
+
+    view()->forgetSelection();
+    for (int i = 1; i <= 4; ++i)
+    {
+        const auto found = view()->findText(odd, true);
+        ASSERT_TRUE(found);
+        EXPECT_EQ(found->index, i);
+        EXPECT_EQ(found->count, 4);
+        EXPECT_EQ(view()->selectedText(), odd);
+    }
+    for (const char* sign : {"\u2028", "\u2029", "\uFDD0", "\uFFFC", "\uFFFD", "\u200B"})
+    {
+        const auto found = view()->findText(sign, true);
+        ASSERT_TRUE(found);
+        EXPECT_EQ(found->count, 4) << "neither the end of a line nor what is shown in place of another sign";
+    }
+
+    // What was copied is pasted into the field, which finds it.
+    view()->findText(odd, true);
+    ASSERT_TRUE(view()->copySelected());
+    view()->forgetSelection();
+    key(Qt::Key_F, ctrl());
+    key(Qt::Key_V, ctrl());
+    key(Qt::Key_Return);
+    EXPECT_TRUE(find(page(), "1 of 4"));
+    EXPECT_EQ(view()->selectedText(), odd);
 }
 
 TEST_F(ViewTest, CodeHasAButtonThatCopiesIt)

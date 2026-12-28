@@ -57,18 +57,18 @@ namespace treemd::ui
             return !error && size <= 64ULL * 1024 * 1024;
         }
 
-        /// A text for the document, letter for letter: what would begin a new paragraph there only breaks the line.
-        QString letters(std::string_view text)
+        /// How a text is shown in the document. Every sign keeps its place, but those that mean something else to Qt become others:
+        /// what would begin a new paragraph only breaks the line. The text itself is in Line::text.
+        QString shownAs(QString text)
         {
-            QString result = qs(text);
-            for (QChar& c : result)
+            for (QChar& c : text)
                 if (c == QChar::LineSeparator || c == QChar::ParagraphSeparator)
                     c = QChar(0x200B); // markdown does not know them, so nothing is seen of them
                 else if (c == u'\n' || c == u'\r')
                     c = BREAK;
                 else if (c.unicode() == 0xFDD0 || c.unicode() == 0xFDD1 || c == QChar::ObjectReplacementCharacter) // signs of Qt itself
                     c = QChar::ReplacementCharacter;
-            return result;
+            return text;
         }
 
         /// How high a line of letters is, exactly and as Qt makes it: that is in whole pixels.
@@ -263,7 +263,7 @@ namespace treemd::ui
             Line line;
             line.low = labelHeight(size).whole - lineHeight(size, false).shown;
             paragraph({}, format, line, -line.low);
-            cursor_.insertText(letters(text), format);
+            cursor_.insertText(shownAs(qs(text)), format);
         }
 
         void addBlocks(const std::vector<md::Block>& blocks, Column& into, double size)
@@ -372,7 +372,7 @@ namespace treemd::ui
             for (const auto& piece : pieces)
             {
                 style.color = view_.look_.syntax[static_cast<std::size_t>(piece.kind)];
-                pieces_.push_back({letters(std::string_view(code).substr(piece.begin, piece.end - piece.begin)), formatOf(style), style.size, true});
+                pieces_.push_back({qs(std::string_view(code).substr(piece.begin, piece.end - piece.begin)), formatOf(style), style.size, true});
             }
             if (pieces_.empty())
                 pieces_.push_back({QString(), formatOf(style), style.size, true});
@@ -563,13 +563,15 @@ namespace treemd::ui
             }
             Line line;
             line.isText = true;
+            for (const auto& piece : pieces_)
+                line.text += piece.text;
             line.gap = between_;
             line.low = height.whole() - height.shown;
             QTextBlockFormat format;
             format.setLineHeight(height.exact + spacing - height.shown, QTextBlockFormat::LineDistanceHeight);
             paragraph(format, pieces_.front().format, line, height.exact + spacing - height.whole());
             for (const auto& piece : pieces_)
-                cursor_.insertText(piece.text, piece.format);
+                cursor_.insertText(shownAs(piece.text), piece.format);
             pieces_.clear();
             ++texts_;
         }
@@ -686,7 +688,7 @@ namespace treemd::ui
                     format.setFontFamilies(QStringList{colorEmojiFamily()} + QApplication::font().families());
                     format.setProperty(QTextFormat::FontPixelSize, static_cast<int>(std::lround(shown.size * 1.04)));
                 }
-                pieces_.push_back({letters(piece.text), format, shown.size, shown.code});
+                pieces_.push_back({qs(piece.text), format, shown.size, shown.code});
             }
         }
 
@@ -1844,7 +1846,7 @@ namespace treemd::ui
                     continue;
                 if (!std::exchange(isFirst, false))
                     result += part->lines[i].gap;
-                result += str(block.text().mid(start, end - start).replace(QChar(BREAK), '\n'));
+                result += str(part->lines[i].text.mid(start, end - start));
             }
         }
         return result;
@@ -1867,10 +1869,10 @@ namespace treemd::ui
             {
                 if (!part->lines[i].isText)
                     continue;
-                const QTextBlock block = blockOf(*part, static_cast<int>(i));
-                const std::string text = str(block.text());
+                const std::string text = str(part->lines[i].text);
+                const int start = blockOf(*part, static_cast<int>(i)).position();
                 for (const std::size_t at : edit::placesOf(text, wanted))
-                    places.push_back({block.position() + static_cast<int>(placeOf(text, at)), block.position() + static_cast<int>(placeOf(text, at + wanted.size()))});
+                    places.push_back({start + static_cast<int>(placeOf(text, at)), start + static_cast<int>(placeOf(text, at + wanted.size()))});
             }
         return places;
     }

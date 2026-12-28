@@ -213,6 +213,7 @@ namespace treemd::ui
         struct Line
         {
             bool isText = false;  ///< can be selected and found
+            QString text;         ///< what is selected and found, letter for letter; the document shows other signs for some
             std::string gap;      ///< what is between it and the text before it when both are copied
             double height = 0;    ///< if it stands for something that is not text
             double low = 0;       ///< how much lower than its letters it ends
