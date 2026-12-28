@@ -60,7 +60,7 @@ namespace treemd::ui::dialogs
         /// A field with room for so many letters.
         QLineEdit* fieldOf(const std::string& text, int letters)
         {
-            auto* field = new QLineEdit(qs(text));
+            auto* field = new LineField(qs(text));
             field->setFixedWidth(field->fontMetrics().horizontalAdvance('W') * letters + px(15));
             return field;
         }
@@ -149,7 +149,7 @@ namespace treemd::ui::dialogs
         auto* list = new TextArea("One value in each line");
         setText(*list, present.kind == Kind::List ? present.first : std::string());
         list->setFixedHeight(7 * list->fontMetrics().height() + px(16));
-        auto* formula = new QLineEdit(qs(present.kind == Kind::Custom ? present.first : std::string()));
+        auto* formula = new LineField(qs(present.kind == Kind::Custom ? present.first : std::string()));
         formula->setPlaceholderText("=B2>A2");
         auto* empty = new QCheckBox("Empty cells are allowed");
         empty->setChecked(present.allowsEmpty);
@@ -232,7 +232,7 @@ namespace treemd::ui::dialogs
         (!present.isDescending ? none : *present.isDescending ? falling : rising)->setChecked(true);
         auto* orders = row(12, {label("Order:"), none, rising, falling, spring()});
 
-        auto* field = new QLineEdit;
+        auto* field = new LineField;
         field->setPlaceholderText("Find a value");
         auto* list = new Sized<RowList>(QSize(px(420) - 22, px(300)));
         list->setItemDelegate(new ValueDelegate(list));

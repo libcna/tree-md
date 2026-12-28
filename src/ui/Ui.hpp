@@ -13,6 +13,7 @@
 #include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPointer>
 #include <QPushButton>
 #include <QString>
@@ -27,6 +28,8 @@
 #include "ui/Theme.hpp"
 
 class QBoxLayout;
+class QComboBox;
+class QUrl;
 
 
 namespace treemd::ui
@@ -41,6 +44,8 @@ namespace treemd::ui
     /// @{
     [[nodiscard]] QString qs(std::string_view text);
     [[nodiscard]] std::string str(const QString& text);
+    /// An address of the web, or that of a file by its path. The name of a file need not be UTF-8.
+    [[nodiscard]] QUrl urlOf(const std::string& address);
     /// The text for a button, a menu or a tab, where Qt takes a single "&" for the sign of a key.
     [[nodiscard]] QString plain(std::string_view text);
     /// The byte in the UTF-8 form of @p text for a place in it, and back. Linear: for many places go on from the last one.
@@ -53,6 +58,15 @@ namespace treemd::ui
     };
     [[nodiscard]] Letter letterAt(std::string_view text, std::size_t byte);
     /// @}
+
+    /// A field with one line. QLineEdit cuts every text off after 32767 signs, also one that is only shown and stored again.
+    class LineField : public QLineEdit
+    {
+    public:
+        explicit LineField(const QString& text = {}, QWidget* parent = nullptr);
+    };
+    /// Lets the user write into a box, too. It neither completes what is written nor keeps it for the next time.
+    void makeWritable(QComboBox& box);
 
     /// @name Classes
     /// The names by which the rules of Theme.cpp know a widget, several with a blank between them.

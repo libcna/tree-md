@@ -38,7 +38,7 @@ namespace treemd::ui
         output_->setUndoRedoEnabled(false);
         setClass(output_, "run-output");
 
-        input_ = new QLineEdit;
+        input_ = new LineField;
         setClass(input_, "run-input");
         input_->setPlaceholderText("Input for the program, Enter sends the line");
         connect(input_, &QLineEdit::returnPressed, this, &RunPane::send);

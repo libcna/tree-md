@@ -88,13 +88,14 @@ int main(int argc, char** argv)
                                            "       tree-md --version\n";
         return help ? 0 : 2; // not a vault with the name of a mistyped option
     }
+    // As it was given: its name need not be UTF-8, and QApplication::arguments() would make another one of it.
+    const auto directory = argc > 1 ? std::optional(std::filesystem::path(argv[1])) : std::nullopt;
     try
     {
         const int code = run(argc, argv, [&] {
             QApplication::setQuitOnLastWindowClosed(false); // the window says when it is over
             treemd::ui::App window;
-            const QStringList arguments = QApplication::arguments();
-            window.start(arguments.size() > 1 ? std::optional(std::filesystem::path(arguments[1].toStdString())) : std::nullopt);
+            window.start(directory);
             const int ended = QApplication::exec();
             window.stop();
             return ended;

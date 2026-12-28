@@ -42,7 +42,7 @@ namespace treemd::ui::dialogs
                 rows_->setSpacing(5);
                 auto* scroll = new Sized<ScrollColumn>(QSize(px(760), px(260)), rows);
                 scroll->setFrameShape(QFrame::StyledPanel);
-                text_ = new QLineEdit(qs(query));
+                text_ = new LineField(qs(query));
                 text_->setPlaceholderText("Conditions as text");
                 setTip(text_, "The same search as text, as it stands in the field of the panel and in a table of notes.\nYou can write here, too; the conditions above follow.");
                 found_ = cutLabel("", "dim");
@@ -250,9 +250,7 @@ namespace treemd::ui::dialogs
                     {
                         value->setMaximumWidth(QWIDGETSIZE_MAX);
                         value->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-                        value->setEditable(true);
-                        value->setInsertPolicy(QComboBox::NoInsert);
-                        value->setCompleter(nullptr);
+                        makeWritable(*value);
                         value->setEditText(qs(part.value));
                         value->lineEdit()->setPlaceholderText("Value");
                     }
@@ -261,7 +259,7 @@ namespace treemd::ui::dialogs
                     return !isClosed;
                 }
                 const bool isTime = part.kind == Kind::Changed || part.kind == Kind::Created;
-                auto* value = new QLineEdit(qs(part.value));
+                auto* value = new LineField(qs(part.value));
                 value->setPlaceholderText(part.kind == Kind::Words ? "tomato \"red soup\"" : !isTime ? "Value" : QueryPart::waysOf(part.kind)[part.way].after[0] != '\0' ? "7" : "2026-12-24, 2026-12");
                 QObject::connect(value, &QLineEdit::textChanged, this, set);
                 line->addWidget(value);
@@ -320,7 +318,7 @@ namespace treemd::ui::dialogs
         auto* accept = dialog.addButton("Search", Box::Place::Accept);
 
         auto* editor = new QueryEditor(host, present.query);
-        auto* name = new QLineEdit(qs(present.name));
+        auto* name = new LineField(qs(present.name));
         name->setPlaceholderText("A name, to keep this search");
         editor->addLine("Keep as:", name);
         const auto check = [accept, editor] { accept->setEnabled(!editor->query().empty()); };

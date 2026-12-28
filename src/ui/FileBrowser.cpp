@@ -47,7 +47,7 @@ namespace treemd::ui::dialogs
             {
                 addCancel();
                 accept_ = addButton(action, Place::Accept);
-                place_ = new QLineEdit;
+                place_ = new LineField;
                 list_ = new Sized<RowList>(QSize(px(620), px(340)), files ? "Nothing here" : "No folders here");
                 if (files)
                     list_->setSelectionMode(QAbstractItemView::ExtendedSelection);

@@ -25,7 +25,7 @@ namespace treemd::ui
     WantedPanel::WantedPanel(Host& host, std::function<Id()> treeShown) : host_(host), treeShown_(std::move(treeShown))
     {
         setClass(this, "side-bar");
-        field_ = new QLineEdit;
+        field_ = new LineField;
         field_->setPlaceholderText("Name of a note to be made");
         setTip(field_, "Notes that you want to make in this tree one day. A link to a note that is not there puts its name here by itself.");
         QObject::connect(field_, &QLineEdit::textChanged, this, [this] { refresh(); });

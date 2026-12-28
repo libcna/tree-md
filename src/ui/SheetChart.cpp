@@ -542,7 +542,7 @@ namespace treemd::ui
         for (const auto& [which, name] : KINDS)
             kind->addItem(name, static_cast<int>(which));
         kind->setCurrentIndex(kind->findData(static_cast<int>(present.kind)));
-        auto* title = new QLineEdit(qs(present.title));
+        auto* title = new LineField(qs(present.title));
         title->setPlaceholderText("Title");
         auto* labels = new QComboBox;
         labels->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon); // a long heading does not make the dialog wider
@@ -550,7 +550,7 @@ namespace treemd::ui
         for (int each = 0; each < sheet.columnCount(); ++each)
             labels->addItem(qs(nameOf(sheet, each)));
         labels->setCurrentIndex(present.labels + 1);
-        auto *first = new QLineEdit(QString::number(present.firstRow + 1)), *last = new QLineEdit(present.lastRow < 0 ? QString() : QString::number(present.lastRow + 1));
+        auto *first = new LineField(QString::number(present.firstRow + 1)), *last = new LineField(present.lastRow < 0 ? QString() : QString::number(present.lastRow + 1));
         last->setPlaceholderText("end");
         for (QLineEdit* each : {first, last})
             each->setFixedWidth(each->fontMetrics().horizontalAdvance('W') * 5 + px(15));

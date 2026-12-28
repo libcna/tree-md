@@ -26,7 +26,7 @@ namespace treemd::ui::dialogs
         class SourceList
         {
         public:
-            SourceList(Store& store, QSize size) : store_(store), filter(new QLineEdit), list(new Sized<RowList>(size))
+            SourceList(Store& store, QSize size) : store_(store), filter(new LineField), list(new Sized<RowList>(size))
             {
                 filter->setPlaceholderText("Find a source by its title, author or address");
                 QObject::connect(filter, &QLineEdit::textChanged, list, [this] { show(); });
@@ -140,7 +140,7 @@ namespace treemd::ui::dialogs
 
         QLineEdit* field(const std::string& text, const std::string& prompt = {})
         {
-            auto* made = new QLineEdit(qs(text));
+            auto* made = new LineField(qs(text));
             made->setPlaceholderText(qs(prompt));
             made->selectAll();
             return made;

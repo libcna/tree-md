@@ -216,7 +216,7 @@ namespace treemd::ui
         };
     }
 
-    DateField::DateField(const std::string& date) : QLineEdit(qs(date)), button_(new CalendarButton(*this))
+    DateField::DateField(const std::string& date) : LineField(qs(date)), button_(new CalendarButton(*this))
     {
         setClass(this, "date-picker");
         // What was typed is written in the usual way when the field is left.
@@ -500,7 +500,7 @@ namespace treemd::ui
             grid->addWidget(label(names[static_cast<std::size_t>(i)]), i, 0);
             grid->addWidget(slider, i, 1);
         }
-        auto* field = new QLineEdit;
+        auto* field = new LineField;
         grid->addWidget(label("Web"), 3, 0);
         grid->addWidget(field, 3, 1);
         auto* after = new Sample(color_);

@@ -96,7 +96,7 @@ namespace treemd::ui::dialogs
             dialog.addCancel();
             auto* accept = dialog.addButton(action, Box::Place::Accept);
 
-            auto* field = new QLineEdit;
+            auto* field = new LineField;
             field->setPlaceholderText("Type a part of the title");
             auto* list = new RowList("Nothing found");
             list->setMinimumSize(px(520), px(320));
@@ -351,7 +351,7 @@ namespace treemd::ui::dialogs
         Box dialog(owner(host), APP_NAME, "Duplicate '" + note.title + "'");
         dialog.addCancel();
         auto* accept = dialog.addButton("Duplicate", Box::Place::Accept);
-        auto* title = new QLineEdit(qs(titleOfCopy(host.vault().store(), note)));
+        auto* title = new LineField(qs(titleOfCopy(host.vault().store(), note)));
         title->setPlaceholderText("Title");
         title->setMinimumWidth(px(400));
         auto* details = new QCheckBox("Also its tags, properties and sources");
@@ -455,7 +455,7 @@ namespace treemd::ui::dialogs
         Box dialog(owner(window), APP_NAME, header);
         dialog.addCancel();
         auto* accept = dialog.addButton("OK", Box::Place::Accept);
-        auto* field = new QLineEdit(qs(initial));
+        auto* field = new LineField(qs(initial));
         field->setMinimumWidth(px(260));
         field->selectAll();
         dialog.setContent(row(10, {ui::label(label), field}));

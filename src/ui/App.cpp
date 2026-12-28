@@ -29,11 +29,7 @@ namespace treemd::ui
         }
 
         /// An address of the web or the path of a file, for the program of the system.
-        void openDocument(const std::string& address)
-        {
-            const bool isFile = std::filesystem::path(address).is_absolute();
-            QDesktopServices::openUrl(isFile ? QUrl::fromLocalFile(qs(address)) : QUrl(qs(address)));
-        }
+        void openDocument(const std::string& address) { QDesktopServices::openUrl(urlOf(address)); }
     }
 
     App::App()

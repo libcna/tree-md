@@ -194,7 +194,7 @@ namespace treemd::test
             QMimeData data;
             QList<QUrl> addresses;
             for (const auto& file : files)
-                addresses.append(QUrl::fromLocalFile(qs(file.string())));
+                addresses.append(urlOf(file.string()));
             data.setUrls(addresses);
             if (auto* const area = qobject_cast<QAbstractScrollArea*>(on))
                 on = area->viewport();
@@ -460,6 +460,8 @@ namespace treemd::test
                     dialog->reject();
                     return;
                 }
+                for (const QLineEdit* each : dialog->findChildren<QLineEdit*>())
+                    EXPECT_TRUE(each->maxLength() > 32767 || each->parentWidget()->inherits("QAbstractSpinBox")) << "a longer text would be cut off in " << str(dialog->windowTitle()) << " " << str(each->placeholderText());
                 const auto action = std::move(answers.front());
                 answers.pop_front();
                 const QPointer<QDialog> before = std::exchange(busy_, dialog);

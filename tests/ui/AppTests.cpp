@@ -1,5 +1,11 @@
 #include <cstdlib>
 
+#if !defined(_WIN32)
+#include <csignal>
+#include <spawn.h>
+#include <sys/wait.h>
+#endif
+
 #include "WindowFixture.hpp"
 #include "ui/App.hpp"
 #include "ui/Dialogs.hpp"
@@ -222,3 +228,48 @@ TEST_F(AppTest, TextsAreSavedWhenTheVaultChangesAndAtTheEnd)
     EXPECT_NE(app->content()->vault().store().note(open()->noteId())->content.find("last words"), std::string::npos);
     end();
 }
+
+#if !defined(_WIN32)
+TEST_F(AppTest, AVaultIsFoundAgainWhoseNameIsNoUtf8)
+{
+    const auto vault = directory / "not\xFFutf";
+    start();
+    app->openVault(vault);
+    settle();
+    EXPECT_EQ(app->content()->vault().directory(), std::filesystem::canonical(vault));
+    end();
+    start();
+    EXPECT_EQ(app->content()->vault().directory(), std::filesystem::canonical(vault));
+    end();
+}
+
+TEST_F(AppTest, TheProgramOpensTheVaultThatItIsGiven)
+{
+    std::string program = (platform::programDirectory() / "tree-md").string();
+    if (!std::filesystem::exists(program))
+        GTEST_SKIP() << "the program is not built";
+    std::filesystem::create_directories(directory);
+    const auto vault = directory / "not\xFFutf";
+    std::string argument = vault.string();
+    char* arguments[] = {program.data(), argument.data(), nullptr};
+    struct Started
+    {
+        pid_t id = 0;
+        ~Started()
+        {
+            if (id > 0 && kill(id, SIGKILL) == 0)
+                waitpid(id, nullptr, 0);
+        }
+    } started; // it ends with the test, whatever happens
+    ASSERT_EQ(posix_spawn(&started.id, program.c_str(), nullptr, nullptr, arguments, environ), 0);
+    const auto isThere = [&] {
+        std::error_code error;
+        for (const auto& each : std::filesystem::directory_iterator(directory, error))
+            if (std::filesystem::exists(each.path() / "tree-md.sqlite3", error))
+                return true;
+        return false;
+    };
+    EXPECT_TRUE(waitFor(isThere, 20000));
+    EXPECT_TRUE(std::filesystem::exists(vault / "tree-md.sqlite3")) << "and not another one, with a sign in place of the byte";
+}
+#endif

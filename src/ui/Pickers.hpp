@@ -8,7 +8,7 @@
 namespace treemd::ui
 {
     /// A date such as 2026-01-31, which is typed or chosen from a calendar. It may be empty.
-    class DateField : public QLineEdit
+    class DateField : public LineField
     {
     public:
         /// @p date is empty for none.

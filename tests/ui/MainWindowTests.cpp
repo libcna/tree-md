@@ -16,6 +16,7 @@
 #include "core/Query.hpp"
 #include "core/Inbox.hpp"
 #include "core/Platform.hpp"
+#include "ui/Clipboard.hpp"
 #include "ui/Dialogs.hpp"
 #include "ui/MarkdownView.hpp"
 #include "ui/NoteTree.hpp"
@@ -3600,3 +3601,39 @@ TEST_F(WindowTest, TheFrameOfAMenuIsWholeAtEveryScaleOfTheScreen)
             EXPECT_TRUE(isLine({right, bottom / 2}, {-1, 0})) << "right, " << rows << " rows at " << scale;
         }
 }
+
+TEST_F(WindowTest, ALongTextOfOneLineIsNotCutOff)
+{
+    std::string text = "word";
+    while (text.size() < 40000)
+        text += " word";
+    const Id a = add(text, "content"), b = add("B");
+    store().setProperty(a, "key", text);
+    show(a);
+    for (const QLineEdit* each : window->findChildren<QLineEdit*>())
+        EXPECT_GT(each->maxLength(), 32767) << str(each->placeholderText());
+    editor()->setFocus();
+    type("x");
+    key(Qt::Key_S, ctrl());
+    show(b);
+    EXPECT_TRUE(store().info(a)->title == text) << store().info(a)->title.size() << " letters are left of the title";
+    ASSERT_EQ(store().properties(a).size(), 1u);
+    EXPECT_TRUE(store().properties(a)[0].value == text) << store().properties(a)[0].value.size() << " letters are left of the property";
+}
+
+#if !defined(_WIN32)
+TEST_F(WindowTest, AFileIsAttachedWhoseNameIsNoUtf8)
+{
+    const std::filesystem::path file = directory / "a\xFF b.txt";
+    std::ofstream(file) << "content";
+    EXPECT_EQ(urlOf(file.string()).toEncoded().right(13), "/a%FF%20b.txt") << "the program of the system gets the name as it is";
+    const Id a = add("A");
+    show(a);
+    dropFiles(editor(), {file});
+    EXPECT_EQ(store().attachments(a).size(), 1u);
+
+    QMimeData shorter;
+    shorter.setData("text/uri-list", "file:/some/b%20c.txt\r\n");
+    EXPECT_EQ(filesOf(shorter), std::vector<std::filesystem::path>{"/some/b c.txt"});
+}
+#endif

@@ -98,9 +98,9 @@ namespace treemd::ui::dialogs
         Box dialog(owner(window), header, header);
         dialog.addCancel();
         auto* make = dialog.addButton(action, Box::Place::Accept);
-        auto* nameField = new QLineEdit(qs(name));
+        auto* nameField = new LineField(qs(name));
         nameField->setPlaceholderText("Name");
-        auto* place = new QLineEdit(qs(AppConfig::defaultVaultDirectory().parent_path().string()));
+        auto* place = new LineField(qs(AppConfig::defaultVaultDirectory().parent_path().string()));
         auto* choose = button("Choose…", [window, place] {
             if (const auto folder = chooseFolder(window, "Where should the vault be?", str(place->text())))
                 place->setText(qs(folder->string()));

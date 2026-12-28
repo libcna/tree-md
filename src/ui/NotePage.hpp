@@ -18,7 +18,7 @@ class QVBoxLayout;
 namespace treemd::ui
 {
     /// A field that would like to be so many letters wide, and gives way if there is no room.
-    class ColumnField : public QLineEdit
+    class ColumnField : public LineField
     {
     public:
         explicit ColumnField(int columns, const std::string& text = {});

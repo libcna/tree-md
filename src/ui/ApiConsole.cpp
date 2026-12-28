@@ -78,7 +78,7 @@ namespace treemd::ui::dialogs
                 method_ = new QComboBox;
                 method_->addItems({"GET", "POST", "PATCH", "DELETE"});
                 method_->setMinimumWidth(px(98));
-                address_ = new QLineEdit("/trees");
+                address_ = new LineField("/trees");
                 address_->setPlaceholderText("The address, such as /trees");
                 auto* examples = new MenuButton("Examples");
                 auto* groups = new QMenu(examples);
@@ -95,7 +95,7 @@ namespace treemd::ui::dialogs
                 parameters_->setContentsMargins(0, 0, 0, 0);
                 parameters_->setSpacing(3);
                 auto* more = toolButton("+ Parameter", "One more parameter, which is written behind '?' in the address", [this] { addParameter({}, {}); });
-                match_ = new Sized<QLineEdit>(QSize(px(500), address_->sizeHint().height()));
+                match_ = new Sized<LineField>(QSize(px(500), address_->sizeHint().height()));
                 match_->setPlaceholderText("if you like: the ETag of the note as you have seen it");
                 body_ = codeArea("The body in JSON, for POST and PATCH", 120);
 
@@ -150,7 +150,7 @@ namespace treemd::ui::dialogs
             }
             void addParameter(const std::string& name, const std::string& value)
             {
-                auto *key = new QLineEdit(qs(name)), *text = new QLineEdit(qs(value));
+                auto *key = new LineField(qs(name)), *text = new LineField(qs(value));
                 key->setPlaceholderText("Name");
                 key->setFixedWidth(px(130));
                 text->setPlaceholderText("Value");

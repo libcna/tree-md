@@ -13,9 +13,7 @@ namespace treemd::ui::dialogs
         auto* box = new QComboBox;
         for (const auto& each : ai::MODELS)
             box->addItem(each.id);
-        box->setEditable(true); // for models that are newer than this program
-        box->setInsertPolicy(QComboBox::NoInsert);
-        box->setCompleter(nullptr);
+        makeWritable(*box); // for models that are newer than this program
         box->setCurrentText(qs(model));
         return box;
     }

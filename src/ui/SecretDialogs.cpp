@@ -11,7 +11,7 @@ namespace treemd::ui::dialogs
 
         QLineEdit* field(const std::string& prompt)
         {
-            auto* made = new QLineEdit;
+            auto* made = new LineField;
             made->setPlaceholderText(qs(prompt));
             made->setEchoMode(QLineEdit::Password);
             return made;

@@ -1,11 +1,15 @@
 #include "ui/Ui.hpp"
 
+#include <limits>
+
 #include <QApplication>
 #include <QBoxLayout>
+#include <QComboBox>
 #include <QKeyEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QStyle>
+#include <QUrl>
 
 namespace treemd::ui
 {
@@ -75,6 +79,17 @@ namespace treemd::ui
         return result + text.mid(done).toStdString();
     }
 
+    QUrl urlOf(const std::string& address)
+    {
+        if (!std::filesystem::path(address).is_absolute())
+            return QUrl(qs(address));
+#if defined(_WIN32)
+        return QUrl::fromLocalFile(qs(address));
+#else
+        return QUrl::fromEncoded("file://" + QByteArray::fromStdString(address).toPercentEncoding("/"));
+#endif
+    }
+
     QString plain(std::string_view text) { return qs(text).replace('&', "&&"); }
 
     std::size_t byteOf(QStringView text, qsizetype place)
@@ -112,6 +127,20 @@ namespace treemd::ui
     {
         const int length = validLength(text, byte);
         return {std::max(1, length), length == 4 ? 2 : 1};
+    }
+
+    LineField::LineField(const QString& text, QWidget* parent) : QLineEdit(parent)
+    {
+        setMaxLength(std::numeric_limits<int>::max());
+        setText(text);
+    }
+
+    void makeWritable(QComboBox& box)
+    {
+        box.setEditable(true);
+        box.lineEdit()->setMaxLength(std::numeric_limits<int>::max());
+        box.setInsertPolicy(QComboBox::NoInsert);
+        box.setCompleter(nullptr);
     }
 
     void setLetterSize(QWidget* widget, int size)

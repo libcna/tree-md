@@ -124,7 +124,7 @@ namespace treemd::ui
         }
     }
 
-    ColumnField::ColumnField(int columns, const std::string& text) : QLineEdit(qs(text)), columns_(columns)
+    ColumnField::ColumnField(int columns, const std::string& text) : LineField(qs(text)), columns_(columns)
     {
         setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         setAcceptDrops(false); // files are for the page
@@ -275,7 +275,7 @@ namespace treemd::ui
 
     QWidget* NotePage::buildHeader()
     {
-        title_ = new QLineEdit;
+        title_ = new LineField;
         setClass(title_, "note-title");
         title_->setPlaceholderText("Title");
         title_->setAcceptDrops(false);
@@ -927,13 +927,9 @@ namespace treemd::ui
 
     void NotePage::dropEvent(QDropEvent* event)
     {
-        std::vector<std::filesystem::path> files;
-        for (const QUrl& address : event->mimeData()->urls())
-            if (address.isLocalFile())
-                files.emplace_back(str(address.toLocalFile()));
         event->setDropAction(Qt::CopyAction);
         event->accept();
-        attachFiles(files);
+        attachFiles(filesOf(*event->mimeData()));
     }
 
     bool NotePage::editorKey(const QKeyEvent& event)

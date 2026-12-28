@@ -6,6 +6,7 @@
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QMimeData>
+#include <QUrl>
 
 #include "core/HtmlToMarkdown.hpp"
 #include "core/Platform.hpp"
@@ -31,9 +32,7 @@ namespace treemd::ui
         const QMimeData* const clipboard = QGuiApplication::clipboard()->mimeData();
         if (clipboard == nullptr)
             return pasted;
-        for (const auto& line : split(dataOf(*clipboard, "text/uri-list"), '\n'))
-            if (const std::string address = trim(line); startsWith(address, "file://"))
-                pasted.files.push_back(platform::pathOfFileAddress(percentDecoded(address)));
+        pasted.files = filesOf(*clipboard);
         static constexpr std::pair<const char*, const char*> types[] = {{"image/png", ".png"}, {"image/jpeg", ".jpg"}, {"image/webp", ".webp"}, {"image/svg+xml", ".svg"}, {"image/gif", ".gif"}, {"image/bmp", ".bmp"}};
         for (const auto& [type, extension] : types)
             if (pasted.picture = dataOf(*clipboard, type); !pasted.picture.empty())
@@ -86,6 +85,20 @@ namespace treemd::ui
                 return bytes.toStdString();
         }
         return str(text);
+    }
+
+    std::vector<std::filesystem::path> filesOf(const QMimeData& data)
+    {
+        std::vector<std::filesystem::path> files;
+        for (const auto& line : split(dataOf(data, "text/uri-list"), '\n'))
+            if (const std::string address = trim(line); startsWith(address, "file://"))
+                files.push_back(platform::pathOfFileAddress(percentDecoded(address)));
+        // Some programs write "file:/a.txt".
+        if (files.empty())
+            for (const QUrl& address : data.urls())
+                if (address.isLocalFile())
+                    files.emplace_back(str(address.toLocalFile()));
+        return files;
     }
 
     void copyToClipboard(const std::string& text) { QGuiApplication::clipboard()->setText(qs(text)); }

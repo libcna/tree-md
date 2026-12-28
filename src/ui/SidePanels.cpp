@@ -87,7 +87,7 @@ namespace treemd::ui
 
     SearchPanel::SearchPanel(Host& host) : host_(host)
     {
-        field_ = new QLineEdit;
+        field_ = new LineField;
         field_->setPlaceholderText("Search all notes");
         setTip(field_, "Words are found by their beginning, without regard to case and accents.\n\"Several words\" in quotes must follow each other.\n\n"
                        "Conditions keep only some notes, and -condition the others:\n"

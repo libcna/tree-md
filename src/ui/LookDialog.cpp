@@ -136,9 +136,9 @@ namespace treemd::ui::dialogs
         dialog.addCancel();
         auto* accept = dialog.addButton("OK", Box::Place::Accept);
 
-        auto* icon = new QLineEdit(qs(present.icon));
+        auto* icon = new LineField(qs(present.icon));
         icon->setPlaceholderText("An emoji, or nothing");
-        auto* color = new QLineEdit(qs(present.color));
+        auto* color = new LineField(qs(present.color));
         color->setPlaceholderText("A name, #rrggbb, or nothing");
         auto* mark = new Mark;
         auto* wrong = styledLabel("", "dim");

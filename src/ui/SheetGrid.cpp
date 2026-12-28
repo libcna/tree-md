@@ -103,7 +103,7 @@ namespace treemd::ui
 
     SheetGrid::SheetGrid(Host& host, sheet::Workbook& book, Callbacks callbacks)
         : host_(host), book_(book), callbacks_(std::move(callbacks)), across_(new QScrollBar(Qt::Horizontal, this)), down_(new QScrollBar(Qt::Vertical, this)),
-          editor_(new QLineEdit(this)), choices_(new QListWidget(this)), menu_(new QMenu(this))
+          editor_(new LineField({}, this)), choices_(new QListWidget(this)), menu_(new QMenu(this))
     {
         setClass(this, "sheet-grid");
         setFocusPolicy(Qt::TabFocus); // a click gives it the focus too, but only after the text that is being written was stored

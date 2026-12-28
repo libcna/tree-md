@@ -44,7 +44,7 @@ namespace treemd::ui::dialogs
             Box dialog(owner(host), "Claude", "Which pages of '" + chosen.name + "'?");
             dialog.addCancel();
             auto* agree = dialog.addButton("Add", Box::Place::Accept);
-            auto* field = new QLineEdit(chosen.of <= 20 ? qs(pdf::pagesText(pdf::pagesIn("1-", chosen.of))) : QString());
+            auto* field = new LineField(chosen.of <= 20 ? qs(pdf::pagesText(pdf::pagesIn("1-", chosen.of))) : QString());
             field->setPlaceholderText("1-10, 15");
             field->selectAll();
             auto* hint = wrappedLabel("The PDF has " + std::to_string(chosen.of) + (chosen.of == 1 ? " page." : " pages. They are counted from the first one of the file; the numbers printed on them may be others.") + " Only the pages that you choose are sent.");

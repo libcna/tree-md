@@ -91,7 +91,7 @@ namespace treemd::ui::dialogs
                 parts_[1].field->setPlaceholderText("empty for a language without a compiler");
                 connect(list_, &QListWidget::itemSelectionChanged, this, [this] { showChosen(); });
 
-                auto* name = new QLineEdit;
+                auto* name = new LineField;
                 name->setPlaceholderText("another language");
                 name->setFixedWidth(px(130));
                 auto* add = button("Add", [this, name] {
@@ -145,7 +145,7 @@ namespace treemd::ui::dialogs
             {
                 const char* name;
                 std::string code::Runner::* part;
-                QLineEdit* field = new QLineEdit;
+                QLineEdit* field = new LineField;
             };
 
             code::Runner* chosen()
@@ -316,7 +316,7 @@ namespace treemd::ui::dialogs
             QWidget* backups()
             {
                 const Form form;
-                backupFolder_ = new QLineEdit(qs(before_.backupFolder));
+                backupFolder_ = new LineField(qs(before_.backupFolder));
                 backupFolder_->setPlaceholderText(qs((host_.vault().directory() / "backups").string()));
                 auto* choose = button("Choose…", [this] {
                     if (const auto folder = chooseFolder(host_, "Where should the copies go?", str(backupFolder_->text())))
@@ -353,10 +353,10 @@ namespace treemd::ui::dialogs
                 aiBy_ = new QComboBox;
                 aiBy_->addItems({"The Claude API, with a key", "Claude Code on this computer, with your Claude plan"});
                 aiBy_->setCurrentIndex(before_.aiByProgram ? 1 : 0);
-                aiProgram_ = new QLineEdit(qs(before_.aiProgram));
+                aiProgram_ = new LineField(qs(before_.aiProgram));
                 const std::string found = ai::findAgent({});
                 aiProgram_->setPlaceholderText(found.empty() ? "It was not found. Where is the program 'claude'?" : qs(found));
-                aiKey_ = new QLineEdit(qs(before_.aiKey));
+                aiKey_ = new LineField(qs(before_.aiKey));
                 aiKey_->setEchoMode(QLineEdit::Password);
                 aiKey_->setPlaceholderText(before_.aiKey.empty() && !before_.effectiveAiKey().empty() ? "Taken from ANTHROPIC_API_KEY" : "sk-ant-…");
                 aiModel_ = aiModelBox(before_.aiModel);

@@ -358,7 +358,7 @@ namespace treemd::ui::dialogs
             Id treeId_;
             bool hasHistory_;
             QPushButton* replace_;
-            QLineEdit *wanted_ = new QLineEdit, *replacement_ = new QLineEdit;
+            QLineEdit *wanted_ = new LineField, *replacement_ = new LineField;
             QCheckBox *matchCase_ = new QCheckBox("Match case"), *words_ = new QCheckBox("Whole words only");
             QComboBox* scope_ = new QComboBox;
             QLabel* summary_ = wrappedLabel("", "dim");

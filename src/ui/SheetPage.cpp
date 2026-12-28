@@ -176,7 +176,7 @@ namespace treemd::ui
     {
         place_ = styledLabel("", "cell-place");
         place_->setAlignment(Qt::AlignCenter);
-        line_ = new QLineEdit;
+        line_ = new LineField;
         line_->setPlaceholderText("Text of the cell");
         line_->installEventFilter(this);
         connect(line_, &QLineEdit::textChanged, this, [this] {

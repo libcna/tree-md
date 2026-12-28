@@ -83,7 +83,7 @@ namespace treemd::ui::dialogs
             grid->addWidget(label(name), count, 0);
             grid->addWidget(widget, count++, 1, qobject_cast<QCheckBox*>(widget) != nullptr || qobject_cast<QComboBox*>(widget) != nullptr ? Qt::AlignLeft | Qt::AlignVCenter : Qt::Alignment());
         };
-        auto* title = new QLineEdit(qs(task.title));
+        auto* title = new LineField(qs(task.title));
         title->setMinimumWidth(px(400));
         field("Title", title);
         auto* deadline = new DateField(task.deadline);
@@ -98,9 +98,7 @@ namespace treemd::ui::dialogs
         asap->setChecked(task.asap);
         field("", asap);
         auto* group = new QComboBox;
-        group->setEditable(true);
-        group->setInsertPolicy(QComboBox::NoInsert);
-        group->setCompleter(nullptr); // a new group may begin as another one does
+        makeWritable(*group);
         for (const auto& each : Tasks(store).groups())
             group->addItem(qs(each));
         group->setEditText(qs(task.group));
@@ -183,7 +181,7 @@ namespace treemd::ui::dialogs
         auto* content = new QWidget;
         auto* grid = form(content);
         auto* days = new DaysChoice({1, 3, 7, 14, 30, 60, 90, 180, 360}, 7);
-        auto* text = new QLineEdit;
+        auto* text = new LineField;
         text->setPlaceholderText("why, if you want");
         text->setMinimumWidth(px(320));
         grid->addWidget(label("After"), 0, 0);
