@@ -216,6 +216,21 @@ TEST_F(AppTest, AFullBackupIsRestoredBeforeAnyVaultIsOpen)
     end();
 }
 
+TEST_F(AppTest, DailyNotesOfAnOlderVersionGoToTheirMonths)
+{
+    Id day = 0;
+    {
+        Vault vault(AppConfig::defaultVaultDirectory());
+        Store& store = vault.store();
+        const Id tree = store.createTree("Notes").id, parent = store.createNote(tree, std::nullopt, "Daily notes").id;
+        store.setSetting("daily.parent", store.info(parent)->uuid);
+        day = store.createNote(tree, parent, "2026-12-24").id;
+    }
+    start();
+    EXPECT_EQ(app->content()->vault().store().pathText(day), "Notes / Daily notes / 2026 / 12 / 24");
+    end();
+}
+
 TEST_F(AppTest, TextsAreSavedWhenTheVaultChangesAndAtTheEnd)
 {
     start();

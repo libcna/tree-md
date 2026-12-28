@@ -1902,7 +1902,7 @@ TEST_F(WindowTest, TheNoteOfTodayIsOneKeyAway)
     key(Qt::Key_D, ctrl(true));
     settle();
     const Id day = page()->noteId();
-    EXPECT_EQ(titleText().size(), 10u);
+    EXPECT_EQ("Notes / Daily notes / " + today().substr(0, 4) + " / " + today().substr(5, 2) + " / " + today().substr(8), store().pathText(day));
     type("written at once");
     show(add("A"));
     key(Qt::Key_D, ctrl(true));
@@ -2698,7 +2698,8 @@ TEST_F(WindowTest, TheCalendarLeadsToTheNoteOfADay)
     menu("Calendar…");
     settle();
     ASSERT_NE(page(), nullptr);
-    EXPECT_EQ(page()->title(), today());
+    EXPECT_EQ(page()->title(), today().substr(8));
+    EXPECT_EQ(store().aliases(page()->noteId()), std::vector<std::string>{today()});
 }
 
 TEST_F(WindowTest, IdeasGoToTheInboxFromInsideAndOutside)

@@ -43,10 +43,8 @@ TEST_F(DailyTest, TheDaysHaveTheirNotesTasksAndReminders)
     const Id early = dailyNote(vault, tree, Moment::ofDay("2026-12-01")).id;
     const Id middle = dailyNote(vault, tree, Moment::ofDay("2026-12-10")).id;
     EXPECT_TRUE(dailyNote(vault, tree, Moment::ofDay("2026-12-10")).existed);
-    const auto parent = dailyNotesParent(store);
-    ASSERT_TRUE(parent);
     std::vector<Id> order;
-    for (const auto& note : store.children(tree, parent->id))
+    for (const auto& note : store.children(tree, store.info(late)->parentId))
         order.push_back(note.id);
     EXPECT_EQ(order, (std::vector<Id>{late, middle, early})) << "the newest day first, whenever its note was made";
 
@@ -72,6 +70,8 @@ TEST_F(DailyTest, TheDaysHaveTheirNotesTasksAndReminders)
     EXPECT_TRUE(days.contains("2027-01-03") && days.contains("2027-01-10"));
     ASSERT_GE(days.at("2026-12-24").size(), 2u);
     EXPECT_EQ(days.at("2026-12-24")[0].kind, CalendarEntry::Kind::DailyNote);
+    EXPECT_EQ(days.at("2026-12-24")[0].id, late);
+    EXPECT_EQ(days.at("2026-12-24")[0].text, "2026-12-24");
     EXPECT_TRUE(days.at("2026-12-24")[1].done);
     // A sheet far behind the deadline has the right days too.
     const auto later = calendar(store, "2027-06-28", "2027-08-08", "2026-12-24");

@@ -6,6 +6,7 @@
 
 #include "core/Platform.hpp"
 #include "core/Query.hpp"
+#include "core/Tasks.hpp"
 #include "core/Util.hpp"
 #include "core/WikiLink.hpp"
 
@@ -1453,15 +1454,20 @@ CREATE INDEX sheet_chart_sheet ON sheet_chart(sheet_id);
     std::string Store::linkTo(Id noteId, const std::string& label)
     {
         const NoteInfo target = requireInfo(noteId);
-        std::string shown = label.empty() ? target.title : label;
+        // A daily note is called "24" as one of every month will be, so its other name, the date, is the one that lasts.
+        std::string called = target.title;
+        for (const auto& alias : aliases(noteId))
+            if (alias.size() == 10 && alias.ends_with("-" + target.title) && isDate(alias))
+                called = alias;
+        std::string shown = label.empty() ? called : label;
         for (char& c : shown)
             if (c == '[' || c == ']' || c == '|' || c == '\n' || c == '\r')
                 c = ' ';
-        if (const std::string name = targetOfName(target.title); !name.empty() && std::ranges::none_of(notesCalled(foldCase(target.title)), [noteId](Id each) { return each != noteId; }))
+        if (const std::string name = targetOfName(called); !name.empty() && std::ranges::none_of(notesCalled(foldCase(called)), [noteId](Id each) { return each != noteId; }))
         {
             if (!isRawTarget(name))
                 return formatWikiLink(name, trim(shown));
-            if (label.empty() || label == target.title) // a raw link shows nothing else
+            if (label.empty() || label == called) // a raw link shows nothing else
                 return formatWikiLink(name);
         }
         return formatWikiLink(target.uuid, trim(shown));

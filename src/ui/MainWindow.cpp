@@ -515,7 +515,7 @@ namespace treemd::ui
             const auto day = dailyNote(*vault_, tree_->treeId(), Moment::ofDay(choice->day));
             showCreated(day.id, day.caret);
             if (!day.existed)
-                nameGiven(day.id, vault_->store().info(day.id)->title);
+                nameGiven(day.id, choice->day);
         }
     }
 
@@ -2121,10 +2121,11 @@ namespace treemd::ui
                 return;
             if (which == Command::DailyNote)
             {
-                const auto day = dailyNote(*vault_, tree_->treeId(), Moment::now());
+                const Moment now = Moment::now();
+                const auto day = dailyNote(*vault_, tree_->treeId(), now);
                 showCreated(day.id, day.caret);
                 if (!day.existed)
-                    nameGiven(day.id, vault_->store().info(day.id)->title);
+                    nameGiven(day.id, now.date);
                 return;
             }
             const auto chosen = dialogs::chooseTemplate(*this);

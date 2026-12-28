@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <optional>
 #include <string>
 
@@ -38,8 +39,9 @@ namespace treemd
         bool existed = false; ///< nothing was made: the note was there already
         std::string uuid{};   ///< of a note that was made
     };
-    /// Makes a note with the text, the properties, the attachments and the tags of a template, but for TEMPLATE_TAG.
-    [[nodiscard]] CreatedNote createFromTemplate(Vault& vault, Id templateId, Id treeId, std::optional<Id> parentId, const std::string& title, int position, const Moment& moment);
+    /// Makes a note with the text, the properties, the attachments and the tags of a template, but for TEMPLATE_TAG. {{title}} is
+    /// the title, or @p called if that is given.
+    [[nodiscard]] CreatedNote createFromTemplate(Vault& vault, Id templateId, Id treeId, std::optional<Id> parentId, const std::string& title, int position, const Moment& moment, const std::string& called = {});
 
     /// Makes a note with the text of another one, right behind it. The files that the text shows or links to come along, as it would
     /// be broken without them. Tags, properties and sources do only @p withDetails. The rest belongs to the one note: its other names,
@@ -51,7 +53,14 @@ namespace treemd
 
     /// The note that has the daily notes below it, if it was made already.
     [[nodiscard]] std::optional<NoteInfo> dailyNotesParent(Store& store);
-    /// The note of the day, whose title is the date. It is made the first time, below the note "Daily notes", which is made
-    /// in the tree @p treeId if the vault does not have it yet. The newest day stands first.
+    /// The daily notes from one day to another, both included. That of 2026-12-24 is "Daily notes / 2026 / 12 / 24". One whose
+    /// title is the whole date counts, too, below its month or, as all were up to version 0.7.1, right below "Daily notes".
+    [[nodiscard]] std::map<std::string, Id> dailyNotes(Store& store, const std::string& from, const std::string& to);
+    /// The note of the day. It is made the first time, with those of its month and its year, and with the note "Daily notes" in the
+    /// tree @p treeId if the vault does not have it yet. The newest day, month and year stand first. As many notes are called "24",
+    /// the date is another name of it; that is what links are written with, and what {{title}} of the template stands for.
     [[nodiscard]] CreatedNote dailyNote(Vault& vault, Id treeId, const Moment& moment);
+    /// Puts the daily notes of versions up to 0.7.1, whose titles are the dates, below their months. All links lead to them as
+    /// before. Protected ones stay where they are, and so does one whose day has another note already. Returns how many were moved.
+    int sortDailyNotes(Store& store);
 }

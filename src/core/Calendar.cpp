@@ -13,10 +13,8 @@ namespace treemd
     {
         std::map<std::string, std::vector<CalendarEntry>> days;
         const auto within = [&](const std::string& day) { return from <= day && day <= to; };
-        if (const auto parent = dailyNotesParent(store))
-            for (const auto& note : store.children(parent->treeId, parent->id))
-                if (isDate(note.title) && within(note.title))
-                    days[note.title].push_back({CalendarEntry::Kind::DailyNote, note.id, note.id, note.title, {}, false, false, false});
+        for (const auto& [day, note] : dailyNotes(store, from, to))
+            days[day].push_back({CalendarEntry::Kind::DailyNote, note, note, day, {}, false, false, false});
         Tasks tasks(store);
         for (const auto& task : tasks.all(true))
         {

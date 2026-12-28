@@ -13,6 +13,7 @@
 #include <QUrl>
 
 #include "core/Platform.hpp"
+#include "core/Templates.hpp"
 #include "ui/Clipboard.hpp"
 #include "ui/Dialogs.hpp"
 #include "ui/Notify.hpp"
@@ -123,6 +124,14 @@ namespace treemd::ui
         {
             auto vault = std::make_unique<Vault>(directory);
             vault->createFirstContent();
+            try
+            {
+                sortDailyNotes(vault->store());
+            }
+            catch (const std::exception& failure) // they are found where they are, too
+            {
+                std::fprintf(stderr, "tree-md: the daily notes were not put below their months: %s\n", failure.what());
+            }
             const std::string opened = vault->directory().string();
             MainWindow::Environment environment;
             environment.openDocument = openDocument;

@@ -797,11 +797,15 @@ While the window of Tree MD is behind others, the system shows a message about r
 
 {1, "Daily notes", "☀️", R"md(# Daily notes
 
-`Ctrl+Shift+D` opens the note of today. The first time in a day it is made, below the note *Daily notes*, with the date as its title. The newest day stands first.
+`Ctrl+Shift+D` opens the note of today. The first time in a day it is made, below the note *Daily notes*, in a note for its month and one for its year: the note of 2026-12-24 is *Daily notes / 2026 / 12 / 24*. The newest stands first everywhere.
 
-If there is a template with the title *Daily note*, the new note is made of it. See [[Templates]].
+The whole date is an alias of the note, so `[[2026-12-24]]` leads to it.
+
+If there is a template with the title *Daily note*, the new note is made of it, and `{{title}}` there is the whole date. See [[Templates]].
 
 Notes for other days, also in the future, are made in the [[Calendar]].
+
+Up to version 0.7.1 all days stood right below *Daily notes*, with the date as their title. They are moved to their months when the vault is opened; links to them stay as they are. A protected note is not moved.
 )md"},
 
 {1, "Inbox", "📥", R"md(# Inbox

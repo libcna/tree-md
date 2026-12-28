@@ -125,7 +125,7 @@ namespace treemd
         }
     }
 
-    CreatedNote createFromTemplate(Vault& vault, Id templateId, Id treeId, std::optional<Id> parentId, const std::string& title, int position, const Moment& moment)
+    CreatedNote createFromTemplate(Vault& vault, Id templateId, Id treeId, std::optional<Id> parentId, const std::string& title, int position, const Moment& moment, const std::string& called)
     {
         Store& store = vault.store();
         const auto model = store.note(templateId);
@@ -134,14 +134,14 @@ namespace treemd
         if (model->isEncrypted)
             throw ModelError("The template is encrypted. A note made of it would have its text readable.");
         return made(vault, treeId, parentId, title, position, [&](CreatedNote& created) {
-            auto filled = fill(model->content, store.info(created.id)->title, moment);
+            auto filled = fill(model->content, called.empty() ? store.info(created.id)->title : called, moment);
             store.setContent(created.id, filled.text);
             created.caret = filled.caret;
             for (const auto& tag : store.tags(templateId))
                 if (foldCase(tag) != TEMPLATE_TAG)
                     store.addTag(created.id, tag);
             for (const auto& property : store.properties(templateId))
-                store.setProperty(created.id, property.key, fill(property.value, title, moment).text);
+                store.setProperty(created.id, property.key, fill(property.value, called.empty() ? title : called, moment).text);
             copySources(store, templateId, created.id);
             for (const auto& attachment : store.attachments(templateId))
                 copyFile(vault, attachment, created.id);
@@ -199,9 +199,70 @@ namespace treemd
         return parent && !parent->deleted ? parent : std::nullopt;
     }
 
+    std::map<std::string, Id> dailyNotes(Store& store, const std::string& from, const std::string& to)
+    {
+        std::map<std::string, Id> days;
+        const auto parent = dailyNotesParent(store);
+        if (!parent)
+            return days;
+        const auto add = [&](const std::string& day, Id note) {
+            if (isDate(day) && from <= day && day <= to)
+                days.try_emplace(day, note);
+        };
+        const auto mayHave = [&](const std::string& beginning) { return from.substr(0, beginning.size()) <= beginning && beginning <= to.substr(0, beginning.size()); };
+        const auto top = store.children(parent->treeId, parent->id);
+        for (const auto& year : top)
+            if (isDate(year.title + "-01-01") && mayHave(year.title))
+                for (const auto& month : store.children(year.treeId, year.id))
+                    if (const std::string both = year.title + "-" + month.title; isDate(both + "-01") && mayHave(both))
+                        for (const auto& day : store.children(month.treeId, month.id))
+                            add(isDate(day.title) ? day.title : both + "-" + day.title, day.id);
+        for (const auto& day : top) // the others go before them
+            add(day.title, day.id);
+        return days;
+    }
+
+    namespace
+    {
+        /// Where the note of a year, a month or a day is among those of its kind, or is to be: behind the last one that is later.
+        struct Slot
+        {
+            std::optional<Id> note;
+            int position = 0;
+        };
+        Slot slotOf(Store& store, const NoteInfo& parent, const std::string& number)
+        {
+            Slot slot;
+            int at = 0;
+            for (const auto& child : store.children(parent.treeId, parent.id))
+            {
+                ++at;
+                if (child.title == number)
+                    slot.note = child.id;
+                else if (child.title.size() == number.size() && child.title.find_first_not_of("0123456789") == std::string::npos && child.title > number)
+                    slot.position = at;
+            }
+            return slot;
+        }
+
+        /// The note of the month of a day. It and that of the year are made if they are not there.
+        NoteInfo monthOf(Store& store, const NoteInfo& dailyNotes, const std::string& date)
+        {
+            NoteInfo above = dailyNotes;
+            for (const std::string& number : {date.substr(0, 4), date.substr(5, 2)})
+            {
+                const Slot slot = slotOf(store, above, number);
+                above = slot.note ? *store.info(*slot.note) : store.createNote(above.treeId, above.id, number, slot.position);
+            }
+            return above;
+        }
+    }
+
     CreatedNote dailyNote(Vault& vault, Id treeId, const Moment& moment)
     {
         Store& store = vault.store();
+        if (const auto known = dailyNotes(store, moment.date, moment.date); !known.empty())
+            return {known.begin()->second, std::nullopt, true};
         std::optional<CreatedNote> created;
         try
         {
@@ -212,24 +273,20 @@ namespace treemd
                 parent = store.createNote(treeId, std::nullopt, "Daily notes");
                 store.setSetting("daily.parent", parent->uuid);
             }
-            int position = 0, at = 0; // behind the last of the later days
-            for (const auto& child : store.children(parent->treeId, parent->id))
-            {
-                if (child.title == moment.date)
-                    return {child.id, std::nullopt, true};
-                ++at;
-                if (isDate(child.title) && child.title > moment.date)
-                    position = at;
-            }
-            store.setExpanded(parent->id, true);
+            const NoteInfo month = monthOf(store, *parent, moment.date);
+            for (const Id above : {parent->id, *month.parentId, month.id})
+                store.setExpanded(above, true);
+            const std::string day = moment.date.substr(8);
+            const int position = slotOf(store, month, day).position;
             for (const auto& model : store.notesWithTag(TEMPLATE_TAG))
                 if (!created && foldCase(model.title) == foldCase(DAILY_TEMPLATE))
-                    created = createFromTemplate(vault, model.id, parent->treeId, parent->id, moment.date, position, moment);
+                    created = createFromTemplate(vault, model.id, month.treeId, month.id, day, position, moment, moment.date);
             if (!created)
             {
-                const NoteInfo note = store.createNote(parent->treeId, parent->id, moment.date, position);
+                const NoteInfo note = store.createNote(month.treeId, month.id, day, position);
                 created = CreatedNote{note.id, std::nullopt, false, note.uuid};
             }
+            store.addAlias(created->id, moment.date);
             transaction.commit();
             return *created;
         }
@@ -240,5 +297,44 @@ namespace treemd
                 vault.discardFiles(created->uuid);
             throw;
         }
+    }
+
+    int sortDailyNotes(Store& store)
+    {
+        const auto parent = dailyNotesParent(store);
+        if (!parent || parent->isProtected)
+            return 0;
+        Transaction transaction(store.database());
+        const auto days = dailyNotes(store, "0000-01-01", "9999-12-31");
+        std::map<std::string, std::optional<NoteInfo>> months; // without a note if nothing can be put below it
+        int moved = 0;
+        for (const auto& note : store.children(parent->treeId, parent->id))
+        {
+            if (!isDate(note.title) || note.isProtected || days.at(note.title) != note.id)
+                continue;
+            const auto [known, isNew] = months.try_emplace(note.title.substr(0, 7));
+            if (isNew)
+            {
+                const Slot year = slotOf(store, *parent, note.title.substr(0, 4));
+                if (!year.note || !store.info(*year.note)->isProtected)
+                    known->second = monthOf(store, *parent, note.title);
+            }
+            if (!known->second || known->second->isProtected)
+                continue;
+            const NoteInfo& month = *known->second;
+            const std::string day = note.title.substr(8);
+            store.moveNote(note.id, month.treeId, month.id, slotOf(store, month, day).position);
+            // Links are not written anew: they mean the note by its other name. Between the two steps it is not called so.
+            const bool wasWanted = store.wantedNamed(note.treeId, note.title).has_value();
+            store.setTitle(note.id, day, false);
+            store.addAlias(note.id, note.title);
+            if (const auto wanted = store.wantedNamed(note.treeId, note.title); wanted && !wasWanted)
+                store.removeWanted(wanted->id);
+            // The user has not changed it.
+            store.database().run("UPDATE note SET updated_at = ? WHERE id = ?", note.updatedAt, note.id);
+            ++moved;
+        }
+        transaction.commit();
+        return moved;
     }
 }

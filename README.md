@@ -26,7 +26,7 @@ Tree MD (`tree-md`) is a desktop editor for markdown notes that are kept in tree
 - **Sheets**: every tree has its own small spreadsheet (`Shift+F4`) with any number of sheets. The heading stays in sight, columns can be fixed, filtered, sorted and limited to
   what is allowed in them, formulas calculate as in LibreOffice Calc, and charts stand beside the cells. See below.
 - **Templates**: any note with the tag `template`. `{{date}}`, `{{time}}`, `{{weekday}}` and `{{title}}` in it are filled in and the caret goes to `{{cursor}}`. `Ctrl+Shift+D` opens the note of today, made of
-  the template with the title "Daily note" if there is one.
+  the template with the title "Daily note" if there is one. It is kept by year and month: *Daily notes / 2026 / 12 / 24*; `[[2026-12-24]]` leads to it.
   The preview has headings in colours, emoji in colours and the common tags of HTML.
 - **Tasks** of a tree or of one note, with a deadline, a group, a description and "ASAP". A task may come again after a number of days. Those that are overdue are told in red at the
   top of the window, with a sound.
