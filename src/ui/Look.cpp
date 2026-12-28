@@ -223,8 +223,15 @@ namespace treemd::ui
             return;
         }
         case PE_FrameLineEdit: return;
-        case PE_Frame:
         case PE_FrameMenu:
+        {
+            // As areas: Qt lets nothing but the outermost point be painted, and a line would miss it at some scales of the screen.
+            const QRect& all = option->rect;
+            for (const QRect& side : {QRect(all.left(), all.top(), all.width(), 1), QRect(all.left(), all.bottom(), all.width(), 1), QRect(all.left(), all.top(), 1, all.height()), QRect(all.right(), all.top(), 1, all.height())})
+                painter->fillRect(side, t.boxBorder);
+            return;
+        }
+        case PE_Frame:
         case PE_FrameWindow:
         {
             painter->save();

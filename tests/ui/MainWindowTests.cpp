@@ -3532,3 +3532,71 @@ TEST_F(WindowTest, RawLinksAreSuggested)
     EXPECT_EQ(source(), "[[[[||]]]]");
     EXPECT_EQ(caret(), 10);
 }
+
+TEST_F(WindowTest, TheWholeRowOfTheTreeIsTheNote)
+{
+    const Id a = add("A"), b = add("B");
+    show(b);
+    auto* const tree = first<QTreeWidget>(window);
+    EXPECT_EQ(tree->horizontalScrollBar()->maximum(), 0) << "all titles are short";
+    const auto besides = [&] { return Shown{tree->viewport(), QRect(tree->viewport()->width() - 6, find(tree, "A").box.top(), 4, find(tree, "A").box.height())}; };
+    click(besides());
+    EXPECT_EQ(page()->noteId(), a);
+
+    show(b);
+    askForMenu(besides());
+    chooseFromMenu("Protect");
+    EXPECT_TRUE(store().info(a)->isProtected) << "the menu is the one of the note in this row";
+    EXPECT_FALSE(store().info(b)->isProtected);
+
+    add("A title that has far more letters than there is room for in the panel beside the notes, and so has to be moved to be read");
+    settle();
+    EXPECT_GT(tree->horizontalScrollBar()->maximum(), 0);
+}
+
+TEST_F(WindowTest, OnlyAClickThatOpensANoteGivesTheKeysToTheTree)
+{
+    const Id a = add("A"), b = add("B");
+    show(b);
+    const auto cells = first<NoteTree>(window);
+    editor()->setFocus();
+    askForMenu(find(cells, "A"));
+    key(Qt::Key_Escape);
+    EXPECT_TRUE(editor()->hasFocus()) << "what is typed after the menu goes where it went before it";
+    type("x");
+    key(Qt::Key_Delete);
+    EXPECT_EQ(source(), "x");
+    EXPECT_TRUE(store().info(b)) << "it is not in the trash";
+
+    click(find(cells, "A"));
+    EXPECT_EQ(page()->noteId(), a);
+    EXPECT_TRUE(cells->hasTreeFocus());
+}
+
+TEST_F(WindowTest, TheFrameOfAMenuIsWholeAtEveryScaleOfTheScreen)
+{
+    for (const double scale : {1.0, 1.25, 1.5, 1.75, 2.0})
+        for (int rows = 1; rows <= 8; ++rows)
+        {
+            QMenu menu;
+            for (int i = 0; i < rows; ++i)
+                menu.addAction("An entry");
+            menu.ensurePolished();
+            menu.resize(menu.sizeHint());
+            QImage seen((QSizeF(menu.size()) * scale).toSize(), QImage::Format_RGB32);
+            seen.setDevicePixelRatio(scale);
+            seen.fill(Qt::magenta);
+            menu.render(&seen);
+            const auto isLine = [&](QPoint from, QPoint step) {
+                for (int i = 0; i < 3; ++i, from += step)
+                    if (seen.pixel(from) == theme().boxBorder.rgb())
+                        return true;
+                return false;
+            };
+            const int right = seen.width() - 1, bottom = seen.height() - 1;
+            EXPECT_TRUE(isLine({right / 2, 0}, {0, 1})) << "above, " << rows << " rows at " << scale;
+            EXPECT_TRUE(isLine({right / 2, bottom}, {0, -1})) << "below, " << rows << " rows at " << scale;
+            EXPECT_TRUE(isLine({0, bottom / 2}, {1, 0})) << "left, " << rows << " rows at " << scale;
+            EXPECT_TRUE(isLine({right, bottom / 2}, {-1, 0})) << "right, " << rows << " rows at " << scale;
+        }
+}

@@ -54,6 +54,7 @@ namespace treemd::ui
             setAcceptDrops(true);
             setDragDropMode(QAbstractItemView::DragDrop);
             setDropIndicatorShown(false); // the rows show it
+            setFocusPolicy(Qt::TabFocus); // a click gives it the keys too, but not one that asks for the menu or for another tab
         }
 
         [[nodiscard]] Id noteAt(QPoint place) const
@@ -65,6 +66,14 @@ namespace treemd::ui
         void keyboardSearch(const QString&) override {}
 
     protected:
+        /// The whole row is the note, also to the right of its title, as far as the view goes.
+        void resizeEvent(QResizeEvent* event) override
+        {
+            QTreeWidget::resizeEvent(event);
+            header()->setMinimumSectionSize(viewport()->width());
+            header()->resizeSections(QHeaderView::ResizeToContents);
+        }
+
         void drawRow(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
         {
             const Theme& t = theme();
@@ -90,6 +99,7 @@ namespace treemd::ui
                 isOtherClick_ = true;
                 return tree_.host_.command(Host::Command::OpenInNewTab, note);
             }
+            setFocus(Qt::MouseFocusReason);
             // The arrow stands a little to the right of where Qt expects it.
             if (QTreeWidgetItem* const item = itemAt(event->position().toPoint()); item != nullptr && item->childCount() > 0 && event->button() == Qt::LeftButton)
                 if (const int x = event->position().toPoint().x(), left = visualItemRect(item).left(); x >= left - indentation() && x < left + indentation() / 2)
