@@ -43,6 +43,7 @@ namespace treemd
 
         bool graphParents = false; ///< the graph shows parents and children, too
         int graphScope = 0;        ///< what the graph shows: 0 the tree, 1 all trees, 2 what is around the note
+        int graphDepth = 2;        ///< how far that goes; see GraphWish::depth
 
         int lockMinutes = 10; ///< encrypted notes are locked when nothing was typed or clicked for so long; 0: never
 

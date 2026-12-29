@@ -552,7 +552,9 @@ The list can be ordered by name or by the time.
 
 `Ctrl+Shift+W` draws the notes as circles and the links as lines. Choose this tree, all trees, or what is **around** the note that is shown.
 
-*Parents and children* draws the tree itself, too. The notes at the top hang on a point called *Root*. Tree MD remembers both choices for the next time.
+*Depth* tells how far **around** goes: 1 is the note with those that are linked with it, 2 also those that are linked with these, and so on.
+
+*Parents and children* draws the tree itself, too, and its lines are steps from note to note as links are. The notes at the top hang on a point called *Root*. Tree MD remembers these choices for the next time.
 
 - Drag to move the picture, turn the wheel to come nearer.
 - A click on a note opens it.

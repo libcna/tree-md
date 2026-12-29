@@ -1688,6 +1688,37 @@ TEST_F(WindowTest, TheGraphRemembersWhatItShows)
     EXPECT_EQ(settings.graphScope, 2) << "the choice waits for the next note";
 }
 
+TEST_F(WindowTest, TheGraphGoesAsFarAroundTheNoteAsWanted)
+{
+    add("D");
+    add("C", "[[D]]");
+    add("B", "[[C]]");
+    show(add("A", "[[B]]"));
+    answer([this](QWidget* pane) {
+        const auto depth = first<QSpinBox>(pane);
+        EXPECT_FALSE(depth->isEnabled()) << "a whole tree has no depth";
+        first<QComboBox>(pane)->setCurrentIndex(2); // around this note
+        EXPECT_TRUE(depth->isEnabled());
+        EXPECT_EQ(depth->value(), 2);
+        EXPECT_TRUE(find(pane, "3 notes, 2 links"));
+        depth->setValue(1);
+        EXPECT_TRUE(find(pane, "2 notes, 1 link"));
+        depth->setValue(3);
+        EXPECT_TRUE(find(pane, "4 notes, 3 links"));
+        clickText(pane, "Close");
+    });
+    menu("Graph of notes…");
+    settle();
+    EXPECT_EQ(settings.graphDepth, 3) << "it is stored";
+    answer([this](QWidget* pane) {
+        EXPECT_EQ(first<QSpinBox>(pane)->value(), 3);
+        EXPECT_TRUE(find(pane, "4 notes, 3 links"));
+        clickText(pane, "Close");
+    });
+    menu("Graph of notes…");
+    settle();
+}
+
 TEST_F(WindowTest, ClaudeAsksForItsKey)
 {
     show(add("A", "text"));

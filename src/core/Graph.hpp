@@ -40,7 +40,7 @@ namespace treemd
     {
         enum class Scope
         {
-            Around, ///< a note, those that are linked with it, and those that are linked with these
+            Around, ///< a note, and those that are so many steps from it as depth says
             Tree,
             All
         };
@@ -49,6 +49,9 @@ namespace treemd
         Id tree = 0;
         bool parents = false; ///< also lines from parents to children, and from "Root" to the notes without a parent
         int most = 600;       ///< notes
+        static constexpr int USUAL_DEPTH = 2, MOST_DEPTH = 20;
+        /// For Around: 1 is the note with those that have a line to it, 2 also those that have one to these, and so on.
+        int depth = USUAL_DEPTH;
     };
     [[nodiscard]] NoteGraph noteGraph(Store& store, const GraphWish& wish);
 }

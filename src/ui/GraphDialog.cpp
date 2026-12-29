@@ -6,6 +6,7 @@
 #include <QComboBox>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QSpinBox>
 #include <QWheelEvent>
 
 #include "core/Graph.hpp"
@@ -249,13 +250,23 @@ namespace treemd::ui::dialogs
         scope->addItems({"This tree", "All trees"});
         if (note != 0)
             scope->addItem("Around this note");
+        auto* depth = new QSpinBox;
+        depth->setRange(1, GraphWish::MOST_DEPTH);
+        depth->setValue(host.settings().graphDepth);
+        depth->setFixedWidth(px(70));
+        auto* depthName = label("Depth:");
+        for (QWidget* each : std::initializer_list<QWidget*>{depthName, depth})
+            setTip(each, "Around this note: how many steps away from it the farthest notes are");
         auto* parents = new QCheckBox("Parents and children");
         parents->setChecked(host.settings().graphParents);
         auto* counts = styledLabel("", "dim");
-        const auto update = [&host, note, tree, view, scope, parents, counts] {
+        const auto update = [&host, note, tree, view, scope, depth, depthName, parents, counts] {
             using Wanted = GraphWish::Scope;
             const int index = scope->currentIndex();
-            auto graph = noteGraph(host.vault().store(), {index == 1 ? Wanted::All : index == 2 ? Wanted::Around : Wanted::Tree, note, tree, parents->isChecked()});
+            for (QWidget* each : std::initializer_list<QWidget*>{depthName, depth})
+                each->setEnabled(index == 2);
+            auto graph = noteGraph(host.vault().store(), {.scope = index == 1 ? Wanted::All : index == 2 ? Wanted::Around : Wanted::Tree, .note = note, .tree = tree,
+                                                          .parents = parents->isChecked(), .depth = depth->value()});
             const auto links = std::ranges::count_if(graph.edges, &NoteGraph::Edge::isLink);
             const auto notes = std::ranges::count(graph.nodes, false, &NoteGraph::Node::isRoot);
             counts->setText(qs(std::to_string(notes) + (notes == 1 ? " note, " : " notes, ") + std::to_string(links) + (links == 1 ? " link" : " links") +
@@ -270,6 +281,12 @@ namespace treemd::ui::dialogs
             host.setSettings(settings);
             update();
         });
+        QObject::connect(depth, &QSpinBox::valueChanged, view, [update, &host](int value) {
+            Settings settings = host.settings();
+            settings.graphDepth = value;
+            host.setSettings(settings);
+            update();
+        });
         QObject::connect(parents, &QCheckBox::toggled, view, [update, &host](bool isOn) {
             Settings settings = host.settings();
             settings.graphParents = isOn;
@@ -277,7 +294,7 @@ namespace treemd::ui::dialogs
             update();
         });
         auto* all = toolButton("Show all of it", "Fits the graph into the window", [view] { view->fit(); });
-        dialog.setContent(column(6, {row(10, {scope, parents, all, spring(), counts}), view, styledLabel("The wheel makes it larger or smaller, dragging moves it, a click on a note opens it.", "dim small")}));
+        dialog.setContent(column(6, {row(10, {scope, depthName, depth, parents, all, spring(), counts}), view, styledLabel("The wheel makes it larger or smaller, dragging moves it, a click on a note opens it.", "dim small")}));
         dialog.setFirst(scope);
         update();
         (void)dialog.wait();

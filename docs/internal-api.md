@@ -95,7 +95,7 @@ another `tree` is refused (`409 elsewhere`), and one without it always works.
 | `GET /searches` | the searches that were kept |
 | `POST /searches` | keeps one: `name`, `query` |
 | `DELETE /searches/{id}` | forgets one |
-| `GET /graph?scope=tree&tree=` | the notes of a tree and the links between them; `scope=all`, or `scope=around&note=`. `&parents=true` adds the lines from parents to children |
+| `GET /graph?scope=tree&tree=` | the notes of a tree and the links between them; `scope=all`, or `scope=around&note=` with `&depth=`, the number of steps from the note (1 to 20; 2 without it). `&parents=true` adds the lines from parents to children |
 
 **The help**
 

@@ -85,6 +85,25 @@ TEST_F(GraphTest, AroundANoteTheNearestStay)
     EXPECT_EQ(lines(graph), (Lines{"hub-middle", "middle-near"}));
 }
 
+TEST_F(GraphTest, TheDepthTellsHowFarAroundGoes)
+{
+    const Id a = add("a", "[[b]]"), below = add("below", "", a);
+    (void)add("b", "[[c]]");
+    (void)add("c", "[[d]]");
+    (void)add("d", "[[a]] [[e]]");
+    (void)add("e", "[[f]]");
+    (void)add("f");
+    const auto around = [&](Id note, int depth, bool parents = false) { return lines(noteGraph(store, {.scope = GraphWish::Scope::Around, .note = note, .parents = parents, .depth = depth})); };
+    EXPECT_EQ(around(a, 1), (Lines{"a-b", "a-d"})) << "links to it count as those from it";
+    EXPECT_EQ(around(a, 2), (Lines{"a-b", "a-d", "b-c", "c-d", "d-e"}));
+    EXPECT_EQ(around(a, 3), (Lines{"a-b", "a-d", "b-c", "c-d", "d-e", "e-f"}));
+    EXPECT_EQ(around(a, GraphWish::MOST_DEPTH), around(a, 3)) << "there is nothing farther away";
+    // A line to a parent is a step, too, if these are shown.
+    EXPECT_EQ(around(below, 2), Lines{});
+    EXPECT_EQ(around(below, 1, true), (Lines{"Root>a", "a>below"}));
+    EXPECT_EQ(around(below, 2, true), (Lines{"Root>a", "Root>b", "Root>d", "a>below", "a-b", "a-d"}));
+}
+
 TEST_F(GraphTest, NotesWithoutAParentHangOnTheRootOfTheirTree)
 {
     const Id top = add("top"), child = add("child", "", top), below = add("below", "", child), other = store.createTree("Other").id;

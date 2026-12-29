@@ -59,7 +59,7 @@ namespace treemd
             far[middle->second] = 0;
             chosen.push_back(middle->second);
             for (std::size_t i = 0; i < chosen.size(); ++i)
-                if (far[chosen[i]] < 2)
+                if (far[chosen[i]] < wish.depth)
                     for (const std::size_t other : near[chosen[i]])
                         if (far[other] < 0)
                         {

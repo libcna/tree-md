@@ -6,6 +6,7 @@
 
 #include "core/Ai.hpp"
 #include "core/AiAgent.hpp"
+#include "core/Graph.hpp"
 #include "core/Util.hpp"
 #include "core/Vault.hpp"
 
@@ -109,6 +110,7 @@ namespace treemd
         }
         settings.graphParents = config.get("graph.parents") == "on";
         settings.graphScope = config.get("graph.scope") == "all" ? 1 : config.get("graph.scope") == "around" ? 2 : 0;
+        settings.graphDepth = number(config.get("graph.depth"), GraphWish::USUAL_DEPTH, 1, GraphWish::MOST_DEPTH);
         settings.aiByProgram = config.get("ai.by") == "program";
         settings.aiProgram = config.get("ai.program");
         settings.aiKey = config.get("ai.key");
@@ -153,6 +155,7 @@ namespace treemd
         config.set("spelling", join(spelling, ","));
         config.set("graph.parents", graphParents ? "on" : "off");
         config.set("graph.scope", graphScope == 1 ? "all" : graphScope == 2 ? "around" : "tree");
+        config.set("graph.depth", std::to_string(graphDepth));
         config.set("ai.by", aiByProgram ? "program" : "api");
         config.set("ai.program", aiProgram);
         config.set("ai.key", aiKey);

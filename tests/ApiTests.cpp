@@ -339,6 +339,10 @@ TEST_F(ApiTest, WantedNotesSearchesAndTheRest)
     EXPECT_GE(graph["nodes"].size(), 5u);
     EXPECT_EQ(std::ranges::count_if(graph["nodes"], [](const json& node) { return node["note"].is_null(); }), 1) << "the root";
     EXPECT_EQ(code("GET", "/graph"), "400 bad_request");
+    const json around = ask("GET", "/graph", {}, {}, {{"scope", "around"}, {"note", made["id"]}, {"depth", "20"}});
+    EXPECT_EQ(around["nodes"].size(), 1u);
+    for (const char* wrong : {"0", "21", "-1", "x"})
+        EXPECT_EQ(ask("GET", "/graph", {}, {}, {{"scope", "around"}, {"note", made["id"]}, {"depth", wrong}})["error"]["code"], "bad_request") << wrong;
 
 }
 

@@ -1177,6 +1177,13 @@ namespace treemd::api
                 wish.scope = scope == "around" ? GraphWish::Scope::Around : scope == "tree" ? GraphWish::Scope::Tree : GraphWish::Scope::All;
                 if (wish.scope == GraphWish::Scope::Around)
                     wish.note = noteOf(asked("note")).id;
+                if (const std::string depth = asked("depth"); !depth.empty())
+                {
+                    const Id wanted = numberOf(depth);
+                    if (wanted < 1 || wanted > GraphWish::MOST_DEPTH)
+                        throw Refusal{400, "bad_request", "'depth' has to be a number from 1 to " + std::to_string(GraphWish::MOST_DEPTH) + "."};
+                    wish.depth = static_cast<int>(wanted);
+                }
                 if (wish.scope == GraphWish::Scope::Tree)
                     wish.tree = treeOf(asked("tree")).id;
                 wish.parents = asked("parents") == "true";

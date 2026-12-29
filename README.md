@@ -36,7 +36,7 @@ Tree MD (`tree-md`) is a desktop editor for markdown notes that are kept in tree
 - **Inbox**: `Ctrl+Shift+A` writes an idea down as a note below "Inbox". `tree-md --capture` opens a small window for it from anywhere, so give it a key in the settings of your desktop;
   `tree-md --capture some words` and `… | tree-md --capture -` need no window at all. Tree MD may be open meanwhile.
 - **Links** between notes, suggested while you type `[[`, with a list of the notes that link to the one you read. Names of notes that stand in a text without a link are found, too, and a click makes links of them; so are similar notes. `Ctrl+Shift+W` shows
-  them as a graph, up to 600 notes at once, those with the most links; a click on a note opens it.
+  them as a graph: a tree, all trees, or what is around the note, as many steps away as you like. It draws up to 600 notes at once, those with the most links; a click on a note opens it.
 - **Aliases**: other names of a note. A link by one leads to the note, and searches find it.
 - **Wanted notes**: names of notes that you want to make one day, for each tree. You add them, or a link to a note that is not there does.
   When a note gets such a name, tree-md asks whether it goes off the list. The list is ordered by name or by the time.

@@ -4,6 +4,7 @@
 
 - **Find in a sheet**: `Ctrl+F`, or *Find* in the tool bar, finds a text in the cells of the present sheet, as it does in a note. It looks for what the cells show, so for the result of a formula; capitals and accents make no
   difference. `Enter` goes to the next cell in the order that is seen, `Shift+Enter` to the one before. Rows that a filter hides are not shown, but it tells if the text is there, too.
+- **Depth of the graph**: *Around this note* shows the notes that are up to 20 steps away from it, as many as you choose. Until now it was always two. The graph remembers the number.
 
 ## 0.7.2 (2026-12-28)
 
