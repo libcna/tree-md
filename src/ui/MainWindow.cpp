@@ -699,7 +699,8 @@ namespace treemd::ui
                                                                  const auto open = current();
                                                                  if (!finishPages())
                                                                      return;
-                                                                 if (const auto chosen = dialogs::showGraph(*this, open ? open->page->noteId() : 0, tree_->treeId()))
+                                                                 // Beside a sheet the note that is selected in the tree is meant.
+                                                                 if (const auto chosen = dialogs::showGraph(*this, open ? open->page->noteId() : tree_->selected().value_or(0), tree_->treeId()))
                                                                      openNote(*chosen, false);
                                                              });
                                                          }),

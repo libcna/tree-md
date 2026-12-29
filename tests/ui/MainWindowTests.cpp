@@ -1719,6 +1719,77 @@ TEST_F(WindowTest, TheGraphGoesAsFarAroundTheNoteAsWanted)
     settle();
 }
 
+TEST_F(WindowTest, TheGraphIsAroundTheSelectedNoteWhileASheetIsShown)
+{
+    add("B");
+    show(add("A & C", "[[B]]"));
+    menu("Sheets of this tree");
+    settle();
+    ASSERT_EQ(window->currentPage(), nullptr);
+    answer([this](QWidget* pane) {
+        const auto scope = first<QComboBox>(pane);
+        ASSERT_EQ(scope->count(), 3);
+        EXPECT_FALSE(find(pane, "A & C"));
+        scope->setCurrentIndex(2);
+        EXPECT_TRUE(find(pane, "A & C")) << "it tells which note is meant";
+        EXPECT_TRUE(find(pane, "2 notes, 1 link"));
+        EXPECT_TRUE(first<QSpinBox>(pane)->isEnabled());
+        clickText(pane, "Close");
+    });
+    menu("Graph of notes…");
+    settle();
+    EXPECT_EQ(settings.graphScope, 2);
+}
+
+TEST_F(WindowTest, TheGraphAsksForTheNoteInTheMiddle)
+{
+    add("Far", "[[Near]]");
+    add("Near", "[[Middle]]");
+    add("Middle");
+    add("Alone");
+    const Id empty = store().createTree("Empty").id;
+    window->notesChanged();
+    settle();
+    while (window->currentPage() != nullptr)
+        key(Qt::Key_W, ctrl());
+    first<NoteTree>(window)->showTree(empty); // where no note is selected
+    settle();
+    const auto pick = [this](const std::string& title) {
+        answer([this, title](QWidget* list) {
+            first<QLineEdit>(list)->setText(qs(title));
+            settle();
+            clickText(list, title.empty() ? "Cancel" : "Choose");
+        });
+    };
+    answer([this, pick](QWidget* pane) {
+        const auto scope = first<QComboBox>(pane);
+        pick("");
+        scope->setCurrentIndex(2);
+        settle();
+        EXPECT_EQ(scope->currentIndex(), 0) << "without a note nothing is around it";
+        EXPECT_FALSE(first<QSpinBox>(pane)->isEnabled());
+        EXPECT_EQ(settings.graphScope, 0);
+        pick("Middle");
+        scope->setCurrentIndex(2);
+        settle();
+        EXPECT_EQ(scope->currentIndex(), 2);
+        EXPECT_TRUE(find(pane, "3 notes, 2 links"));
+        pick("Alone");
+        clickText(pane, "Middle");
+        settle();
+        EXPECT_TRUE(find(pane, "Alone"));
+        EXPECT_TRUE(find(pane, "1 note, 0 links"));
+        pick("");
+        clickText(pane, "Alone");
+        settle();
+        EXPECT_TRUE(find(pane, "1 note, 0 links")) << "it stays";
+        clickText(pane, "Close");
+    });
+    menu("Graph of notes…");
+    settle();
+    EXPECT_EQ(settings.graphScope, 2);
+}
+
 TEST_F(WindowTest, ClaudeAsksForItsKey)
 {
     show(add("A", "text"));

@@ -6,6 +6,7 @@
 #include <QComboBox>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QWheelEvent>
 
@@ -17,6 +18,13 @@ namespace treemd::ui::dialogs
 {
     namespace
     {
+        QString shortened(const std::string& text, int most)
+        {
+            const QString all = qs(text);
+            const auto characters = all.toUcs4();
+            return characters.size() <= most ? all : QString::fromUcs4(reinterpret_cast<const char32_t*>(characters.constData()), most - 1) + "…";
+        }
+
         /// Draws the graph. The wheel makes it larger, dragging moves it, a click on a note chooses it.
         class GraphView : public QFrame
         {
@@ -200,7 +208,7 @@ namespace treemd::ui::dialogs
                     const QPointF place = shown(node) + QPointF(0, radius(node) + size);
                     if (place.x() < 0 || place.x() > width() || place.y() < 0 || place.y() > height() + size)
                         return;
-                    const QString title = shortened(qs(node.title));
+                    const QString title = shortened(node.title, 32);
                     const double wide = metrics.horizontalAdvance(title);
                     const QRectF box(place.x() - wide / 2, place.y() - size, wide, size * 1.3);
                     if (!always && std::ranges::any_of(taken, [&](const QRectF& each) { return each.intersects(box); }))
@@ -213,13 +221,6 @@ namespace treemd::ui::dialogs
                 for (std::size_t i = 0; i < graph_.nodes.size(); ++i)
                     if (static_cast<int>(i) != pointed_ && isBright[i])
                         name(i, graph_.nodes[i].isRoot || graph_.nodes[i].id == middle_);
-            }
-
-            static QString shortened(const QString& text)
-            {
-                constexpr int most = 32;
-                const auto characters = text.toUcs4();
-                return characters.size() <= most ? text : QString::fromUcs4(reinterpret_cast<const char32_t*>(characters.constData()), most - 1) + "…";
             }
 
             std::function<void(Id)> choose_;
@@ -238,6 +239,8 @@ namespace treemd::ui::dialogs
 
     std::optional<Id> showGraph(Host& host, Id note, Id tree)
     {
+        constexpr int AROUND = 2; // in the list
+        int present = 0;          // what is shown of the list
         Box dialog(owner(host), "Graph of notes", "");
         auto* close = dialog.addClose();
         std::optional<Id> chosen;
@@ -247,39 +250,62 @@ namespace treemd::ui::dialogs
         });
 
         auto* scope = new QComboBox;
-        scope->addItems({"This tree", "All trees"});
-        if (note != 0)
-            scope->addItem("Around this note");
+        scope->addItems({"This tree", "All trees", "Around this note"});
+        auto* middle = toolButton("", "Choose another note to look around");
         auto* depth = new QSpinBox;
         depth->setRange(1, GraphWish::MOST_DEPTH);
         depth->setValue(host.settings().graphDepth);
         depth->setFixedWidth(px(70));
         auto* depthName = label("Depth:");
         for (QWidget* each : std::initializer_list<QWidget*>{depthName, depth})
-            setTip(each, "Around this note: how many steps away from it the farthest notes are");
+            setTip(each, "With 'Around this note': how many steps away from it the farthest notes are");
         auto* parents = new QCheckBox("Parents and children");
         parents->setChecked(host.settings().graphParents);
         auto* counts = styledLabel("", "dim");
-        const auto update = [&host, note, tree, view, scope, depth, depthName, parents, counts] {
+        const auto update = [&, tree, view, scope, middle, depth, depthName, parents, counts] {
             using Wanted = GraphWish::Scope;
             const int index = scope->currentIndex();
+            present = index;
+            const auto info = host.vault().store().info(note);
+            middle->setText(plain(str(shortened(info ? info->title : std::string(), 24))));
+            middle->setVisible(index == AROUND);
             for (QWidget* each : std::initializer_list<QWidget*>{depthName, depth})
-                each->setEnabled(index == 2);
-            auto graph = noteGraph(host.vault().store(), {.scope = index == 1 ? Wanted::All : index == 2 ? Wanted::Around : Wanted::Tree, .note = note, .tree = tree,
+                each->setEnabled(index == AROUND);
+            auto graph = noteGraph(host.vault().store(), {.scope = index == 1 ? Wanted::All : index == AROUND ? Wanted::Around : Wanted::Tree, .note = note, .tree = tree,
                                                           .parents = parents->isChecked(), .depth = depth->value()});
             const auto links = std::ranges::count_if(graph.edges, &NoteGraph::Edge::isLink);
             const auto notes = std::ranges::count(graph.nodes, false, &NoteGraph::Node::isRoot);
             counts->setText(qs(std::to_string(notes) + (notes == 1 ? " note, " : " notes, ") + std::to_string(links) + (links == 1 ? " link" : " links") +
-                               (graph.leftOut > 0 ? ", " + std::to_string(graph.leftOut) + (index == 2 ? " more are farther away" : " with fewer links are left out") : "")));
+                               (graph.leftOut > 0 ? ", " + std::to_string(graph.leftOut) + (index == AROUND ? " more are farther away" : " with fewer links are left out") : "")));
             view->set(std::move(graph), note);
         };
-        // Without a note there is nothing around it; the choice stays for the next time then.
-        scope->setCurrentIndex(host.settings().graphScope < scope->count() ? host.settings().graphScope : 0);
-        QObject::connect(scope, &QComboBox::currentIndexChanged, view, [update, &host](int index) {
+        const auto choose = [&host, &note] {
+            const auto wanted = host.chooseNote("Which note do you want to look around?");
+            note = wanted.value_or(note);
+            return wanted.has_value();
+        };
+        // Without a note there is nothing around it yet; the choice stays for the next time then.
+        scope->setCurrentIndex(note == 0 && host.settings().graphScope == AROUND ? 0 : host.settings().graphScope);
+        const auto show = [update, scope, &host] {
             Settings settings = host.settings();
-            settings.graphScope = index;
+            settings.graphScope = scope->currentIndex();
             host.setSettings(settings);
             update();
+        };
+        QObject::connect(scope, &QComboBox::currentIndexChanged, view, [=, &note, &present](int index) {
+            if (index != AROUND || note != 0)
+                return show();
+            // When the list is closed.
+            later(view, [=, &present] {
+                if (choose())
+                    return show();
+                const QSignalBlocker quiet(scope);
+                scope->setCurrentIndex(present);
+            });
+        });
+        QObject::connect(middle, &QPushButton::clicked, view, [choose, update] {
+            if (choose())
+                update();
         });
         QObject::connect(depth, &QSpinBox::valueChanged, view, [update, &host](int value) {
             Settings settings = host.settings();
@@ -294,7 +320,7 @@ namespace treemd::ui::dialogs
             update();
         });
         auto* all = toolButton("Show all of it", "Fits the graph into the window", [view] { view->fit(); });
-        dialog.setContent(column(6, {row(10, {scope, depthName, depth, parents, all, spring(), counts}), view, styledLabel("The wheel makes it larger or smaller, dragging moves it, a click on a note opens it.", "dim small")}));
+        dialog.setContent(column(6, {row(10, {scope, middle, depthName, depth, parents, all, spring(), counts}), view, styledLabel("The wheel makes it larger or smaller, dragging moves it, a click on a note opens it.", "dim small")}));
         dialog.setFirst(scope);
         update();
         (void)dialog.wait();

@@ -550,7 +550,9 @@ The list can be ordered by name or by the time.
 
 {1, "The graph", "🕸️", R"md(# The graph
 
-`Ctrl+Shift+W` draws the notes as circles and the links as lines. Choose this tree, all trees, or what is **around** the note that is shown.
+`Ctrl+Shift+W` draws the notes as circles and the links as lines. Choose this tree, all trees, or what is **around** the note that is shown, or selected in the tree.
+
+Beside *Around this note* stands the title of the note in the middle; a click on it chooses another one.
 
 *Depth* tells how far **around** goes: 1 is the note with those that are linked with it, 2 also those that are linked with these, and so on.
 

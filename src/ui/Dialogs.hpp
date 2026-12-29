@@ -230,7 +230,8 @@ namespace treemd::ui::dialogs
     /// the user has clicked, if any.
     std::optional<TalkLink> showTalk(Host& host, TalkState& state, Id note, Id tree, const ai::Ask& read, const ai::Ask& write);
 
-    /// The notes and their links as a picture; the note that the user has clicked.
+    /// The notes and their links as a picture; the note that the user has clicked. @p note is the one to look around at first; with
+    /// 0 the user is asked for one when it is needed.
     std::optional<Id> showGraph(Host& host, Id note, Id tree);
 
     struct CalendarChoice
