@@ -173,6 +173,7 @@ come from [Monocypher](https://monocypher.org).
 *Sheets* in the menu, `Shift+F4` or **▦** at the tree opens the sheets of the tree in a tab beside the notes. A new sheet has ten rows and ten columns; there may be 10 000 rows and 200 columns.
 
 - The first row is the heading, which never scrolls away. Whole cells can be bold, italic or struck through; that is all there is of formats, and cells cannot be joined.
+- A cell may have several lines: `Alt+Enter` begins a new one, and the row becomes higher.
 - *Allowed values…* limits a column to integers, decimal numbers, days, times, a list, a length of the text, or what a formula allows. What does not fit is refused, and what was there before is marked.
 - The button in each heading filters and sorts. The sheet remembers both, and **only the view changes**: the rows keep their places and their numbers.
 - Formulas have a hundred functions. Numbers in them have a point, and semicolons stand between the arguments: `=ROUND(B2*1.5; 2)`. `Sheet2.B2` is a cell of another sheet.

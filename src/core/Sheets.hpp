@@ -25,7 +25,7 @@ namespace treemd::sheet
 
     struct Cell
     {
-        std::string text; ///< as the user has written it; a formula begins with "="
+        std::string text; ///< as the user has written it, also in several lines; a formula begins with "="
         int style = PLAIN;
         [[nodiscard]] bool isEmpty() const { return text.empty() && style == PLAIN; }
         friend bool operator==(const Cell&, const Cell&) = default;
@@ -126,7 +126,7 @@ namespace treemd::sheet
         [[nodiscard]] int columnCount() const { return static_cast<int>(columns.size()); }
         [[nodiscard]] const Cell& cell(const Place& place) const;
         [[nodiscard]] bool hasContent() const;
-        /// The text of the heading of a column, or its letters if there is none.
+        /// The text of the heading of a column on one line, or its letters if there is none.
         [[nodiscard]] std::string nameOf(int column) const;
     };
     using SheetPtr = std::shared_ptr<const Sheet>;
@@ -134,6 +134,8 @@ namespace treemd::sheet
 
     /// The cells of a text from the clipboard: lines, with a tabulator between two cells. A cell in quotation marks may have both.
     [[nodiscard]] std::vector<std::vector<std::string>> cellsOf(std::string_view text);
+    /// The other way round, for the clipboard: cellsOf() and other spreadsheets read the same cells from it.
+    [[nodiscard]] std::string textOfCells(const std::vector<std::vector<std::string>>& rows);
     /// The text of a cell that is written into another cell of the sheet: the references of a formula move along.
     [[nodiscard]] std::string movedText(const std::string& text, const Place& from, const Place& to);
 
@@ -247,7 +249,10 @@ namespace treemd::sheet
     /// What the cells of a column show, each value once and in order, and in how many rows it is. Empty rows do not count.
     [[nodiscard]] std::vector<std::pair<std::string, int>> valuesOf(const Workbook& book, int index, int column);
 
-    /// The cells of @p rows that show a text or have it as a part, row by row. Capitals and diacritics make no difference.
+    /// How many lines each of @p rows shows: those of the cell that has the most of them, but not more than @p most.
+    [[nodiscard]] std::vector<int> lineCounts(const Workbook& book, int index, const std::vector<int>& rows, int most);
+    /// The cells of @p rows that show a text or have it as a part, row by row. Capitals and diacritics make no difference, and a
+    /// line end is a blank.
     [[nodiscard]] std::vector<Place> cellsWith(const Workbook& book, int index, const std::vector<int>& rows, const std::string& wanted);
 
     /// How many sheets a tree has with something in them.

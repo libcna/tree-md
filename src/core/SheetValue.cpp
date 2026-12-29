@@ -330,6 +330,12 @@ namespace treemd::sheet
 
     std::string shownText(const std::string& typed) { return !typed.empty() && typed.front() == '\'' ? typed.substr(1) : typed; }
 
+    std::string onOneLine(std::string text)
+    {
+        std::ranges::replace(text, '\n', ' ');
+        return text;
+    }
+
     std::string numberText(double number)
     {
         char text[64];

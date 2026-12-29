@@ -107,7 +107,7 @@ namespace treemd::sheet
                 ++left;
                 continue;
             }
-            const std::string name = chart.labels < 0 ? std::to_string(row + 1) : book.shown(index, {row, chart.labels});
+            const std::string name = chart.labels < 0 ? std::to_string(row + 1) : onOneLine(book.shown(index, {row, chart.labels}));
             data.labels.push_back(isPoints ? name : made(name, used[name]++));
             if (isPoints)
             {

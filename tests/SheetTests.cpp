@@ -133,7 +133,7 @@ TEST_F(SheetTest, ANewSheetHasTenColumnsAndRows)
     EXPECT_FALSE(book.sheet(0).hasContent());
     write(0, "A1", "Name");
     write(0, "J10", "last\r\nline");
-    EXPECT_EQ(text(0, "J10"), "last line");
+    EXPECT_EQ(text(0, "J10"), "last\nline");
     EXPECT_TRUE(book.sheet(0).hasContent());
     EXPECT_EQ(book.sheet(0).nameOf(0) + book.sheet(0).nameOf(1), "NameB");
     EXPECT_THROW(write(0, "K1", "x"), ModelError);
@@ -303,6 +303,61 @@ TEST_F(SheetTest, SheetsGoWithTheirTreeButNotByAccident)
     auto left = store.database().query("SELECT (SELECT count(*) FROM sheet) + (SELECT count(*) FROM sheet_cell) + (SELECT count(*) FROM sheet_column)");
     left.step();
     EXPECT_EQ(left.number(0), 0);
+}
+
+TEST_F(SheetTest, CellsHaveSeveralLines)
+{
+    book.addSheet();
+    write(0, "A1", "The\r\nname");
+    write(0, "A2", "one\rtwo\n\nfour\tx");
+    write(0, "B2", "12\n");
+    write(0, "A3", "=A2&\"\n!\"");
+    write(0, "B3", "=1\n+ 2");
+    write(0, "A4", "plain");
+    write(0, "A5", "1\n2\n3\n4\n5\n6");
+    EXPECT_EQ(text(0, "A1"), "The\nname");
+    EXPECT_EQ(text(0, "A2"), "one\ntwo\n\nfour x");
+    EXPECT_EQ(book.sheet(0).nameOf(0), "The name");
+    EXPECT_EQ(book.shown(0, at("A3")), "one\ntwo\n\nfour x\n!");
+    EXPECT_EQ(book.value(0, at("B3")).number, 3);
+    EXPECT_EQ(lineCounts(book, 0, {0, 1, 2, 3, 4, 5}, 5), (std::vector<int>{2, 4, 5, 1, 5, 1}));
+    write(0, "A6", "=IF(1; A2; 0)");
+    write(0, "A7", "=LEFT(A2; 5)");
+    write(0, "A8", "=COUNTA(A2:A3)+1");
+    write(0, "A9", "=A2=A3");
+    write(0, "A10", "=IFERROR(SUM(A2); A2)");
+    EXPECT_EQ(lineCounts(book, 0, {5, 6, 7, 8, 9}, 5), (std::vector<int>{4, 2, 1, 1, 1}));
+    write(0, "A2", "");
+    write(0, "A3", "");
+    EXPECT_EQ(lineCounts(book, 0, {1, 2}, 5), (std::vector<int>{1, 1})) << "a number is on one line, whatever stands behind it";
+    EXPECT_EQ(cellsWith(book, 0, {0}, "the name").size(), 1u) << "a line end is a blank";
+    book.renameSheet(0, "Two\nlines");
+    EXPECT_EQ(book.sheet(0).name, "Two lines");
+    expectStored();
+}
+
+TEST_F(SheetTest, FiltersKeepValuesOfSeveralLines)
+{
+    book.addSheet();
+    write(0, "A2", "one\ntwo");
+    write(0, "A3", "one");
+    write(0, "A4", "two");
+    EXPECT_EQ(valuesOf(book, 0, 0).size(), 3u);
+    book.setFilter(0, 0, std::set<std::string>{"one\ntwo", ""});
+    expectStored();
+    Workbook again(store, tree);
+    EXPECT_EQ(again.sheet(0).columns[0].filter, (std::set<std::string>{"one\ntwo", ""}));
+    EXPECT_EQ(shownRows(again, 0).front(), 1);
+    EXPECT_EQ(shownRows(again, 0).size(), 7u);
+}
+
+TEST(SheetsAround, CellsGoThroughTheClipboardAsTheyAre)
+{
+    using Rows = std::vector<std::vector<std::string>>;
+    EXPECT_EQ(textOfCells({{"a", "say \"hi\""}, {"1", ""}}), "a\tsay \"hi\"\n1\t") << "marks only where they are needed";
+    EXPECT_EQ(textOfCells({{"a\nb"}}), "\"a\nb\"");
+    const Rows rows{{"a\nb", "\"quoted\"", "\"open"}, {"x\"", "", "\"\n\""}, {"last", "5\" pipe", ""}};
+    EXPECT_EQ(cellsOf(textOfCells(rows)), rows);
 }
 
 TEST_F(SheetTest, CellsAreFoundByWhatTheyShow)

@@ -131,6 +131,7 @@ For an idea that has no place yet there is the [[Inbox]].
 | `Shift+F4` | the sheets of this tree |
 | `Enter`, `Tab`, with `Shift` back | take the cell over and go on |
 | `F2`, `Esc` | change what is in the cell, leave it as it was |
+| `Alt+Enter`, `Ctrl+Enter` | a new line in the cell |
 | `Ctrl` and an arrow, `Ctrl+Home`, `Ctrl+End` | to the end of what is written, to the first cell, to the last |
 | `Ctrl+D` | fill the first selected row down |
 | `Alt+Down` | the list of allowed values; in the heading, filter and order |
@@ -834,6 +835,7 @@ Every tree has its own **sheets**: tables for numbers, lists and small calculati
 - **Rows and columns** are added at the end with the buttons above, one or ten at once. The menu of a cell inserts them in front of or behind the present one, and deletes the selected ones.
 - **The first row is the heading.** It always stays in sight. *Fixed columns* keeps columns at the left in sight, too.
 - **Writing**: type into a cell and press `Enter` or `Tab`. `F2` or a double click changes what is there; the line above the cells does, too. `Esc` leaves it as it was.
+- **Several lines** in a cell: `Alt+Enter`, or `Ctrl+Enter`, begins a new one while you write. The row becomes higher, with up to eight lines in sight; `F2` shows all of them. A text of several lines that is pasted onto a cell goes into the cells below each other, and into one cell if that is being written.
 - **Whole cells** can be bold (`Ctrl+B`), italic (`Ctrl+I`) or struck through (`Ctrl+Shift+S`). There are no other formats, and cells cannot be joined.
 - `Ctrl+C`, `Ctrl+X` and `Ctrl+V` work with other spreadsheets, too. `Ctrl+D` fills the first selected row into those below.
 - `Ctrl+F` finds what the cells of this sheet show, capitals and accents or not. `Enter` goes to the next cell, `Shift+Enter` to the one before, `Esc` closes the line. It tells if there is more in rows that a filter hides.

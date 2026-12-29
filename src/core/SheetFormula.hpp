@@ -32,6 +32,9 @@ namespace treemd::sheet
     /// What is wrong with the writing of a formula, as a sentence for the user; empty if nothing is.
     [[nodiscard]] std::string problemOfFormula(const std::string& formula);
 
+    /// Whether a formula may have a text as its result. False only if that is sure without calculating it, as for =SUM(B2:B10)/2.
+    [[nodiscard]] bool mayBeText(const std::string& formula);
+
     struct FunctionInfo
     {
         std::string name, arguments; ///< "ROUND", "number; [digits]"

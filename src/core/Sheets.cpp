@@ -33,19 +33,27 @@ namespace treemd::sheet
             return found != names.end() ? found->first : names.front().first;
         }
 
-        /// Each with a line end behind it, so that nothing at all and one empty value are not the same.
+        /// Each with a line end behind it, so that nothing at all and one empty value are not the same. Line ends in a value are
+        /// written as "\r", which no cell has.
         std::string lines(const std::set<std::string>& values)
         {
             std::string text;
-            for (const auto& value : values)
+            for (std::string value : values)
+            {
+                std::ranges::replace(value, '\n', '\r');
                 text += value + "\n";
+            }
             return text;
         }
         std::set<std::string> linesOf(const std::string& text)
         {
             std::set<std::string> values;
             for (std::size_t from = 0, end; (end = text.find('\n', from)) != std::string::npos; from = end + 1)
-                values.insert(text.substr(from, end - from));
+            {
+                std::string value = text.substr(from, end - from);
+                std::ranges::replace(value, '\r', '\n');
+                values.insert(std::move(value));
+            }
             return values;
         }
 
@@ -65,18 +73,18 @@ namespace treemd::sheet
             return values;
         }
 
-        /// The text of a cell is one line.
+        /// The text of a cell may have several lines, with "\n" between them whatever the system, but no tabulators.
         std::string cellText(const std::string& text)
         {
             if (text.size() > MOST_BYTES)
                 throw ModelError("The text is too long for a cell. It can have " + std::to_string(MOST_BYTES) + " bytes.");
-            std::string line;
+            std::string result;
             for (std::size_t i = 0; i < text.size(); ++i)
-                if (text[i] == '\r' || text[i] == '\n' || text[i] == '\t')
-                    line += i > 0 && text[i] == '\n' && text[i - 1] == '\r' ? "" : " ";
+                if (text[i] == '\r' || text[i] == '\n')
+                    result += i > 0 && text[i] == '\n' && text[i - 1] == '\r' ? "" : "\n";
                 else if (text[i] != '\0')
-                    line += text[i];
-            return line;
+                    result += text[i] == '\t' ? ' ' : text[i];
+            return result;
         }
 
         RowPtr shared(Row row)
@@ -195,7 +203,7 @@ namespace treemd::sheet
 
     std::string Sheet::nameOf(int column) const
     {
-        const std::string heading = trim(shownText(cell({0, column}).text));
+        const std::string heading = trim(onOneLine(shownText(cell({0, column}).text)));
         return heading.empty() ? columnName(column) : heading;
     }
 
@@ -236,6 +244,30 @@ namespace treemd::sheet
         if (rows.size() > 1 && rows.back() == std::vector<std::string>{""})
             rows.pop_back(); // the end of the last line
         return rows;
+    }
+
+    std::string textOfCells(const std::vector<std::vector<std::string>>& rows)
+    {
+        std::string text;
+        for (const auto& row : rows)
+        {
+            for (const auto& cell : row)
+            {
+                text += &cell == &row.front() ? "" : "\t";
+                // As it is, unless it would be read as something else.
+                if (!cell.starts_with('"') && cell.find_first_of("\t\r\n") == std::string::npos)
+                {
+                    text += cell;
+                    continue;
+                }
+                text += '"';
+                for (const char c : cell)
+                    text += c == '"' ? std::string("\"\"") : std::string(1, c);
+                text += '"';
+            }
+            text += &row == &rows.back() ? "" : "\n";
+        }
+        return text;
     }
 
     std::string movedText(const std::string& text, const Place& from, const Place& to)
@@ -329,7 +361,7 @@ namespace treemd::sheet
                 return rule.allowsEmpty || isRowEmpty(sheet, place.row) ? "" : "The column '" + sheet.nameOf(place.column) + "' has no empty cells.";
             if (isAllowed(calculator, index, place, rule))
                 return {};
-            return "'" + shownBy(calculator, index, place) + "' does not fit. The column '" + sheet.nameOf(place.column) + "' takes " + describe(rule) + ".";
+            return "'" + onOneLine(shownBy(calculator, index, place)) + "' does not fit. The column '" + sheet.nameOf(place.column) + "' takes " + describe(rule) + ".";
         }
     }
 
@@ -406,16 +438,47 @@ namespace treemd::sheet
         return result;
     }
 
+    std::vector<int> lineCounts(const Workbook& book, int index, const std::vector<int>& rows, int most)
+    {
+        const Sheet& sheet = book.sheet(index);
+        // A formula has a result of several lines only if there are some that it could have them from.
+        std::optional<bool> areThere;
+        const auto mayHave = [&] {
+            if (!areThere)
+                areThere = std::ranges::any_of(book.sheets(), [](const SheetPtr& each) {
+                    return std::ranges::any_of(each->rows, [](const RowPtr& row) { return row && std::ranges::any_of(*row, [](const Cell& cell) { return cell.text.find('\n') != std::string::npos; }); });
+                });
+            return *areThere;
+        };
+        std::vector<int> counts;
+        counts.reserve(rows.size());
+        for (const int row : rows)
+        {
+            std::ptrdiff_t count = 1;
+            if (const RowPtr& cells = sheet.rows[static_cast<std::size_t>(row)])
+                for (std::size_t i = 0; i < cells->size() && count < most; ++i)
+                {
+                    const std::string& text = (*cells)[i].text;
+                    if (isFormula(text) ? !mayHave() || !mayBeText(text) : text.find('\n') == std::string::npos)
+                        continue;
+                    if (const Place place{row, static_cast<int>(i)}; !book.value(index, place).isNumber())
+                        count = std::max(count, 1 + std::ranges::count(book.shown(index, place), '\n'));
+                }
+            counts.push_back(static_cast<int>(std::min<std::ptrdiff_t>(count, most)));
+        }
+        return counts;
+    }
+
     std::vector<Place> cellsWith(const Workbook& book, int index, const std::vector<int>& rows, const std::string& wanted)
     {
         std::vector<Place> found;
-        const std::string key = searchKey(wanted);
+        const std::string key = searchKey(onOneLine(wanted));
         if (key.empty())
             return found;
         const Sheet& sheet = book.sheet(index);
         for (const int row : rows)
             for (int column = 0; column < sheet.columnCount(); ++column)
-                if (const Place place{row, column}; !sheet.cell(place).text.empty() && searchKey(book.shown(index, place)).find(key) != std::string::npos)
+                if (const Place place{row, column}; !sheet.cell(place).text.empty() && searchKey(onOneLine(book.shown(index, place))).find(key) != std::string::npos)
                     found.push_back(place);
         return found;
     }
@@ -720,7 +783,7 @@ namespace treemd::sheet
 
     std::string Workbook::checkedName(const std::string& name, int except) const
     {
-        const std::string text = trim(cellText(name));
+        const std::string text = trim(onOneLine(cellText(name)));
         if (text.empty())
             throw ModelError("A sheet needs a name.");
         if (countCharacters(text) > 60)
@@ -1036,7 +1099,7 @@ namespace treemd::sheet
             throw ModelError("The sheet does not have this column.");
         if (chart.firstRow < 1 || chart.firstRow >= sheet.rowCount() || (chart.lastRow >= 0 && (chart.lastRow < chart.firstRow || chart.lastRow >= sheet.rowCount())))
             throw ModelError("The sheet does not have these rows. The first one of a chart is the row 2 or a later one.");
-        chart.title = trim(cellText(chart.title));
+        chart.title = trim(onOneLine(cellText(chart.title)));
         const auto found = std::ranges::find(sheet.charts, chart.uuid, &Chart::uuid);
         if (found != sheet.charts.end())
         {

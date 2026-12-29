@@ -75,7 +75,6 @@ namespace treemd::ui
 
 .cell-line { background: @bar; border: none; border-bottom: 1ln solid @line; }
 .cell-place { color: @soft; font-weight: bold; }
-.cell-editor { background: @field; border: 1ln solid @focus; border-radius: 0; padding: 0 2px 0 2px; }
 .sheet-bar { background: @bar; border: none; border-top: 1ln solid @line; }
 .sheet-charts { background: @side; }
 .sheet-charts-bar { background: @bar; border: none; border-bottom: 1ln solid @line; }

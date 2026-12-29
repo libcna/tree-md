@@ -1,6 +1,7 @@
 #include "ui/SheetPage.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include <QBoxLayout>
@@ -8,9 +9,11 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPainter>
+#include <QScrollBar>
 #include <QTabBar>
 
 #include "core/SheetFormula.hpp"
+#include "ui/CellField.hpp"
 #include "ui/SheetDialogs.hpp"
 #include "ui/Widgets.hpp"
 
@@ -179,21 +182,26 @@ namespace treemd::ui
     {
         place_ = styledLabel("", "cell-place");
         place_->setAlignment(Qt::AlignCenter);
-        line_ = new LineField;
+        lineRoom_ = new QWidget;
+        line_ = new CellField(false, this);
         line_->setPlaceholderText("Text of the cell");
         line_->installEventFilter(this);
-        connect(line_, &QLineEdit::textChanged, this, [this] {
+        connect(line_, &QPlainTextEdit::textChanged, this, [this] {
             if (refreshing_ || !line_->hasFocus())
                 return;
             isLineTyped_ = true;
+            placeLine();
             showHint();
             host_.pageChanged(); // the status line tells that something is not stored yet
         });
         hint_ = new Hint;
-        auto* bar = row(6, {place_, line_, hint_});
-        static_cast<QBoxLayout*>(bar->layout())->setStretchFactor(line_, 1);
+        auto* bar = row(6, {place_, lineRoom_, hint_});
+        static_cast<QBoxLayout*>(bar->layout())->setStretchFactor(lineRoom_, 1);
         setClass(bar, "cell-line");
+        for (QWidget* each : {static_cast<QWidget*>(bar), lineRoom_})
+            each->installEventFilter(this);
         forSheet_.push_back(bar);
+        forSheet_.push_back(line_);
         return bar;
     }
 
@@ -294,16 +302,22 @@ namespace treemd::ui
             }
             later(this, [this, to] { tabMoved(to); });
         }
+        else if ((watched == lineBar_ || watched == lineRoom_) && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
+            later(this, [this] { placeLine(); }); // when all have their places
+        else if (watched == line_ && event->type() == QEvent::FocusIn)
+            placeLine();
         else if (watched == line_ && event->type() == QEvent::FocusOut)
         {
+            placeLine();
             const auto reason = static_cast<QFocusEvent*>(event)->reason();
             if (reason != Qt::PopupFocusReason && reason != Qt::MenuBarFocusReason) // from there it comes back
                 (void)finishLine();
         }
         else if (watched == line_ && event->type() == QEvent::KeyPress)
         {
-            const int code = static_cast<QKeyEvent*>(event)->key();
-            const bool isEnter = code == Qt::Key_Return || code == Qt::Key_Enter;
+            const auto& key = static_cast<QKeyEvent&>(*event);
+            const int code = key.key();
+            const bool isEnter = (code == Qt::Key_Return || code == Qt::Key_Enter) && !(key.modifiers() & (Qt::AltModifier | Qt::ControlModifier));
             if (!isEnter && code != Qt::Key_Escape)
                 return false;
             if (isEnter && !finishLine())
@@ -425,8 +439,9 @@ namespace treemd::ui
             if (!isLineTyped_)
             {
                 refreshing_ = true;
-                line_->setText(qs(grid_->text()));
+                line_->setText(grid_->text());
                 refreshing_ = false;
+                placeLine();
             }
             const auto places = grid_->selected();
             const auto all = [&](int style) {
@@ -443,7 +458,7 @@ namespace treemd::ui
     void SheetPage::showHint()
     {
         const auto place = grid_->place();
-        const std::string text = isLineTyped_ ? str(line_->text()) : grid_->text();
+        const std::string text = isLineTyped_ ? line_->text() : grid_->text();
         const bool isTyping = isWriting();
         std::string hint = grid_->refusal();
         bool isWrong = !hint.empty();
@@ -459,6 +474,8 @@ namespace treemd::ui
         if (hint.empty() && place.row > 0)
             if (const auto& rule = grid_->sheet().columns[static_cast<std::size_t>(place.column)].rule; !rule.isNone())
                 hint = "Takes " + sheet::describe(rule) + (rule.allowsEmpty ? "" : ", not empty");
+        if (const auto ends = std::ranges::count(text, '\n'); hint.empty() && !isTyping && ends > 0)
+            hint = std::to_string(ends + 1) + " lines"; // of which the field shows the first one
         setClass(hint_, isWrong ? "small error-text" : "small dim");
         hint_->setText(qs(hint));
         setTip(hint_, hint);
@@ -472,8 +489,30 @@ namespace treemd::ui
         tabsBar_->layout()->setContentsMargins(px(4), 0, px(4), 0);
         tabsBar_->setFixedHeight(px(30) + 1);
         place_->setMinimumWidth(px(64));
+        // As high as a field with one line, and the text where such a field has it.
+        findField_->ensurePolished();
+        line_->ensurePolished();
+        lineRoom_->setFixedHeight(findField_->sizeHint().height());
+        line_->setLine(lineRoom_->height(), static_cast<int>(std::lround(letterSize() * 0.583)));
+        placeLine();
         charts_->applySettings();
         grid_->applySettings();
+    }
+
+    void SheetPage::placeLine()
+    {
+        constexpr int MOST_LINES = 12; // then it scrolls
+        const bool isOpen = line_->hasFocus();
+        const QPoint corner = lineRoom_->mapTo(this, QPoint(0, 0));
+        const int height = isOpen ? std::max(lineRoom_->height(), std::min(line_->heightFor(MOST_LINES), this->height() - corner.y())) : lineRoom_->height();
+        line_->setVerticalScrollBarPolicy(isOpen && line_->blockCount() > MOST_LINES ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
+        line_->setGeometry(QRect(corner, QSize(lineRoom_->width(), height)));
+        line_->raise();
+        if (!isOpen)
+        {
+            line_->verticalScrollBar()->setValue(0);
+            line_->horizontalScrollBar()->setValue(0);
+        }
     }
 
     void SheetPage::focusGrid()
@@ -498,7 +537,7 @@ namespace treemd::ui
     {
         if (!isLineTyped_)
             return true;
-        const std::string text = str(line_->text());
+        const std::string text = line_->text();
         isLineTyped_ = false;
         if (grid_->write(text))
         {
@@ -507,9 +546,11 @@ namespace treemd::ui
         }
         // It stays there to be put right, wherever the user has gone.
         refreshing_ = true;
-        line_->setText(qs(text));
+        line_->setText(text);
+        line_->goToEnd();
         refreshing_ = false;
         isLineTyped_ = true;
+        placeLine();
         showHint();
         host_.pageChanged();
         return false;

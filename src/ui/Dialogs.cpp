@@ -501,6 +501,7 @@ namespace treemd::ui::dialogs
             {"Shift+F3", "Put a search together from conditions, and keep it under a name"},
             {"Shift+F4", "The sheets of the tree"},
             {"F2, Ctrl+D, Alt+Down", "In a sheet: change the cell, fill down, choose from the allowed values or filter"},
+            {"Alt+Enter", "In a cell that is being written: a new line"},
             {"Ctrl+Page Up, Ctrl+Page Down", "In a sheet: the sheet before, the next one"},
             {"Ctrl+Shift+W", "The notes and their links as a picture"},
             {"F5", "Run the block of code at the caret"},

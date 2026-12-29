@@ -69,6 +69,8 @@ namespace treemd::sheet
     [[nodiscard]] Value valueOf(std::string_view typed);
     /// What a cell with this text shows: the text as it was written, without a ' in front.
     [[nodiscard]] std::string shownText(const std::string& typed);
+    /// A text of several lines on one, where there is no room for more: a blank stands for each line end.
+    [[nodiscard]] std::string onOneLine(std::string text);
     [[nodiscard]] inline bool isFormula(std::string_view typed) { return typed.size() > 1 && typed.front() == '='; }
 
     /// A number with the digits that count, not more than 15: "0.3" for 0.1 + 0.2.

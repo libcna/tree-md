@@ -226,7 +226,7 @@ namespace treemd::ui::dialogs
         };
         std::vector<Item> all;
         for (const auto& each : values)
-            all.push_back({each, searchKey(each.text), !present.shown || present.shown->contains(each.text)});
+            all.push_back({each, searchKey(sheet::onOneLine(each.text)), !present.shown || present.shown->contains(each.text)});
 
         auto *none = new QRadioButton("As in the sheet"), *rising = new QRadioButton("Ascending"), *falling = new QRadioButton("Descending");
         (!present.isDescending ? none : *present.isDescending ? falling : rising)->setChecked(true);
@@ -259,7 +259,7 @@ namespace treemd::ui::dialogs
             {
                 if (!wanted.empty() && all[i].key.find(wanted) == std::string::npos)
                     continue;
-                auto* made = new QListWidgetItem(qs(all[i].value.text), list);
+                auto* made = new QListWidgetItem(qs(sheet::onOneLine(all[i].value.text)), list);
                 made->setData(ValueDelegate::NUMBER, static_cast<int>(i));
                 made->setData(ValueDelegate::ROWS, all[i].value.rows);
                 made->setCheckState(all[i].isShown ? Qt::Checked : Qt::Unchecked);

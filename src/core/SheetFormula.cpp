@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <ranges>
+#include <set>
+#include <string_view>
 #include <unordered_map>
 
 #include "core/Util.hpp"
@@ -505,6 +508,41 @@ namespace treemd::sheet
             known.clear();
         known.emplace(text, formula);
         return formula;
+    }
+
+    namespace
+    {
+        bool mayBeText(const Term& term)
+        {
+            using Kind = Term::Kind;
+            const auto isText = [](const Term& each) { return mayBeText(each); };
+            switch (term.kind)
+            {
+            case Kind::Constant: return term.constant.kind == Value::Kind::Text;
+            case Kind::Cells: return true;
+            case Kind::Chain: return std::ranges::find(term.operators, Term::Operator::Join) != term.operators.end();
+            case Kind::Call:
+            {
+                // Those that look at many cells, and so take the most time.
+                static const std::set<std::string_view> NUMBERS{"SUM", "PRODUCT", "SUMPRODUCT", "AVERAGE", "MEDIAN", "MIN", "MAX", "LARGE", "SMALL", "RANK", "COUNT", "COUNTA", "COUNTBLANK",
+                                                                "STDEV", "STDEVP", "VAR", "VARP", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "COUNTIF", "COUNTIFS", "SUMIF", "SUMIFS",
+                                                                "AVERAGEIF", "AVERAGEIFS", "MATCH", "AND", "OR", "NOT"};
+                const std::string_view name = term.function->name;
+                if (name == "IF")
+                    return std::ranges::any_of(term.parts | std::views::drop(1), isText);
+                if (name == "IFERROR" || name == "IFNA")
+                    return std::ranges::any_of(term.parts, isText);
+                return !NUMBERS.contains(name);
+            }
+            default: return false;
+            }
+        }
+    }
+
+    bool mayBeText(const std::string& formula)
+    {
+        const auto read = formulaOf(formula);
+        return read->problem.empty() && mayBeText(read->root);
     }
 
     std::string problemOfFormula(const std::string& formula) { return isFormula(formula) ? formulaOf(formula)->problem : std::string(); }

@@ -6,15 +6,18 @@
 #include "core/Sheets.hpp"
 #include "ui/Ui.hpp"
 
-class QLineEdit;
 class QListWidget;
 class QMenu;
 class QScrollBar;
 
 namespace treemd::ui
 {
+    class CellField;
+
     /// The cells of a sheet with the letters above and the numbers at the left. It is painted, and only what is in sight
     /// is, so the size of a sheet does not matter. The heading and the columns that the user has fixed do not scroll.
+    ///
+    /// A row is as high as the cell with the most lines in it needs, up to MOST_LINES; a formula counts with its result.
     ///
     /// The user moves in the rows as they are shown: a line is the number of a row there, HEADING for the heading, 0 for the first
     /// one below it. Which row of the sheet that is tells rowOf().
@@ -22,6 +25,7 @@ namespace treemd::ui
     {
     public:
         static constexpr int HEADING = -1;
+        static constexpr int MOST_LINES = 8, MOST_HEADING_LINES = 4; ///< of a text that are shown
 
         /// What the grid asks of the page around it.
         struct Callbacks
@@ -164,14 +168,20 @@ namespace treemd::ui
         [[nodiscard]] int left(int column) const;
         [[nodiscard]] int top(int line) const;
         [[nodiscard]] QRect boxOf(int line, int column) const;
+        /// The line at a distance from the top of the first one; the first or the last if there is none.
+        [[nodiscard]] int lineAt(int distance) const;
+        [[nodiscard]] int heightOf(int line) const { return line == HEADING ? headingHeight_ : tops_[static_cast<std::size_t>(line) + 1] - tops_[static_cast<std::size_t>(line)]; }
+        /// What a row has with one line of text. The first line of a cell stands there, also if the row is higher.
+        [[nodiscard]] int usualHeight(int line) const { return line == HEADING ? headingLine_ : lineHeight_; }
         [[nodiscard]] int frozenRight() const { return edges_[static_cast<std::size_t>(sheet().frozen)] + numbersWidth_; }
         /// How far the cells can be scrolled.
         [[nodiscard]] int mostAcross() const { return std::max(0, edges_.back() + numbersWidth_ - room_.width()); }
-        [[nodiscard]] int mostDown() const { return std::max(0, lineCount() * lineHeight_ + lettersHeight_ + headingHeight_ - room_.height()); }
+        [[nodiscard]] int mostDown() const { return std::max(0, tops_.back() + lettersHeight_ + headingHeight_ - room_.height()); }
         [[nodiscard]] Zone zoneAt(QPoint place) const;
         /// The nearest cell, also for a place outside.
         [[nodiscard]] Spot spotAt(QPoint place) const;
         void measure();
+        void measureLines();
         /// Puts the scroll bars to the edges.
         void arrange();
         void updateBars();
@@ -203,7 +213,8 @@ namespace treemd::ui
         bool editorKey(const QKeyEvent& event);
         void fitColumn(int column);
         void showMenu(QPoint place);
-        [[nodiscard]] int pageLines() const { return std::max(1, (room_.height() - lettersHeight_ - headingHeight_) / lineHeight_ - 1); }
+        /// The line that is a page farther down or up.
+        [[nodiscard]] int pageFrom(int line, bool isDown) const;
 
         Host& host_;
         sheet::Workbook& book_;
@@ -211,11 +222,14 @@ namespace treemd::ui
         int index_ = 0;
         std::vector<int> lines_; ///< the rows that are shown, below the heading
         std::vector<int> edges_; ///< the left edge of each column and the right one of the last, from the edge of the numbers
+        std::vector<int> tops_{0}; ///< the upper edge of each line and the lower one of the last, from that of the first
         std::map<std::string, Position> positions_;
         Spot cursor_{HEADING, 0}, anchor_{HEADING, 0}; ///< the selection is between them
         int scrollX_ = 0, scrollY_ = 0;
         QSize room_{1, 1}; ///< without the scroll bars
-        int lettersHeight_ = 1, headingHeight_ = 1, lineHeight_ = 1, numbersWidth_ = 1;
+        int lettersHeight_ = 1, headingHeight_ = 1, numbersWidth_ = 1;
+        int headingLine_ = 1, lineHeight_ = 1;  ///< the heights with one line of text
+        int headingText_ = 1, textHeight_ = 1;  ///< what each further line of it adds
         std::optional<int> tabStart_; ///< the column in which the user has begun to go on with Tab
         Zone held_;                   ///< what the mouse was pressed on
         int heldX_ = 0;
@@ -225,7 +239,7 @@ namespace treemd::ui
         bool isFinding_ = false;
         Colors colors_;
         QScrollBar *across_, *down_;
-        QLineEdit* editor_;
+        CellField* editor_;
         QListWidget* choices_;
         std::string refusal_;
         /// For what the lines were made.

@@ -2,6 +2,7 @@
 
 #include <QClipboard>
 
+#include "ui/CellField.hpp"
 #include "ui/SheetChart.hpp"
 #include "ui/SheetPage.hpp"
 
@@ -37,6 +38,16 @@ namespace
                 all += str(names()->tabText(i)) + "|";
             return all;
         }
+        /// The field above the cells, and the one that is open over a cell.
+        [[nodiscard]] CellField* lineAbove() const
+        {
+            return first<CellField>(sheets, [](CellField* each) { return !each->placeholderText().isEmpty(); });
+        }
+        [[nodiscard]] CellField* cellField() const
+        {
+            return first<CellField>(sheets, [](CellField* each) { return each->placeholderText().isEmpty(); });
+        }
+        [[nodiscard]] double heightOf(int line) const { return grid().boundsOf(line, 0).height(); }
         /// The first chart beside the cells that is shown.
         [[nodiscard]] ChartView* chart() const
         {
@@ -132,22 +143,22 @@ TEST_F(SheetPageTest, TheLineAboveWritesIntoTheCell)
     openSheets();
     write({2, 1}, "abc");
     click(placeOf(1, 1));
-    auto* const line = field(sheets, "Text of the cell");
-    EXPECT_EQ(str(line->text()), "abc");
+    auto* const line = lineAbove();
+    EXPECT_EQ(line->text(), "abc");
     EXPECT_TRUE(find(sheets, "B3"));
     click(line);
-    line->end(false);
+    line->goToEnd();
     type("def");
     key(Qt::Key_Return);
     EXPECT_EQ(text(2, 1), "abcdef");
     EXPECT_TRUE(grid().hasFocus());
     // What is written there counts also if the user clicks another cell.
     click(line);
-    line->end(false);
+    line->goToEnd();
     type("!");
     click(placeOf(4, 0));
     EXPECT_EQ(text(2, 1), "abcdef!");
-    EXPECT_EQ(str(line->text()), "");
+    EXPECT_EQ(line->text(), "");
 }
 
 TEST_F(SheetPageTest, TheMouseSelectsAndTheKeysMakeCellsBold)
@@ -226,16 +237,16 @@ TEST_F(SheetPageTest, CellsGoThroughTheClipboard)
     clipboard("a\tb\n1\t\"two\nlines\"\n");
     grid().go({1, 1});
     grid().paste();
-    EXPECT_EQ(text(1, 1) + text(1, 2) + text(2, 1) + text(2, 2), "ab1two lines");
+    EXPECT_EQ(text(1, 1) + text(1, 2) + text(2, 1) + text(2, 2), "ab1two\nlines");
     EXPECT_EQ(grid().selected().size(), 4u);
     key(Qt::Key_C, ctrl());
-    EXPECT_EQ(clipboard(), "a\tb\n1\ttwo lines");
+    EXPECT_EQ(clipboard(), "a\tb\n1\t\"two\nlines\"");
     grid().go({9, 9});
     answerWith("Add and paste");
     key(Qt::Key_V, ctrl());
     EXPECT_EQ(grid().sheet().rowCount(), 11);
     EXPECT_EQ(grid().sheet().columnCount(), 11);
-    EXPECT_EQ(text(10, 10), "two lines");
+    EXPECT_EQ(text(10, 10), "two\nlines");
     key(Qt::Key_Z, ctrl()); // all of it is one step
     EXPECT_EQ(grid().sheet().rowCount(), 10);
     EXPECT_EQ(grid().sheet().columnCount(), 10);
@@ -326,7 +337,7 @@ TEST_F(SheetPageTest, FormulasAreCalculatedAndExplained)
     write({1, 0}, "5");
     EXPECT_EQ(sheets->book().shown(0, {2, 0}), "15");
     grid().go({2, 0});
-    EXPECT_EQ(str(field(sheets, "Text of the cell")->text()), "=A2*3");
+    EXPECT_EQ(lineAbove()->text(), "=A2*3");
     key(Qt::Key_C, ctrl());
     EXPECT_EQ(clipboard(), "15");
     grid().go({3, 1});
@@ -577,6 +588,203 @@ TEST_F(SheetPageTest, TheMenuOfASheetIsForTheOneThatWasClicked)
     EXPECT_EQ(text(1, 1), "second");
 }
 
+TEST_F(SheetPageTest, ACellTakesSeveralLines)
+{
+    openSheets();
+    const double usual = heightOf(0), heading = heightOf(SheetGrid::HEADING);
+    grid().go({1, 1});
+    grid().setFocus();
+    type("one");
+    key(Qt::Key_Return, alt());
+    type("two");
+    key(Qt::Key_Return, ctrl());
+    EXPECT_TRUE(grid().isEditing());
+    EXPECT_GT(cellField()->height(), 2 * usual - 10) << "the field grows with its text";
+    EXPECT_EQ(cellField()->verticalScrollBar()->maximum(), 0) << "and shows all of it";
+    type("three");
+    key(Qt::Key_Return);
+    EXPECT_FALSE(grid().isEditing());
+    EXPECT_EQ(text(1, 1), "one\ntwo\nthree");
+    EXPECT_EQ(grid().place(), (Place{2, 1}));
+
+    // The row is higher, and the others are below it.
+    EXPECT_GT(heightOf(0), usual + 20);
+    EXPECT_EQ(heightOf(1), usual);
+    EXPECT_EQ(grid().boundsOf(1, 0).top(), grid().boundsOf(0, 0).bottom());
+    click(placeOf(2, 0));
+    EXPECT_EQ(grid().place(), (Place{3, 0}));
+    click(Shown{&grid(), QRect(grid().boundsOf(0, 0).bottomLeft().toPoint() + QPoint(10, -6), QSize(2, 2))});
+    EXPECT_EQ(grid().place(), (Place{1, 0})) << "also at the lower end of the high one";
+
+    // In a text of several lines the arrows go from line to line.
+    grid().go({1, 1});
+    key(Qt::Key_F2);
+    key(Qt::Key_Up);
+    type("!");
+    key(Qt::Key_Return);
+    EXPECT_EQ(text(1, 1), "one\ntwo!\nthree");
+    key(Qt::Key_Z, ctrl());
+    EXPECT_EQ(text(1, 1), "one\ntwo\nthree");
+    grid().go({1, 1});
+    key(Qt::Key_Delete);
+    EXPECT_EQ(heightOf(0), usual);
+
+    grid().go({0, 0});
+    type("a");
+    key(Qt::Key_Return, alt());
+    type("b");
+    key(Qt::Key_Return);
+    EXPECT_GT(heightOf(SheetGrid::HEADING), heading + 10);
+    EXPECT_EQ(grid().boundsOf(0, 0).top(), grid().boundsOf(SheetGrid::HEADING, 0).bottom());
+    restart();
+    sheets = shown();
+    ASSERT_NE(sheets, nullptr);
+    EXPECT_EQ(text(0, 0), "a\nb");
+    EXPECT_GT(heightOf(SheetGrid::HEADING), heading + 10);
+}
+
+TEST_F(SheetPageTest, LineEndsStayWhenTheyArePasted)
+{
+    openSheets();
+    clipboard("one\ntwo");
+    grid().go({0, 0});
+    key(Qt::Key_V, ctrl());
+    EXPECT_EQ(text(0, 0) + "|" + text(1, 0), "one|two") << "into the cells below each other";
+    grid().go({0, 1});
+    key(Qt::Key_F2);
+    key(Qt::Key_V, ctrl());
+    key(Qt::Key_Return);
+    EXPECT_EQ(text(0, 1), "one\ntwo") << "but into one that is being written";
+    grid().go({0, 2});
+    click(lineAbove());
+    key(Qt::Key_V, ctrl());
+    key(Qt::Key_Return);
+    EXPECT_EQ(text(0, 2), "one\ntwo");
+
+    // A cell of another spreadsheet, into a cell and into the text of one.
+    clipboard("\"a \"\"b\"\"\r\nc\"\r\n");
+    grid().go({3, 0});
+    key(Qt::Key_V, ctrl());
+    EXPECT_EQ(text(3, 0), "a \"b\"\nc");
+    EXPECT_EQ(text(4, 0), "");
+    grid().go({3, 1});
+    type("x");
+    key(Qt::Key_V, ctrl());
+    key(Qt::Key_Return);
+    EXPECT_EQ(text(3, 1), "xa \"b\"\nc");
+    clipboard("7\r\n");
+    type("1");
+    key(Qt::Key_V, ctrl());
+    key(Qt::Key_Return);
+    EXPECT_EQ(text(4, 1), "17") << "the end of the line is not a part of the cell";
+
+    // And back to others.
+    grid().go({3, 0});
+    key(Qt::Key_C, ctrl());
+    EXPECT_EQ(clipboard(), "\"a \"\"b\"\"\nc\"");
+    clipboard(clipboard() + "\tnext");
+    grid().go({6, 0});
+    key(Qt::Key_V, ctrl());
+    EXPECT_EQ(text(6, 0) + "|" + text(6, 1), "a \"b\"\nc|next");
+}
+
+TEST_F(SheetPageTest, TheLineAboveGrowsOverTheCells)
+{
+    openSheets();
+    sheets->book().change(0, {{{1, 0}, "one\ntwo\nthree", std::nullopt}});
+    grid().refresh();
+    grid().go({1, 0});
+    settle();
+    CellField* const line = lineAbove();
+    const int usual = line->height();
+    const QPoint cells = grid().mapTo(sheets, QPoint(0, 0));
+    EXPECT_EQ(line->text(), "one\ntwo\nthree");
+    EXPECT_TRUE(find(sheets, "3 lines"));
+    click(line);
+    settle();
+    EXPECT_GT(line->height(), usual + 20);
+    EXPECT_EQ(grid().mapTo(sheets, QPoint(0, 0)), cells) << "the cells stay where they are";
+    line->goToEnd();
+    key(Qt::Key_Return, alt());
+    type("four");
+    EXPECT_EQ(line->verticalScrollBar()->maximum(), 0);
+    key(Qt::Key_Return);
+    settle();
+    EXPECT_EQ(text(1, 0), "one\ntwo\nthree\nfour");
+    EXPECT_EQ(line->height(), usual);
+    EXPECT_EQ(line->verticalScrollBar()->value(), 0);
+    EXPECT_TRUE(grid().hasFocus());
+}
+
+TEST_F(SheetPageTest, HighRowsAreScrolledAndCut)
+{
+    openSheets();
+    std::string many = "0";
+    for (int i = 1; i < 30; ++i)
+        many += "\n" + std::to_string(i);
+    std::vector<sheet::Change> changes;
+    for (int row = 1; row < 10; ++row)
+        changes.push_back({{row, 0}, row % 2 == 0 ? "short" : many, std::nullopt});
+    sheets->book().change(0, changes);
+    grid().refresh();
+    const double top = grid().boundsOf(SheetGrid::HEADING, 0).bottom();
+    EXPECT_LT(heightOf(0), 9 * heightOf(1)) << "a row does not become as high as you like";
+    EXPECT_GT(heightOf(0), 4 * heightOf(1));
+    // Everything can be reached with the keys and is in sight then.
+    grid().go({0, 0});
+    grid().setFocus();
+    std::vector<int> pages;
+    for (int before = -2; before != grid().place().row; key(Qt::Key_PageDown))
+        pages.push_back(before = grid().place().row);
+    EXPECT_EQ(pages.back(), 9);
+    EXPECT_GT(pages.size(), 2u);
+    EXPECT_LT(pages.size(), 7u);
+    EXPECT_GE(grid().boundsOf(8, 0).top(), top);
+    EXPECT_LE(grid().boundsOf(8, 0).bottom(), grid().height());
+    for (int row = 8; row >= 1; --row)
+    {
+        key(Qt::Key_Up);
+        EXPECT_EQ(grid().place().row, row);
+        EXPECT_GE(grid().boundsOf(row - 1, 0).top(), top);
+        EXPECT_LE(grid().boundsOf(row - 1, 0).bottom(), grid().height());
+    }
+    for (int i = 0; i < 10; ++i)
+        key(Qt::Key_PageUp);
+    EXPECT_EQ(grid().place().row, 0);
+    // All of the text is there while it is changed, also near the lower edge.
+    grid().go({9, 0});
+    key(Qt::Key_F2);
+    settle();
+    EXPECT_EQ(cellField()->text(), many);
+    EXPECT_GE(cellField()->y(), 0);
+    EXPECT_LE(cellField()->geometry().bottom(), grid().height());
+    EXPECT_GT(cellField()->height(), heightOf(8) + 50);
+    key(Qt::Key_Escape);
+}
+
+TEST_F(SheetPageTest, ATextOfSeveralLinesIsFilteredAndFound)
+{
+    openSheets();
+    sheets->book().change(0, {{{0, 0}, "The\nname", std::nullopt}, {{1, 0}, "red\napple", std::nullopt}, {{2, 0}, "pear", std::nullopt}});
+    grid().refresh();
+    grid().go({0, 0});
+    grid().setFocus();
+    answer([this](QWidget* dialog) {
+        EXPECT_TRUE(find(dialog, "Which rows are shown, by the column 'The name'?"));
+        field(dialog, "Find a value")->setText("red apple");
+        clickText(dialog, "None");
+        field(dialog, "Find a value")->setText("");
+        clickText(dialog, "OK");
+    });
+    key(Qt::Key_Down, alt());
+    settle();
+    EXPECT_EQ(grid().rowOf(0), 2);
+    key(Qt::Key_F, ctrl());
+    type("red app");
+    key(Qt::Key_Return);
+    EXPECT_TRUE(find(sheets, "Only in rows that the filter hides: 1"));
+}
+
 TEST_F(SheetPageTest, WhatWasCopiedElsewhereIsPastedAsItIs)
 {
     openSheets();
@@ -623,11 +831,11 @@ TEST_F(SheetPageTest, ARefusedTextStaysInTheLine)
     sheets->book().setRule(0, 0, rule);
     (void)store().createTree("Work");
     grid().go({1, 0});
-    auto* const line = field(sheets, "Text of the cell");
+    auto* const line = lineAbove();
     click(line);
     type("text");
     click(placeOf(4, 3));
-    EXPECT_EQ(str(line->text()), "text");
+    EXPECT_EQ(line->text(), "text");
     EXPECT_TRUE(line->hasFocus());
     EXPECT_EQ(grid().place(), (Place{1, 0})) << "the text is for this cell";
     EXPECT_NE(textsIn(sheets).find("does not fit"), std::string::npos);
@@ -636,12 +844,12 @@ TEST_F(SheetPageTest, ARefusedTextStaysInTheLine)
     askForMenu(placeOf(4, 3));
     EXPECT_EQ(openMenu(), nullptr);
     EXPECT_EQ(text(1, 0), "7");
-    EXPECT_EQ(str(line->text()), "text");
+    EXPECT_EQ(line->text(), "text");
     EXPECT_TRUE(line->hasFocus());
     // Also when the user goes to another part of the window.
     click(first<QTreeView>(window)->viewport());
     EXPECT_FALSE(line->hasFocus());
-    EXPECT_EQ(str(line->text()), "text");
+    EXPECT_EQ(line->text(), "text");
     EXPECT_FALSE(window->finishPages());
     window->command(Host::Command::DeleteTree, treeId());
     settle(); // without a question
@@ -651,7 +859,7 @@ TEST_F(SheetPageTest, ARefusedTextStaysInTheLine)
     EXPECT_TRUE(line->hasFocus());
     EXPECT_EQ(grid().place(), (Place{1, 0}));
     key(Qt::Key_Escape);
-    EXPECT_EQ(str(line->text()), "7");
+    EXPECT_EQ(line->text(), "7");
     EXPECT_TRUE(window->finishPages());
     click(placeOf(4, 3));
     EXPECT_EQ(grid().place(), (Place{5, 3}));
@@ -664,7 +872,7 @@ TEST_F(SheetPageTest, TheStatusLineTellsWhatIsNotStored)
     rule.kind = sheet::Rule::Kind::Integer;
     sheets->book().setRule(0, 0, rule);
     grid().go({1, 0});
-    auto* const line = field(sheets, "Text of the cell");
+    auto* const line = lineAbove();
     click(line);
     EXPECT_TRUE(shows("Saved"));
     type("x");

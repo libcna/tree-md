@@ -7,6 +7,7 @@ class QTabBar;
 
 namespace treemd::ui
 {
+    class CellField;
     class MenuButton;
     class Splitter;
 
@@ -87,6 +88,7 @@ namespace treemd::ui
         void moved();
         /// What is to be said about the present cell: what is wrong with it, or what it takes.
         void showHint();
+        void placeLine();
         /// Takes over what was written in the line above the cells.
         bool finishLine();
         /// The sheet that a tab stands for; -1 if there is none any more.
@@ -113,7 +115,8 @@ namespace treemd::ui
         bool areChartsShown_ = true;
         QFrame *tools_ = nullptr, *lineBar_ = nullptr, *tabsBar_ = nullptr;
         QLabel *place_ = nullptr, *hint_ = nullptr;
-        QLineEdit* line_ = nullptr;
+        QWidget* lineRoom_ = nullptr; ///< where the line lies
+        CellField* line_ = nullptr;   ///< above the cells; it grows over them while a text of several lines is written there
         QWidget* findBar_ = nullptr;
         QLineEdit* findField_ = nullptr;
         QLabel* findStatus_ = nullptr;
