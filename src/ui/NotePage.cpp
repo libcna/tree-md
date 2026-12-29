@@ -124,17 +124,6 @@ namespace treemd::ui
         }
     }
 
-    ColumnField::ColumnField(int columns, const std::string& text) : LineField(qs(text)), columns_(columns)
-    {
-        setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-        setAcceptDrops(false); // files are for the page
-    }
-    QSize ColumnField::sizeHint() const
-    {
-        const QSize usual = QLineEdit::sizeHint(); // seventeen small letters and the edges
-        return {usual.width() + columns_ * fontMetrics().horizontalAdvance('W') - 17 * fontMetrics().horizontalAdvance('x'), usual.height()};
-    }
-
     NotePage::NotePage(Host& host, Id noteId) : host_(host)
     {
         build();

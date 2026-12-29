@@ -58,6 +58,8 @@ namespace treemd::ui
         [[nodiscard]] int lineCount() const { return static_cast<int>(lines_.size()); }
         /// Goes to a cell of the sheet and selects it.
         void go(const sheet::Place& place);
+        /// While the user looks for something in the cells, the present one is marked as if the focus were here.
+        void setFinding(bool isFinding);
         /// All cells that are selected, line by line.
         [[nodiscard]] std::vector<sheet::Place> selected() const;
         [[nodiscard]] std::set<int> selectedRows() const; ///< without the heading
@@ -220,6 +222,7 @@ namespace treemd::ui
         std::optional<std::pair<int, int>> resized_; ///< a column whose width is being changed, and that width
         bool isOverwriting_ = false;                 ///< the arrow keys leave the cell that is being written
         bool isFinishing_ = false;
+        bool isFinding_ = false;
         Colors colors_;
         QScrollBar *across_, *down_;
         QLineEdit* editor_;

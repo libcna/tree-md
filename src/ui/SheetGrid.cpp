@@ -315,6 +315,12 @@ namespace treemd::ui
         moveTo({place.row == 0 || found == lines_.end() ? HEADING : static_cast<int>(found - lines_.begin()), place.column}, false);
     }
 
+    void SheetGrid::setFinding(bool isFinding)
+    {
+        isFinding_ = isFinding;
+        update();
+    }
+
     void SheetGrid::moveTo(Spot spot, bool extend)
     {
         spot.line = std::clamp(spot.line, HEADING, lineCount() - 1);
@@ -474,7 +480,7 @@ namespace treemd::ui
         if (cursor_.line >= firstLine && cursor_.line <= lastLine && cursor_.column >= firstColumn && cursor_.column <= lastColumn)
         {
             const QWidget* const focus = window()->focusWidget(); // also while a dialog is in front of it
-            const bool isActive = focus != nullptr && (focus == this || isAncestorOf(focus));
+            const bool isActive = isFinding_ || (focus != nullptr && (focus == this || isAncestorOf(focus)));
             drawFrame(painter, QRectF(boxOf(cursor_.line, cursor_.column)).adjusted(0.5, 0.5, -1.5, -1.5), isActive ? colors_.cursor : colors_.frozen, 2);
         }
     }

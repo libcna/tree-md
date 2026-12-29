@@ -497,7 +497,7 @@ namespace treemd::ui::dialogs
             {"Ctrl+Shift+D, Ctrl+Shift+U", "Note of today, new note from a template"},
             {"Ctrl+P", "Open a note by its title"},
             {"Ctrl+Shift+O", "Go to a heading of the note"},
-            {"Ctrl+Shift+F, Ctrl+F", "Search all notes, find in the note"},
+            {"Ctrl+Shift+F, Ctrl+F", "Search all notes, find in the note or the sheet"},
             {"Shift+F3", "Put a search together from conditions, and keep it under a name"},
             {"Shift+F4", "The sheets of the tree"},
             {"F2, Ctrl+D, Alt+Down", "In a sheet: change the cell, fill down, choose from the allowed values or filter"},

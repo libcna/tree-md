@@ -1,6 +1,7 @@
 #include "ui/SheetPage.hpp"
 
 #include <algorithm>
+#include <utility>
 
 #include <QBoxLayout>
 #include <QKeyEvent>
@@ -105,6 +106,7 @@ namespace treemd::ui
         all->setSpacing(0);
         all->addWidget(tools_ = buildTools());
         all->addWidget(lineBar_ = buildLine());
+        all->addWidget(findBar_ = buildFindBar());
         all->addWidget(split_, 1);
         all->addWidget(tabsBar_ = buildTabs());
         applySettings();
@@ -156,18 +158,19 @@ namespace treemd::ui
         connect(frozen_->menu(), &QMenu::aboutToShow, this, [this] { fillFrozenMenu(); });
         auto* rule = tool("Allowed values…", "Choose what may stand in this column", [this] { editRule(); });
         auto* filters = tool("Filter…", "Choose which rows are shown by the values of this column, and sort them (Alt+Down in the heading)", [this] { filter(); });
+        auto* look = toolButton("Find", "Find a text in this sheet (Ctrl+F)", [this] { showFind(); });
         allRows_ = tool("Show all rows", "Without filters and in the order of the sheet", [this] { showAllRows(); });
         arrange_ = tool("Apply again", "Filter and sort by what the cells are now", [this] { arrange(); });
         auto* chart = tool("Chart…", "Draw the selected cells as a chart", [this] { editChart(); });
         chartsButton_ = tool("Charts", "Show or hide the charts of the sheet", [this] { showCharts(chartsButton_->isChecked()); });
         chartsButton_->setCheckable(true);
-        forSheet_ = {bold_, italic_, strikethrough_, row, rows, column, columns, frozen_, filters, rule, chart};
+        forSheet_ = {bold_, italic_, strikethrough_, row, rows, column, columns, frozen_, look, filters, rule, chart};
 
         auto* bar = new QFrame;
         setClass(bar, "markdown-bar");
         auto* line = new FlowLayout(bar, 1);
         for (QWidget* each : std::initializer_list<QWidget*>{undo_, redo_, separator(), bold_, italic_, strikethrough_, separator(), row, rows, column, columns, separator(),
-                                                             frozen_, rule, separator(), filters, allRows_, arrange_, separator(), chart, chartsButton_})
+                                                             frozen_, rule, separator(), look, filters, allRows_, arrange_, separator(), chart, chartsButton_})
             line->addWidget(each);
         return bar;
     }
@@ -190,6 +193,29 @@ namespace treemd::ui
         auto* bar = row(6, {place_, line_, hint_});
         static_cast<QBoxLayout*>(bar->layout())->setStretchFactor(line_, 1);
         setClass(bar, "cell-line");
+        forSheet_.push_back(bar);
+        return bar;
+    }
+
+    QWidget* SheetPage::buildFindBar()
+    {
+        findField_ = new ColumnField(24);
+        findField_->setPlaceholderText("Find in this sheet");
+        filterKeys(findField_, [this](QKeyEvent& event) {
+            const bool isEnter = event.key() == Qt::Key_Return || event.key() == Qt::Key_Enter;
+            if (event.key() == Qt::Key_Escape)
+                closeFind();
+            else if (isEnter)
+                find(!(event.modifiers() & Qt::ShiftModifier));
+            else
+                return false;
+            return true;
+        });
+        findStatus_ = styledLabel("", "dim");
+        auto* const bar = row(px(6), {label("Find:"), findField_, toolButton("Previous", "The cell before (Shift+Enter)", [this] { find(false); }),
+                                      toolButton("Next", "The next cell (Enter)", [this] { find(true); }), findStatus_, spring(), toolButton("✕", "Close (Esc)", [this] { closeFind(); })});
+        setClass(bar, "find-bar");
+        bar->hide();
         forSheet_.push_back(bar);
         return bar;
     }
@@ -442,6 +468,7 @@ namespace treemd::ui
     {
         tools_->layout()->setContentsMargins(px(6), px(2), px(6), px(2));
         lineBar_->layout()->setContentsMargins(px(6), px(3), px(6), px(3));
+        findBar_->layout()->setContentsMargins(px(8), px(4), px(8), px(4));
         tabsBar_->layout()->setContentsMargins(px(4), 0, px(4), 0);
         tabsBar_->setFixedHeight(px(30) + 1);
         place_->setMinimumWidth(px(64));
@@ -462,6 +489,8 @@ namespace treemd::ui
         if (!finish())
             return refreshTabs(); // the tab before is the selected one again
         grid_->show(index);
+        findStatus_->clear(); // it was about the sheet before
+        soughtLast_.clear();
         refresh();
     }
 
@@ -732,6 +761,55 @@ namespace treemd::ui
     {
         if (book_.count() > 0 && finish())
             grid_->attempt([&] { book_.setFrozen(sheetIndex(), columns); });
+    }
+
+    // --- finding ------------------------------------------------------------------------------------------------------
+
+    void SheetPage::showFind()
+    {
+        if (book_.count() == 0 || !finish())
+            return;
+        soughtLast_.clear();
+        findBar_->show();
+        grid_->setFinding(true);
+        findField_->setFocus();
+        findField_->selectAll();
+    }
+
+    void SheetPage::closeFind()
+    {
+        findBar_->hide();
+        grid_->setFinding(false);
+        focusGrid();
+    }
+
+    void SheetPage::find(bool forward)
+    {
+        const std::string wanted = str(findField_->text());
+        findStatus_->clear();
+        if (wanted.empty() || book_.count() == 0 || !finish())
+            return;
+        std::vector<int> rows{0}, hidden; // the heading is always there
+        rows.insert(rows.end(), grid_->rows().begin(), grid_->rows().end());
+        std::vector<int> lines(static_cast<std::size_t>(grid_->sheet().rowCount()), -1);
+        for (std::size_t i = 0; i < rows.size(); ++i)
+            lines[static_cast<std::size_t>(rows[i])] = static_cast<int>(i);
+        for (std::size_t i = 0; i < lines.size(); ++i)
+            if (lines[i] < 0)
+                hidden.push_back(static_cast<int>(i));
+        const auto places = sheet::cellsWith(book_, sheetIndex(), rows, wanted);
+        const std::size_t others = sheet::cellsWith(book_, sheetIndex(), hidden, wanted).size();
+        const bool isNew = std::exchange(soughtLast_, wanted) != wanted;
+        if (places.empty())
+            return findStatus_->setText(qs(others == 0 ? "Not found" : "Only in rows that the filter hides: " + std::to_string(others)));
+        const auto spotOf = [&](const sheet::Place& place) { return std::pair(lines[static_cast<std::size_t>(place.row)], place.column); };
+        const auto here = spotOf(grid_->place());
+        // The present cell is passed over, unless nothing has been looked for yet.
+        const auto border = forward == isNew ? std::ranges::lower_bound(places, here, {}, spotOf) : std::ranges::upper_bound(places, here, {}, spotOf);
+        const auto chosen = forward ? (border == places.end() ? places.begin() : border) : std::prev(border == places.begin() ? places.end() : border);
+        grid_->go(*chosen);
+        findStatus_->setText(qs(std::to_string(chosen - places.begin() + 1) + " of " + std::to_string(places.size()) +
+                                (others == 0 ? "" : ", " + std::to_string(others) + " more in rows that the filter hides")));
     }
 
     void SheetPage::fillMenu(QMenu& menu)

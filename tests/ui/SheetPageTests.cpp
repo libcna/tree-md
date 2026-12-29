@@ -394,6 +394,73 @@ TEST_F(SheetPageTest, RowsAreFilteredAndSortedWithoutChangingTheSheet)
     EXPECT_FALSE(find(sheets, "Show all rows"));
 }
 
+TEST_F(SheetPageTest, ATextIsFoundInTheCells)
+{
+    openSheets();
+    clipboard("pear\tn\nPear tree\t2\napple\t3\nold pear\t1");
+    grid().go({0, 0});
+    grid().paste();
+    grid().go({0, 0});
+    key(Qt::Key_F, ctrl());
+    auto* const wanted = field(sheets, "Find in this sheet");
+    EXPECT_TRUE(wanted->hasFocus());
+    type("pear");
+    key(Qt::Key_Return);
+    EXPECT_EQ(grid().place(), (Place{0, 0})) << "the present cell counts at the beginning";
+    EXPECT_TRUE(find(sheets, "1 of 3"));
+    key(Qt::Key_Return);
+    EXPECT_EQ(grid().place(), (Place{1, 0}));
+    key(Qt::Key_Return);
+    EXPECT_EQ(grid().place(), (Place{3, 0}));
+    key(Qt::Key_Return);
+    EXPECT_EQ(grid().place(), (Place{0, 0})) << "from the beginning again";
+    key(Qt::Key_Return, Qt::ShiftModifier);
+    EXPECT_EQ(grid().place(), (Place{3, 0}));
+    EXPECT_TRUE(find(sheets, "3 of 3"));
+    EXPECT_TRUE(wanted->hasFocus());
+    type("x");
+    key(Qt::Key_Return);
+    EXPECT_TRUE(find(sheets, "Not found"));
+    EXPECT_EQ(grid().place(), (Place{3, 0}));
+    // The keys are for the cells again.
+    key(Qt::Key_Escape);
+    EXPECT_FALSE(wanted->isVisible());
+    EXPECT_TRUE(grid().hasFocus());
+    type("plum");
+    clickText(sheets, "Find");
+    EXPECT_EQ(text(3, 0), "plum") << "what was being written is stored first";
+    EXPECT_TRUE(wanted->hasFocus());
+}
+
+TEST_F(SheetPageTest, FindingFollowsTheRowsThatAreShown)
+{
+    openSheets();
+    clipboard("name\tn\npear\t2\npear\t3\npear\t1\napple\t4");
+    grid().go({0, 0});
+    grid().paste();
+    sheets->book().setSort(0, sheet::Sort{1, true});
+    sheets->book().setFilter(0, 1, std::set<std::string>{"1", "3", "4"});
+    grid().refresh();
+    grid().go({0, 0});
+    key(Qt::Key_F, ctrl());
+    type("pear");
+    key(Qt::Key_Return);
+    EXPECT_EQ(grid().place(), (Place{2, 0}));
+    EXPECT_TRUE(find(sheets, "1 of 2, 1 more in rows that the filter hides"));
+    key(Qt::Key_Return);
+    EXPECT_EQ(grid().place(), (Place{3, 0}));
+    key(Qt::Key_A, ctrl());
+    type("2");
+    key(Qt::Key_Return);
+    EXPECT_TRUE(find(sheets, "Only in rows that the filter hides: 1"));
+    // It is about one sheet.
+    sheets->addSheet();
+    EXPECT_FALSE(find(sheets, "Only in rows that the filter hides: 1"));
+    key(Qt::Key_F, ctrl());
+    key(Qt::Key_Return);
+    EXPECT_TRUE(find(sheets, "Not found"));
+}
+
 TEST_F(SheetPageTest, AColumnTakesOnlyWhatIsAllowed)
 {
     openSheets();

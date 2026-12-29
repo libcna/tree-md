@@ -247,6 +247,9 @@ namespace treemd::sheet
     /// What the cells of a column show, each value once and in order, and in how many rows it is. Empty rows do not count.
     [[nodiscard]] std::vector<std::pair<std::string, int>> valuesOf(const Workbook& book, int index, int column);
 
+    /// The cells of @p rows that show a text or have it as a part, row by row. Capitals and diacritics make no difference.
+    [[nodiscard]] std::vector<Place> cellsWith(const Workbook& book, int index, const std::vector<int>& rows, const std::string& wanted);
+
     /// How many sheets a tree has with something in them.
     [[nodiscard]] int sheetsWithContent(Store& store, Id treeId);
 }

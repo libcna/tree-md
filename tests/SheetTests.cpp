@@ -305,6 +305,29 @@ TEST_F(SheetTest, SheetsGoWithTheirTreeButNotByAccident)
     EXPECT_EQ(left.number(0), 0);
 }
 
+TEST_F(SheetTest, CellsAreFoundByWhatTheyShow)
+{
+    book.addSheet();
+    write(0, "A1", "Ovoce");
+    write(0, "B1", "Cena");
+    write(0, "A2", "Žluté hrušky");
+    write(0, "B2", "12");
+    write(0, "B3", "=B2*2");
+    write(0, "C4", "HRUŠKA");
+    const auto found = [&](const std::vector<int>& rows, const std::string& wanted) {
+        std::string all;
+        for (const Place& place : cellsWith(book, 0, rows, wanted))
+            all += placeName(place) + " ";
+        return all;
+    };
+    EXPECT_EQ(found({0, 1, 2, 3}, "hrusk"), "A2 C4 ");
+    EXPECT_EQ(found({3, 1}, "Hrušk"), "C4 A2 ") << "in the order of the rows";
+    EXPECT_EQ(found({0, 1, 2, 3}, "24"), "B3 ") << "the result of a formula";
+    EXPECT_EQ(found({0, 1, 2, 3}, "B2"), "") << "and not its text";
+    EXPECT_EQ(found({0, 1, 2, 3}, "ce"), "A1 B1 ");
+    EXPECT_EQ(found({0, 1, 2, 3}, ""), "");
+}
+
 TEST(SheetsAround, TheHelpAndTheApiKeepTheSheetsOfTheUser)
 {
     RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-sheets-" + newUuid())};

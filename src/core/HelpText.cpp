@@ -86,7 +86,7 @@ For an idea that has no place yet there is the [[Inbox]].
 | `Ctrl+P` | open a note by its title |
 | `Ctrl+J` | the notes that were opened last |
 | `Ctrl+Shift+F`, `Shift+F3` | search all notes, put a search together from conditions |
-| `Ctrl+F` | find in this note |
+| `Ctrl+F` | find in this note, or in this sheet |
 | `Ctrl+Shift+O` | go to a heading |
 | `Alt+Left`, `Alt+Right` | back, forward |
 | `Ctrl+Tab`, `Alt+1` to `Alt+9` | the next tab, a tab by its number |
@@ -134,6 +134,7 @@ For an idea that has no place yet there is the [[Inbox]].
 | `Ctrl` and an arrow, `Ctrl+Home`, `Ctrl+End` | to the end of what is written, to the first cell, to the last |
 | `Ctrl+D` | fill the first selected row down |
 | `Alt+Down` | the list of allowed values; in the heading, filter and order |
+| `Ctrl+F` | find in this sheet |
 | `Ctrl+Page Up`, `Ctrl+Page Down` | the sheet before, the next one |
 
 ## Time and the rest
@@ -707,7 +708,7 @@ Some useful ones:
 
 {1, "Find and replace", "♻️", R"md(# Find and replace
 
-`Ctrl+F` finds in the note that is shown. `Enter` goes to the next place, `Shift+Enter` to the one before, `Esc` closes the line. In the preview it finds in what is shown there; when the source stands beside it, both show the place.
+`Ctrl+F` finds in the note that is shown. `Enter` goes to the next place, `Shift+Enter` to the one before, `Esc` closes the line. In the preview it finds in what is shown there; when the source stands beside it, both show the place. In a tab with [[Sheets]] it finds in the cells of the present sheet.
 
 `Ctrl+R`, *Replace in many notes…*, changes a text in many notes at once. It shows every change first, and you choose which notes get it. Protected and encrypted notes are left alone.
 
@@ -831,6 +832,7 @@ Every tree has its own **sheets**: tables for numbers, lists and small calculati
 - **Writing**: type into a cell and press `Enter` or `Tab`. `F2` or a double click changes what is there; the line above the cells does, too. `Esc` leaves it as it was.
 - **Whole cells** can be bold (`Ctrl+B`), italic (`Ctrl+I`) or struck through (`Ctrl+Shift+S`). There are no other formats, and cells cannot be joined.
 - `Ctrl+C`, `Ctrl+X` and `Ctrl+V` work with other spreadsheets, too. `Ctrl+D` fills the first selected row into those below.
+- `Ctrl+F` finds what the cells of this sheet show, capitals and accents or not. `Enter` goes to the next cell, `Shift+Enter` to the one before, `Esc` closes the line. It tells if there is more in rows that a filter hides.
 - `Ctrl+Z` and `Ctrl+Y` undo and redo everything, also a deleted sheet, as long as the tab is open.
 
 More: [[Filters and order]], [[Allowed values]], [[Formulas]] and [[Charts]].

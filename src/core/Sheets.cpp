@@ -406,6 +406,20 @@ namespace treemd::sheet
         return result;
     }
 
+    std::vector<Place> cellsWith(const Workbook& book, int index, const std::vector<int>& rows, const std::string& wanted)
+    {
+        std::vector<Place> found;
+        const std::string key = searchKey(wanted);
+        if (key.empty())
+            return found;
+        const Sheet& sheet = book.sheet(index);
+        for (const int row : rows)
+            for (int column = 0; column < sheet.columnCount(); ++column)
+                if (const Place place{row, column}; !sheet.cell(place).text.empty() && searchKey(book.shown(index, place)).find(key) != std::string::npos)
+                    found.push_back(place);
+        return found;
+    }
+
     // --- the database -------------------------------------------------------------------------------------------------
 
     Workbook::Workbook(Store& store, Id treeId) : store_(store), treeId_(treeId)

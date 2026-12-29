@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- **Find in a sheet**: `Ctrl+F`, or *Find* in the tool bar, finds a text in the cells of the present sheet, as it does in a note. It looks for what the cells show, so for the result of a formula; capitals and accents make no
+  difference. `Enter` goes to the next cell in the order that is seen, `Shift+Enter` to the one before. Rows that a filter hides are not shown, but it tells if the text is there, too.
+
 ## 0.7.2 (2026-12-28)
 
 - **Daily notes are kept by year and month**: that of 2026-12-24 is *Daily notes / 2026 / 12 / 2026-12-24*, the newest first everywhere. The daily notes that are there already are moved to their months when the vault is

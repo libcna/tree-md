@@ -671,10 +671,12 @@ namespace treemd::ui
                                                 if (const auto open = current())
                                                     open->page->chooseHeading();
                                             }),
-                                       item("Find in the note", "Ctrl+F",
+                                       item("Find in the note or sheet", "Ctrl+F",
                                             [this] {
                                                 if (const auto open = current())
                                                     open->page->showFind();
+                                                else if (const auto book = currentBook())
+                                                    book->page->showFind();
                                             }),
                                        item("Search all notes", "Ctrl+Shift+F",
                                             [this] {

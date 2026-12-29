@@ -176,10 +176,11 @@ come from [Monocypher](https://monocypher.org).
 - *Allowed values…* limits a column to integers, decimal numbers, days, times, a list, a length of the text, or what a formula allows. What does not fit is refused, and what was there before is marked.
 - The button in each heading filters and sorts. The sheet remembers both, and **only the view changes**: the rows keep their places and their numbers.
 - Formulas have a hundred functions. Numbers in them have a point, and semicolons stand between the arguments: `=ROUND(B2*1.5; 2)`. `Sheet2.B2` is a cell of another sheet.
+- `Ctrl+F` finds a text in what the cells of the sheet show.
 - *Chart…* draws the selected cells as bars, lines, areas, a pie or points.
 - Cells are copied from and to other spreadsheets. Files of theirs are neither read nor written.
 
-The sheets are in the database, and so in all backups. They are **not encrypted**, the search does not look into them, and they are not exported. Deleting a tree deletes its sheets.
+The sheets are in the database, and so in all backups. They are **not encrypted**, the search in all notes does not look into them, and they are not exported. Deleting a tree deletes its sheets.
 
 ## Search
 

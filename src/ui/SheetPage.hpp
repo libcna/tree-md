@@ -65,6 +65,8 @@ namespace treemd::ui
         void showCharts(bool isShown);
         /// So many columns at the left do not scroll.
         void freeze(int columns);
+        /// Opens the line that looks for a text in the cells of the present sheet.
+        void showFind();
         /// @}
 
     protected:
@@ -75,6 +77,7 @@ namespace treemd::ui
     private:
         [[nodiscard]] QFrame* buildTools();
         [[nodiscard]] QFrame* buildLine();
+        [[nodiscard]] QWidget* buildFindBar();
         [[nodiscard]] QFrame* buildTabs();
         /// Something was changed: all parts show the present state.
         void refresh();
@@ -93,6 +96,9 @@ namespace treemd::ui
         void showTabMenu(QPoint place);
         /// Removes rows or columns, and tells if a chart went with them.
         void removeWithCharts(const std::function<void()>& change);
+        void closeFind();
+        /// Goes to the next cell that shows the text, or to the one before, in the order in which the rows are shown.
+        void find(bool forward);
         void fillMenu(QMenu& menu);
         void fillFrozenMenu();
 
@@ -108,6 +114,10 @@ namespace treemd::ui
         QFrame *tools_ = nullptr, *lineBar_ = nullptr, *tabsBar_ = nullptr;
         QLabel *place_ = nullptr, *hint_ = nullptr;
         QLineEdit* line_ = nullptr;
+        QWidget* findBar_ = nullptr;
+        QLineEdit* findField_ = nullptr;
+        QLabel* findStatus_ = nullptr;
+        std::string soughtLast_; ///< the present cell counts, too, when the user begins to look for something else
         QPushButton *undo_ = nullptr, *redo_ = nullptr, *bold_ = nullptr, *italic_ = nullptr, *strikethrough_ = nullptr;
         QPushButton *allRows_ = nullptr, *arrange_ = nullptr, *chartsButton_ = nullptr;
         MenuButton* frozen_ = nullptr;

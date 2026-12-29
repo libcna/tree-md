@@ -65,6 +65,16 @@ namespace treemd::ui
     public:
         explicit LineField(const QString& text = {}, QWidget* parent = nullptr);
     };
+    /// A field that would like to be so many letters wide, and gives way if there is no room.
+    class ColumnField : public LineField
+    {
+    public:
+        explicit ColumnField(int columns, const std::string& text = {});
+        [[nodiscard]] QSize sizeHint() const override;
+
+    private:
+        int columns_;
+    };
     /// Lets the user write into a box, too. It neither completes what is written nor keeps it for the next time.
     void makeWritable(QComboBox& box);
 
