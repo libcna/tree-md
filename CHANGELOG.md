@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.7.3 (2026-12-29)
 
 - **Find in a sheet**: `Ctrl+F`, or *Find* in the tool bar, finds a text in the cells of the present sheet, as it does in a note. It looks for what the cells show, so for the result of a formula; capitals and accents make no
   difference. `Enter` goes to the next cell in the order that is seen, `Shift+Enter` to the one before. Rows that a filter hides are not shown, but it tells if the text is there, too.
@@ -8,6 +8,7 @@
   other spreadsheets and come from them, too. Version 0.7.2 can open such a vault, but shows the text on one line and makes blanks of the line ends if the cell is changed there.
 - **Depth of the graph**: *Around this note* shows the notes that are up to 20 steps away from it, as many as you choose. Until now it was always two. The graph remembers the number.
   Another note can be put into the middle there, and *Around this note* is offered while a sheet is shown, too.
+- The database keeps format 9.
 
 ## 0.7.2 (2026-12-28)
 

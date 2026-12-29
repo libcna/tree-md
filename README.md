@@ -319,13 +319,13 @@ program in a private X server and takes pictures.
 **Debian 13, Ubuntu 25.04 and later**: `tree-md_<version>_amd64.deb`. It takes Qt from the system, in the version that it was built with or a later one, puts Tree MD into the menu, and the newer one updates the older one:
 
 ```sh
-sudo apt install ./tree-md_0.7.2_amd64.deb
+sudo apt install ./tree-md_0.7.3_amd64.deb
 ```
 
 **Without rights of an administrator**, or on other Linux systems with Qt 6.8 (its library `qt6-base`, for Wayland also `qt6-wayland`; for the sound of reminders `pw-play`, `paplay` or `aplay`): `tree-md-<version>-linux-x86_64.tar.gz` installs or updates it for one user:
 
 ```sh
-tar -xzf tree-md-0.7.2-linux-x86_64.tar.gz -C ~/.local --strip-components=1
+tar -xzf tree-md-0.7.3-linux-x86_64.tar.gz -C ~/.local --strip-components=1
 ```
 
 Up to 0.7.0 Tree MD brought libraries of its own. After an update from such a version, this removes them:
