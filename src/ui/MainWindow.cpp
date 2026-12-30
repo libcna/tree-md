@@ -1771,6 +1771,25 @@ namespace treemd::ui
         });
     }
 
+    std::optional<bool> MainWindow::askForAlias(const WantedNote& wanted)
+    {
+        Store& store = vault_->store();
+        const auto there = store.notesNamed(wanted.treeId, wanted.title);
+        std::vector<NoteInfo> others;
+        std::ranges::copy_if(there, std::back_inserter(others), [](const NoteInfo& note) { return !note.alias.empty(); });
+        if (others.empty())
+            return false;
+        // One that can lose it is named first.
+        std::ranges::stable_partition(others, [](const NoteInfo& note) { return !note.isProtected; });
+        const bool isFree = others.size() == there.size() && !others.back().isProtected; // when all of them have lost it
+        const std::string question = "Create the note '" + wanted.title + "'?";
+        const std::string text = "'" + store.pathText(others.front().id) + "' " + (others.size() == 1 ? "has" : "and " + std::to_string(others.size() - 1) + " more have") + " this name as an alias.";
+        if (others.front().isProtected)
+            return dialogs::confirm(*this, question, text + " It is protected and keeps the alias, so links to the name may ask which note is meant.", "Create") ? std::optional(false) : std::nullopt;
+        return dialogs::ask(*this, question, text + (isFree ? " If the alias is removed, links to the name lead to the new note. If it stays, they may ask which one is meant." : " Links to the name may ask which note is meant."),
+                            "Create and remove the alias", "Create only", true);
+    }
+
     void MainWindow::openExternally(const std::string& address)
     {
         std::error_code error;
@@ -2075,7 +2094,10 @@ namespace treemd::ui
             if (const auto open = current(); open && which == Command::CreateWantedBelow)
                 if (const auto shown = store.info(open->page->noteId()); shown && shown->treeId == wanted->treeId)
                     parent = shown->id;
-            const Id made = store.createWanted(id, parent).id;
+            const auto takeAlias = askForAlias(*wanted);
+            if (!takeAlias)
+                return;
+            const Id made = store.createWanted(id, parent, Store::AT_END, *takeAlias).id;
             if (parent)
                 store.setExpanded(*parent, true);
             showCreated(made, std::nullopt);

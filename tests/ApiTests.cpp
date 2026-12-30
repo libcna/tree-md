@@ -302,6 +302,12 @@ TEST_F(ApiTest, WantedNotesSearchesAndTheRest)
     EXPECT_EQ(code("GET", mine), "404 not_found");
     EXPECT_EQ(code("DELETE", "/wanted/" + list[0]["id"].get<std::string>()), "204");
     EXPECT_EQ(code("POST", wanted, R"({"title": "A"})"), "409 not_possible");
+    EXPECT_EQ(code("POST", wanted, R"({"title": "A", "separate": false})"), "409 not_possible");
+    EXPECT_EQ(code("POST", wanted, R"({"title": "A", "separate": "yes"})"), "400 bad_request");
+    const json another = ask("POST", wanted, R"({"title": "A", "separate": true})");
+    EXPECT_EQ(last.status, 201);
+    EXPECT_EQ(another["exists"], true);
+    EXPECT_EQ(code("DELETE", "/wanted/" + another["id"].get<std::string>()), "204");
 
     EXPECT_EQ(ask("POST", "/searches", R"({"name": "Week", "query": "changed:7d"})")["searches"].size(), 1u);
     const json kept = ask("GET", "/searches")["searches"][0];

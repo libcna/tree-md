@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- **A wanted note may have the name of another note**, its title or an alias. Until now such a name was refused; now Tree MD tells which note has it and asks. The list and the suggestions after `[[` say so, too. When the
+  note is made, Tree MD asks whether the other one loses the alias, so that links to the name lead to the new note. In the internal API, `POST /trees/{id}/wanted` takes `separate`.
+
 ## 0.7.3 (2026-12-29)
 
 - **Find in a sheet**: `Ctrl+F`, or *Find* in the tool bar, finds a text in the cells of the present sheet, as it does in a note. It looks for what the cells show, so for the result of a formula; capitals and accents make no

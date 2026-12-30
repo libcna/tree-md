@@ -2,6 +2,7 @@
 #include "core/Store.hpp"
 
 #include <algorithm>
+#include <map>
 #include <set>
 
 #include "core/Util.hpp"
@@ -131,10 +132,21 @@ namespace treemd
 
     std::vector<NoteInfo> Store::notesNamed(Id treeId, const std::string& name)
     {
+        // The alias by which each of them has the name; none if it is the title, also when it is both.
+        std::map<Id, std::string> aliases;
+        for (const auto& each : called(foldCase(nameOf(name))))
+            if (each.isAlias)
+                aliases.emplace(each.id, each.name);
+            else
+                aliases[each.id].clear();
         std::vector<NoteInfo> result;
-        for (const Id id : notesCalled(foldCase(nameOf(name))))
+        for (const auto& [id, alias] : aliases)
             if (auto note = info(id); note && note->treeId == treeId)
+            {
+                note->alias = alias;
                 result.push_back(std::move(*note));
+            }
+        std::ranges::stable_partition(result, [](const NoteInfo& note) { return note.alias.empty(); });
         return result;
     }
 
@@ -155,7 +167,7 @@ namespace treemd
         return row.step() ? std::optional(wantedIn(row)) : std::nullopt;
     }
 
-    bool Store::addWanted(Id treeId, const std::string& name)
+    bool Store::addWanted(Id treeId, const std::string& name, bool separate)
     {
         const std::string text = nameOf(name), key = foldCase(text);
         if (text.empty())
@@ -163,8 +175,9 @@ namespace treemd
         Transaction transaction(database_);
         if (!tree(treeId))
             throw ModelError("The tree does not exist.");
-        if (const auto there = notesNamed(treeId, text); !there.empty())
-            throw ModelError("There is a note of this name already: " + pathText(there.front().id));
+        if (!separate && !wantedNamed(treeId, text))
+            if (const auto there = notesNamed(treeId, text); !there.empty())
+                throw ModelError((there.front().alias.empty() ? "There is a note of this name already: " : "A note has this name as an alias already: ") + pathText(there.front().id));
         const Id number = freshNumber("wanted_note");
         database_.run("INSERT OR IGNORE INTO wanted_note(id, tree_id, title, title_key, by_link, created_at) VALUES (?, ?, ?, ?, 0, ?)", number, treeId, text, key, nowMillis());
         const bool added = database_.changes() > 0;
@@ -199,13 +212,17 @@ namespace treemd
 
     void Store::keepWanted(Id id) { database_.run("UPDATE wanted_note SET by_link = 0 WHERE id = ?", id); }
 
-    Note Store::createWanted(Id wantedId, std::optional<Id> parentId, int position)
+    Note Store::createWanted(Id wantedId, std::optional<Id> parentId, int position, bool takeAlias)
     {
         Transaction transaction(database_);
         const auto wanted = wantedNote(wantedId);
         if (!wanted)
             throw ModelError("This wanted note is not in the list any more.");
         const Note note = createNote(wanted->treeId, parentId, wanted->title, position);
+        if (takeAlias)
+            for (const auto& each : notesNamed(wanted->treeId, wanted->title))
+                if (!each.alias.empty() && !each.isProtected)
+                    removeAlias(each.id, each.alias);
         removeWanted(wantedId);
         transaction.commit();
         return note;

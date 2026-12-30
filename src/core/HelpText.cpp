@@ -546,6 +546,8 @@ A name comes there
 
 *Create the note* makes it and takes the name off the list. A name that came by a link goes by itself when the last such link is gone.
 
+You can also want a note whose name another one has already, as its title or as one of its [[Aliases]]: Tree MD tells you and asks. Links to an alias lead to the note that has it until the new note is made. Then Tree MD asks whether the other note loses the alias. If it does, the links lead to the new note; if both have the name, a click may ask which one is meant.
+
 The list can be ordered by name or by the time.
 )md"},
 

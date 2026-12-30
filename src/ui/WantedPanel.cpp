@@ -6,6 +6,8 @@
 #include <QLineEdit>
 #include <QMenu>
 
+#include "ui/Dialogs.hpp"
+
 namespace treemd::ui
 {
     namespace
@@ -14,11 +16,14 @@ namespace treemd::ui
         constexpr const char* ORDER = "wanted.order"; ///< the setting; its value is one of KEYS
         constexpr std::array<const char*, 3> KEYS{"name", "newest", "oldest"}, NAMES{"By name", "Newest first", "Oldest first"}; // as in Order
 
-        std::string originOf(const WantedNote& wanted)
+        /// @p there are the notes of the tree that are called so already.
+        std::string originOf(const WantedNote& wanted, const std::vector<NoteInfo>& there)
         {
             const std::string links = wanted.links == 0 ? "" : wanted.links == 1 ? "linked in 1 note" : "linked in " + std::to_string(wanted.links) + " notes";
             const std::string origin = wanted.byLink ? links : links.empty() ? "added by you" : "added by you, " + links;
-            return wanted.exists ? "a note is called so now; " + origin : origin;
+            if (there.empty())
+                return origin;
+            return (there.front().alias.empty() ? "a note is called so now; " : "also an alias of '" + there.front().title + "'; ") + origin;
         }
     }
 
@@ -129,7 +134,17 @@ namespace treemd::ui
             return;
         try
         {
-            const bool added = store.addWanted(treeShown_(), name);
+            const Id tree = treeShown_();
+            const auto there = store.wantedNamed(tree, name) ? std::vector<NoteInfo>() : store.notesNamed(tree, name);
+            if (!there.empty())
+            {
+                const NoteInfo& first = there.front();
+                const std::string text = "'" + store.pathText(first.id) + "' " + (first.alias.empty() ? "has this title already. When there are two such notes, links to the name may ask which one is meant."
+                                                                                                    : "has this name as an alias. Links to it lead there until the new note is made.");
+                if (!dialogs::confirm(host_, "Do you want another note called '" + name + "'?", text, "Add to the list"))
+                    return;
+            }
+            const bool added = store.addWanted(tree, name, !there.empty());
             field_->clear(); // shows the whole list again
             host_.showStatus(added ? "'" + name + "' is in the list of wanted notes." : "'" + name + "' was in the list of wanted notes already.");
         }
@@ -149,10 +164,10 @@ namespace treemd::ui
         Store& store = host_.vault().store();
         const auto notes = store.quickFind(typed, MOST_HINTS, treeShown_());
         std::string state = notes.empty() ? "No note of this tree is called so." : "Notes of this tree with similar names:";
-        if (!store.notesNamed(treeShown_(), typed).empty())
-            state = "There is a note of this name already.";
-        else if (std::ranges::any_of(store.wantedNotes(treeShown_()), [&](const WantedNote& each) { return foldCase(each.title) == foldCase(typed); }))
+        if (store.wantedNamed(treeShown_(), typed))
             state = "This name is in the list already.";
+        else if (const auto there = store.notesNamed(treeShown_(), typed); !there.empty())
+            state = there.front().alias.empty() ? "There is a note of this name already." : "A note has this name as an alias already.";
         hints_->layout()->addWidget(wrappedLabel(state, "dim small"));
         for (const auto& note : notes)
         {
@@ -167,7 +182,8 @@ namespace treemd::ui
         const std::string typed = trim(str(field_->text()));
         showHints(typed);
         const auto before = selected();
-        const auto all = host_.vault().store().wantedNotes(treeShown_());
+        Store& store = host_.vault().store();
+        const auto all = store.wantedNotes(treeShown_());
         std::vector<WantedNote> shown;
         std::ranges::copy_if(all, std::back_inserter(shown), [key = searchKey(typed)](const WantedNote& wanted) { return searchKey(wanted.title).contains(key); });
         // They come by their names, and those of the same time stay so.
@@ -181,12 +197,12 @@ namespace treemd::ui
         {
             // The day on which the name has come into the list is told where that is the order.
             const std::string day = wish == Order::ByName ? "" : formatTime(wanted.createdAt).substr(0, 10) + "; ";
-            auto* item = list_->add({.lines = {{{wanted.title, Run::Look::Bold}}, {{day + originOf(wanted), Run::Look::Small}}}, .end = {}, .snippet = {}}, QVariant::fromValue<qlonglong>(wanted.id));
+            auto* item = list_->add({.lines = {{{wanted.title, Run::Look::Bold}}, {{day + originOf(wanted, wanted.exists ? store.notesNamed(wanted.treeId, wanted.title) : std::vector<NoteInfo>()), Run::Look::Small}}}, .end = {}, .snippet = {}}, QVariant::fromValue<qlonglong>(wanted.id));
             if (before == wanted.id)
                 list_->setCurrentItem(item);
         }
         mark();
-        const auto tree = host_.vault().store().tree(treeShown_());
+        const auto tree = store.tree(treeShown_());
         heading_->setText(tree ? qs("Wanted in " + tree->name + " (" + std::to_string(all.size()) + ")") : QString());
     }
 }

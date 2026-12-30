@@ -1230,11 +1230,11 @@ namespace treemd::api
             }
             [[nodiscard]] Response addWanted(const Tree& tree)
             {
-                const json body = sent({"title"});
+                const json body = sent({"title", "separate"});
                 if (!body.contains("title"))
                     throw Refusal{400, "bad_request", "A wanted note needs a 'title'."};
                 const std::string title = nameOf(body["title"], "title");
-                const bool isNew = store_.addWanted(tree.id, title);
+                const bool isNew = store_.addWanted(tree.id, title, body.contains("separate") && flagOf(body["separate"], "separate"));
                 return done(said(described(*store_.wantedNamed(tree.id, title)), isNew ? 201 : 200));
             }
             [[nodiscard]] Response removeWanted(const WantedNote& wanted)

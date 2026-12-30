@@ -1401,7 +1401,12 @@ namespace treemd::ui
                 {
                     const std::string target = targetOfName(wanted.title);
                     if (choices.size() < 8 && !target.empty() && searchKey(wanted.title).find(searchKey(trim(typed->query))) != std::string::npos)
-                        choices.push_back({wanted.title, "wanted note", target});
+                    {
+                        // As long as it is not made, the link can lead to a note that has the name, too.
+                        const auto now = store().resolveLink(target, note_.id);
+                        const std::string place = now.empty() ? "" : now.size() == 1 ? "; leads to '" + now.front().title + "' for now" : "; " + std::to_string(now.size()) + " notes are called so for now";
+                        choices.push_back({wanted.title, "wanted note" + place, target});
+                    }
                 }
         }
         // Below the beginning of the link, so that the list stands still while the user types.

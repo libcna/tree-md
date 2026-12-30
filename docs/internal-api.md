@@ -87,7 +87,7 @@ another `tree` is refused (`409 elsewhere`), and one without it always works.
 | `GET /notes/{id}/versions/{number}` | the text of one, and `since`: the lines that were added and removed after it |
 | `POST /notes/{id}/versions/{number}/restore` | brings it back; the present text goes into the history, if that is on |
 | `GET /trees/{id}/wanted` | the names of notes that are wanted in a tree |
-| `POST /trees/{id}/wanted` | adds a name: `title` |
+| `POST /trees/{id}/wanted` | adds a name: `title`; `409` if a note of the tree has it as its title or an alias, unless `separate` is `true`: then another note of this name is wanted |
 | `GET /wanted/{id}` | one of them, and the notes that link to it |
 | `POST /wanted/{id}/keep` | the name stays in the list until it is taken off, also when no link leads to it any more |
 | `POST /wanted/{id}/create` | makes the note, below `parent` if you like, and takes the name off the list |

@@ -221,6 +221,9 @@ namespace treemd::ui
         bool lockNotes();
         void reloadEncrypted();
         void quickNote();
+        /// Asks before a wanted note is made whose name is an alias of others, as links would mean all of them. Whether it takes
+        /// the alias from them; nothing if the user gave up.
+        [[nodiscard]] std::optional<bool> askForAlias(const WantedNote& wanted);
         /// Shows a note that has just been made and puts the caret into its text.
         void showCreated(Id noteId, std::optional<std::size_t> caret);
         /// Makes the letters of the source and the preview larger or smaller; 0 gives them their usual size.

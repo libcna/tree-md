@@ -46,7 +46,7 @@ namespace treemd
         bool isLeftBehind = false;
         int childCount = 0;
         std::string icon, color; ///< how the tree shows it, from the properties of these names; filled by treeNotes() only
-        std::string alias;       ///< the other name by which quickFind() has found the note; empty if its title fits
+        std::string alias;       ///< the other name by which quickFind() or notesNamed() has found the note; empty if its title fits
         std::int64_t createdAt = 0, updatedAt = 0, deletedAt = 0;
     };
 
@@ -100,7 +100,7 @@ namespace treemd
         bool byLink = false; ///< it is there because of a link in a text, and goes with the last such link
         std::int64_t createdAt = 0;
         int links = 0;       ///< notes of the tree that have a link to this name
-        bool exists = false; ///< a note of the tree is called so by now
+        bool exists = false; ///< a note of the tree is called so, by its title or an alias; see Store::notesNamed()
     };
 
     /// A search that the user has given a name.
@@ -286,7 +286,7 @@ namespace treemd
         void removeAlias(Id noteId, const std::string& name);
         /// Gives the aliases of a note the order and the spelling of these names; those that are not among them come behind.
         void arrangeAliases(Id noteId, const std::vector<std::string>& names);
-        /// The notes of a tree with this title or alias, compared without regard to case.
+        /// The notes of a tree with this title or alias, compared without regard to case; those with the title come first.
         [[nodiscard]] std::vector<NoteInfo> notesNamed(Id treeId, const std::string& name);
         /// @}
 
@@ -298,8 +298,8 @@ namespace treemd
         [[nodiscard]] std::vector<WantedNote> wantedNotes(Id treeId);
         [[nodiscard]] std::optional<WantedNote> wantedNote(Id id);
         /// False if the name was wanted already; from then on it stays also without a link. Throws ModelError if the name is
-        /// empty or a note of the tree has it.
-        bool addWanted(Id treeId, const std::string& name);
+        /// empty, or if a note of the tree has it, unless the user wants a @p separate one.
+        bool addWanted(Id treeId, const std::string& name, bool separate = false);
         void removeWanted(Id id);
         /// The one of this name, compared without regard to case.
         [[nodiscard]] std::optional<WantedNote> wantedNamed(Id treeId, const std::string& name);
@@ -307,8 +307,9 @@ namespace treemd
         [[nodiscard]] std::vector<NoteInfo> wantedBy(Id id);
         /// It stays until the user removes it, also without a link.
         void keepWanted(Id id);
-        /// Makes the note and takes it off the list.
-        Note createWanted(Id wantedId, std::optional<Id> parentId = std::nullopt, int position = AT_END);
+        /// Makes the note and takes it off the list. With @p takeAlias no other note of the tree keeps the name as an alias,
+        /// except those that are protected.
+        Note createWanted(Id wantedId, std::optional<Id> parentId = std::nullopt, int position = AT_END, bool takeAlias = false);
         /// @}
 
         /// @name Links

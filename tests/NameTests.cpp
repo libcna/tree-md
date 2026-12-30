@@ -211,6 +211,73 @@ TEST_F(NameTest, TheUserWantsNotes)
     store.deleteTree(work);
 }
 
+TEST_F(NameTest, ANoteCanBeWantedBesideOneOfThisName)
+{
+    const Id there = add("Library"), text = add("Text", "[[STL]]");
+    store.removeWanted(store.wantedNamed(cpp, "STL")->id);
+    store.addAlias(there, "STL");
+    EXPECT_THROW((void)store.addWanted(cpp, "stl"), ModelError);
+    EXPECT_TRUE(store.addWanted(cpp, "STL", true));
+    EXPECT_TRUE(store.wantedNamed(cpp, "STL")->exists);
+    EXPECT_FALSE(store.addWanted(cpp, "STL")) << "it is in the list, so there is nothing to refuse";
+    EXPECT_TRUE(store.addWanted(cpp, "library", true)) << "a title, too";
+    // It stays whatever becomes of links and notes, and the link means the note that is there.
+    store.setContent(text, "");
+    store.trashNote(there);
+    EXPECT_FALSE(store.wantedNamed(cpp, "STL")->exists);
+    store.restoreNote(there);
+    store.setContent(text, "[[STL]]");
+    EXPECT_EQ(wanted(), (Names{"library", "STL"}));
+    EXPECT_EQ(only("STL"), there);
+
+    // Now both are called so.
+    const Id made = store.createWanted(store.wantedNamed(cpp, "STL")->id).id;
+    EXPECT_EQ(store.info(made)->title, "STL");
+    EXPECT_EQ(store.aliases(there), (Names{"STL"}));
+    EXPECT_EQ(store.resolveLink("STL").size(), 2u);
+    EXPECT_EQ(wanted(), (Names{"library"}));
+}
+
+TEST_F(NameTest, AWantedNoteCanTakeTheAlias)
+{
+    const Id there = add("Library"), kept = add("Kept"), elsewhere = add("Elsewhere", {}, work), text = add("Text", "[[C#]] [[c#]]");
+    for (const Id id : {there, kept, elsewhere})
+        store.addAlias(id, "C#");
+    store.addAlias(there, "other");
+    store.setProtected(kept, true, false);
+    store.addWanted(cpp, "C#", true);
+    ASSERT_EQ(store.resolveLink("C#").size(), 3u);
+    const Id made = store.createWanted(store.wantedNamed(cpp, "C#")->id, std::nullopt, Store::AT_END, true).id;
+    EXPECT_EQ(store.aliases(there), (Names{"other"}));
+    EXPECT_EQ(store.aliases(kept), (Names{"C#"})) << "protected";
+    EXPECT_EQ(store.aliases(elsewhere), (Names{"C#"})) << "another tree";
+    store.setProtected(kept, false, false);
+    store.removeAlias(kept, "C#");
+    store.removeAlias(elsewhere, "C#");
+    EXPECT_EQ(only("C#"), made);
+    ASSERT_EQ(store.backlinks(made).size(), 1u);
+    EXPECT_EQ(store.backlinks(made)[0].id, text);
+    EXPECT_TRUE(wanted().empty());
+}
+
+TEST_F(NameTest, TheNotesOfANameTellByWhichTheyHaveIt)
+{
+    const Id byAlias = add("Library"), byTitle = add("STL"), both = add("Both"), elsewhere = add("STL", {}, work);
+    store.addAlias(byAlias, "Stl");
+    store.addAlias(both, "stl");
+    store.setTitle(both, "STL");
+    const auto found = store.notesNamed(cpp, "stl");
+    ASSERT_EQ(found.size(), 3u);
+    EXPECT_EQ(found[0].id, byTitle);
+    EXPECT_EQ(found[0].alias, "");
+    EXPECT_EQ(found[1].id, both);
+    EXPECT_EQ(found[1].alias, "") << "the title counts";
+    EXPECT_EQ(found[2].id, byAlias);
+    EXPECT_EQ(found[2].alias, "Stl");
+    ASSERT_EQ(store.notesNamed(work, "stl").size(), 1u);
+    EXPECT_EQ(store.notesNamed(work, "stl")[0].id, elsewhere);
+}
+
 TEST_F(NameTest, LinksWantNotes)
 {
     const Id there = add("There"), text = add("Text", "[[There]] [[std::map]] [[STD::map|again]] ![[picture.png]] `[[code]]`");

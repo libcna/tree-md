@@ -228,8 +228,10 @@ TEST_F(WindowTest, WantedNotesAreAddedAndMade)
     EXPECT_TRUE(shows("std overview")) << "the alias by which it was found";
     type("::vector");
     EXPECT_TRUE(shows("There is a note of this name already."));
+    answerWith("Cancel");
     key(Qt::Key_Return);
     EXPECT_TRUE(store().wantedNotes(treeId()).empty());
+    EXPECT_EQ(str(name->text()), "std::vector") << "the user may write another one";
     name->selectAll();
     type("f(x) [draft]; a.b");
     EXPECT_TRUE(shows("No note of this tree is called so."));
@@ -246,6 +248,83 @@ TEST_F(WindowTest, WantedNotesAreAddedAndMade)
     settle();
     EXPECT_EQ(titleText(), "f(x) [draft]; a.b");
     EXPECT_TRUE(store().wantedNotes(treeId()).empty()) << "made from the list, so nobody asks";
+}
+
+TEST_F(WindowTest, ANoteIsWantedThoughAnotherOneIsCalledSo)
+{
+    const Id library = add("Library"), text = add("Text", "[[STL]] ");
+    store().removeWanted(store().wantedNamed(treeId(), "STL")->id);
+    store().addAlias(library, "STL");
+    menu("Wanted notes");
+    settle();
+    const auto name = field(window, "Name of a note to be made");
+    ASSERT_NE(name, nullptr);
+    type("STL");
+    EXPECT_TRUE(shows("A note has this name as an alias already."));
+    answer([this, library](QWidget* dialog) {
+        EXPECT_TRUE(find(dialog, "Do you want another note called 'STL'?"));
+        EXPECT_TRUE(find(dialog, "'" + store().pathText(library) + "' has this name as an alias. Links to it lead there until the new note is made."));
+        press(dialog, "Add to the list");
+    });
+    key(Qt::Key_Return);
+    settle();
+    ASSERT_TRUE(store().wantedNamed(treeId(), "STL"));
+    EXPECT_EQ(str(name->text()), "");
+    EXPECT_TRUE(shows("also an alias of 'Library'; added by you, linked in 1 note"));
+    // It is there now, so nobody asks again.
+    type("stl");
+    EXPECT_TRUE(shows("This name is in the list already."));
+    key(Qt::Key_Return);
+    settle();
+    EXPECT_EQ(store().wantedNotes(treeId()).size(), 1u);
+
+    // Who writes a link is told where it leads.
+    show(text);
+    editor()->setFocus();
+    editor()->moveCursor(QTextCursor::End);
+    type("[[STL");
+    settle();
+    EXPECT_TRUE(shows("wanted note; leads to 'Library' for now"));
+    key(Qt::Key_Escape);
+    write("[[STL]]");
+
+    // The note is made: not at all, beside the alias, and with it.
+    const auto create = [this] {
+        window->command(Host::Command::CreateWanted, store().wantedNamed(treeId(), "STL")->id);
+        settle();
+    };
+    const int before = store().noteCount();
+    answerWith("Cancel");
+    create();
+    EXPECT_EQ(store().noteCount(), before);
+    ASSERT_TRUE(store().wantedNamed(treeId(), "STL"));
+    answerWith("Create only");
+    create();
+    EXPECT_EQ(titleText(), "STL");
+    EXPECT_EQ(store().aliases(library), std::vector<std::string>{"STL"});
+    EXPECT_FALSE(store().wantedNamed(treeId(), "STL"));
+    store().trashNote(page()->noteId());
+    store().addWanted(treeId(), "STL", true);
+    answer([this, library](QWidget* dialog) {
+        EXPECT_TRUE(find(dialog, "'" + store().pathText(library) + "' has this name as an alias. If the alias is removed, links to the name lead to the new note. If it stays, they may ask which one is meant."));
+        press(dialog, "Create and remove the alias");
+    });
+    create();
+    EXPECT_EQ(titleText(), "STL");
+    EXPECT_TRUE(store().aliases(library).empty());
+    ASSERT_EQ(store().resolveLink("STL").size(), 1u);
+    EXPECT_EQ(store().resolveLink("STL").front().id, page()->noteId());
+
+    // A protected note keeps it.
+    store().trashNote(page()->noteId());
+    store().removeWanted(store().wantedNamed(treeId(), "STL")->id);
+    store().addAlias(library, "STL");
+    store().setProtected(library, true, false);
+    store().addWanted(treeId(), "STL", true);
+    answerWith("Create");
+    create();
+    EXPECT_EQ(titleText(), "STL");
+    EXPECT_EQ(store().aliases(library), std::vector<std::string>{"STL"});
 }
 
 TEST_F(WindowTest, WantedNotesAreOrderedByNameOrTime)
