@@ -1,6 +1,6 @@
 # Changes
 
-## Not released yet
+## 0.8.1 (2026-12-31)
 
 - **One vault on several computers**, one after the other, by way of a private repository on GitHub: *File, GitHub* connects the vault, sends it and fetches it. It goes there as a whole and encrypted with a password of yours; the token and the
   key are kept on your computer only. Tree MD offers to send changes when it is closed, and to fetch a newer version when the vault is opened. It never mixes two vaults and writes nothing over: with changes on both sides you choose which vault
