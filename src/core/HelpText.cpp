@@ -201,6 +201,8 @@ Links stay right, and so do attachments and the history.
 
 `Ctrl+Z` in the tree takes the last move back, `Ctrl+Y` does it again; the menu *Note* has both and tells what they mean. Notes that you have put into the trash come back in the same way. Tree MD remembers the last hundred steps until you close it.
 
+What was changed in another way since is left alone, and Tree MD tells you: a note that a program has moved again stays where it is, and a new note below a deleted one does not go into the trash with it when you press `Ctrl+Y`.
+
 ## Several notes at once
 
 - `Shift` and a click selects all notes up to that one, and so does `Shift` with the arrows.
@@ -581,7 +583,7 @@ A name comes there
 
 *Create the note* makes it and takes the name off the list. A name that came by a link goes by itself when the last such link is gone.
 
-You can also want a note whose name another one has already, as its title or as one of its [[Aliases]]: Tree MD tells you and asks. Links to an alias lead to the note that has it until the new note is made. Then Tree MD asks whether the other note loses the alias. If it does, the links lead to the new note; if both have the name, a click may ask which one is meant.
+You can also want a note whose name another one has already, as its title or as one of its [[Aliases]]: Tree MD tells you and asks. Links to an alias lead to the note that has it until the new note is made. Then Tree MD asks whether the other note loses the alias, also one in another tree. If it does, the links lead to the new note; if both have the name, a click may ask which one is meant.
 
 The list can be ordered by name or by the time.
 )md"},

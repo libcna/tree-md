@@ -260,6 +260,13 @@ TEST_F(ApiTest, TasksAndReminders)
     EXPECT_EQ(task["repeat_days"], 0) << "one or the other";
     task = ask("PATCH", at, R"({"repeat_days": 0, "repeat_on": "31"})");
     EXPECT_EQ(task["repeat_on"], "31");
+    task = ask("PATCH", at, R"({"title": "Once more"})");
+    EXPECT_EQ(task["repeat_on"], "31");
+    task = ask("PATCH", at, R"({"repeat_days": 0})");
+    EXPECT_TRUE(task["repeat_on"].is_null()) << "0 is never";
+    EXPECT_EQ(ask("POST", at + "/complete")["done"], true);
+    task = ask("POST", at + "/reopen");
+    task = ask("PATCH", at, R"({"repeat_on": "31"})");
     EXPECT_EQ(code("PATCH", at, R"({"repeat_days": 7, "repeat_on": "monday"})"), "400 bad_request");
     EXPECT_EQ(code("PATCH", at, R"({"repeat_on": "someday"})"), "400 bad_request");
     task = ask("PATCH", at, R"({"repeat_days": 30})");

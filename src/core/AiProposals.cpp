@@ -396,7 +396,7 @@ namespace treemd::ai
             }
             if (isThere(input, "repeat_days"))
             {
-                const std::size_t days = numberOf(input, "repeat_days");
+                const std::size_t days = numberOf(input, "repeat_days", 0);
                 body["repeat_days"] = days;
                 said.push_back(days == 0 ? "only once" : "again every " + countOf(days, "day"));
             }
@@ -409,6 +409,8 @@ namespace treemd::ai
                 body["repeat_on"] = again.repeatOn;
                 said.push_back("again " + again.repetition());
             }
+            else if (body.contains("repeat_days"))
+                body["repeat_on"] = nullptr; // not on a day any more either
             if (action == "add")
             {
                 const std::string note = textOr(input, "note"), tree = textOr(input, "tree");

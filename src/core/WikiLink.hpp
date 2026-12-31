@@ -63,7 +63,8 @@ namespace treemd
     [[nodiscard]] std::vector<LinkReading> linkReadings(std::string_view target);
     /// The target for a heading of a note; the opposite of a reading.
     [[nodiscard]] std::string linkTarget(std::string_view note, std::string_view heading);
-    /// Whether "![[target]]" is more likely a file than a note if there is neither: "picture.png", but not "Shopping" or "Issue 1.2".
+    /// Whether "![[target]]" is more likely a file than a note if there is neither: "picture.png", but not "Shopping" or "Issue 1.2",
+    /// nor "Shopping#list.txt", which names a heading.
     [[nodiscard]] bool looksLikeFile(std::string_view target);
     /// The target for an attachment of another note than the one that the text stands in, and its two parts.
     [[nodiscard]] std::string fileOfNote(std::string_view uuid, std::string_view fileName);

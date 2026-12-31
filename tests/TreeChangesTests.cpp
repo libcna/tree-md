@@ -185,3 +185,69 @@ TEST_F(TreeChangesTest, ANoteGoesBackBelowAProtectedOne)
     EXPECT_THROW((void)changes.undo(), ModelError);
     EXPECT_EQ(shape(), "A(X) B(Y)");
 }
+
+TEST_F(TreeChangesTest, WhatWasMadeMeanwhileIsNotDeletedAgain)
+{
+    const Id a = add("A"), b = add("B", a);
+    changes.trash({a});
+    changes.undo();
+    const Id made = add("New", b);
+    EXPECT_THROW((void)changes.redo(), ModelError) << "nobody has asked for the new one to go";
+    EXPECT_EQ(shape(), "A(B(New))");
+    EXPECT_TRUE(changes.redoName().empty());
+    // Less than before may go.
+    changes.trash({a});
+    changes.undo();
+    EXPECT_EQ(shape(), "A(B(New))");
+    store.moveNote(made, one, std::nullopt);
+    changes.redo();
+    EXPECT_EQ(shape(), "New");
+    changes.undo();
+    EXPECT_EQ(shape(), "A(B) New");
+}
+
+TEST_F(TreeChangesTest, AnOrderThatWasMadeInAnotherWayStays)
+{
+    const Id a = add("A"), b = add("B"), c = add("C"), d = add("D");
+    ASSERT_TRUE(changes.move({a}, Step::Down));
+    store.moveAmongSiblings(a, 1);
+    EXPECT_EQ(shape(), "B C A D");
+    EXPECT_THROW((void)changes.undo(), ModelError);
+    EXPECT_EQ(shape(), "B C A D");
+    EXPECT_TRUE(changes.undoName().empty());
+    // The same below another parent, and for what is done again.
+    add("X", d);
+    ASSERT_TRUE(changes.moveTo({a}, one, d));
+    store.moveAmongSiblings(a, -1);
+    EXPECT_THROW((void)changes.undo(), ModelError);
+    EXPECT_EQ(shape(), "B C D(A X)");
+    ASSERT_TRUE(changes.move({c}, Step::Up));
+    changes.undo();
+    store.moveAmongSiblings(c, 1);
+    EXPECT_THROW((void)changes.redo(), ModelError);
+    EXPECT_EQ(shape(), "B D(A X) C");
+
+    // Others that come or go are no other order.
+    ASSERT_TRUE(changes.move({c}, Step::Up));
+    store.createNote(one, std::nullopt, "New", 1);
+    store.trashNote(d);
+    EXPECT_EQ(shape(), "B New C");
+    changes.undo();
+    EXPECT_EQ(shape(), "B C New") << "behind the nearest one that is left of those before it";
+    changes.redo();
+    changes.undo();
+    EXPECT_EQ(shape(), "B C New");
+    (void)b;
+}
+
+TEST_F(TreeChangesTest, ANoteWhoseNeighbourIsGoneDoesNotJump)
+{
+    const Id a = add("A"), b = add("B");
+    add("C");
+    ASSERT_TRUE(changes.move({a}, Step::Down));
+    store.trashNote(b);
+    changes.undo();
+    EXPECT_EQ(shape(), "A C");
+    changes.redo();
+    EXPECT_EQ(shape(), "A C") << "it was never behind C";
+}

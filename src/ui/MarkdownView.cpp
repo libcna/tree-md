@@ -661,22 +661,22 @@ namespace treemd::ui
                 if (file && isPicture(*file))
                     return addPicture(*file, "attachment:" + span.target, span.width, style, into);
                 // A note that is not shown in place, as in the cell of a table, is a link.
-                if (file || (looksLikeFile(span.target) && view_.lookUp(span.target).state == Target::State::Missing))
+                if (file || (looksLikeFile(span.target) && view_.lookUp(span.target, span.from).state == Target::State::Missing))
                 {
                     style.color = file ? view_.look_.link : view_.look_.missing;
                     style.link = addLink("attachment:" + span.target, file ? file->string() : "No attachment of this name");
                     return addText(text.empty() ? span.target : text, style);
                 }
             }
-            const Target target = view_.lookUp(span.target);
+            const Target target = view_.lookUp(span.target, span.from);
             style.color = target.state == Target::State::Missing ? view_.look_.missing : view_.look_.link;
             Link link;
             link.tip = target.state == Target::State::Missing     ? "No note of this title yet; click to create it"
                        : target.state == Target::State::Ambiguous ? "Several notes have this title"
                                                                   : std::string();
-            link.click = [&view = view_, name = span.target](bool newTab) {
+            link.click = [&view = view_, name = span.target, from = span.from](bool newTab) {
                 if (view.callbacks_.openWikiLink)
-                    std::function(view.callbacks_.openWikiLink)(name, newTab); // which may be the end of the view
+                    std::function(view.callbacks_.openWikiLink)(name, from, newTab); // which may be the end of the view
             };
             link.toNote = target.state != Target::State::Missing;
             part_.links.push_back(std::move(link));
@@ -915,7 +915,7 @@ namespace treemd::ui
 
     void MarkdownView::refreshLinks()
     {
-        const bool same = std::ranges::all_of(targets_, [this](const auto& each) { return callbacks_.lookUp && callbacks_.lookUp(each.first) == each.second; }) &&
+        const bool same = std::ranges::all_of(targets_, [this](const auto& each) { return callbacks_.lookUp && callbacks_.lookUp(each.first.first, each.first.second) == each.second; }) &&
                           std::ranges::all_of(files_, [this](const auto& each) { return callbacks_.resolveFile && callbacks_.resolveFile(each.first) == each.second; });
         if (!same)
             return renderAgain();
@@ -1114,11 +1114,11 @@ namespace treemd::ui
         verticalScrollBar()->setValue(value);
     }
 
-    MarkdownView::Target MarkdownView::lookUp(const std::string& target)
+    MarkdownView::Target MarkdownView::lookUp(const std::string& target, const std::string& from)
     {
         if (!callbacks_.lookUp)
             return {};
-        return targets_[target] = callbacks_.lookUp(target);
+        return targets_[{target, from}] = callbacks_.lookUp(target, from);
     }
 
     std::optional<std::filesystem::path> MarkdownView::resolveFile(const std::string& source)

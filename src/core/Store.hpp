@@ -327,7 +327,7 @@ namespace treemd
         [[nodiscard]] std::vector<NoteInfo> wantedBy(Id id);
         /// It stays until the user removes it, also without a link.
         void keepWanted(Id id);
-        /// Makes the note and takes it off the list. With @p takeAlias no other note of the tree keeps the name as an alias,
+        /// Makes the note and takes it off the list. With @p takeAlias no other note keeps the name as an alias, in no tree,
         /// except those that are protected.
         Note createWanted(Id wantedId, std::optional<Id> parentId = std::nullopt, int position = AT_END, bool takeAlias = false);
         /// @}

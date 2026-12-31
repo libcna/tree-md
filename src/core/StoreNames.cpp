@@ -220,7 +220,7 @@ namespace treemd
             throw ModelError("This wanted note is not in the list any more.");
         const Note note = createNote(wanted->treeId, parentId, wanted->title, position);
         if (takeAlias)
-            for (const auto& each : notesNamed(wanted->treeId, wanted->title))
+            for (const auto& each : notesNamed(0, wanted->title)) // links lead to notes of all trees
                 if (!each.alias.empty() && !each.isProtected)
                     removeAlias(each.id, each.alias);
         removeWanted(wantedId);
@@ -310,10 +310,10 @@ namespace treemd
         std::set<Id> sources;
         for (const auto& name : names)
         {
-            // ![[Name.txt]] is taken for a file as long as no note is called so.
+            // ![[Name.txt]] is taken for a file as long as no note is called so. There may be blanks before the name.
             if (looksLikeFile(name))
             {
-                auto rows = database_.query("SELECT id FROM note WHERE instr(lower(content), ?) > 0", "![[" + name);
+                auto rows = database_.query("SELECT id FROM note WHERE instr(content, '![[') > 0 AND instr(fold(content), ?) > 0", name);
                 while (rows.step())
                     sources.insert(rows.integer(0));
             }

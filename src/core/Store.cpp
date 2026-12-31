@@ -889,12 +889,14 @@ CREATE TABLE note_version_detail (
                     const auto [called, heading] = readLink(each.target);
                     if (!meant(source, called) || (each.embed && meansFile(source, each.target)))
                         return std::nullopt;
-                    if (isRawTarget(target) && (!heading.empty() || !each.label.empty() || each.embed)) // which have no place in a raw link
-                        return linkTarget(before.uuid, linkTarget(before.uuid, heading).size() <= MAX_LINK_TARGET ? heading : std::string());
-                    if (heading.empty())
-                        return target;
-                    const std::string wished = linkTarget(target, heading), byUuid = linkTarget(before.uuid, heading);
-                    return wished.size() <= MAX_LINK_TARGET && !meansAnother(wished) ? wished : byUuid.size() <= MAX_LINK_TARGET ? byUuid : target;
+                    const bool isRaw = isRawTarget(target) && (!heading.empty() || !each.label.empty() || each.embed); // which have no place in a raw link
+                    const std::string wished = heading.empty() || isRaw ? target : linkTarget(target, heading);
+                    const bool isMistaken = isRaw || (each.embed && attachmentMeant(source, wished)); // an attachment comes before a note
+                    if (!isMistaken && (heading.empty() || (wished.size() <= MAX_LINK_TARGET && !meansAnother(wished))))
+                        return wished;
+                    if (const std::string byUuid = linkTarget(before.uuid, heading); byUuid.size() <= MAX_LINK_TARGET)
+                        return byUuid;
+                    return isMistaken || (each.embed && attachmentMeant(source, target)) ? before.uuid : target; // without the heading
                 };
                 if (retargetWikiLinks(content, follow) == 0)
                     continue;
@@ -965,7 +967,9 @@ CREATE TABLE note_version_detail (
         const std::int64_t now = nowMillis();
         std::int64_t writtenAt = note.integer(2);
         const bool isFirst = !last.step();
-        if (!isFirst && !always && now - last.integer(2) < versionInterval_)
+        // A version of before format 10 does not know the tags and properties, so it cannot stand for the present state.
+        const bool isWhole = !isFirst && last.flag(5);
+        if (isWhole && !always && now - last.integer(2) < versionInterval_)
             return;
         const auto tagsNow = tags(noteId);
         const auto propertiesNow = properties(noteId);
@@ -978,9 +982,9 @@ CREATE TABLE note_version_detail (
         {
             Version kept;
             kept.id = last.integer(4);
-            kept.hasDetails = last.flag(5);
-            readDetails(kept); // nothing of a version that does not have them, which is the same as a note without any
-            if (last.text(0) == title && last.text(1) == content && last.text(3) == secret && kept.tags == tagsNow && kept.properties == propertiesNow)
+            kept.hasDetails = isWhole;
+            readDetails(kept);
+            if (isWhole && last.text(0) == title && last.text(1) == content && last.text(3) == secret && kept.tags == tagsNow && kept.properties == propertiesNow)
                 return;
             // The time of a note is that of its title and text, and the last change may have been one of its tags.
             writtenAt = std::max(writtenAt, last.integer(2));

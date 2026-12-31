@@ -58,8 +58,8 @@ namespace treemd::ui
         {
             /// An address of the web or of a file was clicked.
             std::function<void(const std::string& address)> openLink;
-            /// A link to a note was clicked; @p newTab with the Ctrl key or the middle button.
-            std::function<void(const std::string& target, bool newTab)> openWikiLink;
+            /// A link to a note was clicked; @p newTab with the Ctrl key or the middle button. @p from as in md::Span.
+            std::function<void(const std::string& target, const std::string& from, bool newTab)> openWikiLink;
             /// The check box of a task was clicked; see md::Block::taskOffset. SourcePlace::UNKNOWN for one of another text, which
             /// stays as it is.
             std::function<void(std::size_t markOffset)> toggleTask;
@@ -70,7 +70,7 @@ namespace treemd::ui
             /// A picture was clicked with the left or with the right button of the mouse.
             std::function<void(const Picture& picture)> showPicture;
             std::function<void(const Picture& picture, QPoint screen)> pictureMenu;
-            std::function<Target(const std::string& target)> lookUp;
+            std::function<Target(const std::string& target, const std::string& from)> lookUp;
             /// The text of a block of code was put on the clipboard with its button.
             std::function<void()> codeCopied;
             /// What is shown in place of a block of code, or of a paragraph that embeds something, if it is not to be shown as it is.
@@ -289,7 +289,7 @@ namespace treemd::ui
         /// The bar gets to know how high the text is now.
         void settle(int value);
         /// The callbacks of these names; the answers are remembered for refreshLinks().
-        [[nodiscard]] Target lookUp(const std::string& target);
+        [[nodiscard]] Target lookUp(const std::string& target, const std::string& from);
         [[nodiscard]] std::optional<std::filesystem::path> resolveFile(const std::string& source);
         struct Drawn;
         /// The picture in a file; nullptr and perhaps a @p reason if it cannot be shown.
@@ -344,7 +344,7 @@ namespace treemd::ui
 
         Callbacks callbacks_;
         std::string markdown_;
-        std::map<std::string, Target> targets_;
+        std::map<std::pair<std::string, std::string>, Target> targets_; ///< by the target and the note that it stands in
         std::map<std::string, std::optional<std::filesystem::path>> files_;
         std::vector<std::pair<md::Block, md::Block>> replaced_; ///< blocks of the text, and what is shown in their places
         std::vector<std::unique_ptr<Part>> parts_;              ///< what is shown

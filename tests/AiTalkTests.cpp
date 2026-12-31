@@ -838,6 +838,16 @@ TEST_F(AiTalkTest, TasksAndRemindersAreProposed)
     EXPECT_EQ(tasks.task(dig.id)->repeatOn + std::to_string(tasks.task(dig.id)->repeatDays), "monday0");
     EXPECT_EQ(ai::takeBack(last(talk), writes), "");
     EXPECT_EQ(tasks.task(dig.id)->repeatOn + std::to_string(tasks.task(dig.id)->repeatDays), "7");
+    dig = *tasks.task(dig.id);
+    dig.repeatDays = 0;
+    dig.repeatOn = "monday";
+    (void)tasks.save(dig);
+    use(talk, "propose_task", {{"action", "change"}, {"task", dig.uuid}, {"repeat_days", 0}, {"reason", "r"}});
+    EXPECT_EQ(last(talk).summary(), "Change the task 'Dig', only once");
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_FALSE(tasks.task(dig.id)->repeats());
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_EQ(tasks.task(dig.id)->repeatOn, "monday");
     use(talk, "propose_task", {{"action", "change"}, {"task", dig.uuid}, {"repeat_on", "someday"}, {"reason", "r"}});
     EXPECT_TRUE(failed);
     tasks.setLastDone(dig.id, 1797858449123);

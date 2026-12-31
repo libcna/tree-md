@@ -418,9 +418,13 @@ namespace treemd::ui
             else
                 host_.openExternally(address);
         };
-        callbacks.openWikiLink = [this](const std::string& target, bool newTab) {
+        const auto sourceOf = [this](const std::string& uuid) {
+            const auto other = uuid.empty() ? std::nullopt : store().infoByUuid(uuid);
+            return other ? other->id : note_.id;
+        };
+        callbacks.openWikiLink = [this, sourceOf](const std::string& target, const std::string& from, bool newTab) {
             save();
-            host_.followLink(note_.id, target, newTab);
+            host_.followLink(sourceOf(from), target, newTab);
         };
         callbacks.toggleTask = [this](std::size_t offset) {
             if (offset == md::SourcePlace::UNKNOWN)
@@ -452,8 +456,8 @@ namespace treemd::ui
         callbacks.webPicture = [this](const std::string& address) { return host_.webPicture(address); };
         callbacks.showPicture = [this](const MarkdownView::Picture& picture) { host_.showPicture(picture.image, picture.width); };
         callbacks.pictureMenu = [this](const MarkdownView::Picture& picture, QPoint screen) { showPictureMenu(picture, screen); };
-        callbacks.lookUp = [this](const std::string& target) {
-            const auto found = store().resolveLink(target, note_.id);
+        callbacks.lookUp = [this, sourceOf](const std::string& target, const std::string& from) {
+            const auto found = store().resolveLink(target, sourceOf(from));
             MarkdownView::Target result;
             result.state = found.empty() ? MarkdownView::Target::State::Missing : found.size() == 1 ? MarkdownView::Target::State::Found : MarkdownView::Target::State::Ambiguous;
             // The name as it is written, unless it says nothing to a reader.

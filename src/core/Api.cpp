@@ -1044,8 +1044,7 @@ namespace treemd::api
                 if (body.contains("repeat_days"))
                 {
                     task.repeatDays = daysOf(body["repeat_days"], "repeat_days", 0);
-                    if (task.repeatDays > 0)
-                        task.repeatOn.clear();
+                    task.repeatOn.clear(); // also with 0, which is never
                 }
                 if (body.contains("repeat_on") && !body["repeat_on"].is_null())
                 {

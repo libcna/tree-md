@@ -1,7 +1,8 @@
 #include "core/TreeChanges.hpp"
 
 #include <algorithm>
-#include <set>
+#include <map>
+#include <utility>
 
 namespace treemd
 {
@@ -66,34 +67,63 @@ namespace treemd
     void TreeChanges::trash(const std::vector<Id>& notes)
     {
         const auto gone = topmost(notes);
-        (void)record("delete", gone, [&] {
+        std::set<std::string> all;
+        for (const Id id : gone)
+            for (const Id each : store_.withDescendants(id))
+                if (const auto note = store_.info(each); !note->deleted)
+                    all.insert(note->uuid);
+        const bool isDone = record("delete", gone, [&] {
             for (const Id id : gone)
                 store_.trashNote(id);
         });
+        if (isDone)
+            done_.back().trashed = std::move(all);
     }
 
-    TreeChanges::Place TreeChanges::placeOf(Id note)
+    std::vector<TreeChanges::Place> TreeChanges::placesOf(const std::vector<Id>& notes)
     {
-        const auto info = store_.info(note);
-        if (!info)
-            throw ModelError("The note does not exist.");
-        Place place{info->uuid, info->title, store_.tree(info->treeId)->uuid, {}, info->deleted, false, {}, 0};
-        if (info->parentId)
+        std::map<std::pair<Id, std::optional<Id>>, std::shared_ptr<const std::vector<std::string>>> known;
+        std::vector<Place> places;
+        for (const Id id : notes)
         {
-            const auto parent = store_.info(*info->parentId);
-            place.parent = parent->uuid;
-            place.isBelowProtected = parent->isProtected;
+            const auto info = store_.info(id);
+            if (!info)
+                throw ModelError("The note does not exist.");
+            Place place{info->uuid, info->title, store_.tree(info->treeId)->uuid, {}, info->deleted, false, nullptr, 0};
+            if (info->parentId)
+            {
+                const auto parent = store_.info(*info->parentId);
+                place.parent = parent->uuid;
+                place.isBelowProtected = parent->isProtected;
+            }
+            if (!info->deleted)
+            {
+                auto& siblings = known[{info->treeId, info->parentId}];
+                if (!siblings)
+                {
+                    std::vector<std::string> uuids;
+                    for (const auto& each : store_.children(info->treeId, info->parentId))
+                        uuids.push_back(each.uuid);
+                    siblings = std::make_shared<const std::vector<std::string>>(std::move(uuids));
+                }
+                place.siblings = siblings;
+                place.index = static_cast<int>(std::ranges::find(*siblings, info->uuid) - siblings->begin());
+            }
+            places.push_back(std::move(place));
         }
-        if (info->deleted)
-            return place;
-        for (const auto& each : store_.children(info->treeId, info->parentId))
-        {
-            if (each.id == note)
-                break;
-            place.behind = each.id;
-            ++place.index;
-        }
-        return place;
+        return places;
+    }
+
+    bool TreeChanges::hasOtherOrder(const Place& before, const Place& now)
+    {
+        if (!before.siblings || !now.siblings || *before.siblings == *now.siblings)
+            return false;
+        const auto place = before.siblings->begin() + before.index;
+        const std::set<std::string> ahead(before.siblings->begin(), place), behind(place + 1, before.siblings->end());
+        for (int i = 0; i < std::ssize(*now.siblings); ++i)
+            if (const std::string& each = (*now.siblings)[static_cast<std::size_t>(i)]; i < now.index ? behind.contains(each) : i > now.index && ahead.contains(each))
+                return true;
+        return false;
     }
 
     void TreeChanges::put(const Place& place)
@@ -116,10 +146,10 @@ namespace treemd
             throw ModelError("The note below which '" + place.title + "' was is not there any more.");
         auto siblings = store_.children(tree->id, parent ? std::optional(parent->id) : std::nullopt);
         std::erase_if(siblings, [&](const NoteInfo& each) { return each.id == note->id; });
-        // Behind the note that was before it, also if others were made there since.
-        int index = place.index;
-        if (place.behind)
-            if (const auto before = std::ranges::find(siblings, *place.behind, &NoteInfo::id); before != siblings.end())
+        // Behind the nearest of those that were before it, also if others were made or removed there since.
+        int index = 0;
+        for (int i = place.index - 1; i >= 0 && index == 0; --i)
+            if (const auto before = std::ranges::find(siblings, (*place.siblings)[static_cast<std::size_t>(i)], &NoteInfo::uuid); before != siblings.end())
                 index = static_cast<int>(before - siblings.begin()) + 1;
         store_.moveNote(note->id, tree->id, parent ? std::optional(parent->id) : std::nullopt, index, place.isBelowProtected);
     }
@@ -130,19 +160,14 @@ namespace treemd
             return false;
         Transaction transaction(store_.database());
         Change made;
-        for (const Id id : notes)
-            made.before.push_back(placeOf(id));
+        made.before = placesOf(notes);
         change();
-        bool isOther = false;
-        for (std::size_t i = 0; i < notes.size(); ++i)
-        {
-            const Place& before = made.before[i];
-            const Place after = placeOf(notes[i]);
-            isOther = isOther || after.isInTrash != before.isInTrash || after.tree != before.tree || after.parent != before.parent || after.behind != before.behind;
-            made.after.push_back(after);
-        }
+        made.after = placesOf(notes);
         transaction.commit();
-        if (!isOther)
+        const auto isSame = [](const Place& before, const Place& after) {
+            return after.isInTrash == before.isInTrash && after.tree == before.tree && after.parent == before.parent && (before.isInTrash || *after.siblings == *before.siblings);
+        };
+        if (std::ranges::equal(made.before, made.after, isSame))
             return false;
         made.name = verb + (notes.size() == 1 ? " '" + made.before.front().title + "'" : " " + std::to_string(notes.size()) + " notes");
         done_.push_back(std::move(made));
@@ -160,22 +185,36 @@ namespace treemd
         Change change = std::move(from.back());
         from.pop_back();
         const auto& present = isBack ? change.after : change.before;
-        auto wanted = isBack ? change.before : change.after;
+        auto& wanted = isBack ? change.before : change.after;
         Transaction transaction(store_.database());
+        std::vector<Id> notes;
+        const auto moved = [](const Place& place) { return ModelError("'" + place.title + "' was moved or removed in another way since, so it stays where it is."); };
         for (const Place& place : present)
         {
             const auto note = store_.infoByUuid(place.note);
-            const auto now = note ? std::optional(placeOf(note->id)) : std::nullopt;
-            if (!now || now->isInTrash != place.isInTrash || now->tree != place.tree || now->parent != place.parent)
-                throw ModelError("'" + place.title + "' was moved or removed in another way since, so it stays where it is.");
+            if (!note)
+                throw moved(place);
+            notes.push_back(note->id);
+        }
+        const auto now = placesOf(notes);
+        for (std::size_t i = 0; i < notes.size(); ++i)
+        {
+            const Place& place = present[i];
+            if (now[i].isInTrash != place.isInTrash || now[i].tree != place.tree || now[i].parent != place.parent)
+                throw moved(place);
+            if (hasOtherOrder(place, now[i]))
+                throw ModelError("The order of '" + place.title + "' and the notes beside it was changed in another way since, so it stays where it is.");
+            if (wanted[i].isInTrash && !place.isInTrash)
+                for (const Id id : store_.withDescendants(notes[i]))
+                    if (const auto below = store_.info(id); !below->deleted && !change.trashed.contains(below->uuid))
+                        throw ModelError("'" + below->title + "' is below '" + place.title + "' now and was not when that was deleted, so nothing is deleted again.");
         }
         // From the first place to the last: a note may have stood behind another one of them.
-        std::ranges::stable_sort(wanted, {}, &Place::index);
-        std::vector<Id> notes;
-        for (const Place& place : wanted)
+        std::vector<Place> ordered = wanted;
+        std::ranges::stable_sort(ordered, {}, &Place::index);
+        for (const Place& place : ordered)
             put(place);
-        for (const Place& place : change.before)
-            notes.push_back(store_.infoByUuid(place.note)->id);
+        wanted = placesOf(notes); // where they really are now, if others came or went there since
         transaction.commit();
         to.push_back(std::move(change));
         return notes;

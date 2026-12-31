@@ -250,10 +250,9 @@ TEST_F(NameTest, AWantedNoteCanTakeTheAlias)
     const Id made = store.createWanted(store.wantedNamed(cpp, "C#")->id, std::nullopt, Store::AT_END, true).id;
     EXPECT_EQ(store.aliases(there), (Names{"other"}));
     EXPECT_EQ(store.aliases(kept), (Names{"C#"})) << "protected";
-    EXPECT_EQ(store.aliases(elsewhere), (Names{"C#"})) << "another tree";
+    EXPECT_TRUE(store.aliases(elsewhere).empty()) << "links lead to notes of all trees";
     store.setProtected(kept, false, false);
     store.removeAlias(kept, "C#");
-    store.removeAlias(elsewhere, "C#");
     EXPECT_EQ(only("C#"), made);
     ASSERT_EQ(store.backlinks(made).size(), 1u);
     EXPECT_EQ(store.backlinks(made)[0].id, text);

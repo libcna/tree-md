@@ -35,6 +35,8 @@ namespace treemd::md
         bool embed = false; ///< a WikiLink written with a leading "!": the target, an attachment or a note, is to be shown in place
         std::vector<Span> children;
         int width = 0; ///< of an Image or of what is embedded: "![name|300](address)", "![[picture.png|300]]"; 0 if none is given
+        /// The UUID of the note in whose text a WikiLink stands, if that is another one than the note that is shown; see noteembed::expand().
+        std::string from{};
         friend bool operator==(const Span&, const Span&) = default;
     };
 

@@ -317,6 +317,19 @@ TEST_F(WindowTest, ANoteIsWantedThoughAnotherOneIsCalledSo)
     ASSERT_EQ(store().resolveLink("STL").size(), 1u);
     EXPECT_EQ(store().resolveLink("STL").front().id, page()->noteId());
 
+    // Links lead to notes of all trees, so one of another tree is asked for, too.
+    store().trashNote(page()->noteId());
+    const Id elsewhere = store().createNote(store().createTree("Other tree").id, std::nullopt, "Shelf").id;
+    store().addAlias(elsewhere, "STL");
+    answer([this, elsewhere](QWidget* dialog) {
+        EXPECT_TRUE(find(dialog, "'" + store().pathText(elsewhere) + "' has this name as an alias. If the alias is removed, links to the name lead to the new note. If it stays, they may ask which one is meant."));
+        press(dialog, "Create and remove the alias");
+    });
+    create();
+    EXPECT_EQ(titleText(), "STL");
+    EXPECT_TRUE(store().aliases(elsewhere).empty());
+    EXPECT_EQ(store().resolveLink("STL").size(), 1u);
+
     // A protected note keeps it.
     store().trashNote(page()->noteId());
     store().removeWanted(store().wantedNamed(treeId(), "STL")->id);

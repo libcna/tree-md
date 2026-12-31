@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <array>
+
 #include "core/NoteEmbed.hpp"
 #include "core/Util.hpp"
 
@@ -194,4 +196,34 @@ TEST_F(NoteEmbedTest, AnAttachmentComesBeforeANote)
     const Id node = add("Node.js", "a runtime");
     EXPECT_EQ(titles(store.backlinks(node)), "Menu;");
     EXPECT_NE(page(menu).find("a runtime"), std::string::npos);
+}
+
+TEST_F(NoteEmbedTest, ANewTitleDoesNotMeanAnAttachment)
+{
+    const Id plan = add("Plan", "of the note\n\n# Part\n\npart"), menu = add("Menu", "![[Plan]] ![[Plan#Part]] ![[Plan|big]] [[Plan]]"), other = add("Other", "![[Plan]]");
+    store.addAttachment(menu, "photo.png", 1);
+    store.addAttachment(menu, "a b.png#Part", 1);
+    store.setTitle(plan, "photo.png", true);
+    EXPECT_EQ(store.note(menu)->content, "![[" + uuid(plan) + "]] ![[photo.png#Part]] ![[" + uuid(plan) + "|big]] [[photo.png]]");
+    EXPECT_EQ(store.note(other)->content, "![[photo.png]]") << "it has no such file";
+    EXPECT_EQ(titles(store.backlinks(plan)), "Menu;Other;");
+    EXPECT_NE(page(menu).find("of the note"), std::string::npos);
+    store.setTitle(plan, "a b.png", true);
+    EXPECT_EQ(store.note(menu)->content, "![[" + uuid(plan) + "]] ![[" + uuid(plan) + "#Part]] ![[" + uuid(plan) + "|big]] [[a b.png]]");
+}
+
+TEST_F(NoteEmbedTest, WhatIsShownIsAlsoALink)
+{
+    // Each of them looks like a file, or like a heading that does, until there is such a note.
+    const std::vector<std::array<std::string, 3>> all{{"![[Žluťoučký.txt]]", "Žluťoučký.txt", "![[Kůň 1]]"}, {"![[ŘEKA.txt]]", "řeka.TXT", "![[Kůň 2]]"}, {"![[  file.txt | x]]", "File.txt", "![[Kůň 3|x]]"}, {"![[Yard#main.cpp]]", "Yard", "![[Kůň 4#main.cpp]]"}};
+    int number = 0;
+    for (const auto& [text, title, renamed] : all)
+    {
+        SCOPED_TRACE(text);
+        const Id menu = add("Menu", text), there = add(title, "# main.cpp\n\nwhat is there");
+        EXPECT_NE(page(menu).find("what is there"), std::string::npos) << page(menu);
+        EXPECT_EQ(titles(store.backlinks(there)), "Menu;");
+        store.setTitle(there, "Kůň " + std::to_string(++number), true);
+        EXPECT_EQ(store.note(menu)->content, renamed);
+    }
 }

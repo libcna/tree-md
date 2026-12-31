@@ -16,8 +16,8 @@ namespace treemd::noteembed
     /// What stands in the place of a paragraph of the note @p here that embeds notes: its own text before, between and behind them,
     /// and each of them as a quotation that begins with a link to it. Nothing if it embeds none, or only attachments.
     ///
-    /// What the embedded text says about its own note is made true for any other one: its links lead to notes by their UUID, its
-    /// attachments are named by fileOfNote(), its tables of notes are made, and its check boxes have an unknown place, so that
+    /// What the embedded text says about its own note is made true for any other one: its links lead to notes by their UUID, or tell
+    /// by md::Span::from in which note they stand if they mean several notes or none; its attachments are named by fileOfNote(), its tables of notes are made, and its check boxes have an unknown place, so that
     /// nobody looks for them in the wrong text.
     ///
     /// A note that cannot be shown is only a link and tells why: it is encrypted, it would contain itself, it has no such heading.

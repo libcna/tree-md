@@ -1,7 +1,9 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -39,9 +41,11 @@ namespace treemd
         [[nodiscard]] std::string undoName() const { return done_.empty() ? std::string() : done_.back().name; }
         [[nodiscard]] std::string redoName() const { return undone_.empty() ? std::string() : undone_.back().name; }
         /// Takes the last change back and returns its notes. Throws ModelError if that cannot be done, as one of the notes was
-        /// moved or removed in another way since; that change is forgotten then.
+        /// moved or removed in another way since; that change is forgotten then. Also a place among the same siblings that it got in
+        /// another way is left to it.
         std::vector<Id> undo() { return go(done_, undone_, true); }
-        /// Does again what was taken back last.
+        /// Does again what was taken back last. Throws ModelError as undo() does, and if notes would go into the trash that did not
+        /// the first time.
         std::vector<Id> redo() { return go(undone_, done_, false); }
 
     private:
@@ -51,16 +55,20 @@ namespace treemd
             std::string note, title, tree, parent; ///< without a parent for a root
             bool isInTrash = false;
             bool isBelowProtected = false; ///< it may go back there, though no other note can be put below the parent
-            std::optional<Id> behind;      ///< the sibling before it
-            int index = 0;                 ///< among its siblings
+            /// All that have the same parent, with the note itself; none in the trash. The notes of a change share it.
+            std::shared_ptr<const std::vector<std::string>> siblings;
+            int index = 0; ///< in it
         };
         struct Change
         {
             std::string name;
             std::vector<Place> before, after;
+            std::set<std::string> trashed; ///< those that went into the trash, with all that was below them
         };
         static constexpr std::size_t MOST = 100; ///< changes that are remembered
-        [[nodiscard]] Place placeOf(Id note);
+        [[nodiscard]] std::vector<Place> placesOf(const std::vector<Id>& notes);
+        /// Whether the note stands before others that it stood behind, or the other way round. Notes that came or went do not count.
+        [[nodiscard]] static bool hasOtherOrder(const Place& before, const Place& now);
         void put(const Place& place);
         bool record(const std::string& verb, const std::vector<Id>& notes, const std::function<void()>& change);
         std::vector<Id> go(std::vector<Change>& from, std::vector<Change>& to, bool isBack);

@@ -209,7 +209,7 @@ namespace treemd::ui
     std::optional<bool> MainWindow::askForAlias(const WantedNote& wanted)
     {
         Store& store = vault_->store();
-        const auto there = store.notesNamed(wanted.treeId, wanted.title);
+        const auto there = store.notesNamed(0, wanted.title); // links lead to notes of all trees
         std::vector<NoteInfo> others;
         std::ranges::copy_if(there, std::back_inserter(others), [](const NoteInfo& note) { return !note.alias.empty(); });
         if (others.empty())

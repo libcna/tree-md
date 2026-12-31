@@ -639,3 +639,38 @@ TEST_F(ViewTest, TheMenuOfALinkOpensItInANewTab)
         settle();
     }
 }
+
+TEST_F(ViewTest, ALinkInANoteThatIsShownMeansWhatItMeansThere)
+{
+    // Two notes are called so. The text of one of them would mean the other one, but the overview that it shows can mean both.
+    const Id shelf = add("Shelf"), first = add("Project", "![[Overview]]\n\nmine: [[Project|other]]"), second = add("Project", "the second", shelf);
+    const Id overview = add("Overview", "see [[Project|both]] and [[Nowhere]]\n\n| x |\n|---|\n| ![[Plan]] |", shelf);
+    window->vault().attachData(first, "Plan", "text");
+    show(first);
+    answer([this](QWidget* pane) {
+        EXPECT_TRUE(find(pane, "2 notes are called 'Project'. Which one do you mean?"));
+        clickText(pane, "Notes / Shelf / Project");
+        clickText(pane, "Open");
+    });
+    clickText(view(), "both");
+    EXPECT_EQ(page()->noteId(), second);
+    show(first);
+    answer([this](QWidget* pane) {
+        clickText(pane, "Notes / Project");
+        clickText(pane, "Open");
+    });
+    clickText(view(), "both");
+    EXPECT_EQ(page()->noteId(), first);
+    // A note that is not there yet is put where the link stands, and what that text shows is not a file of this one.
+    for (const char* name : {"Nowhere", "Plan"})
+    {
+        show(first);
+        answerWith("Create and remove from the list");
+        clickText(view(), name);
+        EXPECT_EQ(titleText(), name);
+        EXPECT_EQ(store().info(page()->noteId())->parentId, store().info(overview)->parentId) << name;
+    }
+    show(first);
+    clickText(view(), "other");
+    EXPECT_EQ(page()->noteId(), second) << "nobody links to the same note";
+}

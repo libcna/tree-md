@@ -781,6 +781,24 @@ TEST_F(StoreTest, TagsAndPropertiesHaveAHistory)
     expectSound();
 }
 
+TEST_F(StoreTest, TheFirstTagAfterAnUpgradeCanBeTakenBack)
+{
+    // What was kept up to version 0.7.3 does not tell the tags, so it cannot stand for a note without any.
+    const Id a = add(cpp, std::nullopt, "A");
+    store.setContent(a, "text");
+    store.keepVersion(a);
+    store.database().run("UPDATE note_version SET details = 0");
+    store.addTag(a, "one");
+    ASSERT_EQ(store.versions(a).size(), 2u);
+    EXPECT_TRUE(store.versions(a)[0].hasDetails);
+    EXPECT_TRUE(store.versions(a)[0].tags.empty());
+    EXPECT_EQ(store.versions(a)[0].content, "text");
+    store.addTag(a, "two");
+    EXPECT_EQ(store.versions(a).size(), 2u) << "from then on as always";
+    store.restoreVersion(store.versions(a)[0].id);
+    EXPECT_TRUE(store.tags(a).empty());
+}
+
 TEST(Store, ACopyOfTheDatabaseIsWholeAndReplacesNothing)
 {
     const auto directory = std::filesystem::temp_directory_path() / ("treemd-backup-" + newUuid());

@@ -129,6 +129,8 @@ namespace treemd
         constexpr std::size_t LONGEST = 5; // "jpeg", "xhtml"
         if (readFileOfNote(target))
             return true;
+        if (linkReadings(target).size() > 1)
+            return false;
         const auto dot = target.rfind('.');
         if (dot == std::string_view::npos || dot == 0 || dot + 1 == target.size() || target.size() - dot - 1 > LONGEST)
             return false;

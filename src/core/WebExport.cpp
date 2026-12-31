@@ -536,7 +536,8 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                     if (span.embed && store_.meansFile(here_->note.id, span.target))
                         return picture("attachment:" + span.target, md::plainText(span.children), span.width);
                     const std::string label = md::plainText(span.children);
-                    const auto notes = store_.resolveLink(span.target, here_->note.id);
+                    const auto source = span.from.empty() ? std::nullopt : store_.infoByUuid(span.from);
+                    const auto notes = store_.resolveLink(span.target, source ? source->id : here_->note.id);
                     std::vector<Id> here;
                     for (const auto& note : notes)
                         if (pages_.contains(note.id))

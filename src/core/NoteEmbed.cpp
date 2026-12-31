@@ -226,8 +226,15 @@ namespace treemd::noteembed
             {
                 const auto [name, heading] = store_.readLink(span.target);
                 const auto found = meant(span, from);
-                if (isUuid(name) || found.size() != 1)
-                    return; // means the same everywhere, or is asked for when it is clicked
+                span.embed = false; // in a cell or a heading; another note may have a file of this name
+                if (isUuid(name))
+                    return; // means the same everywhere
+                if (found.size() != 1) // is asked for when it is clicked
+                {
+                    if (from != path_.front().first)
+                        span.from = store_.info(from)->uuid;
+                    return;
+                }
                 if (const std::string label = md::plainText(span.children); label.empty() || label == span.target)
                     span.children = {textSpan(shownTarget(name, heading))};
                 span.target = linkTarget(found.front().uuid, heading);

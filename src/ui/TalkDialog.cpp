@@ -281,10 +281,10 @@ namespace treemd::ui::dialogs
                 view->setLook(MarkdownView::lookOf(host_.settings()));
                 MarkdownView::Callbacks callbacks;
                 callbacks.openLink = [this](const std::string& address) { host_.openExternally(address); };
-                callbacks.openWikiLink = [this](const std::string& target, bool newTab) {
+                callbacks.openWikiLink = [this](const std::string& target, const std::string&, bool newTab) {
                     later(this, [this, target, newTab] { follow_(target, newTab); });
                 };
-                callbacks.lookUp = [this](const std::string& target) {
+                callbacks.lookUp = [this](const std::string& target, const std::string&) {
                     const auto notes = host_.vault().store().resolveLink(target);
                     return MarkdownView::Target{notes.empty()       ? MarkdownView::Target::State::Missing
                                                 : notes.size() == 1 ? MarkdownView::Target::State::Found

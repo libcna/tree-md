@@ -82,7 +82,7 @@ namespace treemd::ai::tools
     [[nodiscard]] std::string text(const json& input, const char* key);
     [[nodiscard]] std::string textOr(const json& input, const char* key);
     [[nodiscard]] bool isThere(const json& input, const char* key);
-    [[nodiscard]] std::size_t numberOf(const json& input, const char* key);
+    [[nodiscard]] std::size_t numberOf(const json& input, const char* key, std::int64_t least = 1);
     [[nodiscard]] std::vector<std::string> texts(const json& input, const char* key);
     [[nodiscard]] const json& list(const json& input, const char* key);
     /// @}

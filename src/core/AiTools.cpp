@@ -110,10 +110,10 @@ namespace treemd::ai::tools
         return input[key].get<std::string>();
     }
     std::string textOr(const json& input, const char* key) { return isThere(input, key) ? text(input, key) : std::string(); }
-    std::size_t numberOf(const json& input, const char* key)
+    std::size_t numberOf(const json& input, const char* key, std::int64_t least)
     {
-        if (!input.contains(key) || !input[key].is_number_integer() || input[key].get<std::int64_t>() < 1)
-            throw Problem(std::string("'") + key + "' has to be a number from 1.");
+        if (!input.contains(key) || !input[key].is_number_integer() || input[key].get<std::int64_t>() < least)
+            throw Problem(std::string("'") + key + "' has to be a number from " + std::to_string(least) + ".");
         return static_cast<std::size_t>(input[key].get<std::int64_t>());
     }
     std::vector<std::string> texts(const json& input, const char* key)

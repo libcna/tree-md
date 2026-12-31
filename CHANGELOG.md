@@ -3,9 +3,9 @@
 ## Unreleased
 
 - **A wanted note may have the name of another note**, its title or an alias. Until now such a name was refused; now Tree MD tells which note has it and asks. The list and the suggestions after `[[` say so, too. When the
-  note is made, Tree MD asks whether the other one loses the alias, so that links to the name lead to the new note. In the internal API, `POST /trees/{id}/wanted` takes `separate`.
+  note is made, Tree MD asks whether the other one, in whatever tree it is, loses the alias, so that links to the name lead to the new note. In the internal API, `POST /trees/{id}/wanted` takes `separate`.
 - **Moves in the tree can be taken back**: `Ctrl+Z` in the tree undoes the last move of a note, `Ctrl+Y` does it again. Notes that were put into the trash come back in the same way. The menu *Note* has both and tells what
-  they mean. Tree MD remembers the last hundred steps until it is closed.
+  they mean. Tree MD remembers the last hundred steps until it is closed. A note that was moved in another way since, such as by a request of a program, stays where it is.
 - **Several notes can be selected in the tree**: `Shift` and a click selects all up to that note, `Ctrl+Shift` and a click one more, `Ctrl+A` all that is shown. They are dragged, moved and deleted together, and the menu of the
   right button adds tags to all of them or exports them into one folder, where links between them lead to each other. `Ctrl` and a click still opens a new tab.
 - **The title of a note may be the alias of another one**: Tree MD tells it now when a note gets such a title, and offers to remove the alias, so that links to the name lead to the note. If another note has the same title, the

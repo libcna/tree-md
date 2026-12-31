@@ -195,3 +195,15 @@ TEST_F(WebExportTest, NotesInsideOfOthersAreShownInPlace)
     EXPECT_TRUE(has(page, "<td><a href=\"pages/soup.html\">Soup</a></td>")) << "a cell has no room for a note";
     EXPECT_TRUE(has(read(result.directory / "pages/soup.html"), "<h2>Linked from</h2>"));
 }
+
+TEST_F(WebExportTest, ALinkInANoteThatIsShownMeansWhatItMeansThere)
+{
+    // The overview may mean both, and so it does where it is shown in one of them.
+    const Id first = add("Project", "![[Overview]]\n\nmine: [[Project]]"), overview = add("Overview", "see [[Project]]\n\n# About [[Project]]", first), second = add("Project", "the second", first);
+    (void)overview;
+    (void)second;
+    const std::string page = read(run(first).index);
+    EXPECT_TRUE(has(page, "<p>see <span class=\"outside\">Project</span></p>")) << page;
+    EXPECT_TRUE(has(page, "About <span class=\"outside\">Project</span>")) << page;
+    EXPECT_TRUE(has(page, "mine: <a href=")) << "nobody links to the same note";
+}
