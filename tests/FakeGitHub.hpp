@@ -41,7 +41,7 @@ namespace treemd::test
         [[nodiscard]] github::Ask ask()
         {
             return [this](const http::Question& question, const std::atomic<bool>&) {
-                const std::lock_guard lock(mutex_);
+                const std::lock_guard lock(mutex_); // before() may ask, too
                 questions.push_back(question);
                 if (before)
                     if (auto answer = before(question))
@@ -222,7 +222,7 @@ namespace treemd::test
             return refusal(404, "Not Found");
         }
 
-        std::mutex mutex_;
+        std::recursive_mutex mutex_;
         int number_ = 0;
     };
 }

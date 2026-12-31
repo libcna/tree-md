@@ -773,20 +773,32 @@ namespace treemd::sync
                 throw std::runtime_error("There is a branch " + version.branch + " already. Try it again in a moment.");
             version.branch = branchOf(version.number, now + later * 1000);
         }
-        if (isPreferred)
-            head.versions.front().isKept = true;
-        head.versions.insert(head.versions.begin(), version);
-        std::size_t ordinary = 0;
-        std::erase_if(head.versions, [&](const Version& each) { return !each.isKept && ++ordinary > MOST_VERSIONS; });
-        std::erase_if(head.works, [&](const Work& each) { return each.computer.id == link.computer.id; });
         // If this throws, nobody knows about the branch, and the next sending removes it.
-        if (!writeHead(repository, place, head, account, "Version " + std::to_string(version.number)))
+        for (int attempt = 1;; ++attempt)
         {
-            repository.removeBranch(version.branch);
-            return std::nullopt;
+            Head made = head;
+            if (isPreferred)
+                made.versions.front().isKept = true;
+            made.versions.insert(made.versions.begin(), version);
+            std::size_t ordinary = 0;
+            std::erase_if(made.versions, [&](const Version& each) { return !each.isKept && ++ordinary > MOST_VERSIONS; });
+            std::erase_if(made.works, [&](const Work& each) { return each.computer.id == link.computer.id; });
+            if (writeHead(repository, place, made, account, "Version " + std::to_string(version.number)))
+            {
+                clean(repository, made);
+                return Base{made.vault, version.number, version.commit, local_.mark};
+            }
+            // Somebody has written the list since it was read. It may only tell that a computer has changes, or has none any more.
+            const std::string before = head.versions.empty() ? "" : head.present().commit;
+            place = lookAt(repository);
+            const auto there = place.list ? openHead(*place.list, keyOf(link.account.key)) : std::nullopt;
+            if (attempt == 5 || !there || before.empty() || there->vault != head.vault || there->present().commit != before)
+            {
+                repository.removeBranch(version.branch);
+                return std::nullopt;
+            }
+            head = *there;
         }
-        clean(repository, head);
-        return Base{head.vault, version.number, version.commit, local_.mark};
     }
 
     // --- fetching ------------------------------------------------------------------------------------------------------------------

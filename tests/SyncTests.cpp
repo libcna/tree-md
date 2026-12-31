@@ -328,19 +328,42 @@ TEST_F(SyncTest, TheComputerThatIsFasterWins)
     home.write("Tomatoes", "of home");
     work.write("Tomatoes", "of work");
     // While home sends, work is done with it: the list has moved on when home wants to write it.
+    bool isDone = false;
     server.before = [&](const http::Question& question) -> std::optional<http::Answer> {
-        if (question.method != "PATCH")
-            return std::nullopt;
-        server.write("main", "README.md", "written meanwhile");
-        server.before = nullptr;
+        if (question.method == "PATCH" && !std::exchange(isDone, true))
+        {
+            EXPECT_TRUE(work.send(0, {}, NOW + 60'000));
+        }
         return std::nullopt;
     };
-    const auto files = server.filesOf("main");
     EXPECT_FALSE(home.send());
-    EXPECT_EQ(server.filesOf("main").at("tree-md.json"), files.at("tree-md.json"));
-    EXPECT_EQ(server.branches().size(), 2u) << "the branch of the version that did not count is gone";
-    EXPECT_EQ(home.state(), State::Changed);
+    EXPECT_TRUE(isDone);
+    ASSERT_EQ(versions().size(), 2u);
+    EXPECT_EQ(versions().front().computer, "WorkComputer");
+    EXPECT_EQ(server.branches().size(), 3u) << "the branch of the version that did not count is gone";
+    EXPECT_EQ(home.state(), State::Both);
+    EXPECT_EQ(home.text("Tomatoes"), "of home");
+}
+
+TEST_F(SyncTest, ANoteOfAnotherComputerDoesNotStopASending)
+{
+    ASSERT_TRUE(home.send());
+    openAtWork();
+    home.write("Tomatoes", "of home");
+    bool isDone = false;
+    server.before = [&](const http::Question& question) -> std::optional<http::Answer> {
+        if (question.method == "PATCH" && !std::exchange(isDone, true))
+            tellWork(work.link, true, NOW, GO);
+        return std::nullopt;
+    };
     EXPECT_TRUE(home.send());
+    EXPECT_TRUE(isDone);
+    server.before = nullptr;
+    const auto found = check(home.link, lookAt(*home.vault), GO);
+    EXPECT_EQ(found.state, State::Same);
+    EXPECT_EQ(found.head.present().number, 2);
+    ASSERT_EQ(found.others(home.link.computer).size(), 1u) << "and it is still there";
+    EXPECT_EQ(server.branches().size(), 3u);
 }
 
 TEST_F(SyncTest, WhatIsCutOffDoesNoHarm)

@@ -166,10 +166,13 @@ namespace treemd::ui
             if (others.empty())
                 return;
             const auto& other = others.front();
-            const auto isEnough = dialogs::ask(*this, "'" + other.computer.name + "' has changes that are not on GitHub.",
-                                               "They were begun on " + formatTime(other.since) + ". If you write here now, there will be two different vaults, and you will have to choose one of them.\n\nBetter send them from there first: File, GitHub, Send to GitHub.",
-                                               "Do not tell me again", "Go on", false);
-            if (isEnough.value_or(false))
+            dialogs::Box dialog(dialogs::owner(*this), "GitHub", "'" + other.computer.name + "' has changes that are not on GitHub.");
+            dialog.setFirst(dialog.addButton("Go on", dialogs::Box::Place::Cancel));
+            auto* enough = dialog.addButton("Do not tell me again", dialogs::Box::Place::Left);
+            auto* text = wrappedLabel("They were begun on " + formatTime(other.since) + ". If you write here now, there will be two different vaults, and you will have to choose one of them.\n\nBetter send them from there first: File, GitHub, Send to GitHub.");
+            text->setMinimumWidth(px(440));
+            dialog.setContent(text);
+            if (dialog.wait() == enough)
                 (void)dialogs::workWithGitHub(this, "GitHub is told.", [&, link = syncLink()](const WorkProgress&, const std::atomic<bool>& cancelled) { sync::forgetWork(link, other.computer.id, cancelled); });
         }
         catch (const std::exception& failure)
