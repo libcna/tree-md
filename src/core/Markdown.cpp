@@ -6,6 +6,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <utility>
 
 #include <md4c.h>
 
@@ -228,10 +229,15 @@ namespace treemd::md
 
             void text(MD_TEXTTYPE type, std::string_view value)
             {
+                bool isEscaped = false;
                 // md4c hands over pieces of the source, but for line ends and the like.
                 if (isOfSource(value))
                 {
-                    const auto begins = [offset = static_cast<std::size_t>(value.data() - source_.data())](SourcePlace& place) { place.offset = std::min(place.offset, offset); };
+                    const auto offset = static_cast<std::size_t>(value.data() - source_.data());
+                    // It leaves out the backslash before a sign. One that is text itself was in the piece before: "\\[".
+                    isEscaped = type == MD_TEXT_NORMAL && offset > 0 && source_[offset - 1] == '\\' && offset != done_;
+                    done_ = offset + value.size();
+                    const auto begins = [offset](SourcePlace& place) { place.offset = std::min(place.offset, offset); };
                     if (inHtml_)
                         begins(htmlPlace_);
                     else
@@ -259,13 +265,14 @@ namespace treemd::md
                 case MD_TEXT_BR: spans().push_back({SpanKind::LineBreak, {}, {}, {}, false, {}}); break;
                 case MD_TEXT_SOFTBR: spans().push_back({SpanKind::SoftBreak, {}, {}, {}, false, {}}); break;
                 case MD_TEXT_NULLCHAR: append("\uFFFD"); break;
-                case MD_TEXT_ENTITY: append(entity(value)); break;
-                default: append(value); break;
+                case MD_TEXT_ENTITY: append(entity(value), true); break;
+                default: append(value, isEscaped); break;
                 }
             }
 
         private:
             std::string_view source_, written_;
+            std::size_t done_ = 0; ///< the end of the last piece of the source
             SourcePlace htmlPlace_;
 
             [[nodiscard]] bool isOfSource(std::string_view piece) const
@@ -672,7 +679,8 @@ namespace treemd::md
                 return paragraph_->spans;
             }
 
-            void append(std::string_view value)
+            /// @p isLiteral says that the first sign stands for itself and is no part of a mark.
+            void append(std::string_view value, bool isLiteral = false)
             {
                 // The text of a code span is the text of the span itself.
                 if (!open_.empty() && open_.back()->kind == SpanKind::Code)
@@ -681,10 +689,11 @@ namespace treemd::md
                     return;
                 }
                 auto& target = spans();
-                if (!target.empty() && target.back().kind == SpanKind::Text)
-                    target.back().text += value;
-                else
-                    target.push_back({SpanKind::Text, std::string(value), {}, {}, false, {}});
+                if (target.empty() || target.back().kind != SpanKind::Text)
+                    target.push_back({SpanKind::Text, {}, {}, {}, false, {}});
+                if (isLiteral)
+                    target.back().literal.push_back(target.back().text.size());
+                target.back().text += value;
             }
 
             Block document_;
@@ -706,23 +715,39 @@ namespace treemd::md
             return text;
         }
 
-        /// md4c takes "![[file.png]]" for text, because "![" begins an image. Such text becomes an embedded link here.
+        /// md4c takes "![[file.png]]" for text, because "![" begins an image. Such text becomes an embedded link here, but not "!\[[file.png]]".
         void findEmbeds(std::vector<Span>& spans)
         {
             for (std::size_t i = 0; i < spans.size(); ++i)
             {
                 if (spans[i].kind != SpanKind::Text)
                 {
-                    if (spans[i].kind != SpanKind::Code && spans[i].kind != SpanKind::Image)
+                    if (spans[i].kind == SpanKind::Image)
+                        for (auto& each : spans[i].children)
+                            each.literal.clear();
+                    else if (spans[i].kind != SpanKind::Code)
                         findEmbeds(spans[i].children);
                     continue;
                 }
                 const std::string text = spans[i].text;
+                const auto literal = std::exchange(spans[i].literal, {});
+                const auto isMark = [&literal](std::size_t at, std::size_t size) {
+                    const auto next = std::ranges::lower_bound(literal, at);
+                    return next == literal.end() || *next >= at + size;
+                };
+                const auto closing = [&](std::size_t from) {
+                    auto at = text.find("]]", from);
+                    while (at != std::string::npos && !isMark(at, 2))
+                        at = text.find("]]", at + 1);
+                    return at;
+                };
                 std::size_t open = text.find("![["), close = std::string::npos;
                 std::string_view content;
                 for (; open != std::string::npos; open = text.find("![[", open + 3)) // "![[]]" is none, but there can be others behind it
                 {
-                    close = text.find("]]", open + 3);
+                    if (!isMark(open, 3))
+                        continue;
+                    close = closing(open + 3);
                     content = std::string_view(text).substr(open + 3, close == std::string::npos ? close : close - open - 3);
                     if (close == std::string::npos || (!trimmed(content.substr(0, content.find('|'))).empty() && content.find('[') == std::string_view::npos))
                         break;
@@ -741,7 +766,12 @@ namespace treemd::md
                     parts.push_back({SpanKind::Text, text.substr(0, open), {}, {}, false, {}});
                 parts.push_back(std::move(embed));
                 if (close + 2 < text.size())
+                {
                     parts.push_back({SpanKind::Text, text.substr(close + 2), {}, {}, false, {}}); // looked at in the next round
+                    for (const std::size_t at : literal)
+                        if (at >= close + 2)
+                            parts.back().literal.push_back(at - close - 2);
+                }
                 const auto count = static_cast<std::ptrdiff_t>(parts.size());
                 spans.erase(spans.begin() + static_cast<std::ptrdiff_t>(i));
                 spans.insert(spans.begin() + static_cast<std::ptrdiff_t>(i), std::make_move_iterator(parts.begin()), std::make_move_iterator(parts.end()));

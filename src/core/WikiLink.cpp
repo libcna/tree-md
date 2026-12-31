@@ -205,7 +205,19 @@ namespace treemd
             add(text.rfind("[[", place), text.find("]]", place), false, target);
         const auto linked = static_cast<std::ptrdiff_t>(links.size());
         for (const auto& [place, target] : md::placesOfTargets(markdown, "![[", "", [](const md::Span& span) { return span.kind == md::SpanKind::WikiLink && span.embed; }))
-            add(place + 1, text.find("]]", place), true, target);
+        {
+            // The bracket of "\]" is a sign of the name.
+            const auto isEscaped = [text](std::size_t at) {
+                std::size_t signs = 0;
+                while (signs < at && text[at - signs - 1] == '\\')
+                    ++signs;
+                return signs % 2 == 1;
+            };
+            std::size_t end = text.find("]]", place);
+            while (end != std::string_view::npos && isEscaped(end))
+                end = text.find("]]", end + 1);
+            add(place + 1, end, true, target);
+        }
         std::ranges::inplace_merge(links, links.begin() + linked, {}, &WikiLink::begin);
         return links;
     }

@@ -38,6 +38,8 @@ namespace treemd::md
         int width = 0; ///< of an Image or of what is embedded: "![name|300](address)", "![[picture.png|300]]"; 0 if none is given
         /// The UUID of the note in whose text a WikiLink stands, if that is another one than the note that is shown; see noteembed::expand().
         std::string from{};
+        /// Only while a text is being parsed: where in the text are signs that stand for themselves, as in "\[", and so are no marks.
+        std::vector<std::size_t> literal{};
         friend bool operator==(const Span&, const Span&) = default;
     };
 

@@ -108,7 +108,7 @@ TEST(WikiLinks, HaveTheTargetThatIsShown)
         return found;
     };
     for (const std::string text : {"[[a\\_b]]", "![[a\\_b]]", "[[A&amp;B]]", "![[A&amp;B|c&amp;d]]", "![[&#381;ito]]", "[[a[1]]] x", "[[a\\]b]]", "[[a\\]]] x", "[[a]]] x", "![[a]]] x", "[[a\\\\|b]]", "![[ a  b ]]", "![[_x_]]", "![[*x*]]", "![[a*b]] ![[c*d]]",
-                                   "![[www.a.org]]", "![[https://a.org]]", "![[a@b.org]]", "![[&foo;x]]", "**![[a]]** _![[b_c]]_", "![[a **b** c]]", "[x ![[a]] y](z)", "![[a]](b)", "![[a]][[b]]![[c]]", "`![[a]]` ![[b]]", "![[]] ![[a]] ![[ |x]] ![[b]]", "![[a ![[b]]", "| a |\n|---|\n| ![[a\\_b\\|c]] [[d\\_e\\|f]] |"})
+                                   "![[www.a.org]]", "![[https://a.org]]", "![[a@b.org]]", "![[&foo;x]]", "**![[a]]** _![[b_c]]_", "![[a **b** c]]", "[x ![[a]] y](z)", "![[a]](b)", "![[a]][[b]]![[c]]", "`![[a]]` ![[b]]", "![[]] ![[a]] ![[ |x]] ![[b]]", "![[a ![[b]]", "!\\[[a]] ![[b]]", "![\\[a]]", "![[a\\]] b]]", "![[a\\]]] x", "![[a\\\\]] x", "![[a&#93;b]] [[c]]", "| a |\n|---|\n| ![[a\\_b\\|c]] [[d\\_e\\|f]] |"})
     {
         std::string found;
         for (const auto& link : scanWikiLinks(text))
@@ -119,6 +119,9 @@ TEST(WikiLinks, HaveTheTargetThatIsShown)
         EXPECT_EQ(found, inBlock(md::parse(text))) << text;
     }
     EXPECT_EQ(scanWikiLinks("![[]] ![[a]] ![[ |x]] ![[b]] ![[c ![[d]]").size(), 3u) << "those that are none hide no others";
+    std::string embedded = "!\\[[a]] ![[a\\]]] ![[a]]";
+    EXPECT_EQ(retargetWikiLinks(embedded, "a", "b") + retargetWikiLinks(embedded, "a]", "c"), 2);
+    EXPECT_EQ(embedded, "!\\[[a]] ![[c]] ![[b]]") << "what is shown as text stays";
     std::string text = "[[a[1]]] [[a\\]]]";
     EXPECT_EQ(retargetWikiLinks(text, "a[1]", "b") + retargetWikiLinks(text, "a]", "c"), 2);
     EXPECT_EQ(text, "[[b]] [[c]]");

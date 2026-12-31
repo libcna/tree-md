@@ -3898,7 +3898,8 @@ TEST_F(WindowTest, ReplacingDoesNotTouchWhatIsNotListed)
         answer([this, others](QWidget* pane) {
             field(pane, "Text to find")->setText("colour");
             field(pane, "Text to put in its place; empty removes it")->setText("colour ");
-            wait(400);
+            // So many lines take their time, and they are seen later than what is said above them.
+            ASSERT_TRUE(waitFor([pane] { return static_cast<bool>(find(pane, "Change the other note, too, which is not listed here")); }));
             EXPECT_TRUE(find(pane, "301 places in 301 notes. 300 places in 300 notes will change. The settings keep no earlier states, so this cannot be taken back."));
             if (others)
                 qobject_cast<QCheckBox*>(find(pane, "Change the other note, too, which is not listed here").widget)->click();
@@ -3917,12 +3918,11 @@ TEST_F(WindowTest, ReplacingLeavesOutWhatIsNotListedAnyMore)
     answer([this](QWidget* pane) {
         field(pane, "Text to put in its place; empty removes it")->setText("color");
         field(pane, "Text to find")->setText("colour of");
-        wait(400);
+        ASSERT_TRUE(waitFor([pane] { return static_cast<bool>(find(pane, "Last  (1)")); }));
         clickText(pane, "Last  (1)");
         field(pane, "Text to find")->setText("colour");
-        wait(400);
+        ASSERT_TRUE(waitFor([pane] { return static_cast<bool>(find(pane, "One more note, which you have left out, is not listed here.")); }));
         EXPECT_FALSE(find(pane, "Last  (1)"));
-        EXPECT_TRUE(find(pane, "One more note, which you have left out, is not listed here."));
         const auto others = qobject_cast<QCheckBox*>(find(pane, "Change the 2 other notes, too, which are not listed here").widget);
         ASSERT_NE(others, nullptr);
         others->click();

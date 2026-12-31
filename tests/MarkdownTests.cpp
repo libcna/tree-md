@@ -93,6 +93,32 @@ TEST(Markdown, LinksBetweenNotes)
     EXPECT_EQ(spans[6].kind, SpanKind::Code);
 }
 
+TEST(Markdown, SignsBehindABackslashEmbedNothing)
+{
+    const std::function<std::string(const std::vector<Span>&)> embedded = [&](const std::vector<Span>& spans) {
+        std::string found;
+        for (const auto& span : spans)
+        {
+            EXPECT_TRUE(span.literal.empty()) << "it is of no use to anybody else";
+            found += (span.kind == SpanKind::WikiLink && span.embed ? span.target + ";" : "") + embedded(span.children);
+        }
+        return found;
+    };
+    const auto isText = [&](const std::string& source, const std::string& shown) {
+        const Block document = parse(source);
+        EXPECT_EQ(embedded(document.children.at(0).spans), "") << source;
+        EXPECT_EQ(plainText(document.children.at(0).spans), shown) << source;
+    };
+    for (const char* source : {"!\\[[a]]", "![\\[a]]", "!\\[\\[a]]", "\\!\\[[a]]", "![[a\\]]", "![[a]\\]", "\\!\\[\\[a\\]\\]", "!&#91;[a]]"})
+        isText(source, "![[a]]");
+    isText("**x !\\[[a]]** ![b \\[](c)", "x ![[a]] b [");
+    // Here such signs belong to the name or to the text around, or the backslash is a sign of the text itself.
+    for (const auto& [source, targets] : std::vector<std::pair<std::string, std::string>>{{"\\\\![[a]]", "a;"}, {"!\\[[a]] ![[b]]", "b;"}, {"![[a]] !\\[[b]] ![[c]] !\\[[d]] ![[e]]", "a;c;e;"}, {"![[a\\_b]]", "a_b;"}, {"![[a\\]b]]", "a]b;"}, {"![[a\\]]]", "a];"}, {"![[a&#93;b]]", "a]b;"}, {"![[a|b \\] c]]", "a;"}})
+        EXPECT_EQ(embedded(parse(source).children.at(0).spans), targets) << source;
+    const Block table = parse("| x |\n|---|\n| !\\[[a]] ![[b]] |");
+    EXPECT_EQ(embedded(table.children.at(0).children.at(1).children.at(0).spans), "b;");
+}
+
 TEST(Markdown, ImagesAndPlainAddresses)
 {
     const Block document = parse("![a cat](attachment:cat.png) https://example.org vector<int> <b>bold</b>");
