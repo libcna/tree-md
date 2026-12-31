@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.8.0 (2026-12-31)
 
 - **A wanted note may have the name of another note**, its title or an alias. Until now such a name was refused; now Tree MD tells which note has it and asks. The list and the suggestions after `[[` say so, too. When the
   note is made, Tree MD asks whether the other one, in whatever tree it is, loses the alias, so that links to the name lead to the new note. In the internal API, `POST /trees/{id}/wanted` takes `separate`.
