@@ -180,7 +180,7 @@ TEST(GitHub, AsksAServerWithABody)
     question.method = "PATCH";
     question.body = "{\"a\":1}";
     question.follows = false;
-    question.isLarge = true;
+    question.silence = 90;
     const auto answer = session.ask(question, GO);
     EXPECT_EQ(answer.status, 201);
     EXPECT_EQ(answer.body, "{}");
@@ -694,6 +694,17 @@ TEST_F(SyncTest, WhatWasWrittenWhileAVersionIsFetchedIsKept)
     EXPECT_EQ(kept.store().note(kept.store().quickFind("Tomatoes").front().id)->content, "written at the last moment");
     home.vault = std::make_unique<Vault>(home.directory);
     EXPECT_EQ(home.text("Tomatoes"), "second");
+}
+
+TEST(GitHub, DoesNotWaitForAServerThatIsSilent)
+{
+    test::Server server({""}, true);
+    http::Question question{.address = server.url(), .headers = {}, .encryptedOnly = false};
+    question.silence = 1;
+    const auto start = std::chrono::steady_clock::now();
+    const auto answer = http::ask(question, GO);
+    EXPECT_FALSE(answer.error.empty());
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(20));
 }
 
 TEST_F(SyncTest, TheConnectionIsKeptForEachVault)

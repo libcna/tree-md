@@ -109,7 +109,9 @@ namespace treemd::github
         question.body = body;
         question.most = 128 * 1024 * 1024;
         question.follows = false;
-        question.isLarge = true;
+        // A connection may fall silent without being closed; then it is asked again. What is sent may lie in the system for a while,
+        // where it is not seen moving.
+        question.silence = body.size() > 64 * 1024 ? 90 : 20;
         auto time = pause;
         for (int attempt = 1;; ++attempt, time *= 3)
         {

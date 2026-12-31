@@ -77,10 +77,10 @@ namespace treemd::http
         curl_easy_setopt(handle, CURLOPT_ERRORBUFFER, reason);
         curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, 15L);
-        if (question.isLarge)
+        if (question.silence > 0)
         {
             curl_easy_setopt(handle, CURLOPT_LOW_SPEED_LIMIT, 1L);
-            curl_easy_setopt(handle, CURLOPT_LOW_SPEED_TIME, 90L);
+            curl_easy_setopt(handle, CURLOPT_LOW_SPEED_TIME, question.silence);
         }
         else
             curl_easy_setopt(handle, CURLOPT_TIMEOUT, 60L);

@@ -19,7 +19,9 @@ namespace treemd::http
         std::string method = "GET";
         std::string body = {};
         bool follows = true;  ///< goes where the server sends us on. Not with a key in the headers: it is for one server only
-        bool isLarge = false; ///< may take as long as it needs, provided that something is moving
+        /// Seconds without a single byte after which it is given up; as long as something is moving it may take its time. 0: it has a
+        /// minute for all.
+        long silence = 0;
     };
     struct Answer
     {
