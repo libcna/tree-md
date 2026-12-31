@@ -120,6 +120,29 @@ The texts of encrypted notes are as encrypted in it as in the vault; attachments
 *File, Restore a full backup…*, or *Restore a backup…* in the list of vaults at the start, makes a new vault of such an archive, in a folder that must be empty or not there yet. No vault
 is ever replaced by it. Without Tree MD, unpack the archive with any program: the folder with its files is a vault.
 
+### One vault on several computers
+
+A vault can be used on several computers, one after the other, by way of a **private repository on GitHub**. It goes there and comes back as a whole: no note is ever changed or put together from two.
+
+1. Make a private repository for this vault only, and a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for *Only select repositories* with this one and the permission *Contents: Read and write*.
+2. *File, GitHub, Connection…* asks for the address, the token and a new password, and sends the vault.
+3. On the other computer, *From GitHub…* in the list of vaults at the start, or *File, GitHub, Open a vault from GitHub…*, asks for the same and makes a vault of it.
+
+From then on Tree MD offers to send the changes when it is closed, and to fetch a newer version when the vault is opened; *File, GitHub* does both at any time. No vault is sent or fetched without your consent.
+Git does not have to be installed.
+
+**Nothing is written over.** Each sending is a version with a number, on a branch of its own such as `v0013_2026-12-31_19-30-05`; the branch `main` has the list of them. A vault knows from which version it comes and whether it was changed since, by what is in it
+and not by clocks. If there is something new on both sides, Tree MD stops and asks which vault goes on. The other one is kept as a whole: that of GitHub under *File, GitHub, Versions…*, that of this computer in `<vault>/backups/not-sent-<time>`,
+which can be opened as a vault. Before a fetched version takes the place of the vault, the vault is copied to `<vault>/backups/before-fetching-<time>`; the last three of these copies stay. A new version counts only after it was read back and checked, and when
+two computers send at the same moment, GitHub accepts only the first. The last 30 versions stay; Tree MD removes the branches of older ones, and touches no others.
+
+**What GitHub sees.** The database, the attachments and their names, the names of the computers and the list of versions are encrypted on your computer, with a key that only the password unlocks (Argon2id, XChaCha20-Poly1305). Readable are the number and the time of each
+version, and how many files it has and how large they are. The password itself is stored nowhere; **if you forget it, nobody can read the versions any more**. From a computer that has the vault you can choose another one: *Connection…, Another password…* sends the vault again with
+it. Versions from before still open with the old one until they are removed. The token and the key are in `~/.config/tree-md/config`, which only you can read; who can read that file can also read the vault itself.
+
+While a vault is connected, Tree MD asks GitHub for the list when the vault is opened and about every half an hour while you use it, and notes there, encrypted, that this computer has changes which were not sent, so that the other one can warn you. An attachment is sent in pieces of 2 MB, and only
+those that are not there yet; GitHub recommends to keep a repository below 5 GB.
+
 *Search, Check the vault* looks whether the database is sound, whether the search has what the notes have, and whether the file of every
 attachment is there with its right size. It changes nothing by itself.
 
@@ -285,7 +308,7 @@ folder of its own, and needs no key. Everything in the menu *AI* works as with t
 encryption, the commands that run code, and Claude. They hold for all vaults and are kept in `~/.config/tree-md/config`.
 
 *Help, Look for a new version* asks GitHub for the newest release. *Settings, Appearance* can do it once a day; this is off at first. Nothing
-about you, your computer or your notes is sent, and nothing is downloaded: you get the page of the release.
+about you, your computer or your notes is sent, and nothing is downloaded: you get the page of the release. This has nothing to do with a vault that you [connect with GitHub](#one-vault-on-several-computers).
 
 Pictures with an address of the web, `![name](https://…)`, are loaded when the preview shows them, so their servers see the address of your computer
 and when that was. *Settings, Appearance* can switch this off; a link stands there then. They are kept in memory only, until Tree MD ends,

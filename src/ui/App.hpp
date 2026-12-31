@@ -31,6 +31,10 @@ namespace treemd::ui
         bool saveConfig();
         void forgetVault(const std::filesystem::path& directory);
         void openVaultLater(const std::filesystem::path& directory);
+        bool connectVault(const std::filesystem::path& directory, const sync::Account& account);
+        /// See MainWindow::Environment::replaceVault.
+        void replaceVaultLater(const std::shared_ptr<sync::Fetching>& fetching, bool isKept);
+        void replaceVault(std::shared_ptr<sync::Fetching> fetching, bool isKept);
 
         AppConfig config_;
         std::shared_ptr<std::optional<ai::Choice>> aiChoice_ = std::make_shared<std::optional<ai::Choice>>(); ///< see MainWindow::Environment

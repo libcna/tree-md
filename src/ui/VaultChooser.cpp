@@ -50,7 +50,8 @@ namespace treemd::ui
                 showSelected();
             }
         });
-        auto* buttons = row(8, {new_, button("Open another folder…", [this] { openOther(); }), button("Restore a backup…", [this] { restore(); }), forget_, spring(), open_});
+        auto* buttons = row(8, {new_, button("Open another folder…", [this] { openOther(); }), button("Restore a backup…", [this] { restore(); }),
+                                actions_.connect ? button("From GitHub…", [this] { fetch(); }) : nullptr, forget_, spring(), open_});
         auto* all = new QVBoxLayout(this);
         all->setContentsMargins(0, 0, 0, 0);
         all->setSpacing(px(10));
@@ -159,5 +160,14 @@ namespace treemd::ui
     {
         if (const auto directory = dialogs::restoreVault(this))
             actions_.open(*directory);
+    }
+
+    void VaultChooser::fetch()
+    {
+        if (const auto fetched = dialogs::fetchVault(this))
+        {
+            actions_.connect(fetched->directory, fetched->account);
+            actions_.open(fetched->directory);
+        }
     }
 }

@@ -14,6 +14,7 @@ namespace treemd::github
     using json = nlohmann::json;
 
     std::chrono::milliseconds pause{1000};
+    Ask otherServer;
 
     namespace
     {
@@ -78,6 +79,8 @@ namespace treemd::github
 
     Ask askServer()
     {
+        if (otherServer)
+            return otherServer;
         return [session = std::make_shared<http::Session>()](const http::Question& question, const std::atomic<bool>& cancelled) { return session->ask(question, cancelled); };
     }
 

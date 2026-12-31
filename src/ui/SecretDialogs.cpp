@@ -1,76 +1,87 @@
 #include <QBoxLayout>
 #include <QLineEdit>
+#include <QRegularExpression>
 
 #include "ui/Dialogs.hpp"
 
 namespace treemd::ui::dialogs
 {
+    QLineEdit* passwordField(const std::string& prompt)
+    {
+        auto* made = new LineField;
+        made->setPlaceholderText(qs(prompt));
+        made->setEchoMode(QLineEdit::Password);
+        return made;
+    }
+
+    bool askFields(QWidget* window, const std::string& header, const std::string& text, const std::vector<QLineEdit*>& fields, const std::string& action, const std::function<std::string()>& accept,
+                   const std::string& other, bool* otherChosen)
+    {
+        Box dialog(owner(window), APP_NAME, header);
+        dialog.addCancel();
+        auto* agree = dialog.addButton(action, Box::Place::Accept);
+        auto* another = otherChosen != nullptr ? dialog.addButton(other, Box::Place::Left) : nullptr;
+        auto* explanation = wrappedLabel(text);
+        explanation->setMinimumWidth(px(440));
+        if (text.find("https://") != std::string::npos)
+        {
+            static const QRegularExpression address("(https://[\\w./-]*\\w)");
+            explanation->setTextFormat(Qt::RichText);
+            explanation->setText(qs(text).toHtmlEscaped().replace(address, "<a href=\"\\1\">\\1</a>").replace('\n', "<br>"));
+            explanation->setOpenExternalLinks(true);
+        }
+        auto* wrong = wrappedLabel("", "overdue");
+        auto* content = column(8, {explanation});
+        for (auto* each : fields)
+            content->layout()->addWidget(each);
+        content->layout()->addWidget(wrong);
+        dialog.setContent(content);
+        dialog.setFirst(fields.front());
+        bool done = false;
+        // The dialog stays while something is wrong, so that not all has to be typed again.
+        dialog.setCheck([&](QPushButton* pressed) {
+            if (pressed != agree)
+                return true;
+            std::string problem;
+            try
+            {
+                problem = accept();
+            }
+            catch (const std::exception& error)
+            {
+                problem = error.what();
+            }
+            done = problem.empty();
+            if (done)
+                return true;
+            wrong->setText(qs(problem));
+            fields.front()->setFocus();
+            fields.front()->selectAll();
+            return false;
+        });
+        const auto* const pressed = dialog.wait();
+        if (another != nullptr && pressed == another)
+            *otherChosen = true;
+        return done;
+    }
+
+    std::string problemOfPassword(const QLineEdit& chosen, const QLineEdit& repeated, int leastLetters)
+    {
+        if (countCharacters(str(chosen.text())) < leastLetters)
+            return "At least " + std::to_string(leastLetters) + " characters, please. A few words are better than a short one with odd signs.";
+        return chosen.text() != repeated.text() ? "The two passwords are not the same." : "";
+    }
+
     namespace
     {
-        constexpr int LEAST_LETTERS = 8;
-
-        QLineEdit* field(const std::string& prompt)
-        {
-            auto* made = new LineField;
-            made->setPlaceholderText(qs(prompt));
-            made->setEchoMode(QLineEdit::Password);
-            return made;
-        }
-
-        /// Asks until @p accept takes what was typed; it returns what is wrong with it, or nothing. The dialog takes the fields
-        /// over. @p other is one more button that closes the dialog, and @p otherChosen tells that it did.
+        QLineEdit* field(const std::string& prompt) { return passwordField(prompt); }
         bool ask(Host& host, const std::string& header, const std::string& text, const std::vector<QLineEdit*>& fields, const std::string& action, const std::function<std::string()>& accept,
                  const std::string& other = {}, bool* otherChosen = nullptr)
         {
-            Box dialog(owner(host), APP_NAME, header);
-            dialog.addCancel();
-            auto* agree = dialog.addButton(action, Box::Place::Accept);
-            auto* another = otherChosen != nullptr ? dialog.addButton(other, Box::Place::Left) : nullptr;
-            auto* explanation = wrappedLabel(text);
-            explanation->setMinimumWidth(px(440));
-            auto* wrong = wrappedLabel("", "overdue");
-            auto* content = column(8, {explanation});
-            for (auto* each : fields)
-                content->layout()->addWidget(each);
-            content->layout()->addWidget(wrong);
-            dialog.setContent(content);
-            dialog.setFirst(fields.front());
-            bool done = false;
-            // The dialog stays while something is wrong, so that not all has to be typed again.
-            dialog.setCheck([&](QPushButton* pressed) {
-                if (pressed != agree)
-                    return true;
-                std::string problem;
-                try
-                {
-                    problem = accept();
-                }
-                catch (const std::exception& error)
-                {
-                    problem = error.what();
-                }
-                done = problem.empty();
-                if (done)
-                    return true;
-                wrong->setText(qs(problem));
-                fields.front()->setFocus();
-                fields.front()->selectAll();
-                return false;
-            });
-            const auto* const pressed = dialog.wait();
-            if (another != nullptr && pressed == another)
-                *otherChosen = true;
-            return done;
+            return askFields(host.widget(), header, text, fields, action, accept, other, otherChosen);
         }
-
+        std::string problemOf(const QLineEdit& chosen, const QLineEdit& repeated) { return problemOfPassword(chosen, repeated, 8); }
         std::string counted(int notes, const std::string& one, const std::string& more) { return std::to_string(notes) + (notes == 1 ? one : more); }
-
-        std::string problemOf(const QLineEdit& chosen, const QLineEdit& repeated)
-        {
-            if (countCharacters(str(chosen.text())) < LEAST_LETTERS)
-                return "At least " + std::to_string(LEAST_LETTERS) + " characters, please. A few words are better than a short one with odd signs.";
-            return chosen.text() != repeated.text() ? "The two passwords are not the same." : "";
-        }
     }
 
     bool unlockNotes(Host& host)

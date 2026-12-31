@@ -11,6 +11,7 @@
 #include "core/FullBackup.hpp"
 #include "core/Markdown.hpp"
 #include "core/Sources.hpp"
+#include "core/Sync.hpp"
 #include "core/Tasks.hpp"
 #include "ui/Ui.hpp"
 
@@ -190,6 +191,42 @@ namespace treemd::ui::dialogs
     [[nodiscard]] std::optional<int> askDays(Host& host, const std::string& question, int initial);
     /// @p page is the name of the page that is shown first.
     void showSettings(Host& host, const std::string& page = {});
+    /// A field that hides what is typed.
+    [[nodiscard]] QLineEdit* passwordField(const std::string& prompt);
+    /// What is wrong with a new password, or nothing.
+    [[nodiscard]] std::string problemOfPassword(const QLineEdit& chosen, const QLineEdit& repeated, int leastLetters);
+    /// Asks until @p accept takes what was typed; it returns what is wrong with it, or nothing. The dialog takes the fields
+    /// over. @p other is one more button that closes the dialog, and @p otherChosen tells that it did.
+    bool askFields(QWidget* window, const std::string& header, const std::string& text, const std::vector<QLineEdit*>& fields, const std::string& action, const std::function<std::string()>& accept,
+                   const std::string& other = {}, bool* otherChosen = nullptr);
+
+    /// @name GitHub; see sync::
+    /// @{
+    /// work() for something that GitHub is asked for. False if the user has cancelled it.
+    bool workWithGitHub(QWidget* window, const std::string& header, const std::function<void(const WorkProgress&, const std::atomic<bool>&)>& task);
+    /// Asks for the address of a repository and a token until they can be used, and then for the password: for a new one if the
+    /// repository is empty. @p present is what the vault has now.
+    [[nodiscard]] std::optional<sync::Account> askConnection(QWidget* window, const sync::Account& present);
+    /// Asks for the password of a repository that has another one than before.
+    [[nodiscard]] std::optional<sync::Account> askChangedPassword(QWidget* window, const sync::Link& link);
+    /// Asks for a new password. The account with it, which holds from the next sending on.
+    [[nodiscard]] std::optional<sync::Account> askNewPassword(QWidget* window, const sync::Account& present);
+    struct FetchedVault
+    {
+        std::filesystem::path directory;
+        sync::Account account;
+    };
+    /// Makes a vault on this computer of the present version in a repository that the user names.
+    [[nodiscard]] std::optional<FetchedVault> fetchVault(QWidget* window);
+    struct VersionChoice
+    {
+        int number = 0;
+        bool isRemoved = false; ///< else it is to become a vault of its own
+    };
+    /// The versions in the repository; @p number is the one that the vault comes from.
+    [[nodiscard]] std::optional<VersionChoice> showVersions(Host& host, const std::string& repository, const std::vector<sync::Version>& versions, int number);
+    /// @}
+
     /// Asks for the password of the encrypted notes, or lets the user choose one if there is none. True if they are
     /// unlocked then.
     bool unlockNotes(Host& host);

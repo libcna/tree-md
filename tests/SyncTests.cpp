@@ -70,7 +70,7 @@ namespace
                 Fetching fetching(directory, found.head.vault, found.head.present(), local.files);
                 fetching.fetch(link, {}, GO);
                 vault.reset();
-                const auto copy = fetching.replace(directory, isKept, now);
+                const auto copy = fetching.replace(directory, isKept, now).path;
                 vault = std::make_unique<Vault>(directory);
                 return copy;
             }
@@ -648,6 +648,27 @@ TEST_F(SyncTest, TheVaultStaysAsItIsIfItCannotBeReplaced)
     for (const auto& each : fs::directory_iterator(home.directory / "backups"))
         names.insert(each.path().filename().string().substr(0, 26));
     EXPECT_EQ(names, (std::set<std::string>{"before-fetching-2026-01-02", "before-fetching-2026-01-03", "before-fetching-2026-12-31", "not-sent-2026-01-01_10-00-", "mine"}));
+    home.vault = std::make_unique<Vault>(home.directory);
+    EXPECT_EQ(home.text("Tomatoes"), "second");
+}
+
+TEST_F(SyncTest, WhatWasWrittenWhileAVersionIsFetchedIsKept)
+{
+    ASSERT_TRUE(home.send());
+    openAtWork();
+    work.write("Tomatoes", "second");
+    ASSERT_TRUE(work.send());
+    const auto found = check(home.link, lookAt(*home.vault), GO);
+    ASSERT_EQ(found.state, State::Newer);
+    Fetching fetching(home.directory, found.head.vault, found.head.present());
+    fetching.fetch(home.link, {}, GO);
+    home.write("Tomatoes", "written at the last moment");
+    home.vault.reset();
+    const auto copy = fetching.replace(home.directory, false, NOW);
+    EXPECT_TRUE(copy.isKept);
+    EXPECT_TRUE(copy.path.filename().string().starts_with("not-sent-"));
+    Vault kept(copy.path);
+    EXPECT_EQ(kept.store().note(kept.store().quickFind("Tomatoes").front().id)->content, "written at the last moment");
     home.vault = std::make_unique<Vault>(home.directory);
     EXPECT_EQ(home.text("Tomatoes"), "second");
 }

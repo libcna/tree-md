@@ -332,7 +332,8 @@ namespace treemd::ui::dialogs
                 form.add(choose, 1, 3);
                 const auto copies = automaticBackups(host_.vault(), {before_.backupDays, before_.backupKeep, before_.backupFolder});
                 form.add(explanation((copies.empty() ? std::string("There is no copy yet.") : "The last copy: " + copies.front().filename().string()) +
-                                         "\n\nThe files of attachments are not copied. A folder on another disk also helps when this one fails.", px(520)), 0, 4, 3);
+                                         "\n\nThe files of attachments are not copied. A folder on another disk also helps when this one fails.\n\n"
+                                         "To use a vault on several computers, choose File, GitHub, Connection.", px(520)), 0, 4, 3);
                 return form.done();
             }
 

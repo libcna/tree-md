@@ -4,6 +4,7 @@
 #include <set>
 
 #include "core/Api.hpp"
+#include "core/Sync.hpp"
 #include "core/Update.hpp"
 #include "ui/Dialogs.hpp"
 #include "ui/TaskViews.hpp"
@@ -30,7 +31,8 @@ namespace treemd::ui
     /// the same tabs. A note is open in one tab at most, so that no two editors have different texts of it.
     ///
     /// Its functions stand in several files: MainWindowMenu.cpp has the menus, MainWindowTabs.cpp the tabs and the session, MainWindowCommands.cpp
-    /// what is done with notes and trees, MainWindowVault.cpp what looks after the whole vault, and MainWindow.cpp the rest.
+    /// what is done with notes and trees, MainWindowVault.cpp what looks after the whole vault, MainWindowSync.cpp
+    /// what brings it to GitHub and back, and MainWindow.cpp the rest.
     class MainWindow final : public QWidget, public Host
     {
     public:
@@ -63,6 +65,17 @@ namespace treemd::ui
             WebPictures::Load loadPicture;
             /// Asks for the newest release; update::start() if it is empty.
             std::function<std::unique_ptr<update::Check>(std::function<void(const update::Answer&)>)> checkForUpdate;
+            /// @name GitHub; without these the vault is not connected
+            /// @{
+            /// How this vault is connected. Each thread needs one of its own.
+            std::function<sync::Link()> syncLink;
+            std::function<bool(const sync::Account&)> keepSyncAccount; ///< false if it could not be written
+            /// The same for another vault, which was just made.
+            std::function<void(const std::filesystem::path&, const sync::Account&)> connectVault;
+            /// Closes this window, puts what was fetched in the place of the vault, and opens it again. With @p isKept what was here
+            /// is told to the user, and stays.
+            std::function<void(std::shared_ptr<sync::Fetching>, bool isKept)> replaceVault;
+            /// @}
         };
         MainWindow(std::unique_ptr<Vault> vault, Environment environment);
         ~MainWindow() override;
@@ -85,7 +98,7 @@ namespace treemd::ui
         /// Stores what is being typed in all pages, before something works with the stored notes. False if that failed; the
         /// status line tells why then.
         bool finishPages();
-        /// Saves everything; if that fails, asks whether to close nevertheless.
+        /// Saves everything; if that fails, asks whether to close nevertheless. Offers to send changes to GitHub.
         bool mayClose();
 
         /// The way of the internal API into the open window: what is being written is taken care of before, and what has changed is
@@ -243,6 +256,42 @@ namespace treemd::ui
         void takeBack(bool isBack);
         void chooseVault();
         void cycleMode();
+
+        /// @name GitHub
+        /// Nothing is sent or fetched without the consent of the user. GitHub is asked in the background when the vault is opened, and
+        /// again when the window is used after a while.
+        /// @{
+        [[nodiscard]] sync::Link syncLink() const;
+        bool keepSyncAccount(const sync::Account& account);
+        /// The words about it in the status line.
+        void showSyncState();
+        /// Asks in the background, and tells the user if there is something to be done.
+        void lookAtGitHub();
+        void takeFound(const sync::Found& found);
+        void tellFound();
+        /// Called every other second: notices the first change, and tells GitHub that there is one here.
+        void watchForChanges();
+        /// Asks behind a dialog, also for the password if it is another one. Nothing if that is not possible; the user knows it then.
+        [[nodiscard]] std::optional<sync::Found> askGitHub();
+        /// Makes a new version of this vault; see sync::Sending::send(). Whether that was done.
+        bool sendVersion(int over, const std::optional<sync::Account>& next = {});
+        /// Fetches the present version and has it put in the place of this vault.
+        void fetchVersion(const sync::Found& found, bool isKept);
+        /// Asks which of two vaults shall go on. True if it is this one, and it was sent.
+        bool chooseSide(const sync::Found& found);
+        enum class SyncWish
+        {
+            Send,
+            Fetch,
+            Either
+        };
+        void synchronize(SyncWish wish);
+        void showConnection();
+        void showVersions();
+        void openFromGitHub();
+        /// Offers to send what has changed. False if the user wants to stay.
+        bool mayLeaveUnsent();
+        /// @}
         void selectTab(int by);
 
     protected:
@@ -292,6 +341,16 @@ namespace treemd::ui
         std::optional<update::Release> newRelease_;
         QPushButton* newVersion_ = nullptr; ///< in the status line, once there is one
         std::int64_t nextUpdateCheck_ = 0;
+        QPushButton* syncButton_ = nullptr;      ///< in the status line, if the vault is connected with GitHub
+        std::unique_ptr<http::Job> syncJob_;     ///< that is asking GitHub
+        sync::Found found_;                      ///< the last answer
+        std::optional<sync::State> syncState_;   ///< nothing: GitHub was not asked yet
+        std::string syncProblem_;                ///< why it could not be asked
+        bool isSyncWaiting_ = false;             ///< there is something to be told to the user
+        bool hasUnsent_ = false;                 ///< the vault was changed since the version that it comes from
+        bool isWorkTold_ = false;                ///< and GitHub knows it
+        int seenChanges_ = -1;                   ///< of the database, when it was looked for changes
+        std::int64_t lastSyncLook_ = 0, nextWorkTold_ = 0;
         std::int64_t lastInput_ = 0; ///< when the user has typed or clicked last
         bool backupFailureTold_ = false;
         bool starting_ = true;

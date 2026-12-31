@@ -1,5 +1,13 @@
 # Changes
 
+## Not released yet
+
+- **One vault on several computers**, one after the other, by way of a private repository on GitHub: *File, GitHub* connects the vault, sends it and fetches it. It goes there as a whole and encrypted with a password of yours; the token and the
+  key are kept on your computer only. Tree MD offers to send changes when it is closed, and to fetch a newer version when the vault is opened. It never mixes two vaults and writes nothing over: with changes on both sides you choose which vault
+  goes on, and the other one is kept as a whole. The last 30 versions stay, and each can be made a vault of its own.
+- The list of vaults at the start can open a vault from GitHub.
+- The database keeps format 10.
+
 ## 0.8.0 (2026-12-31)
 
 - **A wanted note may have the name of another note**, its title or an alias. Until now such a name was refused; now Tree MD tells which note has it and asks. The list and the suggestions after `[[` say so, too. When the

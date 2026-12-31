@@ -50,6 +50,7 @@ namespace treemd::ui
     {
         isClosing_ = true;
         restoring_ = true;
+        syncJob_.reset();
         qApp->removeEventFilter(this);
         for (const auto& open : pages_)
             open->page->close();
@@ -110,7 +111,10 @@ namespace treemd::ui
         });
         setClass(newVersion_, "link-button");
         newVersion_->hide();
-        auto* status = row(14, {message_, newVersion_, state_, counts_});
+        syncButton_ = button({}, [this] { later([this] { synchronize(SyncWish::Either); }); });
+        setClass(syncButton_, "link-button");
+        syncButton_->hide();
+        auto* status = row(14, {message_, newVersion_, syncButton_, state_, counts_});
         static_cast<QBoxLayout*>(status->layout())->setStretchFactor(message_, 1);
         status->layout()->setContentsMargins(px(10), px(4), px(10), px(3));
         setClass(status, "status-bar");
@@ -155,7 +159,10 @@ namespace treemd::ui
                 showStatus("The encrypted notes are locked again.");
         });
         dueTimer_.start(20'000);
-        QObject::connect(&inboxTimer_, &QTimer::timeout, this, [this] { takeIdeas(); });
+        QObject::connect(&inboxTimer_, &QTimer::timeout, this, [this] {
+            takeIdeas();
+            watchForChanges();
+        });
         inboxTimer_.start(2000);
     }
 

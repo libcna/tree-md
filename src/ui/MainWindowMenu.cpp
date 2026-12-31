@@ -63,7 +63,10 @@ namespace treemd::ui
                                                 closeTab(tab);
                                         }),
                                    line(), item("Back up the database", "", [this] { backUp(); }), item("Back up the whole vault…", "", [this] { later([this] { backUpFully(); }); }),
-                                   item("Restore a full backup…", "", [this] { later([this] { restoreBackup(); }); }), item("Open another vault…", "", [this] { chooseVault(); }), item("Show the folder of the vault", "", [this] { openExternally(vault_->directory().string()); }),
+                                   item("Restore a full backup…", "", [this] { later([this] { restoreBackup(); }); }), item("Open another vault…", "", [this] { chooseVault(); }),
+                                   menu("GitHub", {item("Send to GitHub", "", [this] { later([this] { synchronize(SyncWish::Send); }); }), item("Fetch from GitHub", "", [this] { later([this] { synchronize(SyncWish::Fetch); }); }), line(),
+                                                   item("Versions…", "", [this] { later([this] { showVersions(); }); }), item("Connection…", "", [this] { later([this] { showConnection(); }); }), line(),
+                                                   item("Open a vault from GitHub…", "", [this] { later([this] { openFromGitHub(); }); })})->menuAction(), item("Show the folder of the vault", "", [this] { openExternally(vault_->directory().string()); }),
                                    item("Trash…", "",
                                         [this] {
                                             if (dialogs::showTrash(*this))

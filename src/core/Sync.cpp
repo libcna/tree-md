@@ -912,15 +912,25 @@ namespace treemd::sync
             throw std::runtime_error(directory.string() + " is there now, and it is no empty folder. It was left as it is.");
     }
 
-    fs::path Fetching::replace(const fs::path& vault, bool isKept, std::int64_t now)
+    Fetching::Copy Fetching::replace(const fs::path& vault, bool isKept, std::int64_t now)
     {
         const platform::FileLock lock(vault / "tree-md.lock");
         if (!lock.held())
             throw std::runtime_error("The vault is open in another window of Tree MD.");
-        const fs::path database = vault / Vault::DATABASE_FILE, attachments = vault / Vault::ATTACHMENTS_DIRECTORY, next = workshop_.path() / Vault::DATABASE_FILE;
+        const fs::path database = vault / Vault::DATABASE_FILE, attachments = vault / Vault::ATTACHMENTS_DIRECTORY;
 
         // First a copy of all that is there.
         const fs::path copies = vault / "backups";
+        try
+        {
+            // Something may have been written since the user was asked, such as by a request of a program.
+            Store store(database);
+            isKept = isKept || lookAt(store, attachments).isChanged();
+        }
+        catch (const std::exception& failure)
+        {
+            throw std::runtime_error(std::string("The vault cannot be read, so nothing was changed. ") + failure.what());
+        }
         const std::string start = isKept ? "not-sent-" : "before-fetching-";
         fs::path copy = copies / (start + timeForName(now, true));
         for (int i = 2; fs::exists(copy); ++i)
@@ -946,7 +956,33 @@ namespace treemd::sync
             throw std::runtime_error(std::string("The vault could not be copied before, so nothing was changed. ") + failure.what());
         }
 
-        // Then the files, and the database at last: it comes in one moment, and with it the vault knows its new version. If it ends
+        try
+        {
+            putInPlace(vault, settings, before);
+        }
+        catch (const std::exception& failure)
+        {
+            throw std::runtime_error(std::string(failure.what()) + "\n\nThe vault as it was before is in " + copy.string() + ".");
+        }
+        if (!isKept)
+        {
+            std::vector<fs::path> old;
+            std::error_code error;
+            for (fs::directory_iterator at(copies, error), end; !error && at != end; at.increment(error))
+                if (startsWith(at->path().filename().string(), start) && at->is_directory())
+                    old.push_back(at->path());
+            std::ranges::sort(old, std::greater());
+            for (std::size_t i = MOST_COPIES; i < old.size(); ++i)
+                if (old[i] != copy)
+                    removeAll(old[i]);
+        }
+        return {copy, isKept};
+    }
+
+    void Fetching::putInPlace(const fs::path& vault, const std::vector<std::pair<std::string, std::string>>& settings, const std::vector<Local::File>& before)
+    {
+        const fs::path database = vault / Vault::DATABASE_FILE, attachments = vault / Vault::ATTACHMENTS_DIRECTORY, next = workshop_.path() / Vault::DATABASE_FILE;
+        // The files, and the database at last: it comes in one moment, and with it the vault knows its new version. If it ends
         // before that, the vault still has the old version, and is asked again.
         for (const auto& file : files_)
         {
@@ -995,18 +1031,5 @@ namespace treemd::sync
                 std::error_code ignored;
                 fs::remove(file.path.parent_path(), ignored); // only if it is empty
             }
-        if (!isKept)
-        {
-            std::vector<fs::path> old;
-            std::error_code error;
-            for (fs::directory_iterator at(copies, error), end; !error && at != end; at.increment(error))
-                if (startsWith(at->path().filename().string(), start) && at->is_directory())
-                    old.push_back(at->path());
-            std::ranges::sort(old, std::greater());
-            for (std::size_t i = MOST_COPIES; i < old.size(); ++i)
-                if (old[i] != copy)
-                    removeAll(old[i]);
-        }
-        return copy;
     }
 }

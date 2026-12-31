@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Sync.hpp"
 #include "ui/Widgets.hpp"
 
 namespace treemd::ui
@@ -15,6 +16,8 @@ namespace treemd::ui
             std::function<void(const std::filesystem::path&)> open;
             /// Takes a vault from the list; nothing happens to the vault.
             std::function<void(const std::filesystem::path&)> forget;
+            /// Keeps how a vault that was just fetched is connected with GitHub. Without it that is not offered.
+            std::function<void(const std::filesystem::path&, const sync::Account&)> connect = {};
         };
         /// @p known has the one that was open last in front.
         VaultChooser(const std::vector<std::filesystem::path>& known, Actions actions);
@@ -37,6 +40,7 @@ namespace treemd::ui
         void openOther();
         void makeNew();
         void restore();
+        void fetch();
 
         Actions actions_;
         std::vector<Entry> entries_;

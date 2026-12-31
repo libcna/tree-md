@@ -219,9 +219,14 @@ namespace treemd::sync
         /// Makes a vault of it, in a folder that is empty or not there yet. With @p isConnected the vault knows from which version
         /// it comes.
         void makeVault(const std::filesystem::path& directory, bool isConnected);
+        struct Copy
+        {
+            std::filesystem::path path;
+            bool isKept = false; ///< it has something that is nowhere else, so it is never removed by itself
+        };
         /// Puts it in the place of a vault that no program has open. All that was there is copied into a folder in the vault before, which is
-        /// a vault, too; with @p isKept that folder is never removed by itself. Its path.
-        std::filesystem::path replace(const std::filesystem::path& vault, bool isKept, std::int64_t now);
+        /// a vault, too. That folder is kept with @p isKept, and also if the vault has changes that were not sent.
+        Copy replace(const std::filesystem::path& vault, bool isKept, std::int64_t now);
         [[nodiscard]] const Version& version() const { return version_; }
 
     private:
@@ -231,6 +236,7 @@ namespace treemd::sync
             bool isReadOnly = false;
             bool isPresent = false; ///< the vault has this very file already
         };
+        void putInPlace(const std::filesystem::path& vault, const std::vector<std::pair<std::string, std::string>>& settings, const std::vector<Local::File>& before);
         [[nodiscard]] Base base(const std::string& mark) const { return {vault_, version_.number, version_.commit, mark}; }
         Workshop workshop_;
         std::string vault_;

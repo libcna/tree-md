@@ -999,6 +999,7 @@ The compilers and interpreters are not part of Tree MD; install those that you n
 - [[Encrypted notes]] can be read only with your password.
 - [[History]] brings back what you wrote before.
 - [[Backups]] help when the disk fails.
+- [[Two computers]]: the same vault here and there, by way of GitHub.
 - [[Checking the vault]] finds damage early.
 )md"},
 
@@ -1056,6 +1057,44 @@ These copies have everything but the files of attachments.
 1. Close Tree MD.
 2. Move `tree-md.sqlite3` away, and `tree-md.sqlite3-wal` and `tree-md.sqlite3-shm` if they are there.
 3. Put the copy in its place, with the name `tree-md.sqlite3`.
+)md"},
+
+{1, "Two computers", "🖥️", R"md(# Two computers
+
+You can use one vault on several computers, **one after the other**. It goes from one to the other by way of a private repository on GitHub, always as a whole and encrypted.
+
+**On the first computer**
+
+1. Make a new, **private** repository at github.com/new. It is for this vault only.
+2. Make a token at github.com/settings/personal-access-tokens/new: *Only select repositories* with this one, and *Contents: Read and write*.
+3. *File, GitHub, Connection…* asks for both, and for a new password. Then send the vault.
+
+**On the other computer** choose *From GitHub…* in the list of vaults at the start, and write the same address, token and password.
+
+> **Nobody can read what is on GitHub if you forget the password.** Write it down in another place. As long as you have the vault on one computer, you can choose another one there: *Connection…, Another password…*
+
+## Every day
+
+- When you close Tree MD, it offers to send what you have changed.
+- When you open the vault, it tells you if there is a newer version, and offers to fetch it.
+- It also tells you if the other computer has changes that were not sent.
+
+The words about GitHub in the line at the bottom say how things are; a click on them compares the vault with GitHub at once. *File, GitHub* has *Send to GitHub* and *Fetch from GitHub*.
+
+## When both were changed
+
+Tree MD never mixes two vaults and writes nothing over. It stops and asks which vault goes on. The other one is kept as a whole:
+
+- the one of GitHub stays in *File, GitHub, Versions…*
+- the one of this computer comes into the folder `backups` of the vault, with a name that begins with `not-sent-`. *File, Open another vault* opens it.
+
+## Versions
+
+The last 30 versions stay on GitHub. *Versions…* makes a vault of its own of any of them, so you can look into it and copy what you miss.
+
+Before a version from GitHub takes the place of your vault, the vault is copied into `backups`. The last three of these copies stay.
+
+This is no replacement for [[Backups]]: what you delete here is deleted there with the next version, too.
 )md"},
 
 {1, "Checking the vault", "🧪", R"md(# Checking the vault

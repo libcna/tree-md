@@ -80,7 +80,8 @@ namespace treemd::ui
 
     void App::showChooser()
     {
-        chooser_ = new VaultChooser(config_.vaults(), {[this](const std::filesystem::path& directory) { openVaultLater(directory); }, [this](const std::filesystem::path& directory) { forgetVault(directory); }});
+        chooser_ = new VaultChooser(config_.vaults(), {[this](const std::filesystem::path& directory) { openVaultLater(directory); }, [this](const std::filesystem::path& directory) { forgetVault(directory); },
+                                                       [this](const std::filesystem::path& directory, const sync::Account& account) { (void)connectVault(directory, account); }});
         chooser_->setMaximumWidth(px(760));
         auto* title = label(APP_NAME);
         setClass(title, "chooser-title");
@@ -150,6 +151,13 @@ namespace treemd::ui
             environment.notify = notifySystem;
             environment.settings = Settings::read(config_);
             environment.aiChoice = aiChoice_;
+            environment.syncLink = [this, place = vault->directory()] {
+                const auto account = sync::accountOf(config_, place);
+                return account.isSet() ? sync::Link{account, sync::thisComputer(config_)} : sync::Link{};
+            };
+            environment.keepSyncAccount = [this, place = vault->directory()](const sync::Account& account) { return connectVault(place, account); };
+            environment.connectVault = [this](const std::filesystem::path& other, const sync::Account& account) { (void)connectVault(other, account); };
+            environment.replaceVault = [this](std::shared_ptr<sync::Fetching> fetching, bool isKept) { replaceVaultLater(fetching, isKept); };
             environment.spelling = std::make_shared<Spelling>(Spelling::defaultFolders(), platform::configDirectory() / "words.txt");
             auto next = std::make_unique<MainWindow>(std::move(vault), std::move(environment));
             next->restoreSession();
@@ -179,6 +187,57 @@ namespace treemd::ui
             else
                 openVault(directory);
         });
+    }
+
+    bool App::connectVault(const std::filesystem::path& directory, const sync::Account& account)
+    {
+        (void)sync::thisComputer(config_); // so that its identifier is in the file, too
+        sync::keepAccount(config_, directory, account);
+        return saveConfig();
+    }
+
+    void App::replaceVaultLater(const std::shared_ptr<sync::Fetching>& fetching, bool isKept)
+    {
+        QTimer::singleShot(dialogs::isOpen() ? 50 : 0, this, [this, fetching, isKept] {
+            if (dialogs::isOpen())
+                replaceVaultLater(fetching, isKept);
+            else
+                replaceVault(fetching, isKept);
+        });
+    }
+
+    void App::replaceVault(std::shared_ptr<sync::Fetching> fetching, bool isKept)
+    {
+        if (!content_ || !content_->saveAll())
+            return;
+        const auto directory = content_->vault().directory();
+        const std::string number = std::to_string(fetching->version().number);
+        // The window goes, and with it the vault is closed.
+        show(new QWidget);
+        std::string failure, copy;
+        try
+        {
+            const auto made = fetching->replace(directory, isKept, nowMillis());
+            copy = made.path.string();
+            isKept = made.isKept;
+        }
+        catch (const std::exception& problem)
+        {
+            failure = problem.what();
+        }
+        fetching.reset();
+        openVault(directory);
+        if (!content_)
+            showChooser();
+        else if (failure.empty() && !isKept)
+            content_->showStatus("This is version " + number + " now. The vault as it was before is in " + copy + ".");
+        if (!failure.empty())
+            later(this, [this, failure] { dialogs::showError(this, "The version from GitHub could not be put in the place of the vault.", failure); });
+        else if (isKept && content_)
+            later(this, [this, number, copy] {
+                if (content_)
+                    dialogs::inform(*content_, "This is version " + number + " from GitHub now.", "The vault as it was here is in\n" + copy + "\n\nIt is a vault of its own: File, Open another vault shows it. Nothing removes it but you.");
+            });
     }
 
     void App::closeEvent(QCloseEvent* event)

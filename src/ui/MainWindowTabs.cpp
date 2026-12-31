@@ -655,6 +655,7 @@ namespace treemd::ui
         for (const auto& tree : store.trees())
             if (tree.uuid == treeUuid)
                 tree_->showTree(tree.id);
+        lookAtGitHub();
     }
 
     bool MainWindow::saveAll()
@@ -682,6 +683,6 @@ namespace treemd::ui
 
     bool MainWindow::mayClose()
     {
-        return saveAll() || dialogs::confirm(*this, "Close without saving?", "Some notes or cells could not be saved. What was written last would be lost.", "Close anyway");
+        return (saveAll() || dialogs::confirm(*this, "Close without saving?", "Some notes or cells could not be saved. What was written last would be lost.", "Close anyway")) && mayLeaveUnsent();
     }
 }

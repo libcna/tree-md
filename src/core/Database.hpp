@@ -103,6 +103,8 @@ namespace treemd
         }
         [[nodiscard]] Id lastInsertId() const;
         [[nodiscard]] int changes() const;
+        /// How many rows were changed since the file was opened. As long as it is the same, nothing was.
+        [[nodiscard]] int allChanges() const;
         [[nodiscard]] sqlite3* handle() const { return handle_; }
         /// Does what cannot be rolled back, such as a change of files, as soon as the present transaction is committed: at once if
         /// there is none, and never if it is given up.

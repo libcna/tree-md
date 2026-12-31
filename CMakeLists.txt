@@ -284,7 +284,7 @@ if(TREEMD_BUILD_TESTS)
         add_executable(treemd_ui_tests ${ui_tests})
         target_compile_definitions(treemd_ui_tests PRIVATE TREEMD_DICTIONARIES="${TREEMD_TEST_ROOT}/third_party/dictionaries" TREEMD_TEST_DATA="${TREEMD_TEST_ROOT}/tests/data")
         find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
-        target_link_libraries(treemd_ui_tests PRIVATE treemd_ui Qt6::Test GTest::gtest treemd_flags)
+        target_link_libraries(treemd_ui_tests PRIVATE treemd_ui nlohmann_json::nlohmann_json Qt6::Test GTest::gtest treemd_flags)
         if(MINGW)
             target_link_libraries(treemd_ui_tests PRIVATE ws2_32) # tests/LocalServer.hpp
         endif()

@@ -36,10 +36,12 @@ namespace treemd::github
     {
     };
 
-    /// How a question gets to the server; the tests have a server of their own.
+    /// How a question gets to the server.
     using Ask = std::function<http::Answer(const http::Question&, const std::atomic<bool>&)>;
     /// http::Session, for one thread at a time.
     [[nodiscard]] Ask askServer();
+    /// What askServer() gives instead if it is not empty: the tests have a server of their own.
+    extern Ask otherServer;
 
     /// How long to wait before a question is asked again; three times as long the next time.
     extern std::chrono::milliseconds pause;
