@@ -210,8 +210,8 @@ TEST_F(SecretTest, OtherPartsLeaveEncryptedNotesAlone)
     EXPECT_EQ(applyReplace(store(), {"wombat", "x"}, {id}), 0);
     for (const char* name : {"web", "markdown"})
         std::filesystem::create_directories(root / name);
-    (void)exportWeb(*vault, id, root / "web", Settings().headingColors);
-    (void)exportMarkdown(*vault, id, root / "markdown");
+    (void)exportWeb(*vault, {id}, root / "web", Settings().headingColors);
+    (void)exportMarkdown(*vault, {id}, root / "markdown");
     EXPECT_FALSE(found(root, "wombat"));
     EXPECT_TRUE(found(root / "web", "encrypted"));
     EXPECT_TRUE(found(root / "markdown", "encrypted"));

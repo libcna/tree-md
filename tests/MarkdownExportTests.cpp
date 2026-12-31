@@ -30,7 +30,7 @@ namespace
             store.setContent(id, content);
             return id;
         }
-        MarkdownExport run(Id id) { return exportMarkdown(vault, id, root / "out"); }
+        MarkdownExport run(Id id) { return exportMarkdown(vault, {id}, root / "out"); }
         std::string read(const fs::path& path) const
         {
             std::ifstream in(root / "out" / path, std::ios::binary);
@@ -140,6 +140,22 @@ TEST_F(MarkdownExportTest, ALinkLeadsToTheOtherNoteOfTheSameName)
     EXPECT_EQ(body("Top/Same.md"), "[here](Same%20%282%29.md)\n");
 }
 
+TEST_F(MarkdownExportTest, SeveralNotesGoTogether)
+{
+    const Id a = add("A", "[[C]] [[Other]]"), b = add("B");
+    add("C", "[[A]]", b);
+    add("Other");
+    const auto result = exportMarkdown(vault, {a, b}, root / "out");
+    const std::string name = tree.name;
+    EXPECT_EQ(result.notes, 3);
+    EXPECT_EQ(result.outside, 1);
+    EXPECT_EQ(result.path, root / "out" / name);
+    EXPECT_EQ(result.note, root / "out" / name / "A.md");
+    EXPECT_EQ(body(name + "/A.md"), "[C](B/C.md) [[Other]]\n");
+    EXPECT_EQ(body(name + "/B/C.md"), "[A](../A.md)\n");
+    EXPECT_NE(read(name + "/B/B.md").find("\norder: 2\n"), std::string::npos);
+}
+
 TEST_F(MarkdownExportTest, EqualNamesAndTablesWork)
 {
     const Id top = add("Top");
@@ -149,7 +165,7 @@ TEST_F(MarkdownExportTest, EqualNamesAndTablesWork)
     const auto result = run(top);
     EXPECT_EQ(body("Top/Top.md"), "| x |\n| - |\n| [a](Same.md) [Same](Same%20%282%29.md) |\n\n[[Same]]\n");
     EXPECT_EQ(result.outside, 1) << "it could be either";
-    EXPECT_THROW((void)exportMarkdown(vault, top, root / "nowhere"), ModelError);
+    EXPECT_THROW((void)exportMarkdown(vault, {top}, root / "nowhere"), ModelError);
 }
 
 TEST_F(MarkdownExportTest, OnlyWhatIsALinkToAFileIsReplaced)

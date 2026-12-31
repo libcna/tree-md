@@ -10,7 +10,7 @@ namespace treemd
     struct MarkdownExport
     {
         std::filesystem::path path; ///< what was made: a directory, or one file for a note that has nothing but its text
-        std::filesystem::path note; ///< the file of the note that was exported
+        std::filesystem::path note; ///< the file of the note that was exported, the first one of several
         int notes = 0, files = 0;
         int missing = 0; ///< attachments whose files are not in the vault
         int outside = 0; ///< links that lead to no note of the export, or not to a certain one
@@ -28,5 +28,7 @@ namespace treemd
     /// which become links of plain markdown to the files: "[[Chapter 1|there]]" is "[there](<Chapter 1.md>)" then. A link
     /// that leads to no exported note stays as it was. Nothing that exists is overwritten. Throws ModelError or
     /// std::filesystem::filesystem_error and leaves nothing behind if it fails.
-    [[nodiscard]] MarkdownExport exportMarkdown(Vault& vault, Id noteId, const std::filesystem::path& parent);
+    ///
+    /// Several notes, none of which is below another one, go into one directory with the name of their tree.
+    [[nodiscard]] MarkdownExport exportMarkdown(Vault& vault, const std::vector<Id>& notes, const std::filesystem::path& parent);
 }

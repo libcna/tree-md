@@ -148,7 +148,7 @@ TEST_F(WindowTest, ANoteOfAnotherWindowIsNotMoved)
     const Id a = add("A"), b = add("B");
     const auto dropOnA = [&](const QMimeData& data) { return drop(data, find(first<NoteTree>(window), "A"), 0); };
     // Its number is that of B here, too.
-    const auto foreign = first<NoteTree>(window)->contentOf(b);
+    const auto foreign = first<NoteTree>(window)->contentOf({b});
     EXPECT_EQ(str(foreign->text()), "[[B]]") << "a field of any window takes the link";
     restart();
     EXPECT_FALSE(dropOnA(*foreign));
@@ -159,7 +159,7 @@ TEST_F(WindowTest, ANoteOfAnotherWindowIsNotMoved)
     EXPECT_FALSE(dropOnA(older));
     EXPECT_FALSE(store().info(b)->parentId.has_value());
 
-    EXPECT_TRUE(dropOnA(*first<NoteTree>(window)->contentOf(b)));
+    EXPECT_TRUE(dropOnA(*first<NoteTree>(window)->contentOf({b})));
     EXPECT_EQ(store().info(b)->parentId, a);
 }
 
@@ -1895,7 +1895,7 @@ TEST_F(WindowTest, ANoteIsExportedAndOpened)
         EXPECT_TRUE(find(pane, "The web pages are ready."));
         clickText(pane, "Open");
     });
-    window->exportTo(a, directory);
+    window->exportTo({a}, directory);
     ASSERT_EQ(opened.size(), 1u);
     EXPECT_EQ(opened[0], (directory / "parent" / "index.html").string());
     EXPECT_TRUE(std::filesystem::exists(directory / "parent" / "pages" / "child.html"));
@@ -2334,7 +2334,7 @@ TEST_F(WindowTest, ANoteIsExportedAsMarkdown)
         EXPECT_TRUE(find(pane, "The markdown files are ready."));
         clickText(pane, "Open");
     });
-    window->exportTo(a, directory, false);
+    window->exportTo({a}, directory, false);
     EXPECT_EQ(opened, (std::vector<std::string>{(directory / "Parent").string()}));
     EXPECT_TRUE(std::filesystem::exists(directory / "Parent" / "Child.md"));
 }

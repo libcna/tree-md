@@ -364,9 +364,9 @@ namespace treemd::ui::dialogs
         return CopyChoice{trim(str(title->text())), details->isChecked()};
     }
 
-    std::optional<Destination> chooseDestination(Host& host, const NoteInfo& moved)
+    std::optional<Destination> chooseDestination(Host& host, const std::vector<NoteInfo>& moved)
     {
-        // All trees, each followed by its notes in the order of the tree, without the note that moves and what is below it.
+        // All trees, each followed by its notes in the order of the tree, without the notes that move and what is below them.
         std::vector<Pick> all;
         Store& store = host.vault().store();
         for (const auto& tree : store.trees())
@@ -375,7 +375,7 @@ namespace treemd::ui::dialogs
             const std::function<void(std::optional<Id>, const std::string&)> add = [&](std::optional<Id> parent, const std::string& path) {
                 for (const auto& note : store.children(tree.id, parent))
                 {
-                    if (note.id == moved.id)
+                    if (std::ranges::contains(moved, note.id, &NoteInfo::id))
                         continue;
                     all.push_back(Pick{note.title, path, note.id, {tree.id, note.id}});
                     if (note.childCount > 0)
@@ -384,7 +384,8 @@ namespace treemd::ui::dialogs
             };
             add(std::nullopt, tree.name);
         }
-        const auto chosen = pick(host, "Move a note", "Where should '" + moved.title + "' go? It becomes the last note there.", "Move", [&all](const std::string& text) {
+        const std::string question = moved.size() == 1 ? "Where should '" + moved.front().title + "' go? It becomes the last note there." : "Where should the " + std::to_string(moved.size()) + " notes go? They become the last ones there.";
+        const auto chosen = pick(host, moved.size() == 1 ? "Move a note" : "Move notes", question, "Move", [&all](const std::string& text) {
             const std::string wanted = searchKey(trim(text));
             std::vector<Pick> picks;
             for (const auto& each : all)
@@ -515,6 +516,7 @@ namespace treemd::ui::dialogs
             {"Ctrl+W", "Close the tab"},
             {"Ctrl+Tab, Ctrl+Shift+Tab, Alt+1 to 9", "Next tab, previous tab, a tab by its number"},
             {"Ctrl+click, middle click", "Open in a new tab"},
+            {"Shift+click, Ctrl+Shift+click", "In the tree: select the notes up to this one, select one more"},
             {"Alt+Left, Alt+Right", "Back and forward; in the tree: change the level of the note"},
             {"Alt+Up, Alt+Down", "Move the note among its siblings"},
             {"Ctrl+J", "Recently opened notes; the one before is chosen already"},
@@ -531,7 +533,7 @@ namespace treemd::ui::dialogs
             {"Ctrl+,, F8", "Settings; light or dark"},
             {"Ctrl+S", "Save now (notes are saved by themselves too)"},
             {"Ctrl++, Ctrl+-, Ctrl+wheel", "Larger letters, smaller letters"},
-            {"Ctrl+Z, Ctrl+Y", "Undo, redo"},
+            {"Ctrl+Z, Ctrl+Y", "Undo, redo; in the tree: of what was moved or deleted there"},
             {"Ctrl+V", "Paste: a picture as an attachment, a part of a web page or a table as markdown"},
             {"Ctrl+Shift+V", "Paste the plain text"},
             {"[[, ![[", "Suggest notes to link to, attachments to show"},

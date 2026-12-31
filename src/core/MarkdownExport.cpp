@@ -234,18 +234,23 @@ namespace treemd
         class Exporter
         {
         public:
-            Exporter(Vault& vault, Id root) : vault_(vault), store_(vault.store()), root_(root) {}
+            Exporter(Vault& vault, std::vector<Id> roots) : vault_(vault), store_(vault.store()), roots_(std::move(roots)) {}
 
             MarkdownExport run(const fs::path& parent)
             {
-                const auto note = store_.info(root_);
-                if (!note || note->deleted)
+                std::vector<NoteInfo> roots;
+                for (const Id id : roots_)
+                    if (const auto note = store_.info(id); note && !note->deleted)
+                        roots.push_back(*note);
+                if (roots.empty() || roots.size() != roots_.size())
                     throw ModelError("The note does not exist.");
                 if (!fs::is_directory(parent))
                     throw ModelError("'" + parent.string() + "' is not a folder.");
                 std::set<std::string> taken;
-                collect(*note, {}, taken, 1);
-                fs::path& file = places_.at(root_).file;
+                const fs::path common = roots.size() == 1 ? fs::path() : fs::path(fileStem(store_.tree(roots.front().treeId)->name));
+                for (std::size_t i = 0; i < roots.size(); ++i)
+                    collect(roots[i], common, taken, static_cast<int>(i) + 1);
+                fs::path& file = places_.at(roots_.front()).file;
                 const bool single = !file.has_parent_path();
                 const std::string stem = single ? file.stem().string() : file.begin()->string(), extension = single ? ".md" : "";
                 const auto freeTarget = [&] {
@@ -270,7 +275,7 @@ namespace treemd
                     const fs::path target = freeTarget();
                     fs::rename(making / (single ? file : *file.begin()), target);
                     result_.path = target;
-                    result_.note = single ? target : target / file.filename();
+                    result_.note = single ? target : target / file.lexically_relative(*file.begin());
                     std::error_code ignored;
                     fs::remove_all(making, ignored);
                 }
@@ -383,7 +388,7 @@ namespace treemd
                     text += key(name) + ": " + scalar(property.value) + "\n";
                 }
                 text += "created: " + timeStamp(note.createdAt) + "\nmodified: " + timeStamp(note.updatedAt) + "\n";
-                if (note.id != root_)
+                if (roots_.size() > 1 || note.id != roots_.front())
                     text += "order: " + std::to_string(order) + "\n";
                 if (note.favorite)
                     text += "favorite: true\n";
@@ -467,7 +472,7 @@ namespace treemd
 
             Vault& vault_;
             Store& store_;
-            Id root_;
+            std::vector<Id> roots_;
             fs::path directory_;
             std::vector<Id> order_; ///< parents before their children
             std::map<Id, Place> places_;
@@ -481,5 +486,5 @@ namespace treemd
         };
     }
 
-    MarkdownExport exportMarkdown(Vault& vault, Id noteId, const std::filesystem::path& parent) { return Exporter(vault, noteId).run(parent); }
+    MarkdownExport exportMarkdown(Vault& vault, const std::vector<Id>& notes, const std::filesystem::path& parent) { return Exporter(vault, notes).run(parent); }
 }

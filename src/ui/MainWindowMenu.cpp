@@ -78,6 +78,7 @@ namespace treemd::ui
                                                      })});
         // It says what it does to the note that it is for; see command().
         auto protect = item("Protect", "Ctrl+Shift+P", run(Command::ToggleProtected));
+        auto undo = item("Undo the last move", "", run(Command::UndoMove)), redo = item("Move again", "", run(Command::RedoMove));
         auto noteMenu = menu("&Note", {item("Open by title…", "Ctrl+P",
                                             [this] {
                                                 if (const auto id = chooseNote("Open a note"))
@@ -98,8 +99,14 @@ namespace treemd::ui
                                                                         reloadEncrypted();
                                                                 }); })})->menuAction(),
                                        line(), item("Move up", "", run(Command::MoveUp)), item("Move down", "", run(Command::MoveDown)), item("Move one level up", "", run(Command::Outdent)),
-                                       item("Move below the note before", "", run(Command::Indent)), item("Move to…", "F7", run(Command::MoveTo)), line(), item("Delete", "", run(Command::Trash))});
-        QObject::connect(noteMenu, &QMenu::aboutToShow, this, [this, protect] {
+                                       item("Move below the note before", "", run(Command::Indent)), item("Move to…", "F7", run(Command::MoveTo)), undo, redo, line(), item("Delete", "", run(Command::Trash))});
+        QObject::connect(noteMenu, &QMenu::aboutToShow, this, [this, protect, undo, redo] {
+            const auto name = [](QAction* action, const std::string& verb, const std::string& change) {
+                action->setText(plain(verb + (change.empty() ? "" : ": " + change)));
+                action->setEnabled(!change.empty());
+            };
+            name(undo, "Undo", treeChanges_.undoName());
+            name(redo, "Redo", treeChanges_.redoName());
             const auto open = current();
             const auto note = vault_->store().info(open ? open->page->noteId() : tree_->selected().value_or(0));
             protect->setText(note && note->isProtected ? "Unprotect" : "Protect");

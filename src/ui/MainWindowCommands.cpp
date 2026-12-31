@@ -14,6 +14,16 @@
 
 namespace treemd::ui
 {
+    namespace
+    {
+        /// What is done with all notes that are selected in the tree.
+        bool isForMany(Host::Command which)
+        {
+            using enum Host::Command;
+            return which == MoveUp || which == MoveDown || which == Indent || which == Outdent || which == MoveTo || which == Trash || which == AddTags || which == ExportWeb || which == ExportMarkdown;
+        }
+    }
+
     void MainWindow::quickNote()
     {
         const auto text = dialogs::capture(*this);
@@ -241,6 +251,9 @@ namespace treemd::ui
 
     void MainWindow::command(Command which, Id id)
     {
+        if (id == 0 && isForMany(which) && tree_->hasTreeFocus())
+            if (const auto notes = tree_->selection(); notes.size() > 1)
+                return commandForAll(which, notes);
         // What is meant is what is shown now, not what is shown when it is done.
         if (id == 0 && which != Command::NewTask && which != Command::Sources) // which are for the tree or for all then
         {
@@ -253,6 +266,20 @@ namespace treemd::ui
             try
             {
                 runCommand(which, id);
+            }
+            catch (const std::exception& error)
+            {
+                dialogs::showError(*this, "That did not work.", error.what());
+            }
+        });
+    }
+
+    void MainWindow::commandForAll(Command which, const std::vector<Id>& notes)
+    {
+        later([this, which, notes] {
+            try
+            {
+                runForAll(which, notes);
             }
             catch (const std::exception& error)
             {
@@ -316,7 +343,7 @@ namespace treemd::ui
         });
     }
 
-    void MainWindow::exportTo(Id noteId, const std::filesystem::path& directory, bool asWeb)
+    void MainWindow::exportTo(const std::vector<Id>& exported, const std::filesystem::path& directory, bool asWeb)
     {
         const auto tell = [this](const std::string& header, int notes, int files, int missing, const std::filesystem::path& where, const std::string& more, const std::filesystem::path& toOpen) {
             std::string text = std::to_string(notes) + (notes == 1 ? " note" : " notes") + " and " + std::to_string(files) + (files == 1 ? " file" : " files") + " are in " + where.string() + "." + more;
@@ -327,14 +354,119 @@ namespace treemd::ui
         };
         if (asWeb)
         {
-            const auto made = exportWeb(*vault_, noteId, directory, environment_.settings.headingColors);
+            const auto made = exportWeb(*vault_, exported, directory, environment_.settings.headingColors);
             tell("The web pages are ready.", made.notes, made.files, made.missing, made.directory, {}, made.index);
             return;
         }
-        const auto made = exportMarkdown(*vault_, noteId, directory);
+        const auto made = exportMarkdown(*vault_, exported, directory);
         tell("The markdown files are ready.", made.notes, made.files, made.missing, made.path,
              made.outside == 0 ? std::string() : "\n" + std::to_string(made.outside) + (made.outside == 1 ? " link leads" : " links lead") + " to no single exported note and stayed as written.",
              std::filesystem::is_directory(made.path) ? made.path : made.path.parent_path());
+    }
+
+    void MainWindow::runForAll(Command which, const std::vector<Id>& given)
+    {
+        Store& store = vault_->store();
+        std::vector<NoteInfo> notes;
+        // What is below another one of them goes with it. Tags are not handed down, so each note gets them.
+        for (const Id id : which == Command::AddTags ? given : treeChanges_.topmost(given))
+            if (const auto note = store.info(id); note && !note->deleted)
+                notes.push_back(*note);
+        if (notes.empty())
+            return;
+        std::vector<Id> ids;
+        for (const auto& note : notes)
+            ids.push_back(note.id);
+        const bool isOne = notes.size() == 1;
+        const std::string what = isOne ? "'" + notes.front().title + "'" : std::to_string(notes.size()) + " notes";
+        switch (which)
+        {
+        case Command::MoveUp:
+        case Command::MoveDown:
+        case Command::Indent:
+        case Command::Outdent:
+        {
+            if (notes.front().treeId != tree_->treeId())
+                return; // the tree at the left shows another tree, so nobody would see what moves
+            using enum TreeChanges::Step;
+            if (!treeChanges_.move(ids, which == Command::MoveUp ? Up : which == Command::MoveDown ? Down : which == Command::Indent ? Indent : Outdent))
+                return;
+            break;
+        }
+        case Command::MoveTo:
+        {
+            const auto destination = dialogs::chooseDestination(*this, notes);
+            if (!destination)
+                return;
+            if (treeChanges_.moveTo(ids, destination->treeId, destination->parentId))
+                NoteTree::tellPlace(*this, ids);
+            if (destination->parentId)
+                store.setExpanded(*destination->parentId, true);
+            tree_->showTree(destination->treeId);
+            notesChanged();
+            later([this, ids] { tree_->reveal(ids); });
+            return;
+        }
+        case Command::Trash:
+        {
+            for (const Id id : ids)
+                store.requireWritable(id);
+            const bool hasMore = std::ranges::any_of(notes, [](const NoteInfo& note) { return note.childCount > 0; });
+            const std::string more = !hasMore ? "" : isOne ? "The notes below it go with it. " : "The notes below them go with them. ";
+            if ((!isOne || hasMore) && !dialogs::confirm(*this, "Move " + what + " to the trash?", more + "They can be restored from the trash.", "Move to the trash"))
+                return;
+            if (!finishPages())
+                return;
+            treeChanges_.trash(ids);
+            showStatus(what + (isOne ? " is" : " are") + " in the trash (File, Trash…). Ctrl+Z in the tree takes it back.");
+            break;
+        }
+        case Command::AddTags:
+        {
+            if (!finishPages())
+                return;
+            for (const Id id : ids)
+                store.requireWritable(id);
+            const auto text = dialogs::askText(*this, "Add tags to " + what, "Tags, with commas between them:");
+            if (!text)
+                return;
+            int changed = 0;
+            Transaction transaction(store.database());
+            for (const Id id : ids)
+            {
+                bool isAdded = false;
+                for (const auto& name : split(*text, ','))
+                    isAdded = store.addTag(id, name) || isAdded;
+                changed += isAdded ? 1 : 0;
+            }
+            transaction.commit();
+            showStatus(changed == 0 ? "They have these tags already." : std::to_string(changed) + (changed == 1 ? " note has" : " notes have") + " new tags.");
+            break;
+        }
+        case Command::ExportWeb:
+        case Command::ExportMarkdown:
+            if (!finishPages())
+                return;
+            if (const auto directory = dialogs::chooseFolder(*this, which == Command::ExportWeb ? "Where should the folder with the web pages go?" : "Where should the markdown files go?"))
+                exportTo(ids, *directory, which == Command::ExportWeb);
+            return;
+        default: return;
+        }
+        notesChanged();
+    }
+
+    void MainWindow::takeBack(bool isBack)
+    {
+        const std::string name = isBack ? treeChanges_.undoName() : treeChanges_.redoName();
+        if (name.empty())
+            return showStatus(isBack ? "No note was moved or deleted that could be brought back." : "Nothing was taken back that could be done again.");
+        if (!finishPages())
+            return;
+        const auto notes = isBack ? treeChanges_.undo() : treeChanges_.redo();
+        const auto first = vault_->store().info(notes.front());
+        showStatus((isBack ? "Taken back: " : "Done again: ") + name + (notes.size() == 1 && !first->deleted ? ". It is at " + vault_->store().pathText(first->id) : "") + ".");
+        notesChanged();
+        later([this, notes] { tree_->reveal(notes); });
     }
 
     void MainWindow::runCommand(Command which, Id id)
@@ -343,6 +475,8 @@ namespace treemd::ui
         switch (which)
         {
         case Command::OpenBeside: return openBeside(id);
+        case Command::UndoMove: return takeBack(true);
+        case Command::RedoMove: return takeBack(false);
         case Command::Sheets: return openSheets(id);
         case Command::NewTree:
             if (const auto name = dialogs::askText(*this, "New tree", "Name:"))
@@ -535,9 +669,8 @@ namespace treemd::ui
         const auto note = id != 0 ? store.info(id) : std::nullopt;
         if (!note || note->deleted)
             return;
-        const bool moves = which == Command::MoveUp || which == Command::MoveDown || which == Command::Indent || which == Command::Outdent;
-        if (moves && note->treeId != tree_->treeId())
-            return; // the tree at the left shows another tree, so nobody would see what moves
+        if (isForMany(which))
+            return runForAll(which, {id});
         switch (which)
         {
         case Command::OpenInNewTab:
@@ -567,28 +700,6 @@ namespace treemd::ui
             if (const auto page = current())
                 page->page->focusTitle();
             return;
-        case Command::Trash:
-            store.requireWritable(id);
-            if (note->childCount > 0 && !dialogs::confirm(*this, "Move '" + note->title + "' to the trash?", "The notes below it go with it. They can be restored from the trash.", "Move to the trash"))
-                return;
-            if (!finishPages())
-                return;
-            store.trashNote(id);
-            showStatus("'" + note->title + "' is in the trash (File, Trash…).");
-            break;
-        case Command::MoveUp: store.moveAmongSiblings(id, -1); break;
-        case Command::MoveDown: store.moveAmongSiblings(id, 1); break;
-        case Command::Indent: store.indentNote(id); break;
-        case Command::Outdent: store.outdentNote(id); break;
-        case Command::MoveTo:
-            if (const auto destination = dialogs::chooseDestination(*this, *note))
-            {
-                store.moveNote(id, destination->treeId, destination->parentId);
-                if (destination->parentId)
-                    store.setExpanded(*destination->parentId, true);
-                tree_->showTree(destination->treeId);
-            }
-            break;
         case Command::ToggleFavorite: store.setFavorite(id, !note->favorite); break;
         case Command::Appearance:
         {
@@ -614,16 +725,6 @@ namespace treemd::ui
                 tasksChanged();
             }
             return;
-        case Command::ExportWeb:
-        case Command::ExportMarkdown:
-        {
-            if (!finishPages())
-                return;
-            const auto directory = dialogs::chooseFolder(*this, which == Command::ExportWeb ? "Where should the folder with the web pages go?" : "Where should the markdown files go?");
-            if (directory)
-                exportTo(id, *directory, which == Command::ExportWeb);
-            return;
-        }
         case Command::History:
         {
             if (!finishPages())

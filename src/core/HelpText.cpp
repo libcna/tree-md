@@ -196,6 +196,18 @@ A note takes everything below it along.
 - `F7`, *Move to…*, finds any place, also in **another tree**.
 
 Links stay right, and so do attachments and the history.
+
+## Taking it back
+
+`Ctrl+Z` in the tree takes the last move back, `Ctrl+Y` does it again; the menu *Note* has both and tells what they mean. Notes that you have put into the trash come back in the same way. Tree MD remembers the last hundred steps until you close it.
+
+## Several notes at once
+
+- `Shift` and a click selects all notes up to that one, and so does `Shift` with the arrows.
+- `Ctrl+Shift` and a click selects one more note, or one less. `Ctrl+A` selects all that the tree shows.
+- `Esc` or a click on one note ends it.
+
+While several notes are selected, dragging, the keys and buttons above, `F7` and `Delete` are for all of them. The menu of the right button can also **add tags** to all, or **export** them together. What is below a selected note goes with it.
 )md"},
 
 {1, "Icons and colours", "🎨", R"md(# Icons and colours

@@ -23,6 +23,7 @@
 #include "core/Ai.hpp"
 #include "core/Settings.hpp"
 #include "core/Spelling.hpp"
+#include "core/TreeChanges.hpp"
 #include "core/Util.hpp"
 #include "core/Vault.hpp"
 #include "ui/Theme.hpp"
@@ -135,6 +136,8 @@ namespace treemd::ui
         [[nodiscard]] virtual QWidget* widget() = 0;
         void later(std::function<void()> action) { ui::later(widget(), std::move(action)); }
         [[nodiscard]] virtual Vault& vault() = 0;
+        /// Moves and deletes notes, so that the user can take it back.
+        [[nodiscard]] virtual TreeChanges& treeChanges() = 0;
         [[nodiscard]] virtual const Settings& settings() const = 0;
         /// Takes over other settings: they are stored, and everything is shown by them.
         virtual void setSettings(const Settings& settings) = 0;
@@ -202,6 +205,9 @@ namespace treemd::ui
             Indent,  ///< below the sibling before it
             Outdent, ///< behind its parent
             MoveTo,  ///< to a parent or a tree that the user chooses
+            UndoMove, ///< takes back what was moved or put into the trash last
+            RedoMove,
+            AddTags, ///< to all notes that are given; the user writes them
             ToggleFavorite,
             CopyLink,
             ExportMarkdown,  ///< writes the note and all below it as markdown files
@@ -230,5 +236,7 @@ namespace treemd::ui
         };
         /// @p id is a note, or a tree for the commands on trees; 0 means the note or the tree that is shown.
         virtual void command(Command command, Id id = 0) = 0;
+        /// The same for several notes at once, in the order of the tree. Only for moving them, the trash, tags and the exports.
+        virtual void commandForAll(Command command, const std::vector<Id>& notes) = 0;
     };
 }

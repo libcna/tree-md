@@ -13,7 +13,8 @@ class QMimeData;
 namespace treemd::ui
 {
     /// The panel at the left: a button that chooses the tree, and the notes of that tree as a tree view.
-    /// Selecting a note shows it; the buttons below and the menu of a note move, add and remove notes.
+    /// Selecting a note shows it; the buttons below and the menu of a note move, add and remove notes. Several notes can be
+    /// selected, which shows none of them: what can be done with many at once is done with all then.
     class NoteTree : public QFrame
     {
     public:
@@ -28,7 +29,12 @@ namespace treemd::ui
         void setOnTreeShown(std::function<void()> action) { onTreeShown_ = std::move(action); }
         /// Selects a note, in whichever tree it is, without opening it again. Nothing is selected for an empty id.
         void select(std::optional<Id> noteId);
+        /// With several, the one that was chosen last.
         [[nodiscard]] std::optional<Id> selected() const;
+        /// All that are selected, in the order of the tree.
+        [[nodiscard]] std::vector<Id> selection() const;
+        /// Shows the places of notes without opening them; several are selected.
+        void reveal(const std::vector<Id>& notes);
         void focusTree();
         [[nodiscard]] bool hasTreeFocus() const;
 
@@ -39,20 +45,27 @@ namespace treemd::ui
             Into, ///< the last note below it
             Behind
         };
-        void drop(Id moved, Id target, Drop where);
-        /// What a note is while it is dragged: a link to it for a text, and its number for this panel.
-        [[nodiscard]] std::unique_ptr<QMimeData> contentOf(Id note) const;
-        /// The note that is dragged; 0 if it is none of this panel. In another window, which shows another vault, the number
-        /// would mean another note.
-        [[nodiscard]] Id noteIn(const QMimeData& content) const;
+        void drop(const std::vector<Id>& moved, Id target, Drop where);
+        /// Tells the user where notes are that were moved, and how to take it back.
+        static void tellPlace(Host& host, const std::vector<Id>& moved);
+        /// What notes are while they are dragged: links to them for a text, and their numbers for this panel.
+        [[nodiscard]] std::unique_ptr<QMimeData> contentOf(const std::vector<Id>& notes) const;
+        /// The notes that are dragged; none if they are not of this panel. In another window, which shows another vault, the
+        /// numbers would mean other notes.
+        [[nodiscard]] std::vector<Id> notesIn(const QMimeData& content) const;
 
     private:
         class View;
         void rebuildTreeMenu();
         void rebuildNotes();
+        /// Selects several notes, as far as they are in this tree, without opening one.
+        void selectAll(const std::vector<Id>& notes);
         void showNote(QTreeWidgetItem* item, const NoteInfo& note);
-        /// The menu for a note, which is neither selected nor opened by it.
+        /// The menu for a note, which is neither selected nor opened by it; or for all that are selected, if it is one of them.
         void showMenu(Id noteId, QPoint screen);
+        void showMenuForAll(QPoint screen);
+        /// For what is selected.
+        void run(Host::Command command);
 
         Host& host_;
         const QByteArray key_; ///< tells the notes that are dragged from this panel from those of others

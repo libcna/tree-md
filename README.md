@@ -6,7 +6,7 @@ Tree MD (`tree-md`) is a desktop editor for markdown notes that are kept in tree
 ![Tree MD with a tree of notes, the source of one and its preview, and its tasks, tags and properties](docs/screenshot.png)
 
 - **Trees.** A vault has any number of named trees. A note belongs to one tree and has a parent note in the same tree, or none.
-  Notes are moved by dragging, with the buttons below the tree or with `Alt` and the arrow keys, also to another tree.
+  Notes are moved by dragging, with the buttons below the tree or with `Alt` and the arrow keys, also to another tree, and several at once. `Ctrl+Z` in the tree takes a move back.
   A note can have an icon and a colour there; they are its properties `icon` (an emoji) and `color` (a name such as `red`, or `#3b82e6`).
 - **Tabs** with a history each. The open notes are there again at the next start. `Ctrl+J` lists the notes that were opened last.
 - **Two sides**: `Ctrl+Shift+B` moves a note to the other side of the window, and *Open beside the note that is shown* in the menu of the tree opens one there.

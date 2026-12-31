@@ -209,7 +209,7 @@ namespace treemd::test
         }
         /// Drops a note on what is shown in the tree, so many pixels below its middle. Without a display nothing can be dragged with
         /// the mouse, so the tree is told what it would be told then.
-        void dropNote(Id note, const Shown& on, int below) const { EXPECT_TRUE(drop(*first<NoteTree>(window)->contentOf(note), on, below)); }
+        void dropNote(Id note, const Shown& on, int below) const { EXPECT_TRUE(drop(*first<NoteTree>(window)->contentOf({note}), on, below)); }
         /// The same for whatever is dragged. Returns whether it was taken.
         static bool drop(const QMimeData& data, const Shown& on, int below)
         {

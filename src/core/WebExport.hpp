@@ -11,7 +11,7 @@ namespace treemd
     struct WebExport
     {
         std::filesystem::path directory; ///< the new directory with everything in it
-        std::filesystem::path index;     ///< the page of the note that was exported, where one begins to read
+        std::filesystem::path index;     ///< the page of the note that was exported, where one begins to read; of several the contents
         int notes = 0, files = 0;
         int missing = 0; ///< attachments whose files are not in the vault
     };
@@ -30,5 +30,8 @@ namespace treemd
     /// pages; links to other notes become plain text, so that nothing tells of notes that are not exported but their titles
     /// in the text itself. Nothing that exists is overwritten. Throws ModelError or std::filesystem::filesystem_error and
     /// leaves nothing behind if it fails.
-    [[nodiscard]] WebExport exportWeb(Vault& vault, Id noteId, const std::filesystem::path& parent, const std::array<std::string, 6>& headingColors);
+    ///
+    /// Several notes, none of which is below another one, go into one directory with the name of their tree. All of them are in
+    /// "pages" then, and index.html has the tree of them.
+    [[nodiscard]] WebExport exportWeb(Vault& vault, const std::vector<Id>& notes, const std::filesystem::path& parent, const std::array<std::string, 6>& headingColors);
 }

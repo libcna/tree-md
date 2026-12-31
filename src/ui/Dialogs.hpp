@@ -130,7 +130,7 @@ namespace treemd::ui::dialogs
         std::optional<Id> parentId; ///< none: among the roots of the tree
     };
     /// Asks for the new parent of a note, which may also be a tree itself.
-    [[nodiscard]] std::optional<Destination> chooseDestination(Host& host, const NoteInfo& moved);
+    [[nodiscard]] std::optional<Destination> chooseDestination(Host& host, const std::vector<NoteInfo>& moved);
 
     /// Shows the trash. Notes can be taken back or removed for good. True if anything has changed.
     bool showTrash(Host& host);

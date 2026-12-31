@@ -75,7 +75,7 @@ namespace treemd::ui
         /// Writes a note and all below it as web pages into a new folder and offers to open them.
         /// Looks for a new version if the settings say so and it was not done today.
         void lookForUpdateIfDue();
-        void exportTo(Id noteId, const std::filesystem::path& directory, bool asWeb = true);
+        void exportTo(const std::vector<Id>& notes, const std::filesystem::path& directory, bool asWeb = true);
         /// Opens the tabs of the last time.
         void restoreSession();
         /// The page of the tab that is shown; nullptr without one.
@@ -94,6 +94,7 @@ namespace treemd::ui
 
         // Host
         [[nodiscard]] Vault& vault() override { return *vault_; }
+        [[nodiscard]] TreeChanges& treeChanges() override { return treeChanges_; }
         [[nodiscard]] Spelling& spelling() override { return *environment_.spelling; }
         [[nodiscard]] QWidget* widget() override { return this; }
         /// "Name of the note – Tree MD", for the window around this.
@@ -123,6 +124,7 @@ namespace treemd::ui
         void showPicture(const QImage& image, double width) override;
         [[nodiscard]] std::unique_ptr<ai::Job> startAi(const ai::Request& request, std::function<void(const std::string&)> progress, std::function<void(const ai::Result&)> done) override;
         void command(Command command, Id id = 0) override;
+        void commandForAll(Command command, const std::vector<Id>& notes) override;
 
     private:
         /// A tab with its page and the notes that were shown in it.
@@ -232,6 +234,10 @@ namespace treemd::ui
         /// Makes the letters of the source and the preview larger or smaller; 0 gives them their usual size.
         void zoom(int by);
         void runCommand(Command command, Id id);
+        /// For one note, or for several at once.
+        void runForAll(Command command, const std::vector<Id>& notes);
+        /// Takes the last change of the tree back, or does it again.
+        void takeBack(bool isBack);
         void chooseVault();
         void cycleMode();
         void selectTab(int by);
@@ -242,6 +248,7 @@ namespace treemd::ui
 
     private:
         std::unique_ptr<Vault> vault_;
+        TreeChanges treeChanges_{vault_->store()};
         Environment environment_;
         WebPictures webPictures_{environment_.loadPicture};
 

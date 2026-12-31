@@ -124,17 +124,21 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
         class Exporter
         {
         public:
-            Exporter(Vault& vault, Id root, const std::array<std::string, 6>& colors) : vault_(vault), store_(vault.store()), root_(root), colors_(colors) {}
+            Exporter(Vault& vault, std::vector<Id> roots, const std::array<std::string, 6>& colors) : vault_(vault), store_(vault.store()), roots_(std::move(roots)), colors_(colors) {}
 
             WebExport run(const std::filesystem::path& parent)
             {
-                const auto note = store_.info(root_);
-                if (!note || note->deleted)
+                std::vector<NoteInfo> roots;
+                for (const Id id : roots_)
+                    if (const auto note = store_.info(id); note && !note->deleted)
+                        roots.push_back(*note);
+                if (roots.empty() || roots.size() != roots_.size())
                     throw ModelError("The note does not exist.");
                 if (!std::filesystem::is_directory(parent))
                     throw ModelError("'" + parent.string() + "' is not a folder.");
                 std::set<std::string> names;
-                collect(*note, std::nullopt, names);
+                for (const auto& note : roots)
+                    collect(note, std::nullopt, names);
 
                 // Made under another name first, so that there is never half of an export under the right one.
                 const std::filesystem::path making = parent / (".tree-md-export-" + newUuid());
@@ -152,7 +156,7 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                     if (!byTag_.empty())
                         writeTags();
 
-                    const std::string name = slug(note->title);
+                    const std::string name = slug(isSingle() ? roots.front().title : store_.tree(roots.front().treeId)->name);
                     std::filesystem::path target = parent / name;
                     for (int number = 2; std::filesystem::exists(std::filesystem::symlink_status(target)); ++number)
                         target = parent / (name + "-" + std::to_string(number));
@@ -171,6 +175,9 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
             }
 
         private:
+            /// One note with all below it, which is the first page then.
+            [[nodiscard]] bool isSingle() const { return roots_.size() == 1; }
+
             struct Page
             {
                 NoteInfo note;
@@ -186,7 +193,7 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                 Page page;
                 page.note = note;
                 page.parent = parent;
-                page.address = parent ? "pages/" + unique(slug(note.title), names) + ".html" : "index.html";
+                page.address = parent || !isSingle() ? "pages/" + unique(slug(note.title), names) + ".html" : "index.html";
                 page.tags = store_.tags(note.id);
                 order_.push_back(note.id);
                 const auto below = store_.children(note.treeId, note.id);
@@ -230,7 +237,7 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                 const std::function<std::string(Id)> item = [&](Id id) {
                     const Page& page = pages_.at(id);
                     std::string text = "<li>" + link(id, up, here == id ? "here" : "");
-                    if (!page.children.empty() && (open.contains(id) || id == root_))
+                    if (!page.children.empty() && (open.contains(id) || (isSingle() && id == roots_.front())))
                     {
                         text += "\n<ul>\n";
                         for (const Id child : page.children)
@@ -244,13 +251,16 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                 std::string text = "<nav class=\"tree\">\n<p class=\"links\"><a href=\"" + up + "contents.html\">Contents</a>";
                 if (!byTag_.empty())
                     text += " · <a href=\"" + up + "tags.html\">Tags</a>";
-                return text + "</p>\n<ul>\n" + item(root_) + "</ul>\n</nav>\n";
+                text += "</p>\n<ul>\n";
+                for (const Id root : roots_)
+                    text += item(root);
+                return text + "</ul>\n</nav>\n";
             }
 
             void writeNote(Id id)
             {
                 Page& page = pages_.at(id);
-                const std::string up = page.parent ? "../" : "";
+                const std::string up = page.address.starts_with("pages/") ? "../" : "";
                 auto note = store_.note(id);
                 if (note->isEncrypted)
                     note->content = NOT_EXPORTED;
@@ -352,7 +362,13 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                     }
                     return text + "</li>\n";
                 };
-                write("contents.html", head("Contents", "") + tree(std::nullopt, "") + "<main>\n<h1 class=\"title\">Contents</h1>\n<div class=\"contents\"><ul>\n" + item(root_) + "</ul></div>\n</main>\n</div>\n</body>\n</html>\n");
+                std::string all;
+                for (const Id root : roots_)
+                    all += item(root);
+                const std::string page = head("Contents", "") + tree(std::nullopt, "") + "<main>\n<h1 class=\"title\">Contents</h1>\n<div class=\"contents\"><ul>\n" + all + "</ul></div>\n</main>\n</div>\n</body>\n</html>\n";
+                write("contents.html", page);
+                if (!isSingle())
+                    write("index.html", page);
             }
 
             void writeTags()
@@ -533,7 +549,7 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
 
             Vault& vault_;
             Store& store_;
-            Id root_;
+            std::vector<Id> roots_;
             std::array<std::string, 6> colors_;
             std::filesystem::path directory_;
             std::vector<Id> order_; ///< as in the tree, parents before their children
@@ -547,5 +563,5 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
         };
     }
 
-    WebExport exportWeb(Vault& vault, Id noteId, const std::filesystem::path& parent, const std::array<std::string, 6>& headingColors) { return Exporter(vault, noteId, headingColors).run(parent); }
+    WebExport exportWeb(Vault& vault, const std::vector<Id>& notes, const std::filesystem::path& parent, const std::array<std::string, 6>& headingColors) { return Exporter(vault, notes, headingColors).run(parent); }
 }

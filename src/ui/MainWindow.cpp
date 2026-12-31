@@ -282,7 +282,8 @@ namespace treemd::ui
                 crumbs_->show(note ? std::optional(note->id) : std::nullopt);
             for (const auto& each : visiblePages())
                 each->page->refresh();
-            if (note && note->treeId == tree_->treeId())
+            // Several selected notes stay selected: the user may not be done with them.
+            if (note && note->treeId == tree_->treeId() && tree_->selection().size() < 2)
                 tree_->select(note->id);
             updateTitle();
             updateStatus();

@@ -27,7 +27,7 @@ namespace
             store.setContent(id, content);
             return id;
         }
-        WebExport run(Id id) { return exportWeb(vault, id, root / "out", Settings().headingColors); }
+        WebExport run(Id id) { return exportWeb(vault, {id}, root / "out", Settings().headingColors); }
         static std::string read(const fs::path& path)
         {
             std::ifstream in(path, std::ios::binary);
@@ -36,6 +36,27 @@ namespace
         }
         static bool has(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
     };
+}
+
+TEST_F(WebExportTest, SeveralNotesGoTogether)
+{
+    const Id a = add("A", "See [[C]] and [[Other]]."), b = add("B"), c = add("C", "back to [[A]]", b);
+    add("Other", "secret");
+    store.addTag(a, "t");
+    const auto result = exportWeb(vault, {a, b}, root / "out", Settings().headingColors);
+    EXPECT_EQ(result.notes, 3);
+    EXPECT_EQ(result.directory.filename(), "t") << "as the tree is called";
+    const std::string index = read(result.index), first = read(result.directory / "pages/a.html"), last = read(result.directory / "pages/c.html");
+    for (const char* page : {"a", "b", "c"})
+        EXPECT_TRUE(has(index, std::string("href=\"pages/") + page + ".html\"")) << page;
+    EXPECT_FALSE(has(index, "Other"));
+    EXPECT_TRUE(has(first, "href=\"../pages/c.html\""));
+    EXPECT_TRUE(has(first, "href=\"../style.css\""));
+    EXPECT_TRUE(has(first, "href=\"../tags.html#tag-1\""));
+    EXPECT_TRUE(has(first, "<span class=\"outside\">Other</span>"));
+    EXPECT_TRUE(has(last, "href=\"../pages/a.html\""));
+    store.trashNote(c);
+    EXPECT_THROW((void)exportWeb(vault, {a, c}, root / "out", Settings().headingColors), ModelError);
 }
 
 TEST_F(WebExportTest, EveryNoteHasAPageInTheTree)
@@ -128,7 +149,7 @@ TEST_F(WebExportTest, NothingIsOverwrittenOrLeftHalfDone)
     EXPECT_EQ(run(a).directory.filename(), "a-2");
     store.trashNote(a);
     EXPECT_THROW((void)run(a), ModelError);
-    EXPECT_THROW((void)exportWeb(vault, add("B"), root / "missing", Settings().headingColors), ModelError);
+    EXPECT_THROW((void)exportWeb(vault, {add("B")}, root / "missing", Settings().headingColors), ModelError);
     EXPECT_EQ(std::distance(fs::directory_iterator(root / "out"), fs::directory_iterator()), 2);
 }
 

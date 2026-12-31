@@ -200,8 +200,9 @@ namespace treemd
         [[nodiscard]] std::vector<NoteInfo> favorites();
 
         /// Puts a note, with everything below it, under another parent or among the roots of a tree.
-        /// Throws ModelError if the parent is in another tree than @p treeId or lies below the note.
-        void moveNote(Id id, Id treeId, std::optional<Id> parentId, int position = AT_END);
+        /// Throws ModelError if the parent is in another tree than @p treeId or lies below the note, or if it is protected and
+        /// the note was not below it before. With @p evenProtected that is allowed, for a move that is taken back.
+        void moveNote(Id id, Id treeId, std::optional<Id> parentId, int position = AT_END, bool evenProtected = false);
         /// Exchanges the note with a sibling: -1 up, +1 down. False if there is none in that direction.
         bool moveAmongSiblings(Id id, int by);
         /// Makes the note the last child of the sibling before it. False if there is none.
@@ -286,7 +287,8 @@ namespace treemd
         void removeAlias(Id noteId, const std::string& name);
         /// Gives the aliases of a note the order and the spelling of these names; those that are not among them come behind.
         void arrangeAliases(Id noteId, const std::vector<std::string>& names);
-        /// The notes of a tree with this title or alias, compared without regard to case; those with the title come first.
+        /// The notes of a tree with this title or alias, compared without regard to case; those with the title come first. Of all
+        /// trees with 0.
         [[nodiscard]] std::vector<NoteInfo> notesNamed(Id treeId, const std::string& name);
         /// @}
 

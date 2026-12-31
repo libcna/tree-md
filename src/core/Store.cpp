@@ -1008,7 +1008,7 @@ CREATE INDEX sheet_chart_sheet ON sheet_chart(sheet_id);
         return infos(rows);
     }
 
-    void Store::moveNote(Id id, Id treeId, std::optional<Id> parentId, int position)
+    void Store::moveNote(Id id, Id treeId, std::optional<Id> parentId, int position, bool evenProtected)
     {
         Transaction transaction(database_);
         const NoteInfo moved = requireInfo(id);
@@ -1023,7 +1023,7 @@ CREATE INDEX sheet_chart_sheet ON sheet_chart(sheet_id);
                 throw ModelError("The parent note does not exist.");
             if (parent->treeId != treeId)
                 throw ModelError("A parent note must be in the same tree as its children.");
-            if (parent->isProtected && moved.parentId != parentId)
+            if (parent->isProtected && moved.parentId != parentId && !evenProtected)
                 throw ModelError("The note '" + parent->title + "' is protected, so no note can be moved below it.");
             for (const auto& above : path(*parentId))
                 if (above.id == id)

@@ -141,7 +141,7 @@ namespace treemd
                 aliases[each.id].clear();
         std::vector<NoteInfo> result;
         for (const auto& [id, alias] : aliases)
-            if (auto note = info(id); note && note->treeId == treeId)
+            if (auto note = info(id); note && (treeId == 0 || note->treeId == treeId))
             {
                 note->alias = alias;
                 result.push_back(std::move(*note));

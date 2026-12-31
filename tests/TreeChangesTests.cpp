@@ -1,0 +1,187 @@
+#include <gtest/gtest.h>
+
+#include "core/Tasks.hpp"
+#include "core/TreeChanges.hpp"
+
+using namespace treemd;
+
+namespace
+{
+    using Ids = std::vector<Id>;
+    using Step = TreeChanges::Step;
+
+    class TreeChangesTest : public ::testing::Test
+    {
+    protected:
+        Store store{":memory:"};
+        TreeChanges changes{store};
+        Id one = store.createTree("One").id, two = store.createTree("Two").id;
+
+        Id add(const std::string& title, std::optional<Id> parent = std::nullopt, Id tree = 0) { return store.createNote(tree == 0 ? one : tree, parent, title).id; }
+        /// "A(B C) D" for the notes of a tree.
+        std::string shape(Id tree, std::optional<Id> parent = std::nullopt)
+        {
+            std::string text;
+            for (const auto& note : store.children(tree, parent))
+                text += (text.empty() ? "" : " ") + note.title + (note.childCount > 0 ? "(" + shape(tree, note.id) + ")" : "");
+            return text;
+        }
+        std::string shape() { return shape(one); }
+    };
+}
+
+TEST_F(TreeChangesTest, AMoveIsTakenBackAndDoneAgain)
+{
+    const Id a = add("A"), b = add("B"), c = add("C"), x = add("X", a);
+    EXPECT_TRUE(changes.undoName().empty());
+    EXPECT_TRUE(changes.undo().empty());
+    ASSERT_TRUE(changes.moveTo({b}, one, x));
+    EXPECT_EQ(shape(), "A(X(B)) C");
+    EXPECT_EQ(changes.undoName(), "move 'B'");
+    ASSERT_TRUE(changes.moveTo({c}, one, std::nullopt, a));
+    EXPECT_EQ(shape(), "C A(X(B))");
+    EXPECT_EQ(changes.undo(), Ids{c});
+    EXPECT_EQ(shape(), "A(X(B)) C");
+    EXPECT_EQ(changes.redoName(), "move 'C'");
+    EXPECT_EQ(changes.undo(), Ids{b});
+    EXPECT_EQ(shape(), "A(X) B C");
+    EXPECT_EQ(changes.redo(), Ids{b});
+    EXPECT_EQ(changes.redo(), Ids{c});
+    EXPECT_EQ(shape(), "C A(X(B))");
+    EXPECT_TRUE(changes.redoName().empty());
+
+    // What is new takes the place of what could be done again.
+    changes.undo();
+    EXPECT_TRUE(changes.move({a}, Step::Down));
+    EXPECT_TRUE(changes.redoName().empty());
+    // What changes nothing is no step.
+    EXPECT_FALSE(changes.move({a}, Step::Down));
+    EXPECT_FALSE(changes.moveTo({a}, one, std::nullopt));
+    changes.undo();
+    EXPECT_EQ(shape(), "A(X(B)) C");
+}
+
+TEST_F(TreeChangesTest, SeveralNotesKeepTheirOrder)
+{
+    const Id a = add("A"), b = add("B"), c = add("C"), d = add("D"), e = add("E");
+    const Id x = add("X", b);
+    // X goes with B, which it is below.
+    EXPECT_EQ(changes.topmost({b, x, d}), (Ids{b, d}));
+    ASSERT_TRUE(changes.moveTo({b, x, d}, one, std::nullopt, a));
+    EXPECT_EQ(shape(), "B(X) D A C E");
+    EXPECT_EQ(changes.undoName(), "move 2 notes");
+    changes.undo();
+    EXPECT_EQ(shape(), "A B(X) C D E");
+    ASSERT_TRUE(changes.moveTo({a, c, e}, one, d));
+    EXPECT_EQ(shape(), "B(X) D(A C E)");
+    changes.undo();
+    EXPECT_EQ(shape(), "A B(X) C D E");
+
+    EXPECT_TRUE(changes.move({b, c}, Step::Up));
+    EXPECT_EQ(shape(), "B(X) C A D E");
+    EXPECT_FALSE(changes.move({b, c}, Step::Up)) << "both are at the top";
+    EXPECT_TRUE(changes.move({b, c, e}, Step::Down));
+    EXPECT_EQ(shape(), "A B(X) C D E") << "E is at the end and stays";
+    EXPECT_TRUE(changes.move({b, c, e}, Step::Down));
+    EXPECT_EQ(shape(), "A D B(X) C E");
+    EXPECT_FALSE(changes.move({b, c, e}, Step::Down));
+    changes.undo();
+    EXPECT_TRUE(changes.move({b, c}, Step::Indent));
+    EXPECT_EQ(shape(), "A(B(X) C) D E");
+    EXPECT_TRUE(changes.move({b, c}, Step::Outdent));
+    EXPECT_EQ(shape(), "A B(X) C D E");
+    EXPECT_FALSE(changes.move({a, b}, Step::Indent)) << "there is none before them";
+    EXPECT_FALSE(changes.move({a, e}, Step::Outdent));
+    changes.undo();
+    changes.undo();
+    EXPECT_EQ(shape(), "A B(X) C D E");
+}
+
+TEST_F(TreeChangesTest, AllOrNothing)
+{
+    const Id a = add("A"), b = add("B"), c = add("C"), x = add("X", c);
+    EXPECT_THROW((void)changes.moveTo({a, c}, one, x), ModelError) << "C cannot go below itself";
+    EXPECT_EQ(shape(), "A B C(X)");
+    store.setProtected(b, true, false);
+    EXPECT_THROW(changes.trash({a, b}), ModelError);
+    EXPECT_THROW((void)changes.moveTo({a}, one, b), ModelError);
+    EXPECT_EQ(shape(), "A B C(X)");
+    EXPECT_TRUE(changes.undoName().empty());
+}
+
+TEST_F(TreeChangesTest, TheTrashIsTakenBackToo)
+{
+    const Id a = add("A"), b = add("B"), c = add("C"), d = add("D"), x = add("X", b);
+    (void)a;
+    (void)x;
+    changes.trash({b, d});
+    EXPECT_EQ(shape(), "A C");
+    EXPECT_EQ(changes.undoName(), "delete 2 notes");
+    // What was made meanwhile does not take their place.
+    store.createNote(one, std::nullopt, "New", 0);
+    changes.undo();
+    EXPECT_EQ(shape(), "New A B(X) C D");
+    changes.redo();
+    EXPECT_EQ(shape(), "New A C");
+    // Out of the trash for good: there is nothing to bring back, and it does not stand in the way of what was before.
+    store.restoreNote(b);
+    store.trashNote(b);
+    store.purgeNote(b);
+    EXPECT_THROW((void)changes.undo(), ModelError);
+    EXPECT_TRUE(changes.undoName().empty());
+    changes.move({c}, Step::Up);
+    EXPECT_EQ(changes.undoName(), "move 'C'");
+}
+
+TEST_F(TreeChangesTest, AMoveToAnotherTreeIsTakenBack)
+{
+    const Id a = add("A"), x = add("X", a), there = add("There", std::nullopt, two);
+    Task task;
+    task.noteId = x;
+    task.title = "Dig";
+    const Id dig = Tasks(store).save(task);
+    ASSERT_TRUE(changes.moveTo({a}, two, there));
+    EXPECT_EQ(shape(two), "There(A(X))");
+    EXPECT_EQ(Tasks(store).task(dig)->treeId, two);
+    changes.undo();
+    EXPECT_EQ(shape(), "A(X)");
+    EXPECT_EQ(shape(two), "There");
+    EXPECT_EQ(Tasks(store).task(dig)->treeId, one);
+
+    // A tree that is gone, and another one that may have got its number.
+    changes.moveTo({a}, two, std::nullopt);
+    store.deleteTree(one);
+    (void)store.createTree("Three");
+    EXPECT_THROW((void)changes.undo(), ModelError);
+    EXPECT_EQ(shape(two), "There A(X)");
+}
+
+TEST_F(TreeChangesTest, WhatWasMovedInAnotherWayStays)
+{
+    const Id a = add("A"), b = add("B"), c = add("C");
+    changes.moveTo({c}, one, a);
+    store.moveNote(c, one, b);
+    EXPECT_THROW((void)changes.undo(), ModelError);
+    EXPECT_EQ(shape(), "A B(C)");
+    // The place below the same parent may be another one.
+    changes.moveTo({c}, one, a);
+    store.createNote(one, a, "New", 0);
+    changes.undo();
+    EXPECT_EQ(shape(), "A(New) B(C)");
+}
+
+TEST_F(TreeChangesTest, ANoteGoesBackBelowAProtectedOne)
+{
+    const Id a = add("A"), x = add("X", a), y = add("Y", a), b = add("B");
+    store.setProtected(a, true, false);
+    ASSERT_TRUE(changes.moveTo({x}, one, b));
+    EXPECT_THROW((void)changes.moveTo({x}, one, a), ModelError);
+    changes.undo();
+    EXPECT_EQ(shape(), "A(X Y) B");
+    // Not if it was protected only afterwards: nobody would expect that.
+    store.setProtected(a, false, false);
+    changes.moveTo({y}, one, b);
+    store.setProtected(a, true, false);
+    EXPECT_THROW((void)changes.undo(), ModelError);
+    EXPECT_EQ(shape(), "A(X) B(Y)");
+}

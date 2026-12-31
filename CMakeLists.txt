@@ -100,6 +100,7 @@ add_library(treemd_core STATIC
     src/core/TableEdit.cpp
     src/core/Tasks.cpp
     src/core/Templates.cpp
+    src/core/TreeChanges.cpp
     src/core/Update.cpp
     src/core/Upkeep.cpp
     src/core/VaultCheck.cpp
@@ -257,6 +258,7 @@ if(TREEMD_BUILD_TESTS)
         tests/TableEditTests.cpp
         tests/TaskTests.cpp
         tests/TemplateTests.cpp
+        tests/TreeChangesTests.cpp
         tests/UpdateTests.cpp
         tests/UpkeepTests.cpp
         tests/VaultTests.cpp
