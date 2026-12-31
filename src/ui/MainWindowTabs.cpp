@@ -311,7 +311,7 @@ namespace treemd::ui
         TabWidget* const pane = paneOf(open.page);
         const int at = pane->indexOf(open.page);
         pane->setTitle(at, shortened(open.page->title(), 24));
-        pane->setTabToolTip(at, qs(vault_->store().pathText(open.page->noteId())));
+        pane->setTabToolTip(at, tipOf(vault_->store().pathText(open.page->noteId())));
     }
 
     bool MainWindow::showIn(OpenPage& open, Id noteId, bool remember)
@@ -419,7 +419,7 @@ namespace treemd::ui
         TabWidget* const pane = paneOf(open.page);
         const int at = pane->indexOf(open.page);
         pane->setTitle(at, shortened(open.page->title(), 24));
-        pane->setTabToolTip(at, qs(open.page->title()));
+        pane->setTabToolTip(at, tipOf(open.page->title()));
     }
 
     MainWindow::OpenBookPtr MainWindow::addBook(Id treeId, TabWidget* pane)

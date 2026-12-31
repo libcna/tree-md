@@ -9,6 +9,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QStyle>
+#include <QTextDocument>
 #include <QUrl>
 
 namespace treemd::ui
@@ -178,11 +179,12 @@ namespace treemd::ui
 
     bool hasClass(const QWidget* widget, const std::string& name) { return widget->property("class").toString().split(' ').contains(qs(name)); }
 
-    void setTip(QWidget* widget, const std::string& text)
+    QString tipOf(const std::string& text)
     {
-        // Rich text is broken into lines, plain text is not.
-        widget->setToolTip(text.empty() ? QString() : text.size() > 60 ? "<qt>" + qs(text).toHtmlEscaped().replace('\n', "<br>") + "</qt>" : qs(text));
+        // Rich text is broken into lines, plain text is not. A short one may look like HTML, too.
+        return text.empty() ? QString() : text.size() > 60 || Qt::mightBeRichText(qs(text)) ? "<qt>" + qs(text).toHtmlEscaped().replace('\n', "<br>") + "</qt>" : qs(text);
     }
+    void setTip(QWidget* widget, const std::string& text) { widget->setToolTip(tipOf(text)); }
 
     QPushButton* button(const std::string& text, std::function<void()> action)
     {

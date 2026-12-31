@@ -153,20 +153,57 @@ namespace treemd::ui
 
     void MainWindow::nameGiven(Id noteId, const std::string& name)
     {
-        later([this, noteId, name] {
-            if (dialogs::isOpen())
-                return nameGiven(noteId, name); // when it is closed
-            Store& store = vault_->store();
-            const auto note = store.info(noteId);
-            const auto wanted = note ? store.wantedNamed(note->treeId, name) : std::nullopt;
-            if (!wanted)
-                return;
+        later([this, noteId, name] { askAboutName(noteId, name); });
+    }
+
+    void MainWindow::askAboutName(Id noteId, const std::string& name)
+    {
+        // Not above another question, nor while the title is being written, which is saved now and then.
+        const bool isNaming = std::ranges::any_of(pages_, [&](const auto& open) { return open->page->noteId() == noteId && open->page->isNaming(); });
+        if (dialogs::isOpen() || isNaming)
+            return QTimer::singleShot(200, this, [this, noteId, name] { askAboutName(noteId, name); });
+        Store& store = vault_->store();
+        const auto note = store.info(noteId);
+        if (!note || note->deleted)
+            return;
+        const bool isTitle = foldCase(note->title) == foldCase(name);
+        if (!isTitle && !std::ranges::contains(store.aliases(noteId), foldCase(name), foldCase))
+            return; // it has got another one meanwhile
+        if (const auto wanted = store.wantedNamed(note->treeId, name))
+        {
             if (dialogs::ask(*this, "Take '" + wanted->title + "' off the list of wanted notes?", "The note '" + store.pathText(noteId) + "' has this name now.", "Remove from the list", "Keep it", false) == true)
                 store.removeWanted(wanted->id);
             else
                 store.keepWanted(wanted->id);
             wanted_->refresh();
-        });
+        }
+        if (isTitle)
+            askForTitle(*note);
+    }
+
+    void MainWindow::askForTitle(const NoteInfo& note)
+    {
+        Store& store = vault_->store();
+        std::vector<NoteInfo> holders, others; // that can lose the name, and that keep it
+        for (const auto& each : store.notesNamed(0, note.title)) // links lead to notes of all trees
+            if (each.id != note.id)
+                (each.alias.empty() || each.isProtected ? others : holders).push_back(each);
+        if (holders.empty() && others.empty())
+            return;
+        const NoteInfo& other = holders.empty() ? others.front() : holders.front();
+        const std::string who = "'" + store.pathText(other.id) + "'";
+        if (holders.empty())
+            return showStatus(who + " is called '" + note.title + "', too. Links to this name may ask which note is meant.");
+        const std::string text = who + (holders.size() == 1 ? " has" : " and " + std::to_string(holders.size() - 1) + " more have") + " the title of this note as an alias." +
+                                 (others.empty() ? " If the alias is removed there, links to the name lead to this note. If it stays, they may ask which one is meant." : " Links to the name may ask which note is meant.");
+        if (!dialogs::confirm(*this, "Remove the alias '" + other.alias + "' of another note?", text, "Remove the alias"))
+            return;
+        for (const auto& each : holders)
+            store.removeAlias(each.id, each.alias);
+        for (const auto& open : pages_)
+            open->page->refresh();
+        notesChanged();
+        showStatus(who + (holders.size() == 1 ? " has" : " and others have") + " lost the alias '" + other.alias + "'.");
     }
 
     std::optional<bool> MainWindow::askForAlias(const WantedNote& wanted)

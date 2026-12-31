@@ -7,6 +7,8 @@
 #include <QClipboard>
 #include <QListWidget>
 #include <QSpinBox>
+#include <QHelpEvent>
+#include <QToolTip>
 #include <QTreeWidget>
 
 #include "WindowFixture.hpp"
@@ -442,6 +444,84 @@ TEST_F(WindowTest, AnAliasThatAnotherNoteHasAsks)
     EXPECT_EQ(store().aliases(other).size(), 1u) << "told in the status line";
     enter("free");
     EXPECT_EQ(store().aliases(other).size(), 2u);
+}
+
+TEST_F(WindowTest, ATitleThatIsTheAliasOfAnotherNoteAsks)
+{
+    const Id other = add("Other"), mine = add("Mine");
+    add("Source");
+    store().addAlias(other, "delta");
+    show(mine);
+    const auto rename = [this](const std::string& name) {
+        title()->setFocus();
+        title()->selectAll();
+        type(name);
+        settle();
+        key(Qt::Key_Return);
+        settle();
+    };
+    answer([](QWidget* dialog) {
+        EXPECT_TRUE(find(dialog, "Remove the alias 'delta' of another note?")) << textsIn(dialog);
+        press(dialog, "Cancel");
+    });
+    rename("Delta");
+    EXPECT_EQ(store().info(mine)->title, "Delta");
+    EXPECT_EQ(store().aliases(other), Titles{"delta"});
+
+    rename("Mine"); // nobody else is called so
+    answerWith("Remove the alias");
+    rename("DELTA");
+    EXPECT_TRUE(store().aliases(other).empty());
+    EXPECT_TRUE(shows("'Notes / Other' has lost the alias 'delta'."));
+
+    // A protected one keeps it, and another title is nobody's fault.
+    store().addAlias(other, "Fixed");
+    store().setProtected(other, true, false);
+    rename("Fixed");
+    EXPECT_TRUE(shows("'Notes / Other' is called 'Fixed', too. Links to this name may ask which note is meant."));
+    rename("Source");
+    EXPECT_TRUE(shows("'Notes / Source' is called 'Source', too. Links to this name may ask which note is meant."));
+}
+
+TEST_F(WindowTest, NobodyIsAskedWhileATitleIsWritten)
+{
+    const Id other = add("Other"), mine = add("Mine");
+    store().addAlias(other, "Del");
+    show(mine);
+    title()->setFocus();
+    title()->selectAll();
+    type("Del");
+    key(Qt::Key_S, ctrl()); // stores it, and the field keeps the keys
+    EXPECT_EQ(store().info(mine)->title, "Del");
+    QTest::qWait(300);
+    type("ta");
+    key(Qt::Key_Return);
+    QTest::qWait(300);
+    EXPECT_EQ(store().info(mine)->title, "Delta");
+    EXPECT_EQ(store().aliases(other), Titles{"Del"});
+}
+
+TEST_F(WindowTest, ACutRowShowsItsWholeText)
+{
+    const QFont font = window->font();
+    const Row row{.lines = {{{"A name <b>", Run::Look::Bold}, {" and more"}}, {{"wanted by nobody", Run::Look::Small}}}, .end = "end", .snippet = {}};
+    EXPECT_EQ(textOfCut(row, font, 1000), "");
+    EXPECT_EQ(textOfCut(row, font, 90), "A name <b> and more\nwanted by nobody");
+    EXPECT_EQ(str(tipOf("a <b>c</b>")), "<qt>a &lt;b&gt;c&lt;/b&gt;</qt>");
+    EXPECT_EQ(str(tipOf("a & b")), "a & b");
+
+    const std::string name = "A wanted note with a name that is so long that no panel at the side of a window has room for all of it, whatever its width is";
+    store().addWanted(treeId(), name);
+    menu("Wanted notes");
+    window->notesChanged();
+    settle();
+    const Shown shown = find(first<WantedPanel>(window), name);
+    ASSERT_TRUE(shown);
+    QHelpEvent help(QEvent::ToolTip, shown.center(), shown.onScreen());
+    QApplication::sendEvent(shown.widget, &help);
+    EXPECT_TRUE(QToolTip::isVisible());
+    EXPECT_NE(QToolTip::text().indexOf("whatever its width is"), -1);
+    QToolTip::hideText();
 }
 
 TEST_F(WindowTest, TheNotesThatWantANoteAreShown)

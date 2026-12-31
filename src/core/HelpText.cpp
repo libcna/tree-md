@@ -183,7 +183,7 @@ To **rename** a note, click its title or press `F2`. Links to it in other notes 
 
 *Note, Duplicate…* or `Shift+F2` makes a **copy** with the same text right behind the note and asks for its title. The files that the text shows or links to come along, and if you want also the tags, properties and sources. Other names, tasks, reminders, the history and the notes below stay with the first note only.
 
-Several notes may have the same title. When a link could mean more than one of them, Tree MD asks.
+Several notes may have the same title; the line at the bottom tells it when you write one that is there already. When a link could mean more than one of them, Tree MD asks.
 )md"},
 
 {1, "Moving notes", "↔️", R"md(# Moving notes
@@ -542,7 +542,7 @@ A note can have other names: a nickname, a short form, a word in another languag
 - `[[another name]]` leads to the note.
 - `Ctrl+P` and the suggestions after `[[` find it by them.
 
-An alias takes no link away from a note that has the same title: if both are called so, a click asks which one is meant.
+An alias takes no link away from a note that has the same title: if both are called so, a click asks which one is meant. When you give a note a title that another one has as an alias, Tree MD tells you and offers to remove that alias.
 
 When a note gets another title, its aliases stay as they are. It can be handy to keep the old title as an alias.
 )md"},

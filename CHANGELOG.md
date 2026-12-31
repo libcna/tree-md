@@ -8,6 +8,9 @@
   they mean. Tree MD remembers the last hundred steps until it is closed.
 - **Several notes can be selected in the tree**: `Shift` and a click selects all up to that note, `Ctrl+Shift` and a click one more, `Ctrl+A` all that is shown. They are dragged, moved and deleted together, and the menu of the
   right button adds tags to all of them or exports them into one folder, where links between them lead to each other. `Ctrl` and a click still opens a new tab.
+- **The title of a note may be the alias of another one**: Tree MD tells it now when a note gets such a title, and offers to remove the alias, so that links to the name lead to the note. If another note has the same title, the
+  line at the bottom tells it.
+- In lists such as that of the wanted notes, a line that has no room shows its whole text while the pointer rests on it.
 
 ## 0.7.3 (2026-12-29)
 

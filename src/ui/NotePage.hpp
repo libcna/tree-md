@@ -110,6 +110,8 @@ namespace treemd::ui
         void writeWithClaude();
         void focusEditor();
         void focusTitle();
+        /// The user may still be writing the title.
+        [[nodiscard]] bool isNaming() const { return title_->hasFocus(); }
         /// Asks for a heading and goes there.
         void chooseHeading();
         /// Shows the heading of this number in the source and in the preview, whichever are there.

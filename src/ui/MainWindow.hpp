@@ -234,6 +234,9 @@ namespace treemd::ui
         /// Makes the letters of the source and the preview larger or smaller; 0 gives them their usual size.
         void zoom(int by);
         void runCommand(Command command, Id id);
+        void askAboutName(Id noteId, const std::string& name);
+        /// Offers to take the title of a note from others that have it as an alias.
+        void askForTitle(const NoteInfo& note);
         /// For one note, or for several at once.
         void runForAll(Command command, const std::vector<Id>& notes);
         /// Takes the last change of the tree back, or does it again.

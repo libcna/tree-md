@@ -140,6 +140,8 @@ namespace treemd::ui
     protected:
         void resizeEvent(QResizeEvent* event) override;
         void paintEvent(QPaintEvent* event) override;
+        /// The whole text of a row whose lines are cut, while the pointer rests on it.
+        bool viewportEvent(QEvent* event) override;
 
     private:
         QString placeholder_;
@@ -152,6 +154,8 @@ namespace treemd::ui
         void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override;
         [[nodiscard]] QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override;
     };
+    /// The lines of a row that is this wide, if one of them has no room; else nothing.
+    [[nodiscard]] std::string textOfCut(const Row& row, const QFont& font, int width);
     /// The pieces of a text as the search gives it, on one line and with what stands between \x01 and \x02 in bold letters.
     [[nodiscard]] std::vector<Run> snippetRuns(const std::string& snippet);
 

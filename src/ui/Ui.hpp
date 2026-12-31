@@ -114,6 +114,8 @@ namespace treemd::ui
     void drawLock(QPainter& painter, const QRectF& box, const QColor& color);
     /// Says something at the pointer, as a tooltip; wide texts are broken into lines.
     void setTip(QWidget* widget, const std::string& text);
+    /// The same text for where Qt wants it in another way: nothing in it is taken for HTML.
+    [[nodiscard]] QString tipOf(const std::string& text);
     /// @}
 
     /// Runs an action after the present event, but only if @p context still exists then. For handlers that make the part of
@@ -163,7 +165,8 @@ namespace treemd::ui
         virtual void renameNote(Id noteId, const std::string& title) = 0;
         /// Makes a link of the first place where the text of @p source mentions the note @p target.
         virtual void linkMention(Id source, Id target) = 0;
-        /// A note was made with this title, or has got it or an alias: asks whether a wanted note of this name goes off the list.
+        /// A note was made with this title, or has got it or an alias: asks whether a wanted note of this name goes off the list,
+        /// and whether another note loses this name if it has it as an alias.
         virtual void nameGiven(Id noteId, const std::string& name) = 0;
         /// The text of the page that is shown was edited or saved: the status line tells it.
         virtual void pageChanged() = 0;

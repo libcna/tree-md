@@ -4,6 +4,7 @@
 #include <cmath>
 #include <numbers>
 
+#include <QHelpEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -12,6 +13,7 @@
 #include <QStylePainter>
 #include <QTabBar>
 #include <QTextLayout>
+#include <QToolTip>
 
 #include "ui/Look.hpp"
 
@@ -388,6 +390,40 @@ namespace treemd::ui
             return static_cast<int>(std::ceil(y));
         }
         int edgeOfRows() { return static_cast<int>(std::lround(letterSize() * 0.583)); }
+    }
+
+    std::string textOfCut(const Row& row, const QFont& font, int width)
+    {
+        const auto wide = [&](const Run& run) { return QFontMetrics(fontOf(run, font)).horizontalAdvance(qs(run.text)); };
+        bool isCut = false;
+        std::vector<std::string> lines;
+        for (const auto& line : row.lines)
+        {
+            int room = width - 2 * edgeOfRows();
+            if (lines.empty() && !row.end.empty())
+                room -= wide({row.end, Run::Look::Small}) + edgeOfRows();
+            std::string text;
+            for (const auto& run : line)
+            {
+                room -= wide(run);
+                text += run.text;
+            }
+            isCut = isCut || room < 0;
+            lines.push_back(text);
+        }
+        return isCut ? join(lines, "\n") : std::string();
+    }
+
+    bool RowList::viewportEvent(QEvent* event)
+    {
+        if (event->type() != QEvent::ToolTip)
+            return QListWidget::viewportEvent(event);
+        const auto* const help = static_cast<QHelpEvent*>(event);
+        const QModelIndex index = indexAt(help->pos());
+        const std::string text = index.isValid() ? textOfCut(rowOf(index), font(), viewport()->width()) : std::string();
+        // It goes away when the pointer leaves the row.
+        QToolTip::showText(help->globalPos(), tipOf(text), viewport(), index.isValid() ? visualRect(index) : QRect());
+        return true;
     }
 
     void RowList::resizeEvent(QResizeEvent* event)
