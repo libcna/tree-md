@@ -2077,6 +2077,27 @@ TEST_F(WindowTest, LinksAreSuggestedWhileTheyAreTyped)
     EXPECT_EQ(source(), "see [[std::vector]] and [[s\n[[std::map]]") << "with the mouse too";
 }
 
+TEST_F(WindowTest, ANoteWhoseTitleWouldNotBeReadIsShownByItsUuid)
+{
+    const Id starred = add("*Stars*", "in the sky");
+    show(add("Menu"));
+    editor()->setFocus();
+    type("![[Star");
+    settle();
+    key(Qt::Key_Return);
+    settle();
+    EXPECT_EQ(source(), "![[" + store().info(starred)->uuid + "]]") << "between these brackets, stars are still stars";
+    wait(1200); // for the preview
+    EXPECT_TRUE(find(preview(), "in the sky"));
+    EXPECT_TRUE(find(preview(), "*Stars*"));
+    // A link has no such trouble.
+    editor()->selectAll();
+    type("[[Star");
+    settle();
+    key(Qt::Key_Return);
+    EXPECT_EQ(source(), "[[*Stars*]]");
+}
+
 TEST_F(WindowTest, NotesAreSuggestedToBeShownInPlace)
 {
     const Id soup = add("Soup", "# Salt");

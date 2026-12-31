@@ -227,3 +227,54 @@ TEST_F(NoteEmbedTest, WhatIsShownIsAlsoALink)
         EXPECT_EQ(store.note(menu)->content, renamed);
     }
 }
+
+TEST_F(NoteEmbedTest, IsALinkToWhatTheParserReads)
+{
+    // The text of a link may be written with entities and backslashes. Both kinds of links are kept as they are shown.
+    const std::vector<std::array<std::string, 3>> all{{"![[A&amp;B.txt]]", "A&B.txt", "![[Soup]]"}, {"![[A&amp;B|x &amp; y]]", "A&B", "![[Soup|x &amp; y]]"}, {"![[&#381;ito]]", "Žito", "![[Soup]]"},
+                                                      {"![[a\\_b.txt#c]]", "a_b.txt", "![[Soup#c]]"}, {"![[a\\_b.txt]]", "a_b.txt", "![[Soup]]"}, {"[[a\\_b\\*]]", "a_b*", "[[Soup]]"}, {"[[a\\_b|c\\_d]]", "a_b", "[[Soup|c\\_d]]"}, {"x [[a[1]]] y", "a[1]", "x [[Soup]] y"},
+                                                      {"| x |\n|---|\n| ![[A&amp;B\\|y]] |", "A&B", "| x |\n|---|\n| ![[Soup\\|y]] |"}};
+    for (const bool isLater : {true, false})
+        for (const auto& [text, title, renamed] : all)
+        {
+            SCOPED_TRACE(text + (isLater ? " before" : " after"));
+            Id menu = isLater ? add("Menu", text) : 0;
+            const Id there = add(title, "what is there");
+            if (!isLater)
+                menu = add("Menu", text);
+            EXPECT_EQ(titles(store.backlinks(there)), "Menu;");
+            EXPECT_TRUE(isLater || store.wantedNotes(tree).empty());
+            store.setTitle(there, "Soup", true);
+            EXPECT_EQ(store.note(menu)->content, renamed);
+            for (const Id id : {menu, there})
+            {
+                store.trashNote(id);
+                store.purgeNote(id);
+            }
+        }
+}
+
+TEST_F(NoteEmbedTest, ANewTitleIsReadAsItIsWritten)
+{
+    // Between "![[" and "]]" signs of markdown keep their meaning, also together with others in the text.
+    for (const std::string title : {"A&amp;B", "*x*", "_x_", "a<b>c</b>", "std::vector<int>", "a`b", "a*b", "a_b", "~x~", "https://a.org", "www.a.org", "x\\_y", "R&D"})
+    {
+        SCOPED_TRACE(title);
+        const Id soup = add("Soup", "hot"), menu = add("Menu", "*one* ![[Soup]] two* ~ ` ![[Soup]]\n\n![[Soup|first course]]\n\n[[Soup]]");
+        store.setTitle(soup, title, true);
+        const auto links = store.linksIn(menu, store.note(menu)->content);
+        EXPECT_EQ(links.size(), 4u) << store.note(menu)->content;
+        for (const auto& link : links)
+            EXPECT_EQ(titles(store.resolveLink(link.target, menu)), title + ";") << store.note(menu)->content;
+        const std::string text = page(menu);
+        std::size_t shown = 0;
+        for (auto at = text.find("hot"); at != std::string::npos; at = text.find("hot", at + 1))
+            ++shown;
+        EXPECT_EQ(shown, 3u) << text;
+        for (const Id id : {menu, soup})
+        {
+            store.trashNote(id);
+            store.purgeNote(id);
+        }
+    }
+}

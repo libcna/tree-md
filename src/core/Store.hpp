@@ -476,7 +476,7 @@ namespace treemd
         void rereadLinks(const std::set<std::string>& names);
         /// The same for links that a version of the program has kept which did not know of headings.
         void rereadOldLinks();
-        /// The same for texts that may embed something, which was nothing but an attachment before format 10.
+        /// The same for the text of a note that has got or lost an attachment, if it may embed something.
         void rereadEmbedding(Id noteId);
         /// A name of a note that is not in the trash.
         struct Called

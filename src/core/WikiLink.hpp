@@ -32,7 +32,8 @@ namespace treemd
     {
         std::size_t begin = 0; ///< of "[[" in the text
         std::size_t end = 0;   ///< behind "]]"
-        std::string target;    ///< a title or a UUID, perhaps with a heading, without blanks around it; or a raw target
+        /// A title or a UUID, perhaps with a heading, without blanks around it; or a raw target. As the parser reads it: "a_b" for "a\_b".
+        std::string target;
         std::string label;     ///< the text after "|"; empty when there is none
         bool embed = false;    ///< a "!" stands before it
 
@@ -101,6 +102,10 @@ namespace treemd
     /// The target of a link to a name: the name, or a raw target if it could not be read otherwise. Empty if there is none, so
     /// that only the UUID is left.
     [[nodiscard]] std::string targetOfName(std::string_view name);
+
+    /// Whether "![[target]]" or "![[target|label]]" is a link to this target. Unlike those of other links, the signs of markdown in it keep their meaning, and so
+    /// it can also depend on the text around.
+    [[nodiscard]] bool isReadInPlace(std::string_view target, std::string_view label = {});
 
     /// Gives each link the target that @p change makes of its present one, or leaves it if there is none. Labels stay, so a link
     /// with one cannot get a raw target.

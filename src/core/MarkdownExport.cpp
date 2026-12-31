@@ -161,7 +161,7 @@ namespace treemd
         {
             const auto places = md::placesOfTargets(text, mark, inTarget, meant);
             for (auto each = places.rbegin(); each != places.rend(); ++each)
-                change(text, *each);
+                change(text, each->first);
         }
 
         bool isPicture(const std::string& name)

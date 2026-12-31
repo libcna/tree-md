@@ -12,24 +12,29 @@ namespace treemd
 {
     namespace
     {
-        /// Notes where in the text the parser shows something of a link.
+        /// Notes where in the text the parser shows something of a link, and what it takes for its target.
         struct Finder
         {
             std::string_view text;
-            bool waiting = false;            ///< inside of a link whose first letters have not come yet
-            std::vector<std::size_t> places; ///< of a letter inside of each link
+            bool waiting = false; ///< inside of a link whose first letters have not come yet
+            std::string target;   ///< of this link
+            std::vector<std::pair<std::size_t, std::string>> places; ///< of a letter inside of each link
         };
 
-        std::vector<std::size_t> placesInLinks(std::string_view text)
+        std::vector<std::pair<std::size_t, std::string>> placesInLinks(std::string_view text)
         {
-            Finder finder{text, false, {}};
+            Finder finder{text, false, {}, {}};
             MD_PARSER parser{};
             parser.flags = MD_DIALECT_GITHUB | MD_FLAG_WIKILINKS; // those of md::parse()
             parser.enter_block = [](MD_BLOCKTYPE, void*, void*) { return 0; };
             parser.leave_block = [](MD_BLOCKTYPE, void*, void*) { return 0; };
-            parser.enter_span = [](MD_SPANTYPE type, void*, void* user) {
+            parser.enter_span = [](MD_SPANTYPE type, void* detail, void* user) {
                 if (type == MD_SPAN_WIKILINK)
+                {
+                    const MD_ATTRIBUTE& target = static_cast<MD_SPAN_WIKILINK_DETAIL*>(detail)->target;
                     static_cast<Finder*>(user)->waiting = true;
+                    static_cast<Finder*>(user)->target.assign(target.text != nullptr ? target.text : "", target.text != nullptr ? target.size : 0);
+                }
                 return 0;
             };
             parser.leave_span = [](MD_SPANTYPE type, void*, void* user) {
@@ -43,7 +48,7 @@ namespace treemd
                 const auto address = reinterpret_cast<std::uintptr_t>(letters), begin = reinterpret_cast<std::uintptr_t>(found.text.data());
                 if (found.waiting && address >= begin && address < begin + found.text.size())
                 {
-                    found.places.push_back(address - begin);
+                    found.places.emplace_back(address - begin, found.target);
                     found.waiting = false;
                 }
                 return 0;
@@ -95,8 +100,8 @@ namespace treemd
             auto places = placesInLinks(plain);
             std::ranges::sort(places);
             const auto isNone = [&places](const auto& name) {
-                const auto place = std::ranges::lower_bound(places, name.first);
-                return place == places.end() || *place >= name.second;
+                const auto place = std::ranges::lower_bound(places, name.first, {}, &std::pair<std::size_t, std::string>::first);
+                return place == places.end() || place->first >= name.second;
             };
             if (std::erase_if(names, isNone) == 0)
                 return plain;
@@ -171,8 +176,12 @@ namespace treemd
         const auto plain = withoutRawLinks(markdown);
         const std::string_view text = plain ? std::string_view(*plain) : markdown;
         std::vector<WikiLink> links;
-        const auto add = [&](std::size_t begin, std::size_t end, bool embed) {
-            if (begin == std::string_view::npos || end == std::string_view::npos)
+        // The parser says what the target is, as it reads signs behind a backslash, and entities where something is embedded.
+        const auto add = [&](std::size_t begin, std::size_t end, bool embed, std::string_view target) {
+            // A name may have brackets that belong together: "[[a[1]]]".
+            while (!embed && begin != std::string_view::npos && end != std::string_view::npos && end > begin + 2 && std::ranges::count(text.substr(begin + 2, end - begin - 2), ']') < std::ranges::count(target, ']'))
+                end = text.find("]]", end + 1);
+            if (begin == std::string_view::npos || end == std::string_view::npos || trim(text.substr(begin + 2, end - begin - 2)).empty())
                 return;
             const std::string_view content = markdown.substr(begin + 2, end - begin - 2);
             WikiLink link;
@@ -186,19 +195,17 @@ namespace treemd
                 return;
             }
             const auto bar = content.find('|');
-            // Inside of a table the bar is written as "\|".
-            const bool escaped = bar != std::string_view::npos && bar > 0 && content[bar - 1] == '\\';
-            link.target = trim(content.substr(0, escaped ? bar - 1 : bar));
+            link.target = trim(target.substr(0, target.find('|')));
             if (bar != std::string_view::npos)
                 link.label = trim(content.substr(bar + 1));
             if (!link.target.empty())
                 links.push_back(std::move(link));
         };
-        for (const std::size_t place : placesInLinks(text))
-            add(text.rfind("[[", place), text.find("]]", place), false);
+        for (const auto& [place, target] : placesInLinks(text))
+            add(text.rfind("[[", place), text.find("]]", place), false, target);
         const auto linked = static_cast<std::ptrdiff_t>(links.size());
-        for (const std::size_t place : md::placesOfTargets(markdown, "![[", "", [](const md::Span& span) { return span.kind == md::SpanKind::WikiLink && span.embed; }))
-            add(place + 1, text.find("]]", place), true);
+        for (const auto& [place, target] : md::placesOfTargets(markdown, "![[", "", [](const md::Span& span) { return span.kind == md::SpanKind::WikiLink && span.embed; }))
+            add(place + 1, text.find("]]", place), true, target);
         std::ranges::inplace_merge(links, links.begin() + linked, {}, &WikiLink::begin);
         return links;
     }
@@ -265,6 +272,13 @@ namespace treemd
             return plain;
         const std::string raw = rawTarget(name);
         return isRead(raw) ? raw : std::string();
+    }
+
+    bool isReadInPlace(std::string_view target, std::string_view label)
+    {
+        const std::string text = "!" + formatWikiLink(target, label);
+        const auto found = scanWikiLinks(text);
+        return found.size() == 1 && found.front().embed && found.front().end == text.size() && found.front().target == target;
     }
 
     int retargetWikiLinks(std::string& markdown, const std::function<std::optional<std::string>(const WikiLink&)>& change)

@@ -16,6 +16,7 @@
 - **A note can be shown inside of another one**: `![[Note]]` in a text shows the whole text of that note in the preview, `![[Note#Heading]]` only what stands below this heading. It is always the present text, with its pictures, links and
   tables of notes, and its title above it leads to the note. After `![[` notes are suggested besides attachments. Such a note counts as linked, and follows a new title. An encrypted note is not shown, nor does a note show itself.
   Exported web pages show it in place, too; in markdown files it is a link.
+- Links whose names have a backslash before a sign, such as `[[snake\_case]]`, are kept as what the preview shows: they are in *Linked from* of that note and follow its new title.
 - **The menu of a link** in the preview: a click with the right button offers to open the note, also in a new tab.
 - **The database has format 10** for tasks, tags and properties. When a vault is opened, it is upgraded, and a copy of the database is put next to it before (`tree-md.sqlite3.v9.bak`). Version 0.7.3 and older ones cannot open an upgraded vault.
 - In lists such as that of the wanted notes, a line that has no room shows its whole text while the pointer rests on it.

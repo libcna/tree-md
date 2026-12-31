@@ -532,12 +532,13 @@ CREATE TABLE note_version_detail (
         checkFormat();
         if (found > 0 && found < 10)
         {
-            std::vector<Id> embedding;
-            auto rows = database_.query("SELECT id FROM note WHERE instr(content, '![[') > 0");
+            // Notes that are embedded were no links, and "[[a\_b]]" was one to a note of just this name.
+            std::vector<std::pair<Id, std::string>> texts;
+            auto rows = database_.query("SELECT id, content FROM note WHERE instr(content, '![[') > 0 OR (instr(content, '[[') > 0 AND instr(content, '\\') > 0)");
             while (rows.step())
-                embedding.push_back(rows.integer(0));
-            for (const Id id : embedding)
-                rereadEmbedding(id);
+                texts.emplace_back(rows.integer(0), rows.text(1));
+            for (const auto& [id, text] : texts)
+                indexLinks(id, text);
         }
         transaction.commit();
     }
@@ -884,28 +885,51 @@ CREATE TABLE note_version_detail (
                 auto row = database_.query("SELECT content, protected FROM note WHERE id = ?", source);
                 if (!row.step())
                     continue;
-                std::string content = row.text(0);
-                const auto follow = [&](const WikiLink& each) -> std::optional<std::string> {
+                const std::string written = row.text(0);
+                const auto follow = [&](const WikiLink& each, bool embedByName) -> std::optional<std::string> {
                     const auto [called, heading] = readLink(each.target);
                     if (!meant(source, called) || (each.embed && meansFile(source, each.target)))
                         return std::nullopt;
                     const bool isRaw = isRawTarget(target) && (!heading.empty() || !each.label.empty() || each.embed); // which have no place in a raw link
                     const std::string wished = heading.empty() || isRaw ? target : linkTarget(target, heading);
-                    const bool isMistaken = isRaw || (each.embed && attachmentMeant(source, wished)); // an attachment comes before a note
-                    if (!isMistaken && (heading.empty() || (wished.size() <= MAX_LINK_TARGET && !meansAnother(wished))))
+                    const auto isMistaken = [&](const std::string& to) { return isRaw || (each.embed && (!embedByName || attachmentMeant(source, to))); }; // an attachment comes before a note
+                    if (!isMistaken(wished) && (heading.empty() || (wished.size() <= MAX_LINK_TARGET && !meansAnother(wished))))
                         return wished;
                     if (const std::string byUuid = linkTarget(before.uuid, heading); byUuid.size() <= MAX_LINK_TARGET)
                         return byUuid;
-                    return isMistaken || (each.embed && attachmentMeant(source, target)) ? before.uuid : target; // without the heading
+                    return isMistaken(target) ? before.uuid : target; // without the heading
                 };
-                if (retargetWikiLinks(content, follow) == 0)
+                // The new text. Signs of markdown in what is embedded can belong together with others in the text, and then it
+                // would be no link any more: then nothing is returned, and all that is embedded gets the UUID in such a text.
+                const auto rewritten = [&](bool embedByName) -> std::optional<std::string> {
+                    std::string text = written;
+                    std::vector<std::string> targets; // from the last to the first
+                    bool hasEmbedded = false;
+                    retargetWikiLinks(text, [&](const WikiLink& each) {
+                        const auto to = follow(each, embedByName);
+                        hasEmbedded = hasEmbedded || (to && each.embed);
+                        targets.push_back(to.value_or(each.target));
+                        return to;
+                    });
+                    if (hasEmbedded && embedByName)
+                    {
+                        std::ranges::reverse(targets);
+                        if (!std::ranges::equal(scanWikiLinks(text), targets, {}, &WikiLink::target))
+                            return std::nullopt;
+                    }
+                    return text;
+                };
+                auto content = rewritten(true);
+                if (!content)
+                    content = rewritten(false);
+                if (*content == written)
                     continue;
                 if (row.flag(1))
                 {
                     ++result.untouched;
                     continue;
                 }
-                setContent(source, content);
+                setContent(source, *content);
                 ++result.changed;
             }
         }

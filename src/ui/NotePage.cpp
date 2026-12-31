@@ -1395,7 +1395,11 @@ namespace treemd::ui
         if (!typed->raw)
             addHeadings(typed->query, choices);
         // The name of a note that stands for something else behind a "!".
-        const auto isMistaken = [&](const std::string& target) { return typed->embed && (isRawTarget(target) || store().meansFile(note_.id, target)); };
+        const auto isMistaken = [&](const std::string& target) {
+            const auto bar = target.find('|'); // before the text that is shown
+            const std::string name = target.substr(0, bar), shown = bar == std::string::npos ? std::string() : target.substr(bar + 1);
+            return typed->embed && (isRawTarget(target) || !isReadInPlace(name, shown) || store().meansFile(note_.id, name));
+        };
         for (const auto& note : store().quickFind(typed->query, 8 - static_cast<int>(choices.size())))
         {
             if (typed->embed && note.id == note_.id)
@@ -1403,7 +1407,10 @@ namespace treemd::ui
             const std::string link = store().linkTo(note.id, note.alias);
             std::string target = link.substr(2, link.size() - 4), path = store().pathText(note.id);
             if (isMistaken(target))
-                target = note.uuid + "|" + linkableHeading(note.title);
+            {
+                const std::string shown = linkableHeading(note.title);
+                target = note.uuid + (isReadInPlace(note.uuid, shown) ? "|" + shown : std::string()); // the preview has the title anyway
+            }
             path.erase(path.size() - std::min(path.size(), note.title.size() + 3)); // without the note itself
             choices.push_back({note.alias.empty() ? note.title : note.alias + "  =  " + note.title, path, target});
         }

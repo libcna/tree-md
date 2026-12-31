@@ -251,3 +251,78 @@ TEST_F(TreeChangesTest, ANoteWhoseNeighbourIsGoneDoesNotJump)
     changes.redo();
     EXPECT_EQ(shape(), "A C") << "it was never behind C";
 }
+
+TEST_F(TreeChangesTest, WhatCameBetweenDoesNotStopTheNextStep)
+{
+    const Id a = add("A");
+    add("B");
+    add("C");
+    ASSERT_TRUE(changes.move({a}, Step::Down));
+    store.createNote(one, std::nullopt, "New", 1);
+    EXPECT_EQ(shape(), "B New A C");
+    ASSERT_TRUE(changes.move({a}, Step::Down));
+    EXPECT_EQ(shape(), "B New C A");
+    for (int i = 0; i < 2; ++i)
+    {
+        changes.undo();
+        EXPECT_EQ(shape(), "B New A C");
+        changes.undo();
+        EXPECT_EQ(shape(), "A B New C");
+        changes.redo();
+        EXPECT_EQ(shape(), "B New A C") << "as it was before that step was taken back";
+        changes.redo();
+        EXPECT_EQ(shape(), "B New C A");
+    }
+    // Also if it comes between two steps back.
+    changes.undo();
+    store.createNote(one, std::nullopt, "Newer", 2);
+    EXPECT_EQ(shape(), "B New Newer A C");
+    changes.undo();
+    changes.redo();
+    EXPECT_EQ(shape(), "B New Newer A C");
+    changes.redo();
+    changes.undo();
+    changes.undo();
+    EXPECT_EQ(shape(), "A B New Newer C");
+}
+
+TEST_F(TreeChangesTest, OthersInAnotherOrderAreAskedAll)
+{
+    // Not only the one that stood right before it: it stood behind both of them.
+    const Id a = add("A"), b = add("B"), x = add("X"), c = add("C");
+    ASSERT_TRUE(changes.move({x}, Step::Down));
+    store.moveAmongSiblings(a, 1);
+    EXPECT_EQ(shape(), "B A C X");
+    changes.undo();
+    EXPECT_EQ(shape(), "B A X C");
+    changes.redo();
+    EXPECT_EQ(shape(), "B A C X");
+    changes.undo();
+    // Where no place is right for all of them, it is right for the most.
+    ASSERT_TRUE(changes.move({x}, Step::Down));
+    store.moveNote(c, one, std::nullopt, 0);
+    EXPECT_EQ(shape(), "C B A X");
+    changes.undo();
+    EXPECT_EQ(shape(), "C B A X");
+    (void)b;
+}
+
+TEST_F(TreeChangesTest, SeveralNotesGoBackAmongOthersInAnotherOrder)
+{
+    const Id a = add("A"), b = add("B"), c = add("C"), d = add("D"), e = add("E"), there = add("There", std::nullopt, two);
+    ASSERT_TRUE(changes.moveTo({b, d}, one, std::nullopt, a));
+    EXPECT_EQ(shape(), "B D A C E");
+    store.moveNote(e, one, std::nullopt, 2);
+    EXPECT_EQ(shape(), "B D E A C");
+    changes.undo();
+    EXPECT_EQ(shape(), "E A B C D");
+    changes.redo();
+    EXPECT_EQ(shape(), "B D E A C");
+    changes.undo();
+    ASSERT_TRUE(changes.moveTo({a, b, d}, two, there));
+    store.moveAmongSiblings(e, 1);
+    EXPECT_EQ(shape(), "C E");
+    changes.undo();
+    EXPECT_EQ(shape(), "C E A B D") << "D was behind all of them, and the others right behind E";
+    (void)c;
+}

@@ -310,10 +310,11 @@ namespace treemd
         std::set<Id> sources;
         for (const auto& name : names)
         {
-            // ![[Name.txt]] is taken for a file as long as no note is called so. There may be blanks before the name.
+            // ![[Name.txt]] is taken for a file as long as no note is called so. There may be blanks before the name, and
+            // entities and backslashes in it.
             if (looksLikeFile(name))
             {
-                auto rows = database_.query("SELECT id FROM note WHERE instr(content, '![[') > 0 AND instr(fold(content), ?) > 0", name);
+                auto rows = database_.query("SELECT id FROM note WHERE instr(content, '![[') > 0 AND (instr(content, '&') > 0 OR instr(content, '\\') > 0 OR instr(fold(content), ?) > 0)", name);
                 while (rows.step())
                     sources.insert(rows.integer(0));
             }

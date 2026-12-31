@@ -69,7 +69,8 @@ namespace treemd
         [[nodiscard]] std::vector<Place> placesOf(const std::vector<Id>& notes);
         /// Whether the note stands before others that it stood behind, or the other way round. Notes that came or went do not count.
         [[nodiscard]] static bool hasOtherOrder(const Place& before, const Place& now);
-        void put(const Place& place);
+        /// @p waiting are notes that are put after this one, and so are not where they belong yet.
+        void put(const Place& place, const std::set<std::string>& waiting);
         bool record(const std::string& verb, const std::vector<Id>& notes, const std::function<void()>& change);
         std::vector<Id> go(std::vector<Change>& from, std::vector<Change>& to, bool isBack);
 

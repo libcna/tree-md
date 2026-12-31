@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -95,8 +96,9 @@ namespace treemd::md
     [[nodiscard]] Block parse(std::string_view markdown);
 
     /// Where @p mark stands in the source at the beginning of the target of one of the spans that are @p meant, or in it behind
-    /// @p inTarget; not where it only looks like that, as in code.
-    [[nodiscard]] std::vector<std::size_t> placesOfTargets(std::string_view markdown, std::string_view mark, std::string_view inTarget, const std::function<bool(const Span&)>& meant);
+    /// @p inTarget; not where it only looks like that, as in code. With each place, what the target has behind the mark as the parser reads
+    /// it: "a&b" for "a&amp;b".
+    [[nodiscard]] std::map<std::size_t, std::string> placesOfTargets(std::string_view markdown, std::string_view mark, std::string_view inTarget, const std::function<bool(const Span&)>& meant);
 
     /// The letters of the spans without any markup.
     [[nodiscard]] std::string plainText(const std::vector<Span>& spans);

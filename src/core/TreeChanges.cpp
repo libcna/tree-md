@@ -126,7 +126,7 @@ namespace treemd
         return false;
     }
 
-    void TreeChanges::put(const Place& place)
+    void TreeChanges::put(const Place& place, const std::set<std::string>& waiting)
     {
         const auto note = store_.infoByUuid(place.note);
         if (place.isInTrash)
@@ -146,11 +146,33 @@ namespace treemd
             throw ModelError("The note below which '" + place.title + "' was is not there any more.");
         auto siblings = store_.children(tree->id, parent ? std::optional(parent->id) : std::nullopt);
         std::erase_if(siblings, [&](const NoteInfo& each) { return each.id == note->id; });
-        // Behind the nearest of those that were before it, also if others were made or removed there since.
-        int index = 0;
-        for (int i = place.index - 1; i >= 0 && index == 0; --i)
-            if (const auto before = std::ranges::find(siblings, (*place.siblings)[static_cast<std::size_t>(i)], &NoteInfo::uuid); before != siblings.end())
-                index = static_cast<int>(before - siblings.begin()) + 1;
+        std::map<std::string, int> places; // of those that were beside it
+        for (int i = 0; i < std::ssize(*place.siblings); ++i)
+            places.emplace((*place.siblings)[static_cast<std::size_t>(i)], i);
+        const auto placeOf = [&](const NoteInfo& sibling) {
+            const auto known = places.find(sibling.uuid);
+            return known == places.end() || waiting.contains(sibling.uuid) ? -1 : known->second;
+        };
+        // Others can have been made, removed or put into another order there since. It goes where the fewest of them are on the wrong side
+        // of it, and of such places to the one behind its nearest neighbour.
+        int wrong = 0;
+        for (const auto& sibling : siblings)
+            wrong += placeOf(sibling) >= 0 && placeOf(sibling) < place.index ? 1 : 0;
+        int index = 0, fewest = wrong, neighbour = -1;
+        for (int i = 0; i < std::ssize(siblings); ++i)
+        {
+            const int then = placeOf(siblings[static_cast<std::size_t>(i)]);
+            if (then < 0)
+                continue;
+            const bool wasBefore = then < place.index;
+            wrong += wasBefore ? -1 : 1;
+            if (wrong < fewest || (wrong == fewest && wasBefore && then > neighbour))
+            {
+                index = i + 1;
+                fewest = wrong;
+                neighbour = wasBefore ? then : -1;
+            }
+        }
         store_.moveNote(note->id, tree->id, parent ? std::optional(parent->id) : std::nullopt, index, place.isBelowProtected);
     }
 
@@ -184,7 +206,7 @@ namespace treemd
         // Whatever comes of it: a change that cannot be taken back would stand in the way of those before it.
         Change change = std::move(from.back());
         from.pop_back();
-        const auto& present = isBack ? change.after : change.before;
+        auto& present = isBack ? change.after : change.before;
         auto& wanted = isBack ? change.before : change.after;
         Transaction transaction(store_.database());
         std::vector<Id> notes;
@@ -196,7 +218,7 @@ namespace treemd
                 throw moved(place);
             notes.push_back(note->id);
         }
-        const auto now = placesOf(notes);
+        auto now = placesOf(notes);
         for (std::size_t i = 0; i < notes.size(); ++i)
         {
             const Place& place = present[i];
@@ -212,9 +234,18 @@ namespace treemd
         // From the first place to the last: a note may have stood behind another one of them.
         std::vector<Place> ordered = wanted;
         std::ranges::stable_sort(ordered, {}, &Place::index);
+        std::set<std::string> waiting;
         for (const Place& place : ordered)
-            put(place);
-        wanted = placesOf(notes); // where they really are now, if others came or went there since
+            waiting.insert(place.note);
+        for (const Place& place : ordered)
+        {
+            waiting.erase(place.note);
+            put(place, waiting);
+        }
+        // Others may have come or gone there since. With the places as they really were and are, the way back leads to what is left now, which
+        // is where the next step begins.
+        present = std::move(now);
+        wanted = placesOf(notes);
         transaction.commit();
         to.push_back(std::move(change));
         return notes;

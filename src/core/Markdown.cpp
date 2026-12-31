@@ -718,18 +718,22 @@ namespace treemd::md
                     continue;
                 }
                 const std::string text = spans[i].text;
-                const auto open = text.find("![[");
-                const auto close = open == std::string::npos ? std::string::npos : text.find("]]", open + 3);
-                if (close == std::string::npos)
+                std::size_t open = text.find("![["), close = std::string::npos;
+                std::string_view content;
+                for (; open != std::string::npos; open = text.find("![[", open + 3)) // "![[]]" is none, but there can be others behind it
+                {
+                    close = text.find("]]", open + 3);
+                    content = std::string_view(text).substr(open + 3, close == std::string::npos ? close : close - open - 3);
+                    if (close == std::string::npos || (!trimmed(content.substr(0, content.find('|'))).empty() && content.find('[') == std::string_view::npos))
+                        break;
+                }
+                if (open == std::string::npos || close == std::string::npos)
                     continue;
-                const std::string_view content = std::string_view(text).substr(open + 3, close - open - 3);
                 const auto bar = content.find('|');
                 Span embed;
                 embed.kind = SpanKind::WikiLink;
                 embed.embed = true;
                 embed.target = std::string(trimmed(content.substr(0, bar)));
-                if (embed.target.empty() || content.find('[') != std::string_view::npos)
-                    continue;
                 const std::string label(trimmed(bar == std::string_view::npos ? content : content.substr(bar + 1)));
                 embed.children.push_back({SpanKind::Text, label, {}, {}, false, {}});
                 std::vector<Span> parts;
@@ -876,15 +880,17 @@ namespace treemd::md
         return document;
     }
 
-    std::vector<std::size_t> placesOfTargets(std::string_view markdown, std::string_view mark, std::string_view inTarget, const std::function<bool(const Span&)>& meant)
+    std::map<std::size_t, std::string> placesOfTargets(std::string_view markdown, std::string_view mark, std::string_view inTarget, const std::function<bool(const Span&)>& meant)
     {
         // The parser does not tell places. So each mark gets its number behind it, and those that come back in targets count: the
-        // text is parsed once, however many there are.
+        // text is parsed once, however many there are. The bracket at its end is there for what follows, which can begin with a "_" or be an
+        // address: the parser looks at the sign before.
+        constexpr char LAST = '{';
         std::vector<std::size_t> places;
         for (auto at = markdown.find(mark); at != std::string_view::npos; at = markdown.find(mark, at + mark.size()))
             places.push_back(at);
         if (places.empty())
-            return places;
+            return {};
         std::string sign = "q";
         while (markdown.find(sign) != std::string_view::npos)
             sign += "zq";
@@ -893,7 +899,7 @@ namespace treemd::md
         for (std::size_t i = 0; i < places.size(); ++i)
         {
             const std::size_t end = places[i] + mark.size();
-            numbered.append(markdown, done, end - done).append(sign).append(std::to_string(i)).append(sign);
+            numbered.append(markdown, done, end - done).append(sign).append(std::to_string(i)).append(sign).append(1, LAST);
             done = end;
         }
         numbered.append(markdown, done);
@@ -901,12 +907,12 @@ namespace treemd::md
         std::vector<std::string> targets;
         collectTargets(parse(numbered), meant, targets);
         const std::string before = std::string(inTarget) + sign;
-        std::set<std::size_t> right;
+        std::map<std::size_t, std::string> right;
         for (const auto& target : targets)
             if (startsWith(target, before))
                 if (const auto end = target.find(sign, before.size()); end != std::string::npos)
-                    right.insert(places[static_cast<std::size_t>(std::stoull(target.substr(before.size(), end - before.size())))]);
-        return {right.begin(), right.end()};
+                    right.emplace(places[static_cast<std::size_t>(std::stoull(target.substr(before.size(), end - before.size())))], target.substr(std::min(target.size(), end + sign.size() + 1)));
+        return right;
     }
 
     std::string plainText(const std::vector<Span>& spans)

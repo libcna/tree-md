@@ -298,11 +298,12 @@ TEST(ReleasedVaults, NotesThatAreShownInOthersBecomeLinks)
     std::filesystem::create_directories(directory);
     const auto file = directory / "released.sqlite3";
     std::filesystem::copy_file(std::filesystem::path(TREEMD_TEST_DATA) / "vault-0.7.3.sqlite3", file);
-    const std::string text = "![[std::vector]] ![[horse.png]] ![[gone.png]] ![[Nobody]]";
+    const std::string text = "![[std::vector]] ![[horse.png]] ![[gone.png]] ![[Nobody]]", escaped = "[[Contain\\_ers]]";
     {
         Database old(file);
         old.execute("DROP TRIGGER IF EXISTS note_fts_update"); // the index of the search is not what this is about
         old.run("UPDATE note SET content = ? WHERE title = 'Containers'", text);
+        old.run("UPDATE note SET content = ? WHERE title = 'std::vector'", escaped);
     }
     {
         Store store(file);
@@ -316,6 +317,7 @@ TEST(ReleasedVaults, NotesThatAreShownInOthersBecomeLinks)
             wanted.push_back(each.title);
         EXPECT_TRUE(std::ranges::contains(wanted, "Nobody"));
         EXPECT_FALSE(std::ranges::contains(wanted, "gone.png"));
+        EXPECT_TRUE(std::ranges::contains(wanted, "Contain_ers")) << "as the link is read";
     }
     std::filesystem::remove_all(directory);
 }

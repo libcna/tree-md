@@ -1,5 +1,9 @@
 #include <gtest/gtest.h>
 
+#include <functional>
+
+#include "core/Markdown.hpp"
+#include "core/Util.hpp"
 #include "core/WikiLink.hpp"
 
 using namespace treemd;
@@ -86,6 +90,42 @@ TEST(WikiLinks, AreWrittenAndRetargeted)
     std::string text = "[[Old]], [[old|label]], `[[Old]]`, ![[Old]], [[Older]]";
     EXPECT_EQ(retargetWikiLinks(text, "Old", "New name"), 3);
     EXPECT_EQ(text, "[[New name]], [[New name|label]], `[[Old]]`, ![[New name]], [[Older]]");
+}
+
+TEST(WikiLinks, HaveTheTargetThatIsShown)
+{
+    // A list of targets as they are found, and as the parser shows them.
+    const std::function<std::string(const std::vector<md::Span>&)> inSpans = [&](const std::vector<md::Span>& spans) {
+        std::string found;
+        for (const auto& span : spans)
+            found += (span.kind == md::SpanKind::WikiLink ? (span.embed ? "!" : "") + trim(span.target) + ";" : "") + inSpans(span.children);
+        return found;
+    };
+    const std::function<std::string(const md::Block&)> inBlock = [&](const md::Block& block) {
+        std::string found = inSpans(block.spans);
+        for (const auto& child : block.children)
+            found += inBlock(child);
+        return found;
+    };
+    for (const std::string text : {"[[a\\_b]]", "![[a\\_b]]", "[[A&amp;B]]", "![[A&amp;B|c&amp;d]]", "![[&#381;ito]]", "[[a[1]]] x", "[[a\\]b]]", "[[a\\]]] x", "[[a]]] x", "![[a]]] x", "[[a\\\\|b]]", "![[ a  b ]]", "![[_x_]]", "![[*x*]]", "![[a*b]] ![[c*d]]",
+                                   "![[www.a.org]]", "![[https://a.org]]", "![[a@b.org]]", "![[&foo;x]]", "**![[a]]** _![[b_c]]_", "![[a **b** c]]", "[x ![[a]] y](z)", "![[a]](b)", "![[a]][[b]]![[c]]", "`![[a]]` ![[b]]", "![[]] ![[a]] ![[ |x]] ![[b]]", "![[a ![[b]]", "| a |\n|---|\n| ![[a\\_b\\|c]] [[d\\_e\\|f]] |"})
+    {
+        std::string found;
+        for (const auto& link : scanWikiLinks(text))
+        {
+            found += (link.embed ? "!" : "") + link.target + ";";
+            EXPECT_EQ(text.substr(link.begin, 2) + text.substr(link.end - 2, 2), "[[]]") << text;
+        }
+        EXPECT_EQ(found, inBlock(md::parse(text))) << text;
+    }
+    EXPECT_EQ(scanWikiLinks("![[]] ![[a]] ![[ |x]] ![[b]] ![[c ![[d]]").size(), 3u) << "those that are none hide no others";
+    std::string text = "[[a[1]]] [[a\\]]]";
+    EXPECT_EQ(retargetWikiLinks(text, "a[1]", "b") + retargetWikiLinks(text, "a]", "c"), 2);
+    EXPECT_EQ(text, "[[b]] [[c]]");
+    EXPECT_TRUE(isReadInPlace("a_b & c") && isReadInPlace("a", "b c"));
+    EXPECT_FALSE(isReadInPlace("a", "*b*"));
+    for (const char* target : {"_x_", "*x*", "a&amp;b", "a\\_b", "www.a.org"})
+        EXPECT_FALSE(isReadInPlace(target)) << target;
 }
 
 TEST(WikiLinks, InTablesHaveAnEscapedBar)
