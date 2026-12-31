@@ -28,6 +28,9 @@ namespace treemd::ui
     ///
     /// Which notes are open, in which order and which one is shown is kept in the vault, so the next start shows
     /// the same tabs. A note is open in one tab at most, so that no two editors have different texts of it.
+    ///
+    /// Its functions stand in several files: MainWindowMenu.cpp has the menus, MainWindowTabs.cpp the tabs and the session, MainWindowCommands.cpp
+    /// what is done with notes and trees, MainWindowVault.cpp what looks after the whole vault, and MainWindow.cpp the rest.
     class MainWindow final : public QWidget, public Host
     {
     public:
