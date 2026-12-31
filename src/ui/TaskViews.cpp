@@ -130,7 +130,7 @@ namespace treemd::ui
         auto* box = new QCheckBox;
         box->setChecked(task.done());
         box->setFocusPolicy(Qt::NoFocus);
-        setTip(box, task.repeatDays > 0 ? "Done; it comes again after " + daysText(task.repeatDays) : "Done");
+        setTip(box, task.repeats() ? "Done; it comes again " + task.repetition() : "Done");
         QObject::connect(box, &QCheckBox::clicked, box, [&host, id = task.id, done = task.done(), title = task.title] {
             change(host, [&](Tasks& tasks) {
                 if (done)
@@ -153,8 +153,8 @@ namespace treemd::ui
             fact("done " + formatTime(task.doneAt), "dim small");
         else if (!task.deadline.empty())
             fact(deadlineText(task.deadline, day), task.overdue(day) ? "overdue small" : task.deadline == day ? "due-today small" : "dim small");
-        if (task.repeatDays > 0)
-            fact("⟳ " + daysText(task.repeatDays), "dim small");
+        if (task.repeats())
+            fact("⟳ " + (task.repeatDays > 0 ? daysText(task.repeatDays) : task.repetition()), "dim small");
         if (!task.group.empty())
             fact("# " + task.group, "dim small");
         if (withNote && !task.noteTitle.empty())

@@ -27,11 +27,10 @@ namespace treemd::ui::dialogs
         class DaysChoice : public QWidget
         {
         public:
-            /// 0 stands for never, if it is offered.
             DaysChoice(std::vector<int> offered, int value) : days_(std::move(offered)), usual_(new QComboBox), own_(daysBox(value > 0 ? value : 14, px(90)))
             {
                 for (const int each : days_)
-                    usual_->addItem(each == 0 ? "Never" : each == 1 ? "1 day" : QString::number(each) + " days");
+                    usual_->addItem(each == 1 ? "1 day" : QString::number(each) + " days");
                 usual_->addItem("Other…");
                 auto* line = new QHBoxLayout(this);
                 line->setContentsMargins(0, 0, 0, 0);
@@ -55,6 +54,70 @@ namespace treemd::ui::dialogs
             std::vector<int> days_;
             QComboBox* usual_;
             QSpinBox* own_;
+        };
+
+        /// When a task comes again: never, after some days, every week on a day or every month on one.
+        class RepeatChoice : public QWidget
+        {
+        public:
+            explicit RepeatChoice(const Task& task) : kind_(new QComboBox), days_(daysBox(task.repeatDays > 0 ? task.repeatDays : 14, px(90))), weekday_(new QComboBox), monthDay_(new QComboBox)
+            {
+                for (const int each : OFFERED)
+                    kind_->addItem(QString::number(each) + " days");
+                kind_->insertItem(0, "Never");
+                kind_->addItem("Other…");
+                kind_->addItem("Week on");
+                kind_->addItem("Month on day");
+                for (const auto& name : weekdays())
+                    weekday_->addItem(qs(name).replace(0, 1, qs(name).first(1).toUpper()));
+                for (int day = 1; day <= 30; ++day)
+                    monthDay_->addItem(QString::number(day));
+                monthDay_->addItem("31 (the last one)");
+                const std::string begin = task.deadline.empty() ? today() : task.deadline;
+                weekday_->setCurrentIndex(weekdayOf(begin));
+                monthDay_->setCurrentIndex(task.deadline.empty() ? 0 : std::stoi(begin.substr(8)) - 1);
+                auto* line = new QHBoxLayout(this);
+                line->setContentsMargins(0, 0, 0, 0);
+                line->setSpacing(6);
+                line->addWidget(kind_);
+                for (QWidget* each : {static_cast<QWidget*>(days_), static_cast<QWidget*>(weekday_), static_cast<QWidget*>(monthDay_)})
+                    line->addWidget(each);
+                line->addStretch(1);
+                // The field below stays where it is when one of them comes or goes.
+                setMinimumHeight(std::max({kind_->sizeHint().height(), days_->sizeHint().height(), weekday_->sizeHint().height()}));
+                const auto show = [this] {
+                    days_->setVisible(kind_->currentIndex() == OWN);
+                    weekday_->setVisible(kind_->currentIndex() == WEEK);
+                    monthDay_->setVisible(kind_->currentIndex() == MONTH);
+                };
+                connect(kind_, &QComboBox::currentIndexChanged, this, show);
+                if (const auto day = std::ranges::find(weekdays(), task.repeatOn); day != weekdays().end())
+                {
+                    weekday_->setCurrentIndex(static_cast<int>(day - weekdays().begin()));
+                    kind_->setCurrentIndex(WEEK);
+                }
+                else if (!task.repeatOn.empty())
+                {
+                    monthDay_->setCurrentIndex(std::stoi(task.repeatOn) - 1);
+                    kind_->setCurrentIndex(MONTH);
+                }
+                else if (task.repeatDays > 0) // OWN comes behind those that are offered
+                    kind_->setCurrentIndex(1 + static_cast<int>(std::ranges::find(OFFERED, task.repeatDays) - OFFERED.begin()));
+                show();
+            }
+            void putInto(Task& task) const
+            {
+                const int kind = kind_->currentIndex();
+                task.repeatDays = kind == OWN ? days_->value() : kind > 0 && kind < OWN ? OFFERED[static_cast<std::size_t>(kind) - 1] : 0;
+                task.repeatOn = kind == WEEK ? weekdays()[static_cast<std::size_t>(weekday_->currentIndex())] : kind == MONTH ? std::to_string(monthDay_->currentIndex() + 1) : std::string();
+            }
+
+        private:
+            static constexpr std::array<int, 5> OFFERED{30, 60, 90, 180, 360};
+            static constexpr int OWN = 1 + static_cast<int>(OFFERED.size()), WEEK = OWN + 1, MONTH = OWN + 2; ///< places in kind_, behind "Never" and those
+            QComboBox* kind_;
+            QSpinBox* days_;
+            QComboBox *weekday_, *monthDay_;
         };
 
         /// The names at the left and the fields at the right.
@@ -92,7 +155,8 @@ namespace treemd::ui::dialogs
         const auto setDay = [deadline](int days) { return [deadline, days] { deadline->setDate(addDays(today(), days)); }; };
         field("Deadline", row(3, {deadline, toolButton("Today", "", setDay(0)), toolButton("+7", "In a week", setDay(7)), toolButton("+30", "In 30 days", setDay(30)),
                                   toolButton("None", "Without a deadline", [deadline] { deadline->clear(); }), spring()}));
-        auto* repeat = new DaysChoice({0, 30, 60, 90, 180, 360}, task.repeatDays);
+        auto* repeat = new RepeatChoice(task);
+        setTip(repeat, "Without a deadline, a task of a week or a month begins on the next of these days.");
         field("Repeats every", repeat);
         auto* asap = new QCheckBox("ASAP: as soon as possible");
         asap->setChecked(task.asap);
@@ -163,7 +227,7 @@ namespace treemd::ui::dialogs
         Task result = task;
         result.title = trim(str(title->text()));
         result.deadline = deadline->date().value_or("");
-        result.repeatDays = repeat->value();
+        repeat->putInto(result);
         result.asap = asap->isChecked();
         result.group = trim(str(group->currentText()));
         result.description = textOf(*description);

@@ -546,7 +546,7 @@ TEST(Store, VaultsOfTheFirstFormatAreUpgraded)
         source = store.createNote(tree.id, std::nullopt, "Source").id;
         store.setContent(source, "[[žluťoučký KŮŇ]]");
         // As the first format was.
-        store.database().execute("DROP TABLE sheet_chart; DROP TABLE sheet_cell; DROP TABLE sheet_column; DROP TABLE sheet; DROP TABLE note_source; DROP TABLE source; DROP TABLE wanted_note; DROP TABLE note_alias; DROP TABLE saved_search; ALTER TABLE note DROP COLUMN secret; DROP TABLE task; DROP TABLE reminder; DROP TABLE note_version; DROP INDEX note_title_key; ALTER TABLE note DROP COLUMN title_key; ALTER TABLE note DROP COLUMN protected; PRAGMA user_version = 1;");
+        store.database().execute("DROP TABLE sheet_chart; DROP TABLE sheet_cell; DROP TABLE sheet_column; DROP TABLE sheet; DROP TABLE note_source; DROP TABLE source; DROP TABLE wanted_note; DROP TABLE note_alias; DROP TABLE saved_search; ALTER TABLE note DROP COLUMN secret; DROP TABLE task; DROP TABLE reminder; DROP TABLE note_version_detail; DROP TABLE note_version; DROP INDEX note_title_key; ALTER TABLE note DROP COLUMN title_key; ALTER TABLE note DROP COLUMN protected; PRAGMA user_version = 1;");
     }
     const std::filesystem::path copy = file.string() + ".v1.bak";
     std::filesystem::create_directories(copy / "in the way");
@@ -706,6 +706,79 @@ TEST_F(StoreTest, NotEveryChangeMakesAVersion)
     EXPECT_EQ(store.versions(a)[0].content, "five") << "in any case";
     store.keepVersion(a);
     EXPECT_EQ(store.versions(a).size(), 3u) << "but not twice";
+}
+
+TEST_F(StoreTest, TagsAndPropertiesHaveAHistory)
+{
+    using Tags = std::vector<std::string>;
+    using Properties = std::vector<Property>;
+    store.setHistoryRules(0, 100);
+    const Id a = add(cpp, std::nullopt, "A");
+    EXPECT_TRUE(store.addTag(a, "one"));
+    EXPECT_TRUE(store.versions(a).empty()) << "an empty new note is no state to come back to";
+    EXPECT_FALSE(store.addTag(a, "ONE"));
+    store.removeTag(a, "none");
+    EXPECT_TRUE(store.versions(a).empty()) << "nothing has changed";
+    store.setProperty(a, "x", "1");
+    store.setProperty(a, "x", "1");
+    ASSERT_EQ(store.versions(a).size(), 1u);
+    EXPECT_TRUE(store.versions(a)[0].hasDetails);
+    EXPECT_EQ(store.versions(a)[0].tags, (Tags{"one"}));
+    EXPECT_TRUE(store.versions(a)[0].properties.empty());
+    store.setProperty(a, "b", "2");
+    store.setContent(a, "text");
+    store.removeTag(a, "one");
+    store.addTag(a, "two");
+    store.removeProperty(a, "x");
+    EXPECT_TRUE(store.renameProperty(a, "b", "c"));
+    const auto versions = store.versions(a);
+    ASSERT_EQ(versions.size(), 7u);
+    EXPECT_EQ(versions[0].properties, (Properties{{"b", "2"}}));
+    EXPECT_EQ(versions[3].content, "text");
+    EXPECT_EQ(versions[3].tags, (Tags{"one"}));
+    EXPECT_EQ(versions[3].properties, (Properties{{"x", "1"}, {"b", "2"}}));
+    for (std::size_t i = 1; i < versions.size(); ++i)
+        EXPECT_GE(versions[i - 1].writtenAt, versions[i].writtenAt);
+
+    // All of it comes back as one step, in the order of then.
+    store.restoreVersion(versions[3].id);
+    EXPECT_EQ(store.tags(a), (Tags{"one"}));
+    EXPECT_EQ(store.properties(a), (Properties{{"x", "1"}, {"b", "2"}}));
+    EXPECT_EQ(store.versions(a).size(), 8u);
+    EXPECT_EQ(store.versions(a)[0].tags, (Tags{"two"}));
+    EXPECT_EQ(store.versions(a)[0].properties, (Properties{{"c", "2"}}));
+    store.restoreVersion(store.versions(a)[0].id);
+    EXPECT_EQ(store.tags(a), (Tags{"two"}));
+    EXPECT_EQ(store.properties(a), (Properties{{"c", "2"}}));
+
+    // Icon and colour are one change.
+    const auto before = store.versions(a).size();
+    store.setLook(a, "🌲", "red");
+    EXPECT_EQ(store.versions(a).size(), before + 1);
+    store.setLook(a, "🌲", "red");
+    EXPECT_EQ(store.versions(a).size(), before + 1);
+
+    // A version of before format 10 does not know them, so they stay.
+    store.database().run("DELETE FROM note_version_detail");
+    store.database().run("UPDATE note_version SET details = 0");
+    const auto old = store.versions(a).back();
+    EXPECT_FALSE(old.hasDetails);
+    store.restoreVersion(old.id);
+    EXPECT_EQ(store.note(a)->content, "");
+    EXPECT_EQ(store.tags(a), (Tags{"two"}));
+    EXPECT_EQ(store.properties(a).size(), 3u);
+    {
+        const Store::HistoryPause pause(store, a);
+        store.setProperty(a, "quiet", "yes");
+        store.setContent(a, "quiet");
+    }
+    EXPECT_EQ(store.versions(a)[0].content, "text");
+    store.trashNote(a);
+    store.purgeNote(a);
+    auto left = store.database().query("SELECT count(*) FROM note_version_detail");
+    left.step();
+    EXPECT_EQ(left.number(0), 0);
+    expectSound();
 }
 
 TEST(Store, ACopyOfTheDatabaseIsWholeAndReplacesNothing)

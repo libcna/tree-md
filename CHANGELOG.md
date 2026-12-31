@@ -10,6 +10,10 @@
   right button adds tags to all of them or exports them into one folder, where links between them lead to each other. `Ctrl` and a click still opens a new tab.
 - **The title of a note may be the alias of another one**: Tree MD tells it now when a note gets such a title, and offers to remove the alias, so that links to the name lead to the note. If another note has the same title, the
   line at the bottom tells it.
+- **Tasks come again on a day of the week or of the month**: besides after a number of days, now also every Monday or on the 1st of every month. Day 31 is always the last day of the month. In the internal API it is `repeat_on`,
+  and Claude can propose it.
+- **Tags and properties have a history, too**: a state of a note is kept before they are changed, the history shows what has changed, and *Restore this version* brings them back with the title and the text.
+- **The database has format 10** for both. When a vault is opened, it is upgraded, and a copy of the database is put next to it before (`tree-md.sqlite3.v9.bak`). Version 0.7.3 and older ones cannot open an upgraded vault.
 - In lists such as that of the wanted notes, a line that has no room shows its whole text while the pointer rests on it.
 
 ## 0.7.3 (2026-12-29)

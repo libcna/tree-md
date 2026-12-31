@@ -787,7 +787,9 @@ A task can have
 - **ASAP**, for what cannot wait,
 - a **group**, any word, to look at some of the tasks only,
 - a **description**,
-- a number of days after which it **comes again**, for the rent or for watering the plants. When you tick it, it gets its next deadline.
+- a time at which it **comes again**: after a number of days, every week on a day such as Monday, or every month on a day such as the 1st. When you tick it, it gets its next deadline.
+
+Day 31 of a month is always the last one, also in February. If a task of a week or a month has no deadline yet, it gets the next of its days.
 
 The tasks of a note are also in its details at the right.
 
@@ -1009,7 +1011,7 @@ The notes lock themselves when Tree MD ends, or when it was not used for ten min
 
 A state is kept every ten minutes while you write, and the last hundred of each note. *Settings, History* changes both. With 0 states the history is off: then nothing can be brought back, whatever is replaced.
 
-Titles and texts have a history. Tags, properties and attachments do not.
+Titles, texts, tags and properties have a history, and all four come back together. Aliases, sources and attachments do not. States that version 0.7.3 or an older one has kept have only the title and the text; when one of them comes back, the tags and properties stay as they are.
 )md"},
 
 {1, "Backups", "💾", R"md(# Backups

@@ -105,7 +105,8 @@ namespace treemd::ai
                                  {{"action", {{"type", "string"}, {"enum", {"add", "change", "complete"}}, {"description", "What to do."}}}, {"task", property("string", "change, complete: the id of the task.")},
                                   {"note", property("string", "add: the id of the note that it belongs to.")}, {"tree", property("string", "add: the id of the tree instead, if it belongs to no note.")},
                                   {"title", property("string", "What is to be done.")}, {"description", property("string", "More about it.")}, {"group", property("string", "The name of a group of tasks.")},
-                                  {"deadline", property("string", "The last day, such as 2027-01-31, or none.")}, {"repeat_days", property("integer", "It comes again after so many days.")}, {"reason", reason}},
+                                  {"deadline", property("string", "The last day, such as 2027-01-31, or none.")}, {"repeat_days", property("integer", "It comes again after so many days; 0 for never.")},
+                                  {"repeat_on", property("string", "Instead of repeat_days: it comes again every week on this day, such as monday, or every month on this day, from 1 to 31; 31 is always the last one.")}, {"reason", reason}},
                                  {"action", "reason"}));
             tools.push_back(tool("propose_reminder", "Proposes to bring a note back to the mind of the user on a day.",
                                  {{"note", note}, {"date", property("string", "The day, such as 2027-01-31, after today.")}, {"text", property("string", "What to say then; may be left out.")}, {"reason", reason}}, {"note", "date", "reason"}));
@@ -560,7 +561,7 @@ You can also propose changes with the tools whose names begin with "propose_". A
             for (const auto& task : all)
             {
                 json each{{"id", task.at("id")}, {"title", task.at("title")}};
-                for (const char* key : {"description", "group", "deadline", "overdue", "repeat_days", "done", "note", "note_title"})
+                for (const char* key : {"description", "group", "deadline", "overdue", "repeat_days", "repeat_on", "done", "note", "note_title"})
                     if (const auto& value = task.at(key); !value.is_null() && value != "" && value != 0 && value != false)
                         each[key] = value;
                 tasks.push_back(std::move(each));

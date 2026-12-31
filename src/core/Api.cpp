@@ -637,13 +637,14 @@ namespace treemd::api
             void take(const NoteInfo& note, const json& body, bool isNew)
             {
                 if (body.contains("content"))
-                {
-                    const std::string content = textOf(body["content"], "content", false);
                     requireReadable(note);
-                    if (!isNew && store_.note(note.id)->content != content)
-                        store_.keepVersion(note.id); // the user can bring it back, unless they have switched the history off
-                    store_.setContent(note.id, content);
-                }
+                // The user can bring back what was before, unless they have switched the history off; not what is between the steps.
+                if (!isNew && ((body.contains("content") && store_.note(note.id)->content != textOf(body["content"], "content", false)) || (body.contains("title") && nameOf(body["title"], "title") != note.title) ||
+                               body.contains("tags") || body.contains("properties")))
+                    store_.keepVersion(note.id);
+                const Store::HistoryPause pause(store_, note.id);
+                if (body.contains("content"))
+                    store_.setContent(note.id, textOf(body["content"], "content", false));
                 if (body.contains("tags"))
                 {
                     const auto wanted = namesOf(body["tags"], "tags");
@@ -845,6 +846,10 @@ namespace treemd::api
                 static constexpr const char* KINDS[] = {"same", "removed", "added"};
                 json result = described(version);
                 result["content"] = version.content;
+                result["tags"] = version.hasDetails ? json(version.tags) : json(nullptr); // not known of a version that was kept by 0.7.3 or before
+                result["properties"] = version.hasDetails ? json::object() : json(nullptr);
+                for (const auto& property : version.properties)
+                    result["properties"][property.key] = property.value;
                 result["since"] = json::array(); // what was done to the text from then to now
                 for (const auto& line : diffLines(version.content, store_.note(note.id)->content))
                     result["since"].push_back({KINDS[static_cast<std::size_t>(line.kind)], line.text});
@@ -984,7 +989,7 @@ namespace treemd::api
             {
                 const auto time = [](std::int64_t millis) { return millis == 0 ? json(nullptr) : json(isoTime(millis)); };
                 json result{{"id", task.uuid}, {"title", task.title}, {"description", task.description}, {"group", task.group}, {"deadline", task.deadline.empty() ? json(nullptr) : json(task.deadline)},
-                            {"repeat_days", task.repeatDays}, {"asap", task.asap}, {"done", task.done()}, {"overdue", task.overdue(today())}, {"done_at", time(task.doneAt)}, {"last_done_at", time(task.lastDoneAt)},
+                            {"repeat_days", task.repeatDays}, {"repeat_on", task.repeatOn.empty() ? json(nullptr) : json(task.repeatOn)}, {"asap", task.asap}, {"done", task.done()}, {"overdue", task.overdue(today())}, {"done_at", time(task.doneAt)}, {"last_done_at", time(task.lastDoneAt)},
                             {"created", isoTime(task.createdAt)}, {"tree", treeUuid(task.treeId)}, {"tree_name", task.treeName}, {"note", nullptr}, {"note_title", nullptr}};
                 if (task.noteId)
                 {
@@ -1037,7 +1042,22 @@ namespace treemd::api
                         throw Refusal{400, "bad_request", "'deadline' has to be a day such as 2026-12-24, or null."};
                 }
                 if (body.contains("repeat_days"))
+                {
                     task.repeatDays = daysOf(body["repeat_days"], "repeat_days", 0);
+                    if (task.repeatDays > 0)
+                        task.repeatOn.clear();
+                }
+                if (body.contains("repeat_on") && !body["repeat_on"].is_null())
+                {
+                    if (body.contains("repeat_days") && task.repeatDays > 0)
+                        throw Refusal{400, "bad_request", "A task comes again either after 'repeat_days' or on 'repeat_on'."};
+                    task.repeatOn = repetitionOf(textOf(body["repeat_on"], "repeat_on", true)).value_or("");
+                    if (task.repeatOn.empty())
+                        throw Refusal{400, "bad_request", "'repeat_on' has to be a day of the week such as \"monday\", a day of the month from \"1\" to \"31\", or null."};
+                    task.repeatDays = 0;
+                }
+                else if (body.contains("repeat_on"))
+                    task.repeatOn.clear();
                 if (body.contains("asap"))
                     task.asap = flagOf(body["asap"], "asap");
                 if (body.contains("tree"))
@@ -1057,7 +1077,7 @@ namespace treemd::api
             }
             [[nodiscard]] Response createTask()
             {
-                const json body = sent({"title", "description", "group", "deadline", "repeat_days", "asap", "tree", "note"});
+                const json body = sent({"title", "description", "group", "deadline", "repeat_days", "repeat_on", "asap", "tree", "note"});
                 if (!body.contains("title") || (!body.contains("tree") && (!body.contains("note") || body["note"].is_null())))
                     throw Refusal{400, "bad_request", "A task needs a 'title', and a 'note' or a 'tree' that it belongs to."};
                 Task task;
@@ -1069,7 +1089,7 @@ namespace treemd::api
             }
             [[nodiscard]] Response changeTask(Task task)
             {
-                const json body = sent({"title", "description", "group", "deadline", "repeat_days", "asap", "tree", "note", "last_done_at"});
+                const json body = sent({"title", "description", "group", "deadline", "repeat_days", "repeat_on", "asap", "tree", "note", "last_done_at"});
                 take(task, body);
                 Transaction transaction(store_.database());
                 (void)tasks_.save(task);

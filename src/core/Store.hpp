@@ -60,18 +60,21 @@ namespace treemd
     inline constexpr const char* NOT_EXPORTED = "*This note is encrypted. Its text was not exported.*\n";
 
     /// An earlier state of a note.
+    struct Property
+    {
+        std::string key, value;
+        friend bool operator==(const Property&, const Property&) = default;
+    };
+
     struct Version
     {
         Id id = 0;
         Id noteId = 0;
         std::string title, content;
         std::int64_t writtenAt = 0; ///< when the note was changed to this state
-    };
-
-    struct Property
-    {
-        std::string key, value;
-        friend bool operator==(const Property&, const Property&) = default;
+        bool hasDetails = false;    ///< whether its tags and properties are known: up to version 0.7.3 they were not kept
+        std::vector<std::string> tags{};
+        std::vector<Property> properties{};
     };
 
     /// A file that belongs to a note. The file itself is kept by the Vault.
@@ -142,7 +145,7 @@ namespace treemd
     public:
         /// The format of the database that this version writes, and the mark of our databases ("TrMd"). Both are in the head of
         /// the file, as user_version and application_id of SQLite.
-        static constexpr int FORMAT = 9;
+        static constexpr int FORMAT = 10;
         /// This one was never released. Vaults of it are left as they are; see tools/format_7_to_6.py.
         static constexpr int UNRELEASED = 7;
         static constexpr std::int64_t APPLICATION = 1416777060;
@@ -225,20 +228,35 @@ namespace treemd
         std::vector<std::string> emptyTrash();
         /// @}
 
-        /// @name History: earlier titles and texts of a note
+        /// @name History: earlier titles, texts, tags and properties of a note
         /// @{
-        /// When a title or a text is changed, the state before is kept, unless a state was kept a short while ago (see
-        /// setHistoryRules()): not every letter makes a version. Tags, properties and attachments have no history.
+        /// When one of them is changed, the state before is kept, unless a state was kept a short while ago (see
+        /// setHistoryRules()): not every letter makes a version. Aliases, sources and attachments have no history.
         /// The newest first.
         /// Those of an encrypted note have no content while the key is not there.
         [[nodiscard]] std::vector<Version> versions(Id noteId);
         [[nodiscard]] std::optional<Version> version(Id id);
         /// Keeps the present state, also if one was kept a short while ago, before a change that the user may want to take back as a whole.
         void keepVersion(Id noteId);
-        /// Gives the note the title and the text of a version. The state before is kept as a version, too.
+        /// Gives the note the title and the text of a version, and its tags and properties if they are known. The state before
+        /// is kept as a version, too.
         void restoreVersion(Id versionId);
         /// At most one version in @p minutes, and the newest @p count of every note.
         void setHistoryRules(int minutes, int count);
+        /// As long as this lives, changes of the note make no versions: it is being made, or changed in several steps after
+        /// keepVersion().
+        class HistoryPause
+        {
+        public:
+            HistoryPause(Store& store, Id noteId) : paused_(store.historyPausedFor_), before_(store.historyPausedFor_) { paused_ = noteId; }
+            ~HistoryPause() { paused_ = before_; }
+            HistoryPause(const HistoryPause&) = delete;
+            HistoryPause& operator=(const HistoryPause&) = delete;
+
+        private:
+            Id& paused_;
+            Id before_;
+        };
         /// False if the user has switched the history off: then nothing is kept, also not by keepVersion().
         [[nodiscard]] bool keepsHistory() const { return versionCount_ > 0; }
         /// @}
@@ -481,6 +499,8 @@ namespace treemd
 
         /// Keeps the present state of a note as a version if the last one is old enough or @p always.
         void remember(Id noteId, bool always);
+        [[nodiscard]] Version readVersion(const Statement& row);
+        void readDetails(Version& version);
 
         std::filesystem::path file_;
         std::optional<std::filesystem::path> upgradeBackup_;

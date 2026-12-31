@@ -53,6 +53,11 @@ namespace
         task.treeId = tree;
         task.title = "Finished";
         tasks.complete(tasks.save(task), "2026-12-24");
+        // Since format 10.
+        task.title = "Every Monday";
+        task.repeatOn = "monday";
+        task.deadline = "2027-01-04";
+        tasks.save(task);
         tasks.remind(horse, 7, "look again", 1'000'000);
         // Since 0.2.0.
         store.saveSearch("Yellow ones", "colour:yellow");
@@ -173,8 +178,11 @@ TEST(ReleasedVaults, KeepAllTheirContent)
             EXPECT_EQ(task.title + "|" + task.description + "|" + task.group + "|" + task.deadline, "Feed it|hay|farm|2027-01-31");
             EXPECT_EQ(task.repeatDays, 30);
             EXPECT_TRUE(task.asap);
-            EXPECT_EQ(tasks.all(true).size(), 2u);
-            EXPECT_EQ(tasks.all(false).size(), 1u);
+            const bool isFormat10 = released.filename().string() > "vault-0.7.3.sqlite3";
+            EXPECT_EQ(tasks.all(true).size(), isFormat10 ? 3u : 2u);
+            EXPECT_EQ(tasks.all(false).size(), isFormat10 ? 2u : 1u);
+            EXPECT_EQ(std::ranges::count_if(tasks.all(false), [](const Task& each) { return each.repeatOn == "monday" && each.next("2027-01-04") == "2027-01-11"; }), isFormat10 ? 1 : 0);
+            EXPECT_EQ(std::ranges::any_of(versions, [](const Version& each) { return each.hasDetails && each.tags == std::vector<std::string>{"zvíře"} && each.properties.empty(); }), isFormat10);
             ASSERT_EQ(tasks.remindersOf(horse).size(), 1u);
             EXPECT_EQ(tasks.remindersOf(horse)[0].text, "look again");
 

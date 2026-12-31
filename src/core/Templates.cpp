@@ -76,6 +76,7 @@ namespace treemd
                 const NoteInfo note = store.createNote(treeId, parentId, title, position);
                 created.id = note.id;
                 created.uuid = uuid = note.uuid;
+                const Store::HistoryPause pause(store, note.id);
                 finish(created);
                 transaction.commit();
                 return created;

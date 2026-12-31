@@ -23,20 +23,12 @@ namespace treemd
             CalendarEntry entry{CalendarEntry::Kind::Task, task.id, task.noteId.value_or(0), task.title, {}, task.done(), task.overdue(today), false};
             if (within(task.deadline))
                 days[task.deadline].push_back(entry);
-            if (task.repeatDays <= 0 || task.done())
+            if (!task.repeats() || task.done())
                 continue;
             entry.again = true;
             entry.overdue = false;
-            // The first time that is not before the sheet; a sheet has 42 days.
-            const int gap = daysBetween(task.deadline, from);
-            for (int after = std::max(1, (gap + task.repeatDays - 1) / task.repeatDays) * task.repeatDays;; after += task.repeatDays)
-            {
-                const std::string day = addDays(task.deadline, after);
-                if (day > to || after > Tasks::MAX_DAYS)
-                    break;
-                if (within(day) && day > today)
-                    days[day].push_back(entry);
-            }
+            for (std::string day = task.next(std::max(addDays(from, -1), today)); !day.empty() && day <= to; day = task.next(day))
+                days[day].push_back(entry);
         }
         for (const auto& reminder : tasks.reminders())
         {
@@ -50,9 +42,7 @@ namespace treemd
     std::string firstOfSheet(const std::string& day)
     {
         const std::string first = day.substr(0, 8) + "01";
-        // 2024-01-01 was a Monday.
-        const int weekday = (daysBetween("2024-01-01", first) % 7 + 7) % 7;
-        return addDays(first, -weekday);
+        return addDays(first, -weekdayOf(first));
     }
 
     std::string addMonths(const std::string& day, int months)

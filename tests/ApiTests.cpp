@@ -200,6 +200,30 @@ TEST_F(ApiTest, NotesAreMovedAndThrownAway)
     EXPECT_EQ(code("POST", at(a, "/restore")), "409 not_in_trash");
 }
 
+TEST_F(ApiTest, TagsAndPropertiesAreInTheHistory)
+{
+    const Note a = add("A", "text");
+    store.setHistoryRules(60, 100);
+    (void)ask("PATCH", at(a), R"({"tags": ["one"], "properties": {"x": "1"}})");
+    (void)ask("PATCH", at(a), R"({"tags": ["two"], "properties": {"y": "2", "x": "3"}, "title": "B"})");
+    const json versions = ask("GET", at(a, "/versions"))["versions"];
+    ASSERT_EQ(versions.size(), 2u) << "each request is one step, also a short while after another one";
+    const std::string number = std::to_string(versions[0]["id"].get<int>());
+    const json version = ask("GET", at(a, "/versions/") + number);
+    EXPECT_EQ(version["tags"], json({"one"}));
+    EXPECT_EQ(version["properties"], (json{{"x", "1"}}));
+    const json back = ask("POST", at(a, "/versions/") + number + "/restore");
+    EXPECT_EQ(back["title"], "A");
+    EXPECT_EQ(back["tags"], json({"one"}));
+    EXPECT_EQ(back["properties"], (json{{"x", "1"}}));
+    store.database().run("UPDATE note_version SET details = 0");
+    EXPECT_TRUE(ask("GET", at(a, "/versions/") + number)["tags"].is_null());
+
+    (void)ask("POST", "/trees/" + tree.uuid + "/notes", R"({"title": "New", "content": "c", "tags": ["t"], "properties": {"p": "1"}})");
+    ASSERT_EQ(last.status, 201) << last.body;
+    EXPECT_TRUE(ask("GET", last.location + "/versions")["versions"].empty()) << "half of a new note is no state";
+}
+
 TEST_F(ApiTest, TasksAndReminders)
 {
     const Note a = add("A");
@@ -228,6 +252,20 @@ TEST_F(ApiTest, TasksAndReminders)
     EXPECT_TRUE(ask("GET", "/tasks")["tasks"].empty());
     EXPECT_EQ(ask("GET", "/tasks", {}, {}, {{"done", "true"}})["tasks"].size(), 1u);
     EXPECT_EQ(ask("POST", at + "/reopen")["done"], false);
+
+    EXPECT_TRUE(task["repeat_on"].is_null());
+    task = ask("PATCH", at, R"({"repeat_days": 7})");
+    task = ask("PATCH", at, R"({"repeat_on": "Monday", "deadline": "2026-12-28"})");
+    EXPECT_EQ(task["repeat_on"], "monday");
+    EXPECT_EQ(task["repeat_days"], 0) << "one or the other";
+    task = ask("PATCH", at, R"({"repeat_days": 0, "repeat_on": "31"})");
+    EXPECT_EQ(task["repeat_on"], "31");
+    EXPECT_EQ(code("PATCH", at, R"({"repeat_days": 7, "repeat_on": "monday"})"), "400 bad_request");
+    EXPECT_EQ(code("PATCH", at, R"({"repeat_on": "someday"})"), "400 bad_request");
+    task = ask("PATCH", at, R"({"repeat_days": 30})");
+    EXPECT_TRUE(task["repeat_on"].is_null());
+    task = ask("PATCH", at, R"({"repeat_days": 0, "repeat_on": null, "deadline": null})");
+    EXPECT_EQ(task["repeat_days"], 0);
 
     const Tree other = store.createTree("Other");
     EXPECT_TRUE(ask("PATCH", at, json{{"tree", other.uuid}}.dump())["note"].is_null()) << "a tree instead of the note";

@@ -283,12 +283,27 @@ CREATE TABLE sheet_chart (
 CREATE INDEX sheet_chart_sheet ON sheet_chart(sheet_id);
 )sql";
 
+        // When a task comes again besides after some days: "monday" to "sunday", or "1" to "31" for a day of the month. A version of a note has its tags and
+        // properties if details is 1; a tag has no key.
+        constexpr const char* SCHEMA_10 = R"sql(
+ALTER TABLE task ADD COLUMN repeat_on TEXT NOT NULL DEFAULT '';
+ALTER TABLE note_version ADD COLUMN details INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE note_version_detail (
+    version_id INTEGER NOT NULL REFERENCES note_version(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    key TEXT,
+    value TEXT NOT NULL,
+    PRIMARY KEY (version_id, position)
+);
+)sql";
+
         const std::string COLUMNS = "n.id, n.uuid, n.tree_id, n.parent_id, n.position, n.title, n.expanded, n.favorite_at, n.deleted_at, n.created_at, n.updated_at, "
                                     "(SELECT count(*) FROM note c WHERE c.parent_id = n.id AND c.deleted_at IS NULL), n.protected, n.secret IS NOT NULL, ifnull(n.secret LIKE 'old:%', 0)";
         constexpr int COLUMN_COUNT = 15;
         /// In front of texts whose key was left behind; see Store::OLD_KEY. A sealed text itself begins with a digit.
         constexpr std::string_view OLD_MARK = "old:";
         const std::string SELECT_INFO = "SELECT " + COLUMNS + " FROM note n ";
+        const std::string SELECT_VERSION = "SELECT v.id, v.note_id, v.title, v.content, v.written_at, v.secret, v.secret IS NOT NULL, n.uuid, v.details FROM note_version v JOIN note n ON n.id = v.note_id ";
         /// The note ?1 and everything below it.
         const std::string SUBTREE = "WITH RECURSIVE sub(id) AS (SELECT ?1 UNION ALL SELECT n.id FROM note n JOIN sub ON n.parent_id = sub.id) ";
 
@@ -511,6 +526,8 @@ CREATE INDEX sheet_chart_sheet ON sheet_chart(sheet_id);
             database_.execute(SCHEMA_8);
         if (found < 9)
             database_.execute(SCHEMA_9);
+        if (found < 10)
+            database_.execute(SCHEMA_10);
         database_.execute("PRAGMA user_version = " + std::to_string(SCHEMA_VERSION));
         checkFormat();
         transaction.commit();
@@ -523,8 +540,9 @@ CREATE INDEX sheet_chart_sheet ON sheet_chart(sheet_id);
             for (const std::string& sql : {"SELECT " + COLUMNS + ", n.content, n.title_key, n.secret FROM note n", std::string("SELECT id, uuid, name, position FROM tree"), std::string("SELECT id, name, key FROM tag"),
                                            std::string("SELECT note_id, tag_id FROM note_tag"), std::string("SELECT note_id, key, value, position FROM note_property"),
                                            std::string("SELECT id, uuid, note_id, file_name, size, created_at FROM attachment"), std::string("SELECT source_id, target, target_key, by_uuid FROM link"),
-                                           std::string("SELECT key, value FROM setting"), std::string("SELECT id, note_id, title, content, written_at, kept_at, secret FROM note_version"), std::string("SELECT rowid, title, content FROM note_fts"),
-                                           std::string("SELECT id, uuid, tree_id, note_id, title, description, group_name, deadline, repeat_days, asap, done_at, last_done_at, created_at FROM task"),
+                                           std::string("SELECT key, value FROM setting"), std::string("SELECT id, note_id, title, content, written_at, kept_at, secret, details FROM note_version"),
+                                           std::string("SELECT version_id, position, key, value FROM note_version_detail"), std::string("SELECT rowid, title, content FROM note_fts"),
+                                           std::string("SELECT id, uuid, tree_id, note_id, title, description, group_name, deadline, repeat_days, repeat_on, asap, done_at, last_done_at, created_at FROM task"),
                                            std::string("SELECT id, uuid, note_id, text, days, due_at, created_at FROM reminder"), std::string("SELECT id, name, query FROM saved_search"),
                                            std::string("SELECT note_id, name, key, position FROM note_alias"), std::string("SELECT id, tree_id, title, title_key, by_link, created_at FROM wanted_note"),
                                            std::string("SELECT id, uuid, title, kind, author, year, url, description, created_at, updated_at FROM source"),
@@ -934,16 +952,37 @@ CREATE INDEX sheet_chart_sheet ON sheet_chart(sheet_id);
             return;
         // An encrypted text is kept as it is, so the key need not be there. It gets another form with every change only.
         const std::string title = note.text(0), content = note.text(1), secret = note.text(4);
-        auto last = database_.query("SELECT title, content, kept_at, secret FROM note_version WHERE note_id = ? ORDER BY id DESC LIMIT 1", noteId);
+        auto last = database_.query("SELECT title, content, kept_at, secret, id, details FROM note_version WHERE note_id = ? ORDER BY id DESC LIMIT 1", noteId);
         const std::int64_t now = nowMillis();
-        if (last.step())
+        std::int64_t writtenAt = note.integer(2);
+        const bool isFirst = !last.step();
+        if (!isFirst && !always && now - last.integer(2) < versionInterval_)
+            return;
+        const auto tagsNow = tags(noteId);
+        const auto propertiesNow = properties(noteId);
+        if (isFirst)
         {
-            if ((last.text(0) == title && last.text(1) == content && last.text(3) == secret) || (!always && now - last.integer(2) < versionInterval_))
-                return;
+            if (content.empty() && secret.empty() && tagsNow.empty() && propertiesNow.empty())
+                return; // a note that has just been made is no state to come back to
         }
-        else if (content.empty() && secret.empty())
-            return; // a note that has just been made is no state to come back to
-        database_.run("INSERT INTO note_version(note_id, title, content, written_at, kept_at, secret) VALUES (?, ?, ?, ?, ?, nullif(?, ''))", noteId, title, content, note.integer(2), now, secret);
+        else
+        {
+            Version kept;
+            kept.id = last.integer(4);
+            kept.hasDetails = last.flag(5);
+            readDetails(kept); // nothing of a version that does not have them, which is the same as a note without any
+            if (last.text(0) == title && last.text(1) == content && last.text(3) == secret && kept.tags == tagsNow && kept.properties == propertiesNow)
+                return;
+            // The time of a note is that of its title and text, and the last change may have been one of its tags.
+            writtenAt = std::max(writtenAt, last.integer(2));
+        }
+        database_.run("INSERT INTO note_version(note_id, title, content, written_at, kept_at, secret, details) VALUES (?, ?, ?, ?, ?, nullif(?, ''), 1)", noteId, title, content, writtenAt, now, secret);
+        const Id version = database_.lastInsertId();
+        int position = 0;
+        for (const auto& tag : tagsNow)
+            database_.run("INSERT INTO note_version_detail(version_id, position, key, value) VALUES (?, ?, NULL, ?)", version, position++, tag);
+        for (const auto& property : propertiesNow)
+            database_.run("INSERT INTO note_version_detail(version_id, position, key, value) VALUES (?, ?, ?, ?)", version, position++, property.key, property.value);
         database_.run("DELETE FROM note_version WHERE note_id = ?1 AND id NOT IN (SELECT id FROM note_version WHERE note_id = ?1 ORDER BY id DESC LIMIT ?2)", noteId, versionCount_);
     }
 
@@ -954,19 +993,38 @@ CREATE INDEX sheet_chart_sheet ON sheet_chart(sheet_id);
         transaction.commit();
     }
 
+    Version Store::readVersion(const Statement& row)
+    {
+        Version version{row.integer(0), row.integer(1), row.text(2), readable(row.text(7), row.text(3), row.text(5), row.flag(6)), row.integer(4), row.flag(8)};
+        readDetails(version);
+        return version;
+    }
+
+    void Store::readDetails(Version& version)
+    {
+        if (!version.hasDetails)
+            return;
+        auto rows = database_.query("SELECT key, value FROM note_version_detail WHERE version_id = ? ORDER BY position", version.id);
+        while (rows.step())
+            if (rows.isNull(0))
+                version.tags.push_back(rows.text(1));
+            else
+                version.properties.push_back({rows.text(0), rows.text(1)});
+    }
+
     std::vector<Version> Store::versions(Id noteId)
     {
         std::vector<Version> result;
-        auto rows = database_.query("SELECT v.id, v.note_id, v.title, v.content, v.written_at, v.secret, v.secret IS NOT NULL, n.uuid FROM note_version v JOIN note n ON n.id = v.note_id WHERE v.note_id = ? ORDER BY v.id DESC", noteId);
+        auto rows = database_.query(SELECT_VERSION + "WHERE v.note_id = ? ORDER BY v.id DESC", noteId);
         while (rows.step())
-            result.push_back({rows.integer(0), rows.integer(1), rows.text(2), readable(rows.text(7), rows.text(3), rows.text(5), rows.flag(6)), rows.integer(4)});
+            result.push_back(readVersion(rows));
         return result;
     }
 
     std::optional<Version> Store::version(Id id)
     {
-        auto row = database_.query("SELECT v.id, v.note_id, v.title, v.content, v.written_at, v.secret, v.secret IS NOT NULL, n.uuid FROM note_version v JOIN note n ON n.id = v.note_id WHERE v.id = ?", id);
-        return row.step() ? std::optional(Version{row.integer(0), row.integer(1), row.text(2), readable(row.text(7), row.text(3), row.text(5), row.flag(6)), row.integer(4)}) : std::nullopt;
+        auto row = database_.query(SELECT_VERSION + "WHERE v.id = ?", id);
+        return row.step() ? std::optional(readVersion(row)) : std::nullopt;
     }
 
     void Store::restoreVersion(Id versionId)
@@ -979,16 +1037,25 @@ CREATE INDEX sheet_chart_sheet ON sheet_chart(sheet_id);
         if (const NoteInfo note = requireInfo(wanted->noteId); note.isEncrypted && (note.isLeftBehind || !key_))
             throw ModelError("The note is encrypted. Unlock it first."); // or an empty text would come back
         remember(wanted->noteId, true);
-        // That is enough: title and text change together, without a state in between. Other notes keep theirs: a title that
+        // That is enough: all of it changes together, without a state in between. Other notes keep theirs: a title that
         // comes back changes the links in them.
-        struct Pause
-        {
-            Id& paused;
-            Pause(Id& mark, Id note) : paused(mark) { paused = note; }
-            ~Pause() { paused = 0; }
-        } const pause(historyPausedFor_, wanted->noteId);
+        const HistoryPause pause(*this, wanted->noteId);
         setTitle(wanted->noteId, wanted->title);
         setContent(wanted->noteId, wanted->content);
+        if (wanted->hasDetails)
+        {
+            for (const auto& tag : tags(wanted->noteId))
+                if (!std::ranges::contains(wanted->tags, tag))
+                    removeTag(wanted->noteId, tag);
+            for (const auto& tag : wanted->tags)
+                addTag(wanted->noteId, tag);
+            if (properties(wanted->noteId) != wanted->properties)
+            {
+                database_.run("DELETE FROM note_property WHERE note_id = ?", wanted->noteId); // all of them, for their order
+                for (const auto& property : wanted->properties)
+                    setProperty(wanted->noteId, property.key, property.value);
+            }
+        }
         transaction.commit();
     }
 
@@ -1207,18 +1274,26 @@ CREATE INDEX sheet_chart_sheet ON sheet_chart(sheet_id);
         Transaction transaction(database_);
         requireWritable(noteId);
         const std::string key = foldCase(text);
+        auto there = database_.query("SELECT 1 FROM note_tag nt JOIN tag t ON t.id = nt.tag_id WHERE nt.note_id = ? AND t.key = ?", noteId, key);
+        if (there.step())
+            return false;
+        remember(noteId, false);
         database_.run("INSERT OR IGNORE INTO tag(name, key) VALUES (?, ?)", text, key);
-        database_.run("INSERT OR IGNORE INTO note_tag(note_id, tag_id) VALUES (?, (SELECT id FROM tag WHERE key = ?))", noteId, key);
-        const bool added = database_.changes() > 0;
+        database_.run("INSERT INTO note_tag(note_id, tag_id) VALUES (?, (SELECT id FROM tag WHERE key = ?))", noteId, key);
         transaction.commit();
-        return added;
+        return true;
     }
 
     void Store::removeTag(Id noteId, const std::string& name)
     {
         Transaction transaction(database_);
         requireWritable(noteId);
-        database_.run("DELETE FROM note_tag WHERE note_id = ? AND tag_id = (SELECT id FROM tag WHERE key = ?)", noteId, foldCase(tagName(name)));
+        const std::string key = foldCase(tagName(name));
+        auto there = database_.query("SELECT 1 FROM note_tag nt JOIN tag t ON t.id = nt.tag_id WHERE nt.note_id = ? AND t.key = ?", noteId, key);
+        if (!there.step())
+            return;
+        remember(noteId, false);
+        database_.run("DELETE FROM note_tag WHERE note_id = ? AND tag_id = (SELECT id FROM tag WHERE key = ?)", noteId, key);
         database_.run("DELETE FROM tag WHERE id NOT IN (SELECT tag_id FROM note_tag)");
         transaction.commit();
     }
@@ -1277,10 +1352,16 @@ CREATE INDEX sheet_chart_sheet ON sheet_chart(sheet_id);
         const std::string name = trim(key);
         if (name.empty())
             throw ModelError("A property needs a key.");
+        Transaction transaction(database_);
         requireWritable(noteId);
+        auto there = database_.query("SELECT 1 FROM note_property WHERE note_id = ? AND key = ? AND value = ?", noteId, name, value);
+        if (there.step())
+            return;
+        remember(noteId, false);
         database_.run("INSERT INTO note_property(note_id, key, value, position) VALUES (?1, ?2, ?3, (SELECT coalesce(max(position), -1) + 1 FROM note_property WHERE note_id = ?1)) "
                       "ON CONFLICT(note_id, key) DO UPDATE SET value = excluded.value",
                       noteId, name, value);
+        transaction.commit();
     }
 
     bool Store::isLook(const std::string& key) { return foldCase(trim(key)) == "icon" || foldCase(trim(key)) == "color"; }
@@ -1289,12 +1370,23 @@ CREATE INDEX sheet_chart_sheet ON sheet_chart(sheet_id);
     {
         requireWritable(noteId);
         Transaction transaction(database_);
+        std::optional<HistoryPause> pause; // both are one change
         for (const auto& [name, value] : {std::pair(std::string("icon"), trim(icon)), std::pair(std::string("color"), trim(color))})
         {
-            std::string key = name;
+            std::string key = name, present;
             for (const auto& property : properties(noteId))
                 if (foldCase(property.key) == name)
+                {
                     key = property.key; // as the user has written it
+                    present = property.value;
+                }
+            if (value == present && !(value.empty() && std::ranges::contains(properties(noteId), key, &Property::key)))
+                continue;
+            if (!pause)
+            {
+                remember(noteId, false);
+                pause.emplace(*this, noteId);
+            }
             if (value.empty())
                 removeProperty(noteId, key);
             else
@@ -1305,8 +1397,14 @@ CREATE INDEX sheet_chart_sheet ON sheet_chart(sheet_id);
 
     void Store::removeProperty(Id noteId, const std::string& key)
     {
+        Transaction transaction(database_);
         requireWritable(noteId);
+        auto there = database_.query("SELECT 1 FROM note_property WHERE note_id = ? AND key = ?", noteId, trim(key));
+        if (!there.step())
+            return;
+        remember(noteId, false);
         database_.run("DELETE FROM note_property WHERE note_id = ? AND key = ?", noteId, trim(key));
+        transaction.commit();
     }
 
     bool Store::renameProperty(Id noteId, const std::string& key, const std::string& newKey)
@@ -1321,6 +1419,7 @@ CREATE INDEX sheet_chart_sheet ON sheet_chart(sheet_id);
         auto taken = database_.query("SELECT 1 FROM note_property WHERE note_id = ? AND key = ?", noteId, name);
         if (taken.step())
             return false;
+        remember(noteId, false);
         database_.run("UPDATE note_property SET key = ? WHERE note_id = ? AND key = ?", name, noteId, trim(key));
         transaction.commit();
         return true;

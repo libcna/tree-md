@@ -65,7 +65,7 @@ another `tree` is refused (`409 elsewhere`), and one without it always works.
 | Request | What it does |
 |---|---|
 | `GET /tasks` | the open tasks, those with the nearest deadline first, and the names of all `groups`. `?done=true` adds those that are done; `?tree=`, `?note=`, `?group=` and `?overdue=true` keep some |
-| `POST /tasks` | makes a task: `title`, and `tree` or `note`; if you like `description`, `group`, `deadline` (`"2027-01-31"` or `null`), `repeat_days` (0: never), `asap` |
+| `POST /tasks` | makes a task: `title`, and `tree` or `note`; if you like `description`, `group`, `deadline` (`"2027-01-31"` or `null`), `repeat_days` (0: never) or `repeat_on` (`"monday"` for every week, `"1"` to `"31"` for every month, where 31 is always the last day, or `null`), `asap` |
 | `GET /tasks/{id}` | one task |
 | `PATCH /tasks/{id}` | changes any of these, and `last_done_at` of a task that repeats (a time in UTC, or `null`), to take back that it was ticked off |
 | `POST /tasks/{id}/complete` | it is done; one that repeats comes again with a later deadline |
@@ -84,8 +84,8 @@ another `tree` is refused (`409 elsewhere`), and one without it always works.
 | Request | What it does |
 |---|---|
 | `GET /notes/{id}/versions` | the earlier states of a note, the newest first |
-| `GET /notes/{id}/versions/{number}` | the text of one, and `since`: the lines that were added and removed after it |
-| `POST /notes/{id}/versions/{number}/restore` | brings it back; the present text goes into the history, if that is on |
+| `GET /notes/{id}/versions/{number}` | the text of one, its `tags` and `properties` (`null` if it was kept by version 0.7.3 or before), and `since`: the lines that were added and removed after it |
+| `POST /notes/{id}/versions/{number}/restore` | brings it back; the present state goes into the history, if that is on |
 | `GET /trees/{id}/wanted` | the names of notes that are wanted in a tree |
 | `POST /trees/{id}/wanted` | adds a name: `title`; `409` if a note of the tree has it as its title or an alias, unless `separate` is `true`: then another note of this name is wanted |
 | `GET /wanted/{id}` | one of them, and the notes that link to it |

@@ -328,7 +328,7 @@ namespace treemd::ai
 
         // --- tasks and reminders ---------------------------------------------------------------------
 
-        constexpr std::array<const char*, 6> TASK_FIELDS{"title", "description", "group", "deadline", "repeat_days", "asap"};
+        constexpr std::array<const char*, 7> TASK_FIELDS{"title", "description", "group", "deadline", "repeat_days", "repeat_on", "asap"};
         json fieldsOf(const json& task)
         {
             json result = json::object();
@@ -398,7 +398,16 @@ namespace treemd::ai
             {
                 const std::size_t days = numberOf(input, "repeat_days");
                 body["repeat_days"] = days;
-                said.push_back("again every " + countOf(days, "day"));
+                said.push_back(days == 0 ? "only once" : "again every " + countOf(days, "day"));
+            }
+            if (const std::string on = trim(textOr(input, "repeat_on")); !on.empty())
+            {
+                Task again;
+                again.repeatOn = repetitionOf(on).value_or("");
+                if (again.repeatOn.empty() || (body.contains("repeat_days") && body.at("repeat_days") != 0))
+                    throw Problem("'repeat_on' has to be a day such as monday, or a day of the month from 1 to 31, and then without 'repeat_days'.");
+                body["repeat_on"] = again.repeatOn;
+                said.push_back("again " + again.repetition());
             }
             if (action == "add")
             {

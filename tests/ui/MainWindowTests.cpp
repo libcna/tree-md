@@ -2474,6 +2474,89 @@ TEST_F(WindowTest, HeadingsLeadToTheirPlaces)
     EXPECT_FALSE(find(details, "Part 4"));
 }
 
+TEST_F(WindowTest, ATaskComesOnCertainDays)
+{
+    const Id note = add("Garden");
+    show(note);
+    Tasks tasks(store());
+    const auto combos = [](QWidget* pane) { return pane->findChildren<QComboBox*>(); };
+    answer([&](QWidget* pane) {
+        type("Bins");
+        combos(pane)[0]->setCurrentText("Week on");
+        EXPECT_TRUE(combos(pane)[1]->isVisible());
+        EXPECT_FALSE(combos(pane)[2]->isVisible());
+        combos(pane)[1]->setCurrentText("Monday");
+        clickText(pane, "Create");
+    });
+    press(page(), "+ Task");
+    settle();
+    ASSERT_EQ(tasks.all(true).size(), 1u);
+    Task made = tasks.all(true)[0];
+    EXPECT_EQ(made.repeatOn, "monday");
+    EXPECT_EQ(made.repeatDays, 0);
+    EXPECT_EQ(weekdayOf(made.deadline), 0) << "the next Monday";
+    EXPECT_TRUE(find(page(), "⟳ every Monday"));
+
+    const auto edit = [&](std::function<void(QWidget*)> action) {
+        answer(std::move(action));
+        window->command(Host::Command::EditTask, made.id);
+        settle();
+        made = *tasks.task(made.id);
+    };
+    edit([&](QWidget* pane) {
+        EXPECT_EQ(str(combos(pane)[0]->currentText()) + " " + str(combos(pane)[1]->currentText()), "Week on Monday");
+        combos(pane)[0]->setCurrentText("Month on day");
+        combos(pane)[2]->setCurrentText("31 (the last one)");
+        clickText(pane, "Save");
+    });
+    EXPECT_EQ(made.repeatOn, "31");
+    edit([&](QWidget* pane) {
+        EXPECT_EQ(str(combos(pane)[2]->currentText()), "31 (the last one)");
+        combos(pane)[0]->setCurrentText("Other…");
+        pane->findChild<QSpinBox*>()->setValue(9);
+        clickText(pane, "Save");
+    });
+    EXPECT_EQ(made.repeatOn + std::to_string(made.repeatDays), "9");
+    edit([&](QWidget* pane) {
+        EXPECT_EQ(str(combos(pane)[0]->currentText()), "Other…");
+        EXPECT_EQ(pane->findChild<QSpinBox*>()->value(), 9);
+        clickText(pane, "Save");
+    });
+    EXPECT_EQ(made.repeatDays, 9) << "nothing was changed";
+    edit([&](QWidget* pane) {
+        combos(pane)[0]->setCurrentText("Never");
+        clickText(pane, "Save");
+    });
+    EXPECT_FALSE(made.repeats());
+}
+
+TEST_F(WindowTest, TheHistoryHasTagsAndProperties)
+{
+    store().setHistoryRules(0, 100);
+    const Id note = add("Garden", "text");
+    store().addTag(note, "green");
+    store().setProperty(note, "size", "small");
+    store().removeTag(note, "green");
+    store().setProperty(note, "size", "large");
+    show(note);
+    answer([](QWidget* dialog) {
+        const auto list = first<RowList>(dialog);
+        ASSERT_EQ(list->count(), 4);
+        EXPECT_TRUE(find(dialog, "− size: small"));
+        EXPECT_TRUE(find(dialog, "+ size: large"));
+        EXPECT_FALSE(find(dialog, "− Tags: green"));
+        list->setCurrentRow(1);
+        settle();
+        EXPECT_TRUE(find(dialog, "− Tags: green"));
+        press(dialog, "Restore this version");
+    });
+    key(Qt::Key_H, ctrl(true));
+    settle();
+    EXPECT_EQ(store().tags(note), Titles{"green"});
+    EXPECT_EQ(store().properties(note), (std::vector<Property>{{"size", "small"}}));
+    EXPECT_TRUE(find(page(), "green")) << "the details follow";
+}
+
 TEST_F(WindowTest, TasksAreWrittenAndTickedOff)
 {
     const Id note = add("Garden");

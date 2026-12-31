@@ -1,8 +1,10 @@
 #include "core/Tasks.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 
+#include "core/Calendar.hpp"
 #include "core/Templates.hpp"
 #include "core/Util.hpp"
 
@@ -32,7 +34,7 @@ namespace treemd
         }
 
         const std::string SELECT_TASK = "SELECT t.id, t.uuid, t.tree_id, t.note_id, t.title, t.description, t.group_name, t.deadline, t.repeat_days, t.asap, t.done_at, t.last_done_at, t.created_at, "
-                                        "tree.name, CASE WHEN n.deleted_at IS NULL THEN n.title END FROM task t JOIN tree ON tree.id = t.tree_id LEFT JOIN note n ON n.id = t.note_id ";
+                                        "tree.name, CASE WHEN n.deleted_at IS NULL THEN n.title END, t.repeat_on FROM task t JOIN tree ON tree.id = t.tree_id LEFT JOIN note n ON n.id = t.note_id ";
         constexpr const char* TASK_ORDER = " ORDER BY t.done_at != 0, t.done_at DESC, t.asap DESC, t.deadline = '', t.deadline, t.title, t.id";
         const std::string SELECT_REMINDER = "SELECT r.id, r.note_id, r.text, r.days, r.due_at, n.title, n.tree_id, r.uuid FROM reminder r JOIN note n ON n.id = r.note_id ";
 
@@ -63,6 +65,60 @@ namespace treemd
 
     std::string today() { return Moment::now().date; }
 
+    // 2024-01-01 was a Monday.
+    int weekdayOf(const std::string& date) { return (daysBetween("2024-01-01", date) % 7 + 7) % 7; }
+
+    const std::array<std::string, 7>& weekdays()
+    {
+        static const std::array<std::string, 7> NAMES{"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"};
+        return NAMES;
+    }
+
+    std::optional<std::string> repetitionOf(const std::string& text)
+    {
+        const std::string name = foldCase(trim(text));
+        if (std::ranges::contains(weekdays(), name))
+            return name;
+        if (name.empty() || name.size() > 2 || name.find_first_not_of("0123456789") != std::string::npos)
+            return std::nullopt;
+        const int day = std::stoi(name);
+        return day >= 1 && day <= 31 ? std::optional(std::to_string(day)) : std::nullopt;
+    }
+
+    std::string Task::next(const std::string& day) const
+    {
+        const std::string from = std::max(deadline, day);
+        if (from >= "9900")
+            return {}; // a year has four digits here
+        if (repeatDays > 0)
+        {
+            // From the deadline, so that a rent that is paid late does not come later every time.
+            const std::string first = deadline.empty() ? day : deadline;
+            return addDays(first, (daysBetween(first, from) / repeatDays + 1) * repeatDays);
+        }
+        if (repeatOn.empty())
+            return {};
+        if (const auto wanted = std::ranges::find(weekdays(), repeatOn); wanted != weekdays().end())
+            return addDays(from, (static_cast<int>(wanted - weekdays().begin()) - weekdayOf(from) + 6) % 7 + 1);
+        for (int months = 0;; ++months)
+        {
+            const std::string first = addMonths(from.substr(0, 8) + "01", months), last = addDays(addMonths(first, 1), -1);
+            if (const std::string there = std::min(addDays(first, std::stoi(repeatOn) - 1), last); there > from)
+                return there;
+        }
+    }
+
+    std::string Task::repetition() const
+    {
+        if (repeatDays > 0)
+            return "after " + std::to_string(repeatDays) + (repeatDays == 1 ? " day" : " days");
+        if (repeatOn.empty())
+            return {};
+        if (std::ranges::contains(weekdays(), repeatOn))
+            return "every " + std::string(1, static_cast<char>(repeatOn[0] - 'a' + 'A')) + repeatOn.substr(1);
+        return repeatOn == "31" ? "on the last day of every month" : "on day " + repeatOn + " of every month";
+    }
+
     std::vector<Task> Tasks::read(Statement rows) const
     {
         std::vector<Task> result;
@@ -84,6 +140,7 @@ namespace treemd
             task.createdAt = rows.integer(12);
             task.treeName = rows.text(13);
             task.noteTitle = rows.isNull(14) ? std::string() : rows.text(14);
+            task.repeatOn = rows.text(15);
             result.push_back(std::move(task));
         }
         return result;
@@ -99,6 +156,12 @@ namespace treemd
             (void)requireDay(task.deadline);
         if (task.repeatDays < 0 || task.repeatDays > MAX_DAYS)
             throw ModelError("A task can repeat after 1 to " + std::to_string(MAX_DAYS) + " days, or not at all.");
+        const auto repeatOn = task.repeatOn.empty() ? std::optional(std::string()) : repetitionOf(task.repeatOn);
+        if (!repeatOn || (task.repeatDays > 0 && !repeatOn->empty()))
+            throw ModelError("A task can come again on a day of the week or on a day of the month from 1 to 31, and not after some days then.");
+        Task begun = task;
+        begun.repeatOn = *repeatOn;
+        const std::string deadline = task.deadline.empty() && !repeatOn->empty() ? begun.next(addDays(today(), -1)) : task.deadline;
         Id treeId = task.treeId;
         if (task.noteId)
         {
@@ -112,16 +175,16 @@ namespace treemd
         Id id = task.id;
         if (id == 0)
         {
-            store_.database().run("INSERT INTO task(uuid, tree_id, note_id, title, description, group_name, deadline, repeat_days, asap, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", newUuid(), treeId, task.noteId, title,
-                                  task.description, trim(task.group), task.deadline, task.repeatDays, task.asap, nowMillis());
+            store_.database().run("INSERT INTO task(uuid, tree_id, note_id, title, description, group_name, deadline, repeat_days, repeat_on, asap, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", newUuid(), treeId, task.noteId, title,
+                                  task.description, trim(task.group), deadline, task.repeatDays, *repeatOn, task.asap, nowMillis());
             id = store_.database().lastInsertId();
         }
         else
         {
             if (!this->task(id))
                 throw ModelError("The task does not exist any more.");
-            store_.database().run("UPDATE task SET tree_id = ?, note_id = ?, title = ?, description = ?, group_name = ?, deadline = ?, repeat_days = ?, asap = ? WHERE id = ?", treeId, task.noteId, title, task.description,
-                                  trim(task.group), task.deadline, task.repeatDays, task.asap, id);
+            store_.database().run("UPDATE task SET tree_id = ?, note_id = ?, title = ?, description = ?, group_name = ?, deadline = ?, repeat_days = ?, repeat_on = ?, asap = ? WHERE id = ?", treeId, task.noteId, title, task.description,
+                                  trim(task.group), deadline, task.repeatDays, *repeatOn, task.asap, id);
         }
         transaction.commit();
         return id;
@@ -160,15 +223,9 @@ namespace treemd
         const auto found = task(id);
         if (!found)
             throw ModelError("The task does not exist any more.");
-        std::string next;
-        if (found->repeatDays > 0)
-        {
-            // From the deadline, so that a rent that is paid late does not come later every time.
-            const std::string from = found->deadline.empty() ? day : found->deadline;
-            const int late = std::max(0, daysBetween(from, day));
-            next = addDays(from, (late / found->repeatDays + 1) * found->repeatDays);
+        const std::string next = found->next(day);
+        if (!next.empty())
             store_.database().run("UPDATE task SET deadline = ?, last_done_at = ? WHERE id = ?", next, nowMillis(), id);
-        }
         else if (!found->done())
             store_.database().run("UPDATE task SET done_at = ? WHERE id = ?", nowMillis(), id);
         transaction.commit();

@@ -73,6 +73,19 @@ TEST_F(DailyTest, TheDaysHaveTheirNotesTasksAndReminders)
     EXPECT_EQ(days.at("2026-12-24")[0].id, late);
     EXPECT_EQ(days.at("2026-12-24")[0].text, "2026-12-24");
     EXPECT_TRUE(days.at("2026-12-24")[1].done);
+    Task monthly;
+    monthly.treeId = tree;
+    monthly.title = "monthly";
+    monthly.deadline = "2025-12-31";
+    monthly.repeatOn = "31";
+    const Id last = tasks.save(monthly);
+    const auto with = calendar(store, "2027-01-25", "2027-03-07", "2026-12-24");
+    ASSERT_TRUE(with.contains("2027-01-31") && with.contains("2027-02-28"));
+    ASSERT_EQ(with.at("2027-02-28").size(), 2u) << "a Sunday, too";
+    EXPECT_EQ(with.at("2027-02-28").front().text, "monthly");
+    EXPECT_TRUE(with.at("2027-02-28").front().again);
+    EXPECT_EQ(with.size(), 6u) << "the Sundays, as both last days are Sundays";
+    tasks.remove(last);
     // A sheet far behind the deadline has the right days too.
     const auto later = calendar(store, "2027-06-28", "2027-08-08", "2026-12-24");
     ASSERT_TRUE(later.contains("2027-07-04"));

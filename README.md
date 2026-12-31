@@ -28,7 +28,7 @@ Tree MD (`tree-md`) is a desktop editor for markdown notes that are kept in tree
 - **Templates**: any note with the tag `template`. `{{date}}`, `{{time}}`, `{{weekday}}` and `{{title}}` in it are filled in and the caret goes to `{{cursor}}`. `Ctrl+Shift+D` opens the note of today, made of
   the template with the title "Daily note" if there is one. It is kept by year and month: *Daily notes / 2026 / 12 / 2026-12-24*.
   The preview has headings in colours, emoji in colours and the common tags of HTML.
-- **Tasks** of a tree or of one note, with a deadline, a group, a description and "ASAP". A task may come again after a number of days. Those that are overdue are told in red at the
+- **Tasks** of a tree or of one note, with a deadline, a group, a description and "ASAP". A task may come again after a number of days, every week on a day such as Monday, or every month on a day such as the 1st. Those that are overdue are told in red at the
   top of the window, with a sound.
 - **Reminders** bring a note back to mind after some days. They stay above the notes until they are put off or confirmed.
   All of them are listed below the tasks (`F9`).
@@ -44,8 +44,8 @@ Tree MD (`tree-md`) is a desktop editor for markdown notes that are kept in tree
 - **Protected** notes cannot be changed or deleted, and no note can be added directly below them. When a note with notes below it is protected, or its protection is taken
   away, tree-md asks whether the notes below are meant too.
 - **Encrypted** notes (`Ctrl+Shift+X`), whose text only your password opens. See below.
-- **History.** Earlier titles and texts of a note are kept, by default one every ten minutes of writing and the last hundred. The
-  history shows what has changed since and brings a state back. Tags, properties and attachments have no history.
+- **History.** Earlier titles, texts, tags and properties of a note are kept, by default one state every ten minutes of writing and the last hundred. The
+  history shows what has changed since and brings a state back. Aliases, sources and attachments have no history.
 - **Claude** can answer questions about your notes, propose changes to them, write a new text where the caret is, correct the language of a selected text, or do with it what you write. See below.
 - **An internal API**: *File, Internal API…* is a console that reads and changes trees, notes, tasks and the rest by requests in the manner of REST, one or
   several in a row. They stay inside Tree MD: there is no server, and other programs cannot use it. [docs/internal-api.md](docs/internal-api.md) has all requests.

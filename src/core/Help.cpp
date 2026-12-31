@@ -47,6 +47,7 @@ namespace treemd
                     linked += text.substr(from, link.begin - from) + formatWikiLink(target->second, link.text());
                     from = link.end;
                 }
+            const Store::HistoryPause pause(store, notes[i]);
             store.setContent(notes[i], linked + text.substr(from));
             if (page.icon[0] != '\0')
                 store.setProperty(notes[i], "icon", page.icon);

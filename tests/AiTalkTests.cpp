@@ -832,6 +832,14 @@ TEST_F(AiTalkTest, TasksAndRemindersAreProposed)
     EXPECT_EQ(ai::takeBack(last(talk), writes), "");
     EXPECT_EQ(tasks.task(dig.id)->deadline, "2099-01-31");
     EXPECT_EQ(tasks.task(dig.id)->lastDoneAt, 0) << "it was never done";
+    use(talk, "propose_task", {{"action", "change"}, {"task", dig.uuid}, {"repeat_on", "Monday"}, {"reason", "r"}});
+    EXPECT_EQ(last(talk).summary(), "Change the task 'Dig', again every Monday");
+    EXPECT_EQ(ai::apply(last(talk), writes), "");
+    EXPECT_EQ(tasks.task(dig.id)->repeatOn + std::to_string(tasks.task(dig.id)->repeatDays), "monday0");
+    EXPECT_EQ(ai::takeBack(last(talk), writes), "");
+    EXPECT_EQ(tasks.task(dig.id)->repeatOn + std::to_string(tasks.task(dig.id)->repeatDays), "7");
+    use(talk, "propose_task", {{"action", "change"}, {"task", dig.uuid}, {"repeat_on", "someday"}, {"reason", "r"}});
+    EXPECT_TRUE(failed);
     tasks.setLastDone(dig.id, 1797858449123);
     use(talk, "propose_task", {{"action", "complete"}, {"task", dig.uuid}, {"reason", "r"}});
     EXPECT_EQ(ai::apply(last(talk), writes), "");

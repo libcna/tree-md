@@ -72,15 +72,32 @@ namespace treemd::ui::dialogs
         }
 
         /// What has changed in the note since the version.
-        void showChanges(Changes& into, const Version& version, const Note& now)
+        void showChanges(Changes& into, const Version& version, const Version& now)
         {
             into.clear();
-            if (version.title != now.title)
+            const auto showLine = [&](const std::string& name, const std::string& before, const std::string& after) {
+                if (before == after)
+                    return false;
+                if (!before.empty())
+                    into.addRemoved(name + ": " + before);
+                if (!after.empty())
+                    into.addAdded(name + ": " + after);
+                return true;
+            };
+            bool isOther = showLine("Title", version.title, now.title);
+            if (version.hasDetails)
             {
-                into.addRemoved("Title: " + version.title);
-                into.addAdded("Title: " + now.title);
+                isOther = showLine("Tags", join(version.tags, ", "), join(now.tags, ", ")) || isOther;
+                const auto lineOf = [](const Property& property) { return property.key + ": " + property.value; };
+                for (const auto& property : version.properties)
+                    if (!std::ranges::contains(now.properties, property))
+                        into.addRemoved(lineOf(property));
+                for (const auto& property : now.properties)
+                    if (!std::ranges::contains(version.properties, property))
+                        into.addAdded(lineOf(property));
+                isOther = isOther || version.properties != now.properties;
             }
-            else if (version.content == now.content)
+            if (!isOther && version.content == now.content)
                 into.addGap("This is the present state.");
             if (version.content != now.content)
                 into.addDiff(version.content, now.content);
@@ -104,6 +121,7 @@ namespace treemd::ui::dialogs
         auto* restore = dialog.addButton("Restore this version", Box::Place::Accept);
 
         const std::vector<Version> versions = host.vault().store().versions(note->id);
+        const Version present{0, note->id, note->title, note->content, note->updatedAt, true, host.vault().store().tags(note->id), host.vault().store().properties(note->id)};
         auto* list = new Sized<RowList>(QSize(px(230), px(420)), "No earlier states yet.");
         list->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
         for (const auto& version : versions)
@@ -120,10 +138,10 @@ namespace treemd::ui::dialogs
             const auto chosen = list->selectedItems();
             return chosen.isEmpty() ? nullptr : &versions[static_cast<std::size_t>(list->row(chosen.front()))];
         };
-        const auto update = [=, &note] {
+        const auto update = [=, &present] {
             const Version* version = selected();
             if (version != nullptr)
-                showChanges(*changes, *version, *note);
+                showChanges(*changes, *version, present);
             setText(*whole, version != nullptr ? version->content : std::string());
         };
         QObject::connect(list, &QListWidget::itemSelectionChanged, list, update);
