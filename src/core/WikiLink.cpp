@@ -5,6 +5,7 @@
 
 #include <md4c.h>
 
+#include "core/Markdown.hpp"
 #include "core/Util.hpp"
 
 namespace treemd
@@ -123,6 +124,29 @@ namespace treemd
 
     std::string linkTarget(std::string_view note, std::string_view heading) { return std::string(note) + (heading.empty() ? "" : "#") + std::string(heading); }
 
+    bool looksLikeFile(std::string_view target)
+    {
+        constexpr std::size_t LONGEST = 5; // "jpeg", "xhtml"
+        if (readFileOfNote(target))
+            return true;
+        const auto dot = target.rfind('.');
+        if (dot == std::string_view::npos || dot == 0 || dot + 1 == target.size() || target.size() - dot - 1 > LONGEST)
+            return false;
+        const std::string_view extension = target.substr(dot + 1);
+        const auto isLetter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+        return std::ranges::all_of(extension, [&](char c) { return isLetter(c) || (c >= '0' && c <= '9'); }) && std::ranges::any_of(extension, isLetter);
+    }
+
+    std::string fileOfNote(std::string_view uuid, std::string_view fileName) { return std::string(uuid) + "/" + std::string(fileName); }
+
+    std::optional<std::pair<std::string, std::string>> readFileOfNote(std::string_view target)
+    {
+        const auto slash = target.find('/');
+        if (slash == std::string_view::npos || slash + 1 == target.size() || !isUuid(target.substr(0, slash)))
+            return std::nullopt;
+        return std::pair(std::string(target.substr(0, slash)), std::string(target.substr(slash + 1)));
+    }
+
     std::string linkableHeading(std::string_view text)
     {
         std::string out;
@@ -145,21 +169,19 @@ namespace treemd
         const auto plain = withoutRawLinks(markdown);
         const std::string_view text = plain ? std::string_view(*plain) : markdown;
         std::vector<WikiLink> links;
-        for (const std::size_t place : placesInLinks(text))
-        {
-            const auto begin = text.rfind("[[", place);
-            const auto end = text.find("]]", place);
+        const auto add = [&](std::size_t begin, std::size_t end, bool embed) {
             if (begin == std::string_view::npos || end == std::string_view::npos)
-                continue;
+                return;
             const std::string_view content = markdown.substr(begin + 2, end - begin - 2);
             WikiLink link;
             link.begin = begin;
             link.end = end + 2;
+            link.embed = embed;
             if (plain && content != text.substr(begin + 2, end - begin - 2))
             {
                 link.target = rawTarget(nameInRaw(content));
                 links.push_back(std::move(link));
-                continue;
+                return;
             }
             const auto bar = content.find('|');
             // Inside of a table the bar is written as "\|".
@@ -169,7 +191,13 @@ namespace treemd
                 link.label = trim(content.substr(bar + 1));
             if (!link.target.empty())
                 links.push_back(std::move(link));
-        }
+        };
+        for (const std::size_t place : placesInLinks(text))
+            add(text.rfind("[[", place), text.find("]]", place), false);
+        const auto linked = static_cast<std::ptrdiff_t>(links.size());
+        for (const std::size_t place : md::placesOfTargets(markdown, "![[", "", [](const md::Span& span) { return span.kind == md::SpanKind::WikiLink && span.embed; }))
+            add(place + 1, text.find("]]", place), true);
+        std::ranges::inplace_merge(links, links.begin() + linked, {}, &WikiLink::begin);
         return links;
     }
 
@@ -200,7 +228,7 @@ namespace treemd
         std::string probe = text;
         probe.replace(link.embed ? begin - 1 : begin, caret - (link.embed ? begin - 1 : begin), "[[x]]");
         for (const auto& found : scanWikiLinks(probe))
-            if (found.begin == (link.embed ? begin - 1 : begin))
+            if (!found.embed && found.begin == (link.embed ? begin - 1 : begin))
                 return link;
         return std::nullopt;
     }

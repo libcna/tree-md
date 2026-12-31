@@ -572,3 +572,70 @@ TEST_F(ViewTest, ATableOfNotesFollowsWhatIsWritten)
     settle();
     EXPECT_FALSE(find(view(), "Other"));
 }
+
+TEST_F(ViewTest, ANoteIsShownInsideOfAnother)
+{
+    const Id soup = add("Soup", "Boil water.\n\n- [ ] stir\n\n![[pot.bmp]]\n\n# Salt\n\nA little."), menu = add("Menu", "Before\n\n![[Soup]]\n\n![[Soup#Salt]]\n\n| x |\n|---|\n| ![[Soup]] |\n\nafter ![[Bread]]");
+    window->vault().attachData(soup, "pot.bmp", BITMAP);
+    show(menu);
+    EXPECT_TRUE(find(view(), "Boil water."));
+    EXPECT_TRUE(find(view(), "Soup › Salt"));
+    EXPECT_EQ(view()->pictures().size(), 1u) << "the attachment of the other note";
+    const auto before = [this] { return view()->document()->find("Before").block(); };
+    before().setUserData(new QTextBlockUserData);
+
+    // A box belongs to the other text.
+    ASSERT_EQ(view()->checkBoxes().size(), 1u);
+    click(Shown{view()->viewport(), view()->checkBoxes().front()});
+    EXPECT_TRUE(shows("This box belongs to the note that is shown here. Open that note to tick it."));
+    EXPECT_EQ(source().find("[x]"), std::string::npos);
+    EXPECT_EQ(store().note(soup)->content.find("[x]"), std::string::npos);
+
+    // There is only one text.
+    store().setContent(soup, "Cold today.\n\n# Salt\n\nMuch.");
+    window->notesChanged();
+    settle();
+    EXPECT_TRUE(find(view(), "Cold today."));
+    EXPECT_TRUE(find(view(), "Much."));
+    EXPECT_FALSE(find(view(), "Boil water."));
+    EXPECT_NE(before().userData(), nullptr) << "what is around it stays as it is";
+
+    // A note that is made later comes into its place.
+    add("Bread", "Knead it.");
+    window->notesChanged();
+    settle();
+    EXPECT_TRUE(find(view(), "Knead it."));
+    clickText(view(), "Soup");
+    EXPECT_EQ(titleText(), "Soup");
+}
+
+TEST_F(ViewTest, TheMenuOfALinkOpensItInANewTab)
+{
+    const Id a = add("A", "[[B]] and [[Nowhere]] and [web](https://example.org) and words");
+    add("B", "the other one");
+    show(a);
+    askForMenu(find(view(), "B"));
+    ASSERT_NE(openMenu(), nullptr);
+    EXPECT_NE(actionOf(openMenu()->actions(), "Copy"), nullptr) << "what was there is there still";
+    chooseFromMenu("Open in a new tab");
+    settle();
+    EXPECT_EQ(titleText(), "B");
+    EXPECT_EQ(tabs(), (std::vector<std::string>{"A", "B"}));
+
+    show(a);
+    askForMenu(find(view(), "B"));
+    chooseFromMenu("Open");
+    settle();
+    EXPECT_EQ(titleText(), "B");
+    EXPECT_EQ(tabs(), (std::vector<std::string>{"A", "B"})) << "it is open already, so its tab is shown";
+
+    show(a);
+    for (const char* text : {"Nowhere", "web", " and words"})
+    {
+        askForMenu(find(view(), text));
+        ASSERT_NE(openMenu(), nullptr) << text;
+        EXPECT_EQ(actionOf(openMenu()->actions(), "Open in a new tab"), nullptr) << text;
+        openMenu()->close();
+        settle();
+    }
+}

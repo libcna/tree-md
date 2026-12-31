@@ -272,7 +272,8 @@ namespace treemd
                 probe.append(markdown, done);
                 std::unordered_set<std::size_t> links;
                 for (const auto& link : scanWikiLinks(probe))
-                    links.insert(link.begin);
+                    if (!link.embed) // of a word behind a "!"
+                        links.insert(link.begin);
                 std::size_t i = 0;
                 std::erase_if(places, [&](const Place&) { return !links.contains(begins[i++]); });
             }
@@ -472,7 +473,7 @@ namespace treemd
             text.replace(place->begin, place->end - place->begin, each);
             const auto links = scanWikiLinks(text);
             const auto made = std::ranges::find(links, place->begin, &WikiLink::begin);
-            if (made == links.end() || made->end != place->begin + each.size() || !leadsThere(made->target))
+            if (made == links.end() || made->embed || made->end != place->begin + each.size() || !leadsThere(made->target))
                 continue;
             store.keepVersion(source);
             store.setContent(source, text);

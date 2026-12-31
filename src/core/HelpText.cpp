@@ -491,6 +491,7 @@ Each level has a colour of its own, for the light and for the dark look: *Settin
 A tree gives every note one place. Links connect notes across all trees.
 
 - [[Write a link]]
+- [[A note inside of another]]
 - [[Links in both directions]]
 - [[Aliases]]: other names of a note
 - [[Wanted notes]]: notes that you still want to write
@@ -519,6 +520,28 @@ Type `[[` and a part of the title. Tree MD suggests notes; `Enter` takes the cho
 - *Copy link* (`Ctrl+Shift+L`) copies a link to the note that is shown. It uses the **identifier** when the title is not unique. The identifier never changes.
 
 When a note gets another title, links to it are changed in all other notes, but not in protected ones.
+
+In the preview, a click with the right button on a link offers to open the note **in a new tab**. `Ctrl` and a click does the same.
+)md"},
+
+{1, "A note inside of another", "🪆", R"md(# A note inside of another
+
+With a `!` before the brackets, the text of the other note is shown in the preview, in the place of the link:
+
+| You write | You get |
+|---|---|
+| `![[Tomatoes]]` | the whole text of the note |
+| `![[Tomatoes#Watering]]` | what stands below the heading *Watering*, up to the next one of its level |
+| `![[#Watering]]` | the same from this note |
+| `![[Tomatoes\|the red ones]]` | the whole text, with another title above it |
+
+There is still only **one text**: what you change in the other note is changed here, too. The title above it leads to that note. Its pictures, links and tables of notes are those of the other note. Its boxes can only be ticked there.
+
+- After `![[` Tree MD suggests the attachments of the note and other notes. If an attachment has the name, it is shown; see [[Pictures and attachments]].
+- In the cell of a table or in a heading, there is no room for a text, so it is a link.
+- The text of an encrypted note is not shown. A note does not show itself, and notes are shown in each other up to five levels deep.
+- It counts as a link: the other note tells where it is shown, and a new title is followed.
+- Exported web pages show the text, too, if the other note is exported with them. In markdown files it is a link.
 )md"},
 
 {1, "Links in both directions", "🔁", R"md(# Links in both directions

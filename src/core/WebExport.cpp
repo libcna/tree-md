@@ -7,6 +7,7 @@
 #include <set>
 
 #include "core/Markdown.hpp"
+#include "core/NoteEmbed.hpp"
 #include "core/NoteTable.hpp"
 #include "core/Sources.hpp"
 #include "core/Util.hpp"
@@ -150,6 +151,9 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                     for (std::size_t i = 0; i < colors_.size(); ++i)
                         style += ".text h" + std::to_string(i + 1) + " { color: " + colors_[i] + "; }\n";
                     write("style.css", style);
+                    // The files first: a text shows its own, and those of texts that are embedded in it.
+                    for (const Id id : order_)
+                        copyFiles(id);
                     for (const Id id : order_)
                         writeNote(id);
                     writeContents();
@@ -257,31 +261,35 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                 return text + "</ul>\n</nav>\n";
             }
 
-            void writeNote(Id id)
+            void copyFiles(Id id)
             {
                 Page& page = pages_.at(id);
-                const std::string up = page.address.starts_with("pages/") ? "../" : "";
-                auto note = store_.note(id);
-                if (note->isEncrypted)
-                    note->content = NOT_EXPORTED;
-
-                // The files first: the text shows them.
+                const std::string& uuid = page.note.uuid;
                 for (const auto& attachment : store_.attachments(id))
                 {
                     const auto file = vault_.attachmentFile(attachment);
                     std::error_code error;
-                    if (!isUuid(note->uuid) || std::filesystem::symlink_status(file, error).type() != std::filesystem::file_type::regular)
+                    if (!isUuid(uuid) || std::filesystem::symlink_status(file, error).type() != std::filesystem::file_type::regular)
                     {
                         ++result_.missing;
                         continue;
                     }
-                    const std::filesystem::path place = std::filesystem::path("files") / note->uuid;
+                    const std::filesystem::path place = std::filesystem::path("files") / uuid;
                     std::filesystem::create_directories(directory_ / place);
                     std::filesystem::copy_file(file, directory_ / place / file.filename());
                     std::filesystem::permissions(directory_ / place / file.filename(), std::filesystem::perms::owner_write, std::filesystem::perm_options::add, error);
-                    page.files[attachment.fileName] = "files/" + note->uuid + "/" + addressPart(file.filename().string());
+                    page.files[attachment.fileName] = "files/" + uuid + "/" + addressPart(file.filename().string());
                     ++result_.files;
                 }
+            }
+
+            void writeNote(Id id)
+            {
+                const Page& page = pages_.at(id);
+                const std::string up = page.address.starts_with("pages/") ? "../" : "";
+                auto note = store_.note(id);
+                if (note->isEncrypted)
+                    note->content = NOT_EXPORTED;
 
                 std::string text = head(note->title, up) + tree(id, up) + "<main>\n";
                 std::vector<Id> above;
@@ -415,10 +423,21 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                 using Kind = md::BlockKind;
                 switch (block.kind)
                 {
-                case Kind::Paragraph: return tight ? spans(block.spans) + "\n" : "<p>" + spans(block.spans) + "</p>\n";
+                case Kind::Paragraph:
+                    // The text of a note that is not exported is not given away.
+                    if (const auto other = noteembed::expand(store_, block, here_->note.id, [this](Id id) { return pages_.contains(id); }))
+                    {
+                        ++embedded_;
+                        const std::string text = blocks(other->children, tight);
+                        --embedded_;
+                        return text;
+                    }
+                    return tight ? spans(block.spans) + "\n" : "<p>" + spans(block.spans) + "</p>\n";
                 case Kind::Heading:
                 {
                     const std::string tag = "h" + std::to_string(std::clamp(block.level, 1, 6));
+                    if (embedded_ > 0)
+                        return "<" + tag + ">" + spans(block.spans) + "</" + tag + ">\n"; // links lead to the one in its own page
                     const auto& anchors = anchorsOf(here_->note.id).second;
                     const std::string place = headingNumber_ < anchors.size() ? " id=\"" + escaped(anchors[headingNumber_]) + "\"" : std::string();
                     ++headingNumber_;
@@ -470,6 +489,11 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
             /// The address of an attachment of the note, by its name as it is or with "%20" and the like in it.
             [[nodiscard]] std::optional<std::string> fileAddress(const std::string& name) const
             {
+                if (const auto other = readFileOfNote(name)) // in a text that is embedded
+                    if (const auto note = store_.infoByUuid(other->first); note && pages_.contains(note->id))
+                        for (const std::string& each : {other->second, percentDecoded(other->second)})
+                            if (const auto& files = pages_.at(note->id).files; files.contains(each))
+                                return up_ + files.at(each);
                 for (const std::string& each : {name, percentDecoded(name)})
                     if (const auto found = here_->files.find(each); found != here_->files.end())
                         return up_ + found->second;
@@ -509,7 +533,7 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
                 case Kind::Image: return picture(span.target, md::plainText(span.children), span.width);
                 case Kind::WikiLink:
                 {
-                    if (span.embed)
+                    if (span.embed && store_.meansFile(here_->note.id, span.target))
                         return picture("attachment:" + span.target, md::plainText(span.children), span.width);
                     const std::string label = md::plainText(span.children);
                     const auto notes = store_.resolveLink(span.target, here_->note.id);
@@ -559,6 +583,7 @@ footer { margin-top: 32px; font-size: 13px; color: #6b7280; }
             std::map<Id, std::pair<std::vector<md::Heading>, std::vector<std::string>>> anchors_;
             const Page* here_ = nullptr; ///< whose text is being written
             std::size_t headingNumber_ = 0; ///< of the next heading in it
+            int embedded_ = 0; ///< how many texts of other notes are around what is being written
             std::string up_;
         };
     }

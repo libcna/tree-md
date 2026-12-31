@@ -251,3 +251,12 @@ TEST_F(MarkdownExportTest, AHeadingWithALinkInItIsFound)
     EXPECT_NE(text.find("# [Named Destination](Named%20Destination.md)\n"), std::string::npos) << text;
     EXPECT_NE(text.find("[a](#named-destination) [b](#named-destination-1)"), std::string::npos) << text;
 }
+
+TEST_F(MarkdownExportTest, NotesInsideOfOthersBecomeLinks)
+{
+    const Id top = add("Top", "![[Soup]] ![[Soup#Boil it]] ![[Soup|300]] ![[Soup|the soup]] ![[Hidden]] ![[gone.png]] `![[Soup]]`");
+    add("Soup", "# Boil it", top);
+    add("Hidden");
+    run(top);
+    EXPECT_EQ(body("Top/Top.md"), "[Soup](Soup.md) [Soup › Boil it](Soup.md#boil-it) [Soup](Soup.md) [the soup](Soup.md) ![[Hidden]] ![[gone.png]] `![[Soup]]`\n");
+}

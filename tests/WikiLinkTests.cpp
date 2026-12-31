@@ -47,11 +47,29 @@ TEST(WikiLinks, NeedATargetOnOneLine)
     EXPECT_EQ(links[0].target, "b");
 }
 
-TEST(WikiLinks, AreNotTheAttachmentsShownInPlace)
+TEST(WikiLinks, ShowTheirTargetInPlaceBehindAMark)
 {
-    const auto links = scanWikiLinks("![[diagram.png]] and [[note]]!");
-    ASSERT_EQ(links.size(), 1u);
-    EXPECT_EQ(links[0].target, "note");
+    const std::string text = "![[diagram.png]] and [[note]]! ![[Note#Part|300]] `![[code]]` ![[a_b_c]] ![[*x*]] ![[]]\n\n| ![[cell\\|label]] | [[x]] |\n|---|---|\n";
+    std::string found;
+    for (const auto& link : scanWikiLinks(text))
+    {
+        found += (link.embed ? "!" : "") + link.target + (link.label.empty() ? "" : "|" + link.label) + ";";
+        EXPECT_EQ(text.substr(link.begin, 2), "[[");
+        EXPECT_EQ(text.substr(link.end - 2, 2), "]]");
+        EXPECT_EQ(link.embed, link.begin > 0 && text[link.begin - 1] == '!');
+    }
+    EXPECT_EQ(found, "!diagram.png;note;!Note#Part|300;!a_b_c;!cell|label;x;");
+}
+
+TEST(WikiLinks, TellFilesFromNotes)
+{
+    const std::string uuid = "0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11";
+    for (const std::string& each : {std::string("a.png"), std::string("my report.PDF"), std::string("a.tar.gz"), std::string("x.mp3"), uuid + "/README"})
+        EXPECT_TRUE(looksLikeFile(each)) << each;
+    for (const std::string& each : {std::string("Shopping"), std::string("Issue 1.2"), std::string("Mr. Brown"), std::string(".png"), std::string("End."), std::string("std::vector"), uuid, std::string("a.png#x")})
+        EXPECT_FALSE(looksLikeFile(each)) << each;
+    EXPECT_EQ(readFileOfNote(fileOfNote(uuid, "a b.png")), std::pair(uuid, std::string("a b.png")));
+    EXPECT_FALSE(readFileOfNote("a/b.png"));
 }
 
 TEST(WikiLinks, AreWrittenAndRetargeted)
@@ -66,8 +84,8 @@ TEST(WikiLinks, AreWrittenAndRetargeted)
     EXPECT_FALSE(isLinkableTitle("0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11"));
 
     std::string text = "[[Old]], [[old|label]], `[[Old]]`, ![[Old]], [[Older]]";
-    EXPECT_EQ(retargetWikiLinks(text, "Old", "New name"), 2);
-    EXPECT_EQ(text, "[[New name]], [[New name|label]], `[[Old]]`, ![[Old]], [[Older]]");
+    EXPECT_EQ(retargetWikiLinks(text, "Old", "New name"), 3);
+    EXPECT_EQ(text, "[[New name]], [[New name|label]], `[[Old]]`, ![[New name]], [[Older]]");
 }
 
 TEST(WikiLinks, InTablesHaveAnEscapedBar)

@@ -530,6 +530,15 @@ CREATE TABLE note_version_detail (
             database_.execute(SCHEMA_10);
         database_.execute("PRAGMA user_version = " + std::to_string(SCHEMA_VERSION));
         checkFormat();
+        if (found > 0 && found < 10)
+        {
+            std::vector<Id> embedding;
+            auto rows = database_.query("SELECT id FROM note WHERE instr(content, '![[') > 0");
+            while (rows.step())
+                embedding.push_back(rows.integer(0));
+            for (const Id id : embedding)
+                rereadEmbedding(id);
+        }
         transaction.commit();
     }
 
@@ -878,9 +887,9 @@ CREATE TABLE note_version_detail (
                 std::string content = row.text(0);
                 const auto follow = [&](const WikiLink& each) -> std::optional<std::string> {
                     const auto [called, heading] = readLink(each.target);
-                    if (!meant(source, called))
+                    if (!meant(source, called) || (each.embed && meansFile(source, each.target)))
                         return std::nullopt;
-                    if (isRawTarget(target) && (!heading.empty() || !each.label.empty())) // which have no place in a raw link
+                    if (isRawTarget(target) && (!heading.empty() || !each.label.empty() || each.embed)) // which have no place in a raw link
                         return linkTarget(before.uuid, linkTarget(before.uuid, heading).size() <= MAX_LINK_TARGET ? heading : std::string());
                     if (heading.empty())
                         return target;
@@ -2040,18 +2049,49 @@ CREATE TABLE note_version_detail (
         return row.step() ? std::optional(readAttachment(row)) : std::nullopt;
     }
 
+    std::optional<Attachment> Store::attachmentMeant(Id noteId, const std::string& target)
+    {
+        if (auto found = attachmentByName(noteId, target))
+            return found;
+        if (const std::string name = percentDecoded(target); name != target)
+            if (auto found = attachmentByName(noteId, name))
+                return found;
+        if (const auto other = readFileOfNote(target))
+            if (const auto note = infoByUuid(other->first); note && note->id != noteId)
+                return attachmentMeant(note->id, other->second);
+        return std::nullopt;
+    }
+
+    bool Store::meansFile(Id noteId, const std::string& target) { return attachmentMeant(noteId, target) || (looksLikeFile(target) && resolveLink(target, noteId).empty()); }
+
+    std::vector<WikiLink> Store::linksIn(Id noteId, const std::string& content)
+    {
+        auto links = scanWikiLinks(content);
+        std::erase_if(links, [&](const WikiLink& link) { return link.embed && meansFile(noteId, link.target); });
+        return links;
+    }
+
     Attachment Store::addAttachment(Id noteId, const std::string& fileName, std::int64_t size)
     {
         requireWritable(noteId);
+        Transaction transaction(database_);
         database_.run("INSERT INTO attachment(uuid, note_id, file_name, size, created_at) VALUES (?, ?, ?, ?, ?)", newUuid(), noteId, fileName, size, nowMillis());
-        return *attachment(database_.lastInsertId());
+        const Id id = database_.lastInsertId();
+        rereadEmbedding(noteId);
+        transaction.commit();
+        return *attachment(id);
     }
 
     void Store::removeAttachment(Id id)
     {
-        if (const auto found = attachment(id))
-            requireWritable(found->noteId);
+        const auto found = attachment(id);
+        if (!found)
+            return;
+        requireWritable(found->noteId);
+        Transaction transaction(database_);
         database_.run("DELETE FROM attachment WHERE id = ?", id);
+        rereadEmbedding(found->noteId);
+        transaction.commit();
     }
 
     // --- settings -------------------------------------------------------------------------------------------------

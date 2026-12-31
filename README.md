@@ -69,6 +69,7 @@ Tree MD (`tree-md`) is a desktop editor for markdown notes that are kept in tree
 | `[[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11]]` | the note with this identifier, shown with its title |
 | `[[0b9f6c1e-5a52-4d0e-9a53-0c1f5a2e7d11\|vector]]` | the same, shown with this text |
 | `[[[[std::map::operator[]]]]]` | a raw link, like a raw string of C++: all between `[[[[` and `]]]]` is the name of a note, also `[]`, `\|` and `#`. It has no heading, no other text and no identifier |
+| `![[std::vector]]`, `![[std::vector#Iterators]]` | the text of this note, or what stands below this heading, shown in place; an attachment of this name comes first |
 | `![[picture.png]]` | an attachment of the note; pictures are shown in place |
 | `![name](https://…/picture.png)` | a picture on the web, shown in place |
 | `![[picture.png\|300]]`, `![name\|300](https://…)` | the same, 300 points wide |

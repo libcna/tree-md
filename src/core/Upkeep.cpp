@@ -85,7 +85,7 @@ namespace treemd
         {
             const Id source = texts.integer(0);
             std::set<std::string> told;
-            for (const auto& link : scanWikiLinks(texts.text(1)))
+            for (const auto& link : store.linksIn(source, texts.text(1)))
             {
                 const auto [name, heading] = store.readLink(link.target);
                 const auto targets = heading.empty() ? std::vector<NoteInfo>() : store.resolveLink(link.target, source);

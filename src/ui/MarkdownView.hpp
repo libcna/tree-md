@@ -60,7 +60,8 @@ namespace treemd::ui
             std::function<void(const std::string& address)> openLink;
             /// A link to a note was clicked; @p newTab with the Ctrl key or the middle button.
             std::function<void(const std::string& target, bool newTab)> openWikiLink;
-            /// The check box of a task was clicked; see md::Block::taskOffset.
+            /// The check box of a task was clicked; see md::Block::taskOffset. SourcePlace::UNKNOWN for one of another text, which
+            /// stays as it is.
             std::function<void(std::size_t markOffset)> toggleTask;
             /// The file behind the address of a picture or an embedded attachment, if it is a local one.
             std::function<std::optional<std::filesystem::path>(const std::string& source)> resolveFile;
@@ -72,8 +73,9 @@ namespace treemd::ui
             std::function<Target(const std::string& target)> lookUp;
             /// The text of a block of code was put on the clipboard with its button.
             std::function<void()> codeCopied;
-            /// What is shown in place of a block of code with this word behind the ```, if it is not to be shown as code.
-            std::function<std::optional<md::Block>(const std::string& info, const std::string& code)> replaceCode;
+            /// What is shown in place of a block of code, or of a paragraph that embeds something, if it is not to be shown as it is.
+            /// It is asked for the blocks of the text, not for those that it gives itself.
+            std::function<std::optional<md::Block>(const md::Block& block)> replace;
             /// Whether a block with this word behind the ``` can be run, and what its button does.
             std::function<bool(const std::string& info)> canRun;
             std::function<void(const std::string& info, const std::string& code)> run;
@@ -87,10 +89,10 @@ namespace treemd::ui
         void setMarkdown(std::string_view markdown);
         /// Makes everything anew.
         void renderAgain();
-        /// Asks again where the links lead, which files are there and what stands in the place of code, and makes anew what has changed.
+        /// Asks again where the links lead, which files are there and what replaces blocks, and makes anew what has changed.
         void refreshLinks();
-        /// The same for what replaceCode() gives, which is all that a text elsewhere can change.
-        void refreshCode();
+        /// The same for what replace() gives, which is all that a text elsewhere can change.
+        void refreshReplaced();
         /// Forgets the text. The next one may be that of another note, whose files are others although they have the
         /// same names.
         void reset();
@@ -178,6 +180,7 @@ namespace treemd::ui
         {
             std::function<void(bool newTab)> click;
             std::string tip;
+            bool toNote = false; ///< to one that there is, so that it can be opened in a new tab
         };
         /// What is painted and is no text: it belongs to some paragraphs of a part.
         struct Mark
@@ -343,8 +346,8 @@ namespace treemd::ui
         std::string markdown_;
         std::map<std::string, Target> targets_;
         std::map<std::string, std::optional<std::filesystem::path>> files_;
-        std::map<std::pair<std::string, std::string>, md::Block> replaced_; ///< what stands for a language and its code
-        std::vector<std::unique_ptr<Part>> parts_;                          ///< what is shown
+        std::vector<std::pair<md::Block, md::Block>> replaced_; ///< blocks of the text, and what is shown in their places
+        std::vector<std::unique_ptr<Part>> parts_;              ///< what is shown
         Look look_ = lookOf({});
         double scale_ = 0; ///< of the interface when the parts were made
         std::pair<int, int> fittedTo_; ///< the widths of the view and of its page when pictures and tables were fitted

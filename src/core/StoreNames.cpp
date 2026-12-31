@@ -285,7 +285,7 @@ namespace treemd
         std::set<std::string> gone = linkedFrom({noteId}), added;
         const std::set<std::string> before = gone;
         database_.run("DELETE FROM link WHERE source_id = ?", noteId);
-        for (const auto& link : scanWikiLinks(content))
+        for (const auto& link : linksIn(noteId, content))
         {
             const std::string name = readLink(link.target).note, key = foldCase(name);
             if (name.empty())
@@ -310,6 +310,13 @@ namespace treemd
         std::set<Id> sources;
         for (const auto& name : names)
         {
+            // ![[Name.txt]] is taken for a file as long as no note is called so.
+            if (looksLikeFile(name))
+            {
+                auto rows = database_.query("SELECT id FROM note WHERE instr(lower(content), ?) > 0", "![[" + name);
+                while (rows.step())
+                    sources.insert(rows.integer(0));
+            }
             if (name.find('#') == std::string::npos)
                 continue;
             // A link that begins with this name is kept with it, or with one of the shorter names that it can be read as.
@@ -333,6 +340,13 @@ namespace treemd
             if (row.step())
                 indexLinks(source, row.text(0));
         }
+    }
+
+    void Store::rereadEmbedding(Id noteId)
+    {
+        auto row = database_.query("SELECT content FROM note WHERE id = ? AND instr(content, '![[') > 0", noteId);
+        if (row.step())
+            indexLinks(noteId, row.text(0));
     }
 
     void Store::rereadOldLinks()

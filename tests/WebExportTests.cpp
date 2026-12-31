@@ -180,3 +180,18 @@ TEST_F(WebExportTest, ATableOfNotesHasOnlyThoseThatAreExported)
     EXPECT_FALSE(has(index, "Diary"));
     EXPECT_FALSE(has(index, "tree:this"));
 }
+
+TEST_F(WebExportTest, NotesInsideOfOthersAreShownInPlace)
+{
+    const Id top = add("Top", "# Mine\n\n![[Soup]]\n\n![[Hidden]]\n\n# Mine\n\n| a |\n|---|\n| ![[Soup]] |\n"), soup = add("Soup", "# Boil\n\n![[pot.png]] and [[#Boil]] ![[Hidden]]", top);
+    add("Hidden", "the treasure");
+    vault.attachData(soup, "pot.png", "PNG");
+    const auto result = run(top);
+    const std::string page = read(result.index), uuid = store.info(soup)->uuid;
+    EXPECT_TRUE(has(page, "<blockquote>\n<p><strong><a href=\"pages/soup.html\">Soup</a></strong></p>\n<h1>Boil</h1>\n<p><img src=\"files/" + uuid + "/pot.png\" alt=\"pot.png\"> and <a href=\"pages/soup.html#boil\">Boil</a></p>")) << page;
+    EXPECT_FALSE(has(page, "treasure")) << "a note that is not exported is not given away";
+    EXPECT_TRUE(has(page, "<span class=\"outside\">Hidden</span>"));
+    EXPECT_TRUE(has(page, "<h1 id=\"mine\">Mine</h1>") && has(page, "<h1 id=\"mine-1\">Mine</h1>")) << "the headings of the text itself are counted without those";
+    EXPECT_TRUE(has(page, "<td><a href=\"pages/soup.html\">Soup</a></td>")) << "a cell has no room for a note";
+    EXPECT_TRUE(has(read(result.directory / "pages/soup.html"), "<h2>Linked from</h2>"));
+}

@@ -134,6 +134,12 @@ namespace treemd::ui
         int cellBeside() { return px(9); }
         int cellAbove() { return px(4); }
 
+        /// The blocks for which the owner of the view is asked; see Callbacks::replace.
+        bool canBeReplaced(const md::Block& block)
+        {
+            return block.kind == md::BlockKind::CodeBlock || (block.kind == md::BlockKind::Paragraph && std::ranges::any_of(block.spans, [](const md::Span& span) { return span.kind == md::SpanKind::WikiLink && span.embed; }));
+        }
+
         bool isWordLetter(const QString& text, int at)
         {
             char32_t c = text[at].unicode();
@@ -279,7 +285,10 @@ namespace treemd::ui
             style.color = view_.look_.text;
             switch (block.kind)
             {
-            case md::BlockKind::Paragraph: addInline(block.spans, into, style); break;
+            case md::BlockKind::Paragraph:
+                if (!addReplacement(block, into, size))
+                    addInline(block.spans, into, style);
+                break;
             case md::BlockKind::Heading:
             {
                 style.bold = true;
@@ -325,14 +334,8 @@ namespace treemd::ui
             case md::BlockKind::BulletList:
             case md::BlockKind::OrderedList: list(block, into, size); break;
             case md::BlockKind::CodeBlock:
-                if (view_.callbacks_.replaceCode)
-                    if (const auto other = view_.callbacks_.replaceCode(block.info, block.text))
-                    {
-                        view_.replaced_[{block.info, block.text}] = *other;
-                        addBlock(*other, into, size);
-                        break;
-                    }
-                codeBlock(block, into, size);
+                if (!addReplacement(block, into, size))
+                    codeBlock(block, into, size);
                 break;
             case md::BlockKind::Rule:
             {
@@ -348,6 +351,25 @@ namespace treemd::ui
             case md::BlockKind::Table: table(block, into, size); break;
             default: addBlocks(block.children, into, size); break;
             }
+        }
+
+        /// Shows what the owner of the view gives in place of a block. Returns whether there is anything.
+        bool addReplacement(const md::Block& block, Column& into, double size)
+        {
+            if (isReplacing_ || !canBeReplaced(block) || !view_.callbacks_.replace)
+                return false;
+            const auto other = view_.callbacks_.replace(block);
+            if (!other)
+                return false;
+            const auto known = std::ranges::find(view_.replaced_, block, &std::pair<md::Block, md::Block>::first);
+            if (known != view_.replaced_.end())
+                known->second = *other;
+            else
+                view_.replaced_.emplace_back(block, *other);
+            isReplacing_ = true;
+            addBlock(*other, into, size);
+            isReplacing_ = false;
+            return true;
         }
 
         void codeBlock(const md::Block& block, Column& into, double size)
@@ -638,9 +660,13 @@ namespace treemd::ui
                 const auto file = view_.resolveFile("attachment:" + span.target);
                 if (file && isPicture(*file))
                     return addPicture(*file, "attachment:" + span.target, span.width, style, into);
-                style.color = file ? view_.look_.link : view_.look_.missing;
-                style.link = addLink("attachment:" + span.target, file ? file->string() : "No attachment of this name");
-                return addText(text.empty() ? span.target : text, style);
+                // A note that is not shown in place, as in the cell of a table, is a link.
+                if (file || (looksLikeFile(span.target) && view_.lookUp(span.target).state == Target::State::Missing))
+                {
+                    style.color = file ? view_.look_.link : view_.look_.missing;
+                    style.link = addLink("attachment:" + span.target, file ? file->string() : "No attachment of this name");
+                    return addText(text.empty() ? span.target : text, style);
+                }
             }
             const Target target = view_.lookUp(span.target);
             style.color = target.state == Target::State::Missing ? view_.look_.missing : view_.look_.link;
@@ -652,6 +678,7 @@ namespace treemd::ui
                 if (view.callbacks_.openWikiLink)
                     std::function(view.callbacks_.openWikiLink)(name, newTab); // which may be the end of the view
             };
+            link.toNote = target.state != Target::State::Missing;
             part_.links.push_back(std::move(link));
             style.link = static_cast<int>(part_.links.size()) - 1;
             // A link by UUID without a text of its own shows the title of its note.
@@ -759,6 +786,7 @@ namespace treemd::ui
         double gap_ = 0;                         ///< the room that is wanted between the last paragraph and the next one
         double trailing_ = 0;                    ///< how much of it Qt leaves by itself
         bool isBegun_ = false;                   ///< the part has something
+        bool isReplacing_ = false;               ///< what comes is what the owner of the view gives in place of a block
         std::vector<std::size_t> opened_;        ///< marks that wait for their first paragraph
         int last_ = 0;                           ///< the last paragraph that shows something
         bool isCellNew_ = false;                 ///< the paragraph of the cell is there and has nothing in it
@@ -891,22 +919,28 @@ namespace treemd::ui
                           std::ranges::all_of(files_, [this](const auto& each) { return callbacks_.resolveFile && callbacks_.resolveFile(each.first) == each.second; });
         if (!same)
             return renderAgain();
-        refreshCode();
+        refreshReplaced();
     }
 
-    void MarkdownView::refreshCode()
+    void MarkdownView::refreshReplaced()
     {
-        if (replaced_.empty())
-            return;
-        // Only the blocks with another table are made anew, so that the page stays as it is around them.
-        std::map<std::pair<std::string, std::string>, bool> looked;
+        // What stands in the places of blocks can have come or gone, too: a note may be there now. Only blocks that show something else
+        // are made anew, so that the page stays as it is around them.
+        std::vector<std::pair<md::Block, bool>> looked;
         const std::function<bool(const md::Block&)> isOld = [&](const md::Block& block) {
             bool old = false;
-            if (const auto shown = replaced_.find({block.info, block.text}); block.kind == md::BlockKind::CodeBlock && shown != replaced_.end())
+            if (canBeReplaced(block) && callbacks_.replace)
             {
-                const auto [known, isNew] = looked.try_emplace(shown->first);
-                if (isNew)
-                    known->second = callbacks_.replaceCode(block.info, block.text) != shown->second;
+                auto known = std::ranges::find(looked, block, &std::pair<md::Block, bool>::first);
+                if (known == looked.end())
+                {
+                    const auto shown = std::ranges::find(replaced_, block, &std::pair<md::Block, md::Block>::first);
+                    const auto now = callbacks_.replace(block);
+                    if (shown == replaced_.end() && !now)
+                        return false; // as nearly all blocks of code; they have no children
+                    looked.emplace_back(block, shown == replaced_.end() ? now.has_value() : now != shown->second);
+                    known = looked.end() - 1;
+                }
                 old = known->second;
             }
             for (const auto& child : block.children)
@@ -917,7 +951,10 @@ namespace treemd::ui
         for (const auto& part : parts_)
             if (isOld(part->block))
                 old.push_back(part.get());
-        std::erase_if(replaced_, [&](const auto& each) { return !looked.contains(each.first); }); // of texts that are gone
+        std::erase_if(replaced_, [&](const auto& each) { // of texts that are gone, and what is made anew
+            const auto known = std::ranges::find(looked, each.first, &std::pair<md::Block, bool>::first);
+            return known == looked.end() || known->second;
+        });
         for (const Part* part : old)
             remake(*part);
     }
@@ -1622,7 +1659,8 @@ namespace treemd::ui
             Mark& box = const_cast<Mark&>(spot.part->marks[spot.index]);
             if (!isLeft)
                 return;
-            box.checked = !box.checked; // the text follows a moment later
+            if (box.taskOffset != md::SourcePlace::UNKNOWN)
+                box.checked = !box.checked; // the text follows a moment later
             viewport()->update();
             if (callbacks_.toggleTask)
                 std::function(callbacks_.toggleTask)(box.taskOffset);
@@ -1642,6 +1680,16 @@ namespace treemd::ui
             return std::function(callbacks_.pictureMenu)(pictureOf(*spot.part, spot.index), event->globalPos());
         auto* const menu = new QMenu(this);
         menu->setAttribute(Qt::WA_DeleteOnClose);
+        if (const Spot spot = spotAt(event->pos()); spot.kind == Spot::Kind::Link && spot.part->links[spot.index].toNote)
+        {
+            // When the menu is gone, as the view may be another one or none then.
+            const auto open = [this, menu, click = spot.part->links[spot.index].click](const char* text, bool newTab) {
+                QObject::connect(menu->addAction(text), &QAction::triggered, this, [this, click, newTab] { later(this, [click, newTab] { click(newTab); }); });
+            };
+            open("Open", false);
+            open("Open in a new tab", true);
+            menu->addSeparator();
+        }
         const auto add = [this, menu](const char* text, QKeySequence::StandardKey key, std::function<void()> action) {
             QAction* const made = menu->addAction(text);
             made->setShortcut(key);

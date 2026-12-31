@@ -13,7 +13,11 @@
 - **Tasks come again on a day of the week or of the month**: besides after a number of days, now also every Monday or on the 1st of every month. Day 31 is always the last day of the month. In the internal API it is `repeat_on`,
   and Claude can propose it.
 - **Tags and properties have a history, too**: a state of a note is kept before they are changed, the history shows what has changed, and *Restore this version* brings them back with the title and the text.
-- **The database has format 10** for both. When a vault is opened, it is upgraded, and a copy of the database is put next to it before (`tree-md.sqlite3.v9.bak`). Version 0.7.3 and older ones cannot open an upgraded vault.
+- **A note can be shown inside of another one**: `![[Note]]` in a text shows the whole text of that note in the preview, `![[Note#Heading]]` only what stands below this heading. It is always the present text, with its pictures, links and
+  tables of notes, and its title above it leads to the note. After `![[` notes are suggested besides attachments. Such a note counts as linked, and follows a new title. An encrypted note is not shown, nor does a note show itself.
+  Exported web pages show it in place, too; in markdown files it is a link.
+- **The menu of a link** in the preview: a click with the right button offers to open the note, also in a new tab.
+- **The database has format 10** for tasks, tags and properties. When a vault is opened, it is upgraded, and a copy of the database is put next to it before (`tree-md.sqlite3.v9.bak`). Version 0.7.3 and older ones cannot open an upgraded vault.
 - In lists such as that of the wanted notes, a line that has no room shows its whole text while the pointer rests on it.
 
 ## 0.7.3 (2026-12-29)

@@ -2064,6 +2064,38 @@ TEST_F(WindowTest, LinksAreSuggestedWhileTheyAreTyped)
     EXPECT_EQ(source(), "see [[std::vector]] and [[s\n[[std::map]]") << "with the mouse too";
 }
 
+TEST_F(WindowTest, NotesAreSuggestedToBeShownInPlace)
+{
+    const Id soup = add("Soup", "# Salt");
+    const Id odd = add("Soup []");
+    const Id menu = add("Menu");
+    window->vault().attachData(menu, "soup.txt", "x");
+    show(menu);
+    editor()->setFocus();
+    const auto popup = [this] { return first<QWidget>(window, [](QWidget* each) { return hasClass(each, "completion") && each->isVisible(); }); };
+    type("![[sou");
+    settle();
+    ASSERT_NE(popup(), nullptr);
+    EXPECT_TRUE(find(popup(), "soup.txt"));
+    EXPECT_TRUE(find(popup(), "Soup []"));
+    click(find(popup(), "Soup"));
+    settle();
+    EXPECT_EQ(source(), "![[Soup]]");
+    type(" ![[Soup#");
+    settle();
+    ASSERT_NE(popup(), nullptr);
+    key(Qt::Key_Return);
+    EXPECT_EQ(source(), "![[Soup]] ![[Soup#Salt]]");
+    type(" ![[Soup");
+    settle();
+    ASSERT_NE(popup(), nullptr);
+    click(find(popup(), "Soup []"));
+    settle();
+    EXPECT_NE(source().find("![[" + store().info(odd)->uuid + "|Soup]]"), std::string::npos) << source() << ": a raw link cannot be shown in place";
+    wait(1200);
+    EXPECT_EQ(store().backlinks(soup).size(), 1u);
+}
+
 TEST_F(WindowTest, LinksLeadToHeadings)
 {
     std::string text = "# First\n";

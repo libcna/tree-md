@@ -26,6 +26,7 @@
 #include <QWheelEvent>
 
 #include "core/HtmlToMarkdown.hpp"
+#include "core/NoteEmbed.hpp"
 #include "core/NoteTable.hpp"
 #include "core/Picture.hpp"
 #include "core/PictureEdit.hpp"
@@ -422,6 +423,8 @@ namespace treemd::ui
             host_.followLink(note_.id, target, newTab);
         };
         callbacks.toggleTask = [this](std::size_t offset) {
+            if (offset == md::SourcePlace::UNKNOWN)
+                return host_.showStatus("This box belongs to the note that is shown here. Open that note to tick it.");
             if (refuseChange())
                 return;
             const std::string text = source();
@@ -459,8 +462,10 @@ namespace treemd::ui
                 result.title = shownTarget(isUuid(name) ? found.front().title : name, heading);
             return result;
         };
-        callbacks.replaceCode = [this](const std::string& info, const std::string& code) {
-            return notetable::isTable(info) ? std::optional(notetable::make(store(), code, note_.id)) : std::nullopt;
+        callbacks.replace = [this](const md::Block& block) {
+            if (block.kind == md::BlockKind::CodeBlock)
+                return notetable::isTable(block.info) ? std::optional(notetable::make(store(), block.text, note_.id)) : std::nullopt;
+            return noteembed::expand(store(), block, note_.id);
         };
         callbacks.codeCopied = [this] { host_.showStatus("The code is on the clipboard."); };
         callbacks.canRun = [this](const std::string& info) { return code::runnerFor(host_.settings().runners, info) != nullptr; };
@@ -526,7 +531,7 @@ namespace treemd::ui
         if (mode_ != Mode::Edit)
         {
             updatePreview();
-            preview_->refreshCode(); // it may have been out of sight when a text was stored
+            preview_->refreshReplaced(); // it may have been out of sight when a text was stored
         }
         askToAlign();
     }
@@ -535,9 +540,8 @@ namespace treemd::ui
 
     std::optional<std::filesystem::path> NotePage::attachmentNamed(const std::string& name)
     {
-        if (auto file = host_.vault().attachmentFile(note_.id, name))
-            return file;
-        return host_.vault().attachmentFile(note_.id, percentDecoded(name));
+        const auto found = store().attachmentMeant(note_.id, name);
+        return found ? std::optional(host_.vault().attachmentFile(*found)) : std::nullopt;
     }
 
     void NotePage::load(Id noteId)
@@ -747,7 +751,7 @@ namespace treemd::ui
     void NotePage::refreshTables()
     {
         if (mode_ != Mode::Edit)
-            preview_->refreshCode();
+            preview_->refreshReplaced();
     }
 
     void NotePage::updatePreview()
@@ -1379,36 +1383,38 @@ namespace treemd::ui
             return;
         }
         std::vector<Completion::Choice> choices;
+        // The attachments come first, but leave room for notes, which can be shown in place, too.
         if (typed->embed)
-        {
             for (const auto& attachment : store().attachments(note_.id))
-                if (searchKey(attachment.fileName).find(searchKey(typed->query)) != std::string::npos && choices.size() < 8)
+                if (searchKey(attachment.fileName).find(searchKey(typed->query)) != std::string::npos && choices.size() < 5)
                     choices.push_back({attachment.fileName, formatSize(attachment.size), attachment.fileName});
-        }
-        else
+        if (!typed->raw)
+            addHeadings(typed->query, choices);
+        // The name of a note that stands for something else behind a "!".
+        const auto isMistaken = [&](const std::string& target) { return typed->embed && (isRawTarget(target) || store().meansFile(note_.id, target)); };
+        for (const auto& note : store().quickFind(typed->query, 8 - static_cast<int>(choices.size())))
         {
-            if (!typed->raw)
-                addHeadings(typed->query, choices);
-            for (const auto& note : store().quickFind(typed->query, 8 - static_cast<int>(choices.size())))
-            {
-                const std::string link = store().linkTo(note.id, note.alias);
-                std::string path = store().pathText(note.id);
-                path.erase(path.size() - std::min(path.size(), note.title.size() + 3)); // without the note itself
-                choices.push_back({note.alias.empty() ? note.title : note.alias + "  =  " + note.title, path, link.substr(2, link.size() - 4)});
-            }
-            if (!trim(typed->query).empty())
-                for (const auto& wanted : store().wantedNotes(note_.treeId))
-                {
-                    const std::string target = targetOfName(wanted.title);
-                    if (choices.size() < 8 && !target.empty() && searchKey(wanted.title).find(searchKey(trim(typed->query))) != std::string::npos)
-                    {
-                        // As long as it is not made, the link can lead to a note that has the name, too.
-                        const auto now = store().resolveLink(target, note_.id);
-                        const std::string place = now.empty() ? "" : now.size() == 1 ? "; leads to '" + now.front().title + "' for now" : "; " + std::to_string(now.size()) + " notes are called so for now";
-                        choices.push_back({wanted.title, "wanted note" + place, target});
-                    }
-                }
+            if (typed->embed && note.id == note_.id)
+                continue; // it would contain itself
+            const std::string link = store().linkTo(note.id, note.alias);
+            std::string target = link.substr(2, link.size() - 4), path = store().pathText(note.id);
+            if (isMistaken(target))
+                target = note.uuid + "|" + linkableHeading(note.title);
+            path.erase(path.size() - std::min(path.size(), note.title.size() + 3)); // without the note itself
+            choices.push_back({note.alias.empty() ? note.title : note.alias + "  =  " + note.title, path, target});
         }
+        if (!trim(typed->query).empty())
+            for (const auto& wanted : store().wantedNotes(note_.treeId))
+            {
+                const std::string target = targetOfName(wanted.title);
+                if (choices.size() < 8 && !target.empty() && !isMistaken(target) && searchKey(wanted.title).find(searchKey(trim(typed->query))) != std::string::npos)
+                {
+                    // As long as it is not made, the link can lead to a note that has the name, too.
+                    const auto now = store().resolveLink(target, note_.id);
+                    const std::string place = now.empty() ? "" : now.size() == 1 ? "; leads to '" + now.front().title + "' for now" : "; " + std::to_string(now.size()) + " notes are called so for now";
+                    choices.push_back({wanted.title, "wanted note" + place, target});
+                }
+            }
         // Below the beginning of the link, so that the list stands still while the user types.
         QTextCursor beginning(editor_->document());
         beginning.setPosition(PlaceFinder(text).at(typed->begin - 1));

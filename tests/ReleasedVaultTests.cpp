@@ -290,3 +290,32 @@ TEST(ReleasedVaults, AnUpgradedVaultIsLikeANewOne)
     }
     std::filesystem::remove_all(directory);
 }
+
+TEST(ReleasedVaults, NotesThatAreShownInOthersBecomeLinks)
+{
+    // Up to 0.7.3 "![[…]]" was nothing but an attachment. What a text says now is kept as it was before, but it is a link.
+    const auto directory = std::filesystem::temp_directory_path() / ("treemd-released-" + newUuid());
+    std::filesystem::create_directories(directory);
+    const auto file = directory / "released.sqlite3";
+    std::filesystem::copy_file(std::filesystem::path(TREEMD_TEST_DATA) / "vault-0.7.3.sqlite3", file);
+    const std::string text = "![[std::vector]] ![[horse.png]] ![[gone.png]] ![[Nobody]]";
+    {
+        Database old(file);
+        old.execute("DROP TRIGGER IF EXISTS note_fts_update"); // the index of the search is not what this is about
+        old.run("UPDATE note SET content = ? WHERE title = 'Containers'", text);
+    }
+    {
+        Store store(file);
+        const auto found = store.resolveLink("Containers");
+        ASSERT_EQ(found.size(), 1u);
+        EXPECT_EQ(store.note(found.front().id)->content, text);
+        const auto links = store.backlinks(store.resolveLink("std::vector").at(0).id);
+        EXPECT_TRUE(std::ranges::any_of(links, [](const NoteInfo& note) { return note.title == "Containers"; }));
+        std::vector<std::string> wanted;
+        for (const auto& each : store.wantedNotes(found.front().treeId))
+            wanted.push_back(each.title);
+        EXPECT_TRUE(std::ranges::contains(wanted, "Nobody"));
+        EXPECT_FALSE(std::ranges::contains(wanted, "gone.png"));
+    }
+    std::filesystem::remove_all(directory);
+}

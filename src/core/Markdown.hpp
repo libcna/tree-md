@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -31,7 +32,7 @@ namespace treemd::md
         std::string text;
         std::string target;
         std::string title;
-        bool embed = false; ///< a WikiLink written with a leading "!": the target is to be shown in place
+        bool embed = false; ///< a WikiLink written with a leading "!": the target, an attachment or a note, is to be shown in place
         std::vector<Span> children;
         int width = 0; ///< of an Image or of what is embedded: "![name|300](address)", "![[picture.png|300]]"; 0 if none is given
         friend bool operator==(const Span&, const Span&) = default;
@@ -90,6 +91,10 @@ namespace treemd::md
     };
 
     [[nodiscard]] Block parse(std::string_view markdown);
+
+    /// Where @p mark stands in the source at the beginning of the target of one of the spans that are @p meant, or in it behind
+    /// @p inTarget; not where it only looks like that, as in code.
+    [[nodiscard]] std::vector<std::size_t> placesOfTargets(std::string_view markdown, std::string_view mark, std::string_view inTarget, const std::function<bool(const Span&)>& meant);
 
     /// The letters of the spans without any markup.
     [[nodiscard]] std::string plainText(const std::vector<Span>& spans);

@@ -815,6 +815,22 @@ namespace treemd::md
             }
         }
 
+        void collectTargets(const std::vector<Span>& spans, const std::function<bool(const Span&)>& meant, std::vector<std::string>& found)
+        {
+            for (const auto& span : spans)
+            {
+                if (meant(span))
+                    found.push_back(span.target);
+                collectTargets(span.children, meant, found);
+            }
+        }
+        void collectTargets(const Block& block, const std::function<bool(const Span&)>& meant, std::vector<std::string>& found)
+        {
+            collectTargets(block.spans, meant, found);
+            for (const auto& child : block.children)
+                collectTargets(child, meant, found);
+        }
+
         void collectHeadings(const Block& block, std::vector<Heading>& out, std::size_t& last)
         {
             if (block.place.offset != SourcePlace::UNKNOWN)
@@ -858,6 +874,39 @@ namespace treemd::md
         findEmbeds(document);
         findWidths(document);
         return document;
+    }
+
+    std::vector<std::size_t> placesOfTargets(std::string_view markdown, std::string_view mark, std::string_view inTarget, const std::function<bool(const Span&)>& meant)
+    {
+        // The parser does not tell places. So each mark gets its number behind it, and those that come back in targets count: the
+        // text is parsed once, however many there are.
+        std::vector<std::size_t> places;
+        for (auto at = markdown.find(mark); at != std::string_view::npos; at = markdown.find(mark, at + mark.size()))
+            places.push_back(at);
+        if (places.empty())
+            return places;
+        std::string sign = "q";
+        while (markdown.find(sign) != std::string_view::npos)
+            sign += "zq";
+        std::string numbered;
+        std::size_t done = 0;
+        for (std::size_t i = 0; i < places.size(); ++i)
+        {
+            const std::size_t end = places[i] + mark.size();
+            numbered.append(markdown, done, end - done).append(sign).append(std::to_string(i)).append(sign);
+            done = end;
+        }
+        numbered.append(markdown, done);
+
+        std::vector<std::string> targets;
+        collectTargets(parse(numbered), meant, targets);
+        const std::string before = std::string(inTarget) + sign;
+        std::set<std::size_t> right;
+        for (const auto& target : targets)
+            if (startsWith(target, before))
+                if (const auto end = target.find(sign, before.size()); end != std::string::npos)
+                    right.insert(places[static_cast<std::size_t>(std::stoull(target.substr(before.size(), end - before.size())))]);
+        return {right.begin(), right.end()};
     }
 
     std::string plainText(const std::vector<Span>& spans)

@@ -155,56 +155,13 @@ namespace treemd
 
         constexpr std::string_view SCHEME = "attachment:";
 
-        void targetsIn(const std::vector<md::Span>& spans, const std::function<bool(const md::Span&)>& meant, std::vector<std::string>& found)
-        {
-            for (const auto& span : spans)
-            {
-                if (meant(span))
-                    found.push_back(span.target);
-                targetsIn(span.children, meant, found);
-            }
-        }
-        void targetsIn(const md::Block& block, const std::function<bool(const md::Span&)>& meant, std::vector<std::string>& found)
-        {
-            targetsIn(block.spans, meant, found);
-            for (const auto& child : block.children)
-                targetsIn(child, meant, found);
-        }
-
-        /// Replaces what begins with @p mark where the parser takes it for the beginning of the target of one of the spans that
-        /// are @p meant, and not where it only looks like one, as in code. @p change makes the replacement at a place.
-        /// The parser does not tell places. So each mark gets its number behind it, and those that come back in targets count:
-        /// the text is parsed once, however many there are.
+        /// Replaces what begins with @p mark in the targets of spans that are @p meant; see md::placesOfTargets(). @p change makes the
+        /// replacement at a place.
         void replaceMeant(std::string& text, std::string_view mark, std::string_view inTarget, const std::function<bool(const md::Span&)>& meant, const std::function<void(std::string&, std::size_t)>& change)
         {
-            std::vector<std::size_t> places;
-            for (auto at = text.find(mark); at != std::string::npos; at = text.find(mark, at + mark.size()))
-                places.push_back(at);
-            if (places.empty())
-                return;
-            std::string sign = "q";
-            while (text.find(sign) != std::string::npos)
-                sign += "zq";
-            std::string numbered;
-            std::size_t done = 0;
-            for (std::size_t i = 0; i < places.size(); ++i)
-            {
-                const std::size_t end = places[i] + mark.size();
-                numbered.append(text, done, end - done).append(sign).append(std::to_string(i)).append(sign);
-                done = end;
-            }
-            numbered.append(text, done);
-
-            std::vector<std::string> targets;
-            targetsIn(md::parse(numbered), meant, targets);
-            const std::string before = std::string(inTarget) + sign;
-            std::set<std::size_t> right;
-            for (const auto& target : targets)
-                if (startsWith(target, before))
-                    if (const auto end = target.find(sign, before.size()); end != std::string::npos)
-                        right.insert(static_cast<std::size_t>(std::stoull(target.substr(before.size(), end - before.size()))));
-            for (auto each = right.rbegin(); each != right.rend(); ++each)
-                change(text, places[*each]);
+            const auto places = md::placesOfTargets(text, mark, inTarget, meant);
+            for (auto each = places.rbegin(); each != places.rend(); ++each)
+                change(text, *each);
         }
 
         bool isPicture(const std::string& name)
@@ -429,6 +386,16 @@ namespace treemd
                 const auto links = scanWikiLinks(text);
                 for (auto each = links.rbegin(); each != links.rend(); ++each)
                 {
+                    const bool isSize = !each->label.empty() && each->label.find_first_not_of("0123456789x") == std::string::npos && each->label.front() != 'x'; // of a picture
+                    const std::size_t begin = each->begin - (each->embed ? 1 : 0); // with the "!"
+                    if (const Attachment* const file = each->embed ? attachmentNamed(place.attachments, each->target) : nullptr)
+                    {
+                        const std::string label = each->label.empty() ? each->target : isSize ? each->target + "|" + each->label : each->label;
+                        text.replace(begin, each->end - begin, std::string(isPicture(file->fileName) ? "!" : "") + "[" + literal(label) + "](" + address(file->fileName) + ")");
+                        continue;
+                    }
+                    if (each->embed && store_.meansFile(note.id, each->target))
+                        continue; // it is not there
                     std::vector<Id> here;
                     for (const auto& target : store_.resolveLink(each->target, note.id))
                         if (places_.contains(target.id))
@@ -440,30 +407,13 @@ namespace treemd
                     }
                     const auto [name, heading] = store_.readLink(each->target);
                     std::string label = each->label;
-                    if (label.empty() || label == each->target)
+                    if (label.empty() || label == each->target || (each->embed && isSize))
                         label = shownTarget(isUuid(name) ? store_.info(here.front())->title : name, heading);
                     const std::string anchor = heading.empty() || !whole ? std::string() : anchorOf(here.front(), heading);
                     const std::string file = here.front() == note.id && !anchor.empty() ? std::string() : address(places_.at(here.front()).file.lexically_relative(place.file.parent_path()));
-                    text.replace(each->begin, each->end - each->begin, "[" + literal(label) + "](" + file + anchor + ")");
+                    // A markdown file cannot show another one, so a note that is embedded becomes a link, too.
+                    text.replace(begin, each->end - begin, "[" + literal(label) + "](" + file + anchor + ")");
                 }
-                replaceMeant(text, "![[", "", [](const md::Span& span) { return span.kind == md::SpanKind::WikiLink && span.embed; }, [&](std::string& changed, std::size_t at) {
-                    const auto close = changed.find("]]", at);
-                    if (close == std::string::npos)
-                        return;
-                    const std::string content = changed.substr(at + 3, close - at - 3);
-                    const auto bar = content.find('|');
-                    std::string name = content.substr(0, bar);
-                    if (bar != std::string::npos && !name.empty() && name.back() == '\\')
-                        name.pop_back(); // so it is written in a table
-                    name = trim(name);
-                    const Attachment* const found = attachmentNamed(place.attachments, name);
-                    if (found == nullptr)
-                        return;
-                    std::string label = bar == std::string::npos ? name : trim(content.substr(bar + 1));
-                    if (!label.empty() && label.find_first_not_of("0123456789x") == std::string::npos && label.front() != 'x')
-                        label = name + "|" + label; // the width alone, as it is written between double brackets
-                    changed.replace(at, close + 2 - at, std::string(isPicture(found->fileName) ? "!" : "") + "[" + literal(label) + "](" + address(found->fileName) + ")");
-                });
                 replaceMeant(text, SCHEME, SCHEME, [](const md::Span& span) { return span.kind == md::SpanKind::Link || span.kind == md::SpanKind::Image; }, [](std::string& changed, std::size_t at) { changed.replace(at, SCHEME.size(), "./"); });
                 if (!text.empty() && text.back() != '\n')
                     text += '\n';

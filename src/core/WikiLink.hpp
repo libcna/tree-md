@@ -22,7 +22,9 @@ namespace treemd
     /// A raw link is for names with signs that a link is made of, such as "[]" and "||", as a raw string of C++ is. It has the
     /// name and nothing else: no heading, no other text and no UUID. The target of one is "[[name]]"; see rawTarget().
     ///
-    /// "![[diagram.png]]" is no link to a note but an attachment that is shown in place; see md::Span::embed.
+    /// With a "!" before it the target is shown in place: "![[std::vector]]" the text of the note, "![[std::vector#Iterators]]" only
+    /// what stands below this heading, and "![[diagram.png]]" an attachment. Such a link is never a raw one. Whether a note or an
+    /// attachment is meant depends on what there is; see Store::meansFile().
     ///
     /// A title may belong to several notes; the application asks then. A UUID never changes, so such a link survives
     /// renaming and moving.
@@ -32,6 +34,7 @@ namespace treemd
         std::size_t end = 0;   ///< behind "]]"
         std::string target;    ///< a title or a UUID, perhaps with a heading, without blanks around it; or a raw target
         std::string label;     ///< the text after "|"; empty when there is none
+        bool embed = false;    ///< a "!" stands before it
 
         [[nodiscard]] bool byUuid() const;
         /// What is shown when the note is not looked up: the label, else the target.
@@ -60,13 +63,18 @@ namespace treemd
     [[nodiscard]] std::vector<LinkReading> linkReadings(std::string_view target);
     /// The target for a heading of a note; the opposite of a reading.
     [[nodiscard]] std::string linkTarget(std::string_view note, std::string_view heading);
+    /// Whether "![[target]]" is more likely a file than a note if there is neither: "picture.png", but not "Shopping" or "Issue 1.2".
+    [[nodiscard]] bool looksLikeFile(std::string_view target);
+    /// The target for an attachment of another note than the one that the text stands in, and its two parts.
+    [[nodiscard]] std::string fileOfNote(std::string_view uuid, std::string_view fileName);
+    [[nodiscard]] std::optional<std::pair<std::string, std::string>> readFileOfNote(std::string_view target);
     /// The text of a heading as a link can have it: without the signs that a link is made of. Headings are compared so, too.
     [[nodiscard]] std::string linkableHeading(std::string_view text);
     /// What a target looks like for a reader: "std::vector › Iterators".
     [[nodiscard]] std::string shownTarget(std::string_view note, std::string_view heading);
 
-    /// Finds the links of a markdown text: exactly those that the preview shows as links, because the same parser
-    /// finds them. What stands in code or in HTML comments is no link.
+    /// Finds the links of a markdown text and what is embedded in it: exactly those that the preview shows, because the same
+    /// parser finds them. What stands in code or in HTML comments is no link.
     [[nodiscard]] std::vector<WikiLink> scanWikiLinks(std::string_view markdown);
 
     /// A link that is being typed: "[[" stands before the caret on the same line and is not closed yet.
@@ -74,7 +82,7 @@ namespace treemd
     {
         std::size_t begin = 0; ///< behind "[[", also if there are two more brackets
         std::string query;     ///< the name as far as it is typed
-        bool embed = false;    ///< after "!": an attachment is meant
+        bool embed = false;    ///< after "!": an attachment or a note is to be shown in place
         bool raw = false;      ///< after "[[[[": a name is meant, whatever is in it
     };
     /// Nothing in code, where "[[" means something else, and nothing behind "|".

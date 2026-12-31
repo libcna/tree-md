@@ -416,6 +416,14 @@ namespace treemd
         [[nodiscard]] std::optional<Attachment> attachment(Id id);
         [[nodiscard]] std::optional<Attachment> attachmentByUuid(const std::string& uuid);
         [[nodiscard]] std::optional<Attachment> attachmentByName(Id noteId, const std::string& fileName);
+        /// The one that a target such as that of "![[picture.png]]" means in the text of a note: of exactly this name, or of the name
+        /// without "%20" and the like, or one of another note; see fileOfNote().
+        [[nodiscard]] std::optional<Attachment> attachmentMeant(Id noteId, const std::string& target);
+        /// Whether "![[target]]" in the text of a note means a file and not a note: an attachment of this name comes first, then a
+        /// note, and if there is neither, what the target looks like.
+        [[nodiscard]] bool meansFile(Id noteId, const std::string& target);
+        /// What a text of the note links to and what notes it embeds, without its attachments.
+        [[nodiscard]] std::vector<WikiLink> linksIn(Id noteId, const std::string& content);
         Attachment addAttachment(Id noteId, const std::string& fileName, std::int64_t size);
         void removeAttachment(Id id);
         /// @}
@@ -464,10 +472,12 @@ namespace treemd
         /// Keeps to which notes the text has links. For [[Note#Heading]] that is "Note".
         void indexLinks(Id noteId, const std::string& content);
         /// Does it anew for the notes with a link whose reading may be another one, since a note got or lost one of these
-        /// names: that is only so for names with a "#".
+        /// names: that is only so for names with a "#", and for those that look like a file and are embedded.
         void rereadLinks(const std::set<std::string>& names);
         /// The same for links that a version of the program has kept which did not know of headings.
         void rereadOldLinks();
+        /// The same for texts that may embed something, which was nothing but an attachment before format 10.
+        void rereadEmbedding(Id noteId);
         /// A name of a note that is not in the trash.
         struct Called
         {
