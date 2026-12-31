@@ -68,6 +68,7 @@ add_library(treemd_core STATIC
     src/core/Database.cpp
     src/core/Diff.cpp
     src/core/EmojiText.cpp
+    src/core/GitHub.cpp
     src/core/Graph.cpp
     src/core/Help.cpp
     src/core/HelpText.cpp
@@ -98,6 +99,7 @@ add_library(treemd_core STATIC
     src/core/Spelling.cpp
     src/core/Store.cpp
     src/core/StoreNames.cpp
+    src/core/Sync.cpp
     src/core/TableEdit.cpp
     src/core/Tasks.cpp
     src/core/Templates.cpp
@@ -257,6 +259,7 @@ if(TREEMD_BUILD_TESTS)
         tests/SourceTests.cpp
         tests/SpellingTests.cpp
         tests/StoreTests.cpp
+        tests/SyncTests.cpp
         tests/TableEditTests.cpp
         tests/TaskTests.cpp
         tests/TemplateTests.cpp

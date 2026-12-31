@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,7 +26,29 @@ namespace treemd::secrets
 
     /// 64 hexadecimal digits that tell texts apart (BLAKE2b). Not for passwords, which could be guessed from it.
     [[nodiscard]] std::string fingerprint(std::string_view text);
+    /// The same for something that comes in pieces. With a key nobody else can work it out, not even who has the text.
+    class Fingerprint
+    {
+    public:
+        Fingerprint();
+        explicit Fingerprint(const Key& key);
+        ~Fingerprint();
+        Fingerprint(const Fingerprint&) = delete;
+        Fingerprint& operator=(const Fingerprint&) = delete;
+        Fingerprint& add(std::string_view piece);
+        /// To be called once, at the end.
+        [[nodiscard]] std::string finish();
+
+    private:
+        struct State;
+        std::unique_ptr<State> state_;
+    };
     [[nodiscard]] std::string base64(std::string_view data);
+    /// Throws std::runtime_error if the text is none.
+    [[nodiscard]] std::string unBase64(std::string_view text);
+    /// The key as a text to be kept, and back. Nothing if the text is none.
+    [[nodiscard]] std::string textOf(const Key& key);
+    [[nodiscard]] std::optional<Key> keyOf(const std::string& text);
 
     /// Overwrites a text before it is given back.
     void wipe(std::string& text);

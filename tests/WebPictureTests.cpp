@@ -13,7 +13,7 @@ namespace
 {
     const std::string PNG = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x01\x88\0\0\0\x20\x08\x06\0\0\0"s;
     std::string answer(const std::string& status, const std::string& headers, const std::string& body) { return "HTTP/1.1 " + status + "\r\n" + headers + "connection: close\r\n\r\n" + body; }
-    http::Answer page(const std::string& body, long status = 200) { return {status, body, {}}; }
+    http::Answer page(const std::string& body, long status = 200) { return {status, body, {}, 0}; }
     const std::atomic<bool> GO = false;
 }
 
@@ -93,9 +93,9 @@ TEST(WebPicture, ComesFromAServer)
     EXPECT_EQ(foldCase(requests[0]).find("referer"), std::string::npos);
     EXPECT_EQ(foldCase(requests[0]).find("cookie"), std::string::npos);
 
-    EXPECT_EQ(http::get({server.url(), {}, false, 1000}, GO).error, "The answer is too long.");
-    const auto elsewhere = http::get({server.url(), {}, false}, GO);
+    EXPECT_EQ(http::ask({.address = server.url(), .headers = {}, .encryptedOnly = false, .most = 1000}, GO).error, "The answer is too long.");
+    const auto elsewhere = http::ask({.address = server.url(), .headers = {}, .encryptedOnly = false}, GO);
     EXPECT_FALSE(elsewhere.error.empty()) << "a server cannot lead to a file of this computer";
     EXPECT_TRUE(elsewhere.body.empty());
-    EXPECT_FALSE(http::get({server.url(), {}, true}, GO).error.empty()) << "http where only https is wanted";
+    EXPECT_FALSE(http::ask({.address = server.url(), .headers = {}}, GO).error.empty()) << "http where only https is wanted";
 }

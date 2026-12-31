@@ -1,5 +1,6 @@
 #include "core/Secrets.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <memory>
 #include <stdexcept>
@@ -106,10 +107,50 @@ namespace treemd::secrets
 
     std::string base64(std::string_view data) { return base64(std::vector<std::uint8_t>(data.begin(), data.end())); }
 
-    std::string fingerprint(std::string_view text)
+    std::string unBase64(std::string_view text)
+    {
+        const auto data = fromBase64(text);
+        return {data.begin(), data.end()};
+    }
+
+    std::string textOf(const Key& key) { return base64({reinterpret_cast<const char*>(key.bytes.data()), key.bytes.size()}); }
+    std::optional<Key> keyOf(const std::string& text)
+    {
+        try
+        {
+            auto bytes = fromBase64(text);
+            Key key;
+            if (bytes.size() != key.bytes.size())
+                return std::nullopt;
+            std::ranges::copy(bytes, key.bytes.begin());
+            crypto_wipe(bytes.data(), bytes.size());
+            return key;
+        }
+        catch (const std::exception&)
+        {
+            return std::nullopt;
+        }
+    }
+
+    struct Fingerprint::State
+    {
+        crypto_blake2b_ctx context;
+    };
+    Fingerprint::Fingerprint() : state_(std::make_unique<State>()) { crypto_blake2b_init(&state_->context, 32); }
+    Fingerprint::Fingerprint(const Key& key) : state_(std::make_unique<State>()) { crypto_blake2b_keyed_init(&state_->context, 32, key.bytes.data(), key.bytes.size()); }
+    Fingerprint::~Fingerprint() { crypto_wipe(state_.get(), sizeof(State)); }
+    Fingerprint& Fingerprint::add(std::string_view piece)
+    {
+        crypto_blake2b_update(&state_->context, bytesOf(piece), piece.size());
+        return *this;
+    }
+
+    std::string fingerprint(std::string_view text) { return Fingerprint().add(text).finish(); }
+
+    std::string Fingerprint::finish()
     {
         std::array<std::uint8_t, 32> hash;
-        crypto_blake2b(hash.data(), hash.size(), bytesOf(text), text.size());
+        crypto_blake2b_final(&state_->context, hash.data());
         std::string digits;
         for (const std::uint8_t byte : hash)
             for (const int half : {byte >> 4, byte & 15})

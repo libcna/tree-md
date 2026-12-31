@@ -30,13 +30,22 @@ namespace treemd::http
         int watch(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) { return static_cast<const std::atomic<bool>*>(user)->load() ? 1 : 0; }
     }
 
-    Answer get(const Question& question, const std::atomic<bool>& cancelled)
+    Answer ask(const Question& question, const std::atomic<bool>& cancelled) { return Session().ask(question, cancelled); }
+
+    Session::Session()
     {
         static std::once_flag once;
         std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
-        CURL* const handle = curl_easy_init();
+        handle_ = curl_easy_init();
+    }
+    Session::~Session() { curl_easy_cleanup(handle_); }
+
+    Answer Session::ask(const Question& question, const std::atomic<bool>& cancelled)
+    {
+        CURL* const handle = handle_;
         if (handle == nullptr)
-            return {0, {}, "The connection cannot be made."};
+            return {0, {}, "The connection cannot be made.", 0};
+        curl_easy_reset(handle); // the connection stays
         curl_slist* headers = nullptr;
         for (const auto& header : question.headers)
             headers = curl_slist_append(headers, header.c_str());
@@ -45,7 +54,14 @@ namespace treemd::http
         const char* const protocols = question.encryptedOnly ? "https" : "http,https";
         curl_easy_setopt(handle, CURLOPT_URL, question.address.c_str());
         curl_easy_setopt(handle, CURLOPT_PROTOCOLS_STR, protocols);
-        curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
+        if (question.method != "GET")
+        {
+            curl_easy_setopt(handle, CURLOPT_POSTFIELDS, question.body.c_str());
+            curl_easy_setopt(handle, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(question.body.size()));
+            curl_easy_setopt(handle, CURLOPT_CUSTOMREQUEST, question.method.c_str());
+            headers = curl_slist_append(headers, "Expect:"); // the body goes at once, without asking whether it may
+        }
+        curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, question.follows ? 1L : 0L);
         curl_easy_setopt(handle, CURLOPT_REDIR_PROTOCOLS_STR, protocols);
         curl_easy_setopt(handle, CURLOPT_MAXREDIRS, 5L);
 #if defined(_WIN32)
@@ -61,12 +77,21 @@ namespace treemd::http
         curl_easy_setopt(handle, CURLOPT_ERRORBUFFER, reason);
         curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, 15L);
-        curl_easy_setopt(handle, CURLOPT_TIMEOUT, 60L);
+        if (question.isLarge)
+        {
+            curl_easy_setopt(handle, CURLOPT_LOW_SPEED_LIMIT, 1L);
+            curl_easy_setopt(handle, CURLOPT_LOW_SPEED_TIME, 90L);
+        }
+        else
+            curl_easy_setopt(handle, CURLOPT_TIMEOUT, 60L);
         const CURLcode code = curl_easy_perform(handle);
         Answer answer;
         curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &answer.status);
+        curl_off_t retryAfter = 0;
+        curl_easy_getinfo(handle, CURLINFO_RETRY_AFTER, &retryAfter);
+        answer.retryAfter = static_cast<long>(retryAfter);
+        curl_easy_reset(handle); // it must not point to what ends here
         curl_slist_free_all(headers);
-        curl_easy_cleanup(handle);
         if (body.tooLong)
             answer.error = "The answer is too long.";
         else if (code != CURLE_OK)
@@ -78,6 +103,6 @@ namespace treemd::http
 
     void inBackground(Question question, std::shared_ptr<const std::atomic<bool>> cancelled, std::function<void(Answer)> then)
     {
-        std::thread([question = std::move(question), cancelled = std::move(cancelled), then = std::move(then)] { then(get(question, *cancelled)); }).detach();
+        std::thread([question = std::move(question), cancelled = std::move(cancelled), then = std::move(then)] { then(ask(question, *cancelled)); }).detach();
     }
 }
