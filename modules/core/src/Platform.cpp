@@ -92,7 +92,7 @@ namespace treemd::core::platform
     {
         static const std::set<std::string> kinds{".exe", ".com",  ".bat", ".cmd", ".scr", ".pif", ".msi", ".msp", ".msc", ".cpl", ".hta", ".jar", ".js", ".jse", ".vbs", ".vbe",
                                                  ".ws",  ".wsf",  ".wsh", ".ps1", ".psm1", ".reg", ".lnk", ".url", ".inf", ".appref-ms", ".application", ".gadget", ".chm", ".scf", ".settingcontent-ms"};
-        return kinds.contains(foldCase(file.extension().string()));
+        return kinds.contains(treemd::core::utils::foldCase(file.extension().string()));
     }
 
     std::vector<std::filesystem::path> drives()
