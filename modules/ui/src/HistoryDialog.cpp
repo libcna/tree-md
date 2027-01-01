@@ -7,6 +7,8 @@
 namespace treemd::ui::dialogs
 {
     using namespace treemd::core;
+    using namespace treemd::core::utils;
+    
     namespace
     {
         using Kind = DiffLine::Kind;

@@ -431,7 +431,7 @@ namespace treemd::ui
             room.setHeight(usualHeight(line));
             painter.setFont(fontOf(cell.style, isHeading));
             const QFontMetrics metrics = painter.fontMetrics();
-            const std::string shown = value.isNumber() ? core::trim(book_.shown(index_, place)) : book_.shown(index_, place);
+            const std::string shown = value.isNumber() ? treemd::core::utils::trim(book_.shown(index_, place)) : book_.shown(index_, place);
             const bool isRight = value.isNumber() && !isHeading, isMiddle = (value.isError() || value.kind == core::sheet::Value::Kind::Boolean) && !isHeading;
             const QColor& usual = isHeading ? colors_.headingText : colors_.text;
             painter.setPen(!isHeading && (value.isError() || isWrong) ? colors_.wrong : usual);
@@ -721,7 +721,7 @@ namespace treemd::ui
         {
             const Place place{rowOf(line), column};
             if (const Cell& cell = sheet().cell(place); !cell.text.empty())
-                for (const auto& text : core::split(book_.shown(index_, place), '\n'))
+                for (const auto& text : treemd::core::utils::split(book_.shown(index_, place), '\n'))
                     width = std::max(width, QFontMetrics(fontOf(cell.style, line == HEADING)).horizontalAdvance(qs(text)) + px(14));
         }
         attempt([&] { book_.setWidths(index_, {{column, static_cast<int>(std::ceil(width / scaleFactor()))}}); });
@@ -1187,7 +1187,7 @@ namespace treemd::ui
     {
         const Area all = area();
         Copied next;
-        next.mark = core::newUuid();
+        next.mark = treemd::core::utils::newUuid();
         std::vector<std::vector<std::string>> shown;
         for (int line = all.top; line <= all.bottom; ++line)
         {

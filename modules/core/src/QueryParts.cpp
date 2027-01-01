@@ -4,10 +4,11 @@
 #include <array>
 
 #include "treemd/core/Query.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
     namespace
     {
         using Kind = QueryPart::Kind;

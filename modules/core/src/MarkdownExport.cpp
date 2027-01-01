@@ -11,11 +11,12 @@
 #include "treemd/core/Markdown.hpp"
 #include "treemd/core/Platform.hpp"
 #include "treemd/core/Sources.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/WikiLink.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
     namespace
     {
         namespace fs = std::filesystem;

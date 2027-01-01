@@ -67,7 +67,7 @@ namespace treemd::ui::dialogs
 
     std::string problemOfPassword(const QLineEdit& chosen, const QLineEdit& repeated, int leastLetters)
     {
-        if (countCharacters(str(chosen.text())) < leastLetters)
+        if (core::utils::countCharacters(str(chosen.text())) < leastLetters)
             return "At least " + std::to_string(leastLetters) + " characters, please. A few words are better than a short one with odd signs.";
         return chosen.text() != repeated.text() ? "The two passwords are not the same." : "";
     }

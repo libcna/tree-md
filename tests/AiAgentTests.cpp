@@ -18,7 +18,7 @@
 #include "treemd/core/Platform.hpp"
 #include "treemd/core/Process.hpp"
 #include "treemd/core/Settings.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/Vault.hpp"
 
 using namespace treemd;
@@ -190,7 +190,7 @@ namespace
             record = json::parse(contentOf(directory / "record.json"), nullptr, false);
             return result;
         }
-        RemovedDirectory directory{std::filesystem::temp_directory_path() / ("treemd-agent-tests-" + treemd::core::newUuid())};
+        RemovedDirectory directory{std::filesystem::temp_directory_path() / ("treemd-agent-tests-" + treemd::core::utils::newUuid())};
         std::string before;
         std::vector<std::string> told;
         std::atomic<bool> cancelled = false;
@@ -372,7 +372,7 @@ TEST(AgentUsage, APlanHasNoPrice)
 
 TEST(AgentTools, AnAnswerThatCannotBeReadYetIsWaitedFor)
 {
-    const RemovedDirectory directory(std::filesystem::temp_directory_path() / ("treemd-tools-" + treemd::core::newUuid()));
+    const RemovedDirectory directory(std::filesystem::temp_directory_path() / ("treemd-tools-" + treemd::core::utils::newUuid()));
     const std::filesystem::path path = directory;
     std::filesystem::create_directories(path);
     std::ofstream(path / "tools.json") << "[]";

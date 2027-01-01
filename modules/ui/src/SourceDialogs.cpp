@@ -195,7 +195,7 @@ namespace treemd::ui::dialogs
         SourceList sources(store, QSize(px(480), px(220)));
         auto* make = toolButton("New source…", "A source that is not in the list yet", [&] {
             Source fresh;
-            fresh.title = trim(str(sources.filter->text()));
+            fresh.title = core::utils::trim(str(sources.filter->text()));
             sources.make(host, fresh);
         });
         auto *page = field(citation.page, "42 or 12–15; may stay empty"), *chapter = field(citation.chapter, "may stay empty"), *remark = field(citation.remark, "what the note has from there");

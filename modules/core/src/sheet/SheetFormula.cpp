@@ -8,10 +8,12 @@
 #include <string_view>
 #include <unordered_map>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::sheet
 {
+    using namespace treemd::core::utils;
+    
     namespace
     {
         constexpr int MOST_DEPTH = 60; ///< of brackets in brackets

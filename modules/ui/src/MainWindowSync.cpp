@@ -9,6 +9,7 @@
 namespace treemd::ui
 {
     using sync::State;
+    using namespace treemd::core::utils;
 
     namespace
     {

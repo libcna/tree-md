@@ -13,6 +13,8 @@
 
 namespace treemd::ui
 {
+    using namespace treemd::core::utils;
+    
     namespace
     {
         /// Whether a field with a text has the keys. It would take some of those of the menu for itself.

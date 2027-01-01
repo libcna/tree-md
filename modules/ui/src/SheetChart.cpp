@@ -25,6 +25,7 @@ namespace treemd::ui
         using treemd::core::sheet::Chart;
         using treemd::core::sheet::ChartData;
         using Kind = Chart::Kind;
+        using namespace treemd::core::utils;
 
         constexpr std::array<std::pair<Kind, const char*>, 6> KINDS{
             {{Kind::Bars, "Bars"}, {Kind::StackedBars, "Stacked bars"}, {Kind::Lines, "Lines"}, {Kind::Areas, "Areas"}, {Kind::Pie, "Pie"}, {Kind::Points, "Points"}}};
@@ -210,7 +211,7 @@ namespace treemd::ui
 
     QString ChartView::textOf(std::size_t series, std::size_t point) const
     {
-        const std::string where = chart_.kind == Kind::Points ? core::sheet::Value::of(numbers_.places[point], numbers_.placesShape).shown() : core::trim(numbers_.labels[point]);
+        const std::string where = chart_.kind == Kind::Points ? core::sheet::Value::of(numbers_.places[point], numbers_.placesShape).shown() : treemd::core::utils::trim(numbers_.labels[point]);
         return qs(where + "\n" + numbers_.series[series].name + ": " + core::sheet::numberText(*numbers_.series[series].values[point]));
     }
 
@@ -252,7 +253,7 @@ namespace treemd::ui
             {
                 char share[32];
                 std::snprintf(share, sizeof share, " (%.0f %%)", values[i].value_or(0) / whole * 100);
-                names.push_back(core::trim(data.labels[i]) + share);
+                names.push_back(trim(data.labels[i]) + share);
             }
             return names;
         }

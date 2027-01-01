@@ -4,11 +4,12 @@
 #include "treemd/core/Api.hpp"
 #include "treemd/core/Help.hpp"
 #include "treemd/core/sheet/Sheets.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/Vault.hpp"
 
 using namespace treemd::core;
 using namespace treemd::core::sheet;
+using namespace treemd::core::utils;
 
 namespace
 {

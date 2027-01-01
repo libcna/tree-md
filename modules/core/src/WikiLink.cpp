@@ -6,10 +6,11 @@
 #include <md4c.h>
 
 #include "treemd/core/Markdown.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
     namespace
     {
         /// Notes where in the text the parser shows something of a link, and what it takes for its target.

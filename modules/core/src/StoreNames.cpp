@@ -5,11 +5,12 @@
 #include <map>
 #include <set>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/WikiLink.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
     namespace
     {
         /// One line without blanks around it: a name can be typed, and it can come from the clipboard.

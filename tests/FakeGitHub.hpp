@@ -12,7 +12,7 @@
 
 #include "treemd/core/GitHub.hpp"
 #include "treemd/core/Secrets.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::test
 {
@@ -120,14 +120,14 @@ namespace treemd::test
             const std::string start = std::string(core::github::SERVER) + "/repos/" + name;
             if (std::ranges::find(question.headers, "Authorization: Bearer " + token) == question.headers.end())
                 return refusal(401, "Bad credentials");
-            if (!core::startsWith(question.address, start) || (question.address.size() > start.size() && question.address[start.size()] != '/'))
+            if (!core::utils::startsWith(question.address, start) || (question.address.size() > start.size() && question.address[start.size()] != '/'))
                 return refusal(404, "Not Found");
             const std::string path = question.address.substr(start.size());
             const json body = question.body.empty() ? json() : json::parse(question.body);
             const bool isRead = question.method == "GET";
             if (!isRead && !mayWrite)
                 return refusal(403, "Resource not accessible by personal access token");
-            const auto rest = [&](const std::string& part) -> std::optional<std::string> { return core::startsWith(path, part) ? std::optional(path.substr(part.size())) : std::nullopt; };
+            const auto rest = [&](const std::string& part) -> std::optional<std::string> { return core::utils::startsWith(path, part) ? std::optional(path.substr(part.size())) : std::nullopt; };
             if (path.empty())
                 return with(200, {{"private", isPrivate}, {"default_branch", branch}});
             if (const auto file = rest("/contents/"); file && question.method == "PUT")
@@ -145,7 +145,7 @@ namespace treemd::test
             {
                 json list = json::array();
                 for (const auto& [each, commit] : refs)
-                    if (core::startsWith(each, *begin))
+                    if (core::utils::startsWith(each, *begin))
                         list.push_back({{"ref", "refs/heads/" + each}, {"object", {{"sha", commit}}}});
                 return with(200, list);
             }

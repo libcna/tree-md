@@ -12,10 +12,11 @@
 #include <webp/decode.h>
 #include <webp/demux.h>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::picture
 {
+    using namespace treemd::core::utils;
     namespace
     {
         [[noreturn]] void damaged() { throw std::runtime_error("The file is damaged."); }

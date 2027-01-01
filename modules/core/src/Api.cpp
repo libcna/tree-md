@@ -19,13 +19,14 @@
 #include "treemd/core/Tasks.hpp"
 #include "treemd/core/Templates.hpp"
 #include "treemd/core/Upkeep.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::api
 {
     // Keeps the order of the names, so that the answers can be read by people and properties stay as they are.
     using json = nlohmann::ordered_json;
-
+    using namespace treemd::core::utils;
+    
     // --- requests --------------------------------------------------------------------------------
 
     bool isChange(const Request& request) { return request.method != "GET"; }

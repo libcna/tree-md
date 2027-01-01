@@ -8,11 +8,13 @@
 #include <unordered_set>
 
 #include "treemd/core/Spelling.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/WikiLink.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
+
     namespace
     {
         constexpr char MARKUP = '\x01'; ///< in place of what is no plain text

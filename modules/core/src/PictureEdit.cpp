@@ -4,10 +4,11 @@
 #include <optional>
 #include <regex>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::edit
 {
+    using namespace treemd::core::utils;
     namespace
     {
         void collect(const std::vector<md::Span>& spans, std::vector<PictureInText>& out)

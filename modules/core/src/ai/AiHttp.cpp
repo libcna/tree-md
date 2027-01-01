@@ -10,10 +10,12 @@
 
 #include "treemd/core/ai/Ai.hpp"
 #include "treemd/core/ai/AiAgent.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::ai
 {
+    using namespace treemd::core::utils;
+
     namespace
     {
         struct Transfer

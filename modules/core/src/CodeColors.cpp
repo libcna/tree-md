@@ -6,10 +6,12 @@
 #include <sstream>
 #include <utility>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::code
 {
+    using namespace treemd::core::utils;
+
     namespace
     {
         using Words = std::set<std::string, std::less<>>;

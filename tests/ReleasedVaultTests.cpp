@@ -6,12 +6,13 @@
 
 #include "treemd/core/sheet/Sheets.hpp"
 #include "treemd/core/Tasks.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 // People keep their notes in vaults of released versions. tests/data has one of each, written by that release; this
 // version has to open all of them and find everything.
 
 using namespace treemd::core;
+using namespace treemd::core::utils;
 
 namespace
 {

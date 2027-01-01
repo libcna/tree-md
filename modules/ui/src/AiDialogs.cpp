@@ -8,6 +8,8 @@
 
 namespace treemd::ui::dialogs
 {
+    using namespace treemd::core::utils;
+    
     QComboBox* aiModelBox(const std::string& model)
     {
         auto* box = new QComboBox;
@@ -60,7 +62,7 @@ namespace treemd::ui::dialogs
             dialog.setContent(content);
             dialog.setFirst(instruction);
 
-            const auto wanted = [instruction] { return core::trim(textOf(*instruction)); };
+            const auto wanted = [instruction] { return trim(textOf(*instruction)); };
             // Ctrl+Enter runs it, as Enter is a new line here.
             filterKeys(instruction, [&](QKeyEvent& event) {
                 if ((event.key() != Qt::Key_Return && event.key() != Qt::Key_Enter) || !(event.modifiers() & Qt::ControlModifier))
@@ -71,7 +73,7 @@ namespace treemd::ui::dialogs
             });
             if (dialog.wait() != run || wanted().empty())
                 return std::nullopt;
-            const std::string chosen = core::trim(str(model->currentText()));
+            const std::string chosen = trim(str(model->currentText()));
             if (const core::ai::Choice after{chosen.empty() ? before.model : chosen, str(effort->currentText())}; after != before)
                 host.setAiChoice(after);
             return wanted();

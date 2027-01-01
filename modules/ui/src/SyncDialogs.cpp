@@ -57,7 +57,7 @@ namespace treemd::ui::dialogs
                     const auto repository = github::repositoryOf(str(address->text()));
                     if (!repository)
                         return "This is not the address of a repository on GitHub, such as https://github.com/you/notes.";
-                    account = {*repository, trim(str(token->text())), {}, {}};
+                    account = {*repository, core::utils::trim(str(token->text())), {}, {}};
                     if (account.token.empty())
                         account.token = present.token;
                     if (account.token.empty())
@@ -130,7 +130,7 @@ namespace treemd::ui::dialogs
             if (found.head.versions.empty())
                 throw std::runtime_error("The vault in the repository cannot be read.");
             const sync::Version& version = found.head.present();
-            const auto directory = askNewVault(window, "Open a vault from GitHub", "Version " + std::to_string(version.number) + ", which '" + version.computer + "' sent on " + formatTime(version.time) + ", is put into a new folder of this name.", "Fetch it",
+            const auto directory = askNewVault(window, "Open a vault from GitHub", "Version " + std::to_string(version.number) + ", which '" + version.computer + "' sent on " + core::utils::formatTime(version.time) + ", is put into a new folder of this name.", "Fetch it",
                                                link.account.repository.substr(link.account.repository.find('/') + 1));
             if (!directory)
                 return std::nullopt;
@@ -157,14 +157,14 @@ namespace treemd::ui::dialogs
         auto* list = new Sized<RowList>(QSize(px(560), px(320)));
         for (const auto& each : versions)
         {
-            std::string about = "from " + each.computer + ", " + formatSize(static_cast<std::int64_t>(each.size));
+            std::string about = "from " + each.computer + ", " + core::utils::formatSize(static_cast<std::int64_t>(each.size));
             if (each.number == versions.front().number)
                 about += ", the present one";
             if (each.number == number)
                 about += ", this vault comes from it";
             if (each.isKept)
                 about += "; another one was preferred to it, so it stays until you remove it";
-            list->add({.lines = {{{"Version " + std::to_string(each.number), Run::Look::Bold}}, {{about, Run::Look::Small}}}, .end = formatTime(each.time), .snippet = {}}, each.number);
+            list->add({.lines = {{{"Version " + std::to_string(each.number), Run::Look::Bold}}, {{about, Run::Look::Small}}}, .end = core::utils::formatTime(each.time), .snippet = {}}, each.number);
         }
         const auto show = [=, present = versions.front().number] { remove->setEnabled(list->chosen().isValid() && list->chosen().toInt() != present); };
         QObject::connect(list, &QListWidget::itemSelectionChanged, list, show);

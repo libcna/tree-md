@@ -23,7 +23,8 @@
 #include "treemd/ui/MarkdownView.hpp"
 #include "treemd/ui/NoteTree.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
+using namespace treemd::core::utils;
 using namespace treemd::test;
 
 using Titles = std::vector<std::string>;

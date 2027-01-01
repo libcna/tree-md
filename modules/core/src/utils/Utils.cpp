@@ -1,5 +1,5 @@
 #include "treemd/core/Platform.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 #include <array>
 #include <chrono>
@@ -7,9 +7,10 @@
 #include <ctime>
 #include <random>
 
-namespace treemd::core
+namespace treemd::core::utils
 {
     const char* appVersion() { return TREEMD_VERSION; }
+    using namespace treemd::core::utils;
 
     namespace
     {

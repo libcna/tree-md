@@ -6,10 +6,11 @@
 #include <limits>
 
 #include "treemd/core/Platform.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
     namespace
     {
         constexpr std::int64_t DAY = 24LL * 60 * 60 * 1000;

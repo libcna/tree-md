@@ -5,7 +5,7 @@
 #include "treemd/core/HtmlToMarkdown.hpp"
 #include "treemd/core/Markdown.hpp"
 #include "treemd/core/TableText.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 using namespace treemd::core;
 using namespace std::string_literals;

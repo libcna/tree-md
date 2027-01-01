@@ -9,10 +9,11 @@
 #include <monocypher.h>
 
 #include "treemd/core/Platform.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::secrets
 {
+    using namespace treemd::core::utils;
     namespace
     {
         constexpr std::uint32_t BLOCKS = 64 * 1024, PASSES = 3; ///< of Argon2id; a block has 1 KiB

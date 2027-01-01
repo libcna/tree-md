@@ -318,7 +318,7 @@ namespace treemd::ui
         Id anchor_ = 0; ///< where the selection of several notes began
     };
 
-    NoteTree::NoteTree(Host& host) : host_(host), key_(QByteArray::fromStdString(core::newUuid()))
+    NoteTree::NoteTree(Host& host) : host_(host), key_(QByteArray::fromStdString(core::utils::newUuid()))
     {
         setClass(this, "side-bar");
         treeButton_ = new MenuButton("Tree");
@@ -468,7 +468,7 @@ namespace treemd::ui
         }
         auto content = std::make_unique<QMimeData>();
         content->setData(NOTE_FORMAT, numbers);
-        content->setText(qs(core::join(links, "\n")));
+        content->setText(qs(core::utils::join(links, "\n")));
         return content;
     }
 

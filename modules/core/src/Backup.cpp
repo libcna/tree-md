@@ -3,10 +3,12 @@
 #include <algorithm>
 
 #include "treemd/core/Platform.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
+
     namespace
     {
         constexpr const char* LAST = "backup.automatic.last";

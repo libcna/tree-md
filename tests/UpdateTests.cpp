@@ -1,9 +1,10 @@
 #include <gtest/gtest.h>
 
 #include "treemd/core/Update.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 using namespace treemd::core;
+using namespace treemd::core::utils;
 
 TEST(Update, VersionsAreComparedAsNumbers)
 {

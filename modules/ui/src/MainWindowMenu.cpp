@@ -12,6 +12,8 @@
 
 namespace treemd::ui
 {
+    using namespace treemd::core::utils;
+    
     namespace
     {
         QAction* item(const std::string& text, const char* keys, std::function<void()> action)

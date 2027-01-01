@@ -3,10 +3,11 @@
 #include <algorithm>
 #include <vector>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::edit
 {
+    using namespace treemd::core::utils;
     namespace
     {
         constexpr std::string_view INDENT = "    ";

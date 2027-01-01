@@ -187,7 +187,7 @@ namespace treemd::ui
         if (const core::code::Runner* const runner = core::code::runnerFor(host_.settings().runners, info))
             runPane_->run(*runner, code);
         else
-            host_.showStatus(core::trim(info).empty() ? "The block does not say its language, as in ```cpp." : "The settings do not say how '" + core::trim(info) + "' is run.");
+            host_.showStatus(core::utils::trim(info).empty() ? "The block does not say its language, as in ```cpp." : "The settings do not say how '" + core::utils::trim(info) + "' is run.");
     }
 
     void NotePage::runBlock()
@@ -408,7 +408,7 @@ namespace treemd::ui
     {
         MarkdownView::Callbacks callbacks;
         callbacks.openLink = [this](const std::string& address) {
-            if (core::startsWith(address, "attachment:"))
+            if (core::utils::startsWith(address, "attachment:"))
             {
                 if (const auto file = attachmentNamed(address.substr(11)))
                     host_.openExternally(file->string());
@@ -442,9 +442,9 @@ namespace treemd::ui
                 replaceRange(*editor_, change->start, change->end, change->replacement);
         };
         callbacks.resolveFile = [this](const std::string& address) -> std::optional<std::filesystem::path> {
-            if (core::startsWith(address, "attachment:"))
+            if (core::utils::startsWith(address, "attachment:"))
                 return attachmentNamed(address.substr(11));
-            const std::filesystem::path path = core::startsWith(address, "file://") ? core::platform::pathOfFileAddress(core::percentDecoded(address)) : std::filesystem::path(address);
+            const std::filesystem::path path = core::utils::startsWith(address, "file://") ? core::platform::pathOfFileAddress(core::utils::percentDecoded(address)) : std::filesystem::path(address);
             std::error_code error;
             if (path.is_absolute() && core::platform::isOnThisComputer(path) && std::filesystem::is_regular_file(path, error))
                 return path;
@@ -462,8 +462,8 @@ namespace treemd::ui
             result.state = found.empty() ? MarkdownView::Target::State::Missing : found.size() == 1 ? MarkdownView::Target::State::Found : MarkdownView::Target::State::Ambiguous;
             // The name as it is written, unless it says nothing to a reader.
             const auto [name, heading] = store().readLink(target);
-            if (core::isUuid(name) ? found.size() == 1 : !heading.empty())
-                result.title = core::shownTarget(core::isUuid(name) ? found.front().title : name, heading);
+            if (core::utils::isUuid(name) ? found.size() == 1 : !heading.empty())
+                result.title = core::shownTarget(core::utils::isUuid(name) ? found.front().title : name, heading);
             return result;
         };
         callbacks.replace = [this](const core::md::Block& block) {
@@ -661,7 +661,7 @@ namespace treemd::ui
         const std::string typed = str(title_->text());
         const bool isTitleTyped = typed != note_.title && (title_->hasFocus() || titlePending_), isOtherText = found->content != note_.content;
         note_ = *found;
-        if ((!isTitleTyped || core::trim(typed).empty() || note_.isProtected) && typed != note_.title)
+        if ((!isTitleTyped || core::utils::trim(typed).empty() || note_.isProtected) && typed != note_.title)
             title_->setText(qs(note_.title));
         showState();
         // The text changes below the editor when links are rewritten after another note was renamed.
@@ -691,7 +691,7 @@ namespace treemd::ui
     {
         if (loading_ || note_.isProtected)
             return true;
-        const std::string text = core::trim(str(title_->text()));
+        const std::string text = core::utils::trim(str(title_->text()));
         if (text.empty())
             title_->setText(qs(note_.title));
         if (text.empty() || text == note_.title)
@@ -729,7 +729,7 @@ namespace treemd::ui
     std::string NotePage::countsText() const
     {
         const std::string text = source();
-        return std::to_string(core::countWords(text)) + " words, " + std::to_string(core::countCharacters(text)) + " characters";
+        return std::to_string(core::utils::countWords(text)) + " words, " + std::to_string(core::utils::countCharacters(text)) + " characters";
     }
 
     // --- what is shown ----------------------------------------------------------------------------------------
@@ -1167,7 +1167,7 @@ namespace treemd::ui
         }
         modify([this, &chosen](const std::string& text, int start, int end) {
             // A selected text becomes what the link shows.
-            const std::string selected = core::trim(text.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(end - start)));
+            const std::string selected = core::utils::trim(text.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(end - start)));
             return core::edit::insertText(text, start, end, store().linkTo(*chosen, selected.find_first_of("[]|\n") == std::string::npos ? selected : std::string()));
         });
     }
@@ -1236,7 +1236,7 @@ namespace treemd::ui
             return false;
         try
         {
-            std::string name = "picture " + core::formatTime(core::nowMillis()) + pasted.pictureExtension;
+            std::string name = "picture " + core::utils::formatTime(core::utils::nowMillis()) + pasted.pictureExtension;
             std::ranges::replace(name, ':', '-'); // not every system takes it in a name
             const core::Attachment attachment = host_.vault().attachData(note_.id, name, pasted.picture);
             modify([&](const std::string& text, int start, int end) { return core::edit::insertText(text, start, end, "![[" + attachment.fileName + "]]"); });
@@ -1258,7 +1258,7 @@ namespace treemd::ui
         const auto markdown = pastedMarkdown();
         if (!markdown)
             return editor_->paste();
-        const bool isInLine = markdown->find('\n') == std::string::npos && !core::startsWith(*markdown, "#");
+        const bool isInLine = markdown->find('\n') == std::string::npos && !core::utils::startsWith(*markdown, "#");
         modify([&](const std::string& text, int start, int end) { return isInLine ? core::edit::insertText(text, start, end, *markdown) : core::edit::insertBlock(text, start, end, *markdown); });
         host_.showStatus("Pasted with its form as markdown. Ctrl+Shift+V pastes the plain text.");
     }
@@ -1301,7 +1301,7 @@ namespace treemd::ui
             const auto text = dialogs::askText(host_, "Width of the picture", "Points, or nothing for its own width:", std::to_string(present));
             if (!text)
                 return;
-            const std::string number = core::trim(*text);
+            const std::string number = core::utils::trim(*text);
             if (number.size() > 5 || !std::ranges::all_of(number, [](char c) { return c >= '0' && c <= '9'; }))
                 return host_.showStatus("'" + number + "' is no width.");
             setPictureWidth(picture, number.empty() ? 0 : std::stoi(number));
@@ -1313,7 +1313,7 @@ namespace treemd::ui
         item(pictureMenu_, isWeb ? "Open it in the browser" : "Open it with its program", [this, address = picture.target] {
             if (core::web::isAddress(address))
                 host_.openExternally(address);
-            else if (const auto file = attachmentNamed(core::startsWith(address, "attachment:") ? address.substr(11) : address))
+            else if (const auto file = attachmentNamed(core::utils::startsWith(address, "attachment:") ? address.substr(11) : address))
                 host_.openExternally(file->string());
             else
                 host_.openExternally(address);
@@ -1390,8 +1390,8 @@ namespace treemd::ui
         // The attachments come first, but leave room for notes, which can be shown in place, too.
         if (typed->embed)
             for (const auto& attachment : store().attachments(note_.id))
-                if (core::searchKey(attachment.fileName).find(core::searchKey(typed->query)) != std::string::npos && choices.size() < 5)
-                    choices.push_back({attachment.fileName, core::formatSize(attachment.size), attachment.fileName});
+                if (core::utils::searchKey(attachment.fileName).find(core::utils::searchKey(typed->query)) != std::string::npos && choices.size() < 5)
+                    choices.push_back({attachment.fileName, core::utils::formatSize(attachment.size), attachment.fileName});
         if (!typed->raw)
             addHeadings(typed->query, choices);
         // The name of a note that stands for something else behind a "!".
@@ -1414,11 +1414,11 @@ namespace treemd::ui
             path.erase(path.size() - std::min(path.size(), note.title.size() + 3)); // without the note itself
             choices.push_back({note.alias.empty() ? note.title : note.alias + "  =  " + note.title, path, target});
         }
-        if (!core::trim(typed->query).empty())
+        if (!core::utils::trim(typed->query).empty())
             for (const auto& wanted : store().wantedNotes(note_.treeId))
             {
                 const std::string target = core::targetOfName(wanted.title);
-                if (choices.size() < 8 && !target.empty() && !isMistaken(target) && core::searchKey(wanted.title).find(core::searchKey(core::trim(typed->query))) != std::string::npos)
+                if (choices.size() < 8 && !target.empty() && !isMistaken(target) && core::utils::searchKey(wanted.title).find(core::utils::searchKey(core::utils::trim(typed->query))) != std::string::npos)
                 {
                     // As long as it is not made, the link can lead to a note that has the name, too.
                     const auto now = store().resolveLink(target, note_.id);
@@ -1438,7 +1438,7 @@ namespace treemd::ui
         // The last "#" that has the name of a note before it, as the names may have some themselves.
         for (std::size_t at = query.rfind('#'); at != std::string::npos; at = at == 0 ? std::string::npos : query.rfind('#', at - 1))
         {
-            const std::string name =core:: trim(std::string_view(query).substr(0, at)), wanted = core::searchKey(core::trim(std::string_view(query).substr(at + 1)));
+            const std::string name =core::utils:: trim(std::string_view(query).substr(0, at)), wanted = core::utils::searchKey(core::utils::trim(std::string_view(query).substr(at + 1)));
             std::vector<core::NoteInfo> notes;
             if (name.empty())
                 notes.push_back(note_);
@@ -1450,17 +1450,17 @@ namespace treemd::ui
                 for (const auto& heading : core::md::outline(core::md::parse(note.id == note_.id ? source() : store().note(note.id)->content)))
                 {
                     const std::string text = core::linkableHeading(heading.text);
-                    if (choices.size() >= 8 || core::searchKey(text).find(wanted) == std::string::npos || !known.insert(core::foldCase(text)).second)
+                    if (choices.size() >= 8 || core::utils::searchKey(text).find(wanted) == std::string::npos || !known.insert(core::utils::foldCase(text)).second)
                         continue;
                     const std::string own = core::linkTarget({}, text);
                     std::string target;
                     if (!name.empty())
-                        target = store().targetOf(note.id, text, core::isUuid(name) ? std::string() : name);
+                        target = store().targetOf(note.id, text, core::utils::isUuid(name) ? std::string() : name);
                     else if (own.size() <= core::MAX_LINK_TARGET && store().readLink(own).note.empty())
                         target = own;
                     if (target.empty())
                         continue; // too long for a link
-                    if (core::isUuid(store().readLink(target).note))
+                    if (core::utils::isUuid(store().readLink(target).note))
                         target += "|" + core::linkableHeading(core::shownTarget(note.title, text));
                     choices.push_back({text, name.empty() ? "in this note" : store().pathText(note.id), target});
                 }
@@ -1561,7 +1561,7 @@ namespace treemd::ui
             return;
         const TextRange selected = selectionOf(*editor_);
         const std::string text = source().substr(static_cast<std::size_t>(selected.start), static_cast<std::size_t>(selected.length()));
-        if (mode_ == Mode::Preview || core::trim(text).empty())
+        if (mode_ == Mode::Preview || core::utils::trim(text).empty())
         {
             host_.showStatus("Select the text in the source first.");
             return;
@@ -1615,7 +1615,7 @@ namespace treemd::ui
         // The text of an encrypted note goes out only if the user says so each time, and what is written for it is not kept.
         core::Settings settings = host_.settings();
         bool readsNote = settings.aiReadsNote && !note_.isEncrypted;
-        const bool canRead = !core::trim(text).empty() && text.size() <= 200'000;
+        const bool canRead = !core::utils::trim(text).empty() && text.size() <= 200'000;
         const auto instruction = dialogs::askNewText(host_, canRead, readsNote);
         if (!instruction)
             return;

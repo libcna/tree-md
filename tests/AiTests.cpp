@@ -8,7 +8,7 @@
 #include "LocalServer.hpp"
 #include "treemd/core/ai/Ai.hpp"
 #include "treemd/core/Settings.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/Vault.hpp"
 
 using namespace treemd;
@@ -211,7 +211,7 @@ TEST(Ai, ANewTextGetsTheRoomItNeeds)
 
 TEST(Ai, SettingsOfSeveralLinesAreKept)
 {
-    const auto file = std::filesystem::temp_directory_path() / ("treemd-config-" + treemd::core::newUuid());
+    const auto file = std::filesystem::temp_directory_path() / ("treemd-config-" + treemd::core::utils::newUuid());
     treemd::core::Settings settings;
     settings.aiKey = "sk-ant-x";
     settings.aiEffort = "low";

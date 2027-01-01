@@ -7,7 +7,7 @@
 #include "treemd/core/ai/AiTalk.hpp"
 #include "treemd/core/Sources.hpp"
 #include "treemd/core/Tasks.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/Vault.hpp"
 
 using namespace treemd;
@@ -49,7 +49,7 @@ namespace
     class AiTalkTest : public ::testing::Test
     {
     protected:
-        RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-talk-" + treemd::core::newUuid())};
+        RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-talk-" + treemd::core::utils::newUuid())};
         std::unique_ptr<Vault> vault = std::make_unique<Vault>(root / "vault");
         Store& store = vault->store();
         Id tree = store.createTree("Home").id, work = store.createTree("Work").id;
@@ -197,7 +197,7 @@ TEST_F(AiTalkTest, TheToolsOnlyReadWhatTheyMay)
 
     // What makes no sense is told, and nothing else happens.
     for (const auto& [name, input] : std::vector<std::pair<std::string, json>>{{"search_notes", json::object()}, {"search_notes", {{"query", 5}}}, {"search_notes", {{"INVALID_JSON", "{"}}}, {"read_note", {{"note", "x"}}},
-             {"read_note", {{"note", treemd::core::newUuid()}}}, {"read_note", {{"note", uuid(garden)}, {"first_line", 0}}}, {"delete_note", {{"note", uuid(garden)}}}})
+             {"read_note", {{"note", treemd::core::utils::newUuid()}}}, {"read_note", {{"note", uuid(garden)}, {"first_line", 0}}}, {"delete_note", {{"note", uuid(garden)}}}})
     {
         use(talk, name, input);
         EXPECT_TRUE(failed) << name << " " << input.dump();
@@ -407,7 +407,7 @@ TEST_F(AiTalkTest, MovingANoteIsProposed)
     store.setProtected(locked, true, false);
     for (const json& wrong : std::vector<json>{{{"note", uuid(first)}, {"reason", "r"}}, {{"note", uuid(first)}, {"below", uuid(garden)}, {"tree", store.tree(work)->uuid}, {"reason", "r"}}, {{"note", uuid(first)}, {"below", uuid(first)}, {"reason", "r"}},
              {{"note", uuid(first)}, {"below", uuid(seed)}, {"reason", "r"}}, {{"note", uuid(first)}, {"tree", store.tree(tree)->uuid}, {"reason", "r"}}, {{"note", uuid(locked)}, {"below", uuid(first)}, {"reason", "r"}},
-             {{"note", uuid(first)}, {"below", uuid(locked)}, {"reason", "r"}}, {{"note", uuid(first)}, {"tree", treemd::core::newUuid()}, {"reason", "r"}}})
+             {{"note", uuid(first)}, {"below", uuid(locked)}, {"reason", "r"}}, {{"note", uuid(first)}, {"tree", treemd::core::utils::newUuid()}, {"reason", "r"}}})
     {
         use(talk, "propose_move", wrong);
         EXPECT_TRUE(failed) << wrong.dump();
@@ -478,7 +478,7 @@ TEST_F(AiTalkTest, WhatThereIsCanBeLookedOver)
     task.treeId = tree;
     task.noteId = garden;
     (void)tasks.complete(tasks.save(task), treemd::core::today());
-    (void)tasks.remind(garden, 3, "look", treemd::core::nowMillis());
+    (void)tasks.remind(garden, 3, "look", treemd::core::utils::nowMillis());
 
     treemd::core::ai::Talk talk(reads, {}), home(reads, store.tree(tree)->uuid);
     talk.question("?");
@@ -652,7 +652,7 @@ TEST_F(AiTalkTest, NotesAreMerged)
     EXPECT_EQ(store.info(soup)->title, "Soup");
 
     // What cannot go over is not lost.
-    treemd::core::Tasks(store).remind(third, 2, "", treemd::core::nowMillis());
+    treemd::core::Tasks(store).remind(third, 2, "", treemd::core::utils::nowMillis());
     store.setProtected(second, true, false);
     for (const json& wrong : std::vector<json>{{{"notes", {uuid(soup)}}, {"reason", "r"}}, {{"notes", {uuid(soup), uuid(soup)}}, {"reason", "r"}}, {{"notes", {uuid(soup), uuid(third)}}, {"reason", "r"}}, {{"notes", {uuid(soup), uuid(other)}}, {"reason", "r"}},
              {{"notes", {uuid(child), uuid(other)}}, {"reason", "r"}}, {{"notes", {uuid(other), uuid(soup)}}, {"content", "![](https://example.org/x.png)"}, {"reason", "r"}}})
@@ -667,7 +667,7 @@ TEST_F(AiTalkTest, NothingMoreIsDoneThanWasAgreedTo)
 {
     const Id old = add("Old", "x"), one = add("One", "", old), soup = add("Soup", "a"), broth = add("Broth", "b"), child = add("Child", "", broth);
     treemd::core::Tasks tasks(store);
-    tasks.remind(one, 2, "", treemd::core::nowMillis());
+    tasks.remind(one, 2, "", treemd::core::utils::nowMillis());
     treemd::core::ai::Talk talk(reads, {});
     talk.question("?");
     use(talk, "read_notes", {{"notes", {uuid(old), uuid(soup), uuid(broth)}}});
@@ -686,7 +686,7 @@ TEST_F(AiTalkTest, NothingMoreIsDoneThanWasAgreedTo)
     isRefused(trash, old);
     store.moveNote(other, tree, std::nullopt);
     store.moveNote(one, tree, old);
-    const Id reminder = tasks.remind(old, 3, "", treemd::core::nowMillis());
+    const Id reminder = tasks.remind(old, 3, "", treemd::core::utils::nowMillis());
     isRefused(trash, old);
     tasks.removeReminder(reminder);
     const auto file = vault->attachData(old, "a.txt", "a");
@@ -711,7 +711,7 @@ TEST_F(AiTalkTest, NothingMoreIsDoneThanWasAgreedTo)
     isRefused(merge, broth); // far below it
     EXPECT_EQ(store.info(child)->parentId, broth);
     store.moveNote(late, tree, std::nullopt);
-    const Id second = tasks.remind(broth, 2, "", treemd::core::nowMillis());
+    const Id second = tasks.remind(broth, 2, "", treemd::core::utils::nowMillis());
     isRefused(merge, broth);
     EXPECT_EQ(tasks.reminders().size(), 1u);
     tasks.removeReminder(second);
@@ -868,7 +868,7 @@ TEST_F(AiTalkTest, TasksAndRemindersAreProposed)
     EXPECT_EQ(tasks.task(dig.id)->title, "Dig") << "all of it or nothing";
 
     for (const json& wrong : std::vector<json>{{{"action", "add"}, {"title", "x"}, {"reason", "r"}}, {{"action", "add"}, {"note", uuid(garden)}, {"reason", "r"}}, {{"action", "add"}, {"note", uuid(garden)}, {"title", "x"}, {"deadline", "soon"}, {"reason", "r"}},
-             {{"action", "change"}, {"task", dig.uuid}, {"title", "Dig"}, {"reason", "r"}}, {{"action", "complete"}, {"task", treemd::core::newUuid()}, {"reason", "r"}}, {{"action", "remove"}, {"task", dig.uuid}, {"reason", "r"}}})
+             {{"action", "change"}, {"task", dig.uuid}, {"title", "Dig"}, {"reason", "r"}}, {{"action", "complete"}, {"task", treemd::core::utils::newUuid()}, {"reason", "r"}}, {{"action", "remove"}, {"task", dig.uuid}, {"reason", "r"}}})
     {
         use(talk, "propose_task", wrong);
         EXPECT_TRUE(failed) << wrong.dump();
@@ -881,7 +881,7 @@ TEST_F(AiTalkTest, TasksAndRemindersAreProposed)
     EXPECT_EQ(last(talk).summary(), "Remind you of 'Garden' on 2099-01-31: water");
     EXPECT_EQ(treemd::core::ai::apply(last(talk), writes), "");
     ASSERT_EQ(tasks.remindersOf(garden).size(), 1u);
-    EXPECT_EQ(treemd::core::formatTime(tasks.remindersOf(garden)[0].dueAt).substr(0, 10), "2099-01-31");
+    EXPECT_EQ(treemd::core::utils::formatTime(tasks.remindersOf(garden)[0].dueAt).substr(0, 10), "2099-01-31");
     EXPECT_EQ(treemd::core::ai::takeBack(last(talk), writes), "");
     EXPECT_TRUE(tasks.remindersOf(garden).empty());
     use(talk, "propose_reminder", {{"note", uuid(garden)}, {"date", treemd::core::today()}, {"reason", "r"}});

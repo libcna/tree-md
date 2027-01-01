@@ -12,6 +12,8 @@
 
 namespace treemd::ui
 {
+    using namespace treemd::core::utils;
+    
     void MainWindow::takeIdeas()
     {
         if (dialogs::isOpen())

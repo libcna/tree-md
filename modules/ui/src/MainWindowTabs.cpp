@@ -11,6 +11,8 @@
 
 namespace treemd::ui
 {
+    using namespace treemd::core::utils;
+    
     namespace
     {
         std::string shortened(const std::string& text, int characters)

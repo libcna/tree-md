@@ -8,10 +8,11 @@
 #include <set>
 
 #include "treemd/core/Platform.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
     namespace
     {
         /// The files that are notes already but are still there: "<name>:<mark of the text>", with "/" between them.

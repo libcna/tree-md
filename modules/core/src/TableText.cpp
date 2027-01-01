@@ -6,10 +6,11 @@
 
 #include "treemd/core/HtmlToMarkdown.hpp"
 #include "treemd/core/TableEdit.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::table
 {
+    using namespace treemd::core::utils;
     namespace
     {
         void append(std::string& out, std::uint32_t code)

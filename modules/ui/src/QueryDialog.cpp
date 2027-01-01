@@ -9,11 +9,13 @@
 
 #include "treemd/core/Query.hpp"
 #include "treemd/core/QueryParts.hpp"
+#include "treemd/core/Store.hpp"
 #include "treemd/ui/Dialogs.hpp"
 #include "treemd/ui/Widgets.hpp"
 
 namespace treemd::ui::dialogs
 {
+    using namespace treemd::core::utils;
     namespace
     {
         using Kind = QueryPart::Kind;

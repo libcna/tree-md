@@ -10,11 +10,12 @@
 
 #include <md4c.h>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/WikiLink.hpp"
 
 namespace treemd::core::md
 {
+    using namespace treemd::core::utils;
     namespace
     {
         std::string attribute(const MD_ATTRIBUTE& value) { return value.text != nullptr ? std::string(value.text, value.size) : std::string(); }

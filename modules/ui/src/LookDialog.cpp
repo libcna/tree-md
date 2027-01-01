@@ -8,6 +8,8 @@
 namespace treemd::ui
 {
     using namespace core;
+    using namespace treemd::core::utils;
+    
     const std::vector<std::pair<std::string, std::string>>& noteColors()
     {
         static const std::vector<std::pair<std::string, std::string>> colors{{"red", "#e5484d"},  {"orange", "#f0803c"}, {"yellow", "#e8b90a"}, {"green", "#3fa45b"}, {"teal", "#1fa3a3"},

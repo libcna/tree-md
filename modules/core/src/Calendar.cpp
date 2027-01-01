@@ -5,7 +5,7 @@
 
 #include "treemd/core/Tasks.hpp"
 #include "treemd/core/Templates.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core
 {
@@ -32,7 +32,7 @@ namespace treemd::core
         }
         for (const auto& reminder : tasks.reminders())
         {
-            const std::string time = formatTime(reminder.dueAt);
+            const std::string time = utils::formatTime(reminder.dueAt);
             if (within(time.substr(0, 10)))
                 days[time.substr(0, 10)].push_back({CalendarEntry::Kind::Reminder, reminder.id, reminder.noteId, reminder.text.empty() ? reminder.noteTitle : reminder.text, time.substr(11), false, false, false});
         }

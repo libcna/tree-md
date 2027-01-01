@@ -16,6 +16,7 @@
 
 namespace treemd::ui
 {
+    using namespace treemd::core::utils;
     namespace
     {
         constexpr const char* MENTIONS_OPEN = "details.mentions";
@@ -159,7 +160,7 @@ namespace treemd::ui
 
     bool NotePage::isTypingDetails() const
     {
-        const std::string title = core::trim(str(title_->text()));
+        const std::string title = core::utils::trim(str(title_->text()));
         return !note_.isProtected && ((!title.empty() && title != note_.title) || std::ranges::any_of(fields_, [](const Field& field) { return field.isTyped(); }));
     }
 
@@ -229,7 +230,7 @@ namespace treemd::ui
         connect(added, &QLineEdit::returnPressed, this, [this, added] {
             // Several tags may be given at once, with commas between them.
             bool isAdded = false;
-            for (const auto& name : core::split(str(added->text()), ','))
+            for (const auto& name : core::utils::split(str(added->text()), ','))
                 isAdded = store().addTag(note_.id, name) || isAdded;
             added->clear();
             if (isAdded)
@@ -257,14 +258,14 @@ namespace treemd::ui
         auto* const added = wideField("Add another name");
         setTip(added, "Links and searches find the note by it as by its title.");
         connect(added, &QLineEdit::returnPressed, this, [this, field = QPointer(added)] {
-            const std::string name = core::trim(str(field->text())); // may have a comma in it, so there is one at a time
+            const std::string name = core::utils::trim(str(field->text())); // may have a comma in it, so there is one at a time
             if (name.empty())
                 return;
             try
             {
                 const auto same = store().resolveLink(name); // before it is this note, too
                 const auto other = std::ranges::find_if(same, [this](const core::NoteInfo& each) { return each.id != note_.id; });
-                if (other != same.end() && !core::isUuid(name) &&
+                if (other != same.end() && !core::utils::isUuid(name) &&
                     !dialogs::confirm(host_, "Call this note '" + name + "', too?",
                                       "'" + store().pathText(other->id) + "' is called so already. Links to this name will ask which note is meant.", "Add the alias"))
                     return;
@@ -315,7 +316,7 @@ namespace treemd::ui
             // The fields belong to this note, also when the page shows another one by the time they lose the focus.
             const auto name = std::make_shared<std::string>(property.key);
             const auto takeKey = [this, id = note_.id, name, key] {
-                const std::string wanted = core::trim(str(key->text()));
+                const std::string wanted = core::utils::trim(str(key->text()));
                 if (wanted == *name)
                     return false;
                 if (store().renameProperty(id, *name, wanted))
@@ -350,7 +351,7 @@ namespace treemd::ui
             connect(value, &QLineEdit::returnPressed, this, takeValue);
             onFocusLost(key, detailsLife_, commitKey);
             onFocusLost(value, detailsLife_, takeValue);
-            fields_.push_back({[name] { return "key of " + *name; }, key, false, [key, name] { return core::trim(str(key->text())) != *name; }, [takeKey] { (void)takeKey(); }});
+            fields_.push_back({[name] { return "key of " + *name; }, key, false, [key, name] { return core::utils::trim(str(key->text())) != *name; }, [takeKey] { (void)takeKey(); }});
             fields_.push_back({[name] { return "value of " + *name; }, value, false, [value, known] { return str(value->text()) != *known; }, takeValue});
             grid->addWidget(removeButton([this, id = note_.id, name] {
                                 store().removeProperty(id, *name);
@@ -367,7 +368,7 @@ namespace treemd::ui
         auto* const newValue = valueField({}, "Value");
         const auto take = [this, id = note_.id, newKey, newValue] {
             const std::string key = str(newKey->text());
-            if (core::trim(key).empty())
+            if (core::utils::trim(key).empty())
                 return false;
             store().setProperty(id, key, str(newValue->text()));
             if (core::Store::isLook(key))
@@ -377,7 +378,7 @@ namespace treemd::ui
             return true;
         };
         // Without Enter it counts when both are there.
-        const auto isWhole = [newKey, newValue] { return !core::trim(str(newKey->text())).empty() && !newValue->text().isEmpty(); };
+        const auto isWhole = [newKey, newValue] { return !core::utils::trim(str(newKey->text())).empty() && !newValue->text().isEmpty(); };
         fields_.push_back({[] { return "new value"; }, newValue, true, [] { return false; }, [] {}});
         fields_.push_back({[] { return "new key"; }, newKey, true, isWhole, [isWhole, take] {
                                if (isWhole())
@@ -453,7 +454,7 @@ namespace treemd::ui
         for (const auto& attachment : attachments)
         {
             const std::string file = host_.vault().attachmentFile(attachment).string();
-            auto* const name = link(attachment.fileName, file + "\n" + core::formatSize(attachment.size), [this, file] { host_.openExternally(file); });
+            auto* const name = link(attachment.fileName, file + "\n" + core::utils::formatSize(attachment.size), [this, file] { host_.openExternally(file); });
             name->setMaximumWidth(150);
             QWidget *insert = nullptr, *remove = nullptr;
             if (!note_.isProtected)
@@ -595,9 +596,9 @@ namespace treemd::ui
         {
             std::string both;
             if (!similar.words.empty())
-                both += "\nBoth have: " + core::join(similar.words, ", ");
+                both += "\nBoth have: " + core::utils::join(similar.words, ", ");
             if (!similar.tags.empty())
-                both += "\nTags of both: " + core::join(similar.tags, ", ");
+                both += "\nTags of both: " + core::utils::join(similar.tags, ", ");
             addLeft(box, link(similar.note.title, store().pathText(similar.note.id) + both, [this, id = similar.note.id] { host_.openNote(id, false); }));
         }
         if (notes.empty())
@@ -628,7 +629,7 @@ namespace treemd::ui
         });
         auto* const id = cutLabel(note_.uuid, "dim small");
         setTip(id, "The identifier of this note; it never changes");
-        return column(1, {headLine("Note", {history, copy}), cutLabel("Created " + core::formatTime(note_.createdAt), "dim small"),
-                          cutLabel("Changed " + core::formatTime(note_.updatedAt), "dim small"), id});
+        return column(1, {headLine("Note", {history, copy}), cutLabel("Created " + formatTime(note_.createdAt), "dim small"),
+                          cutLabel("Changed " + core::utils::formatTime(note_.updatedAt), "dim small"), id});
     }
 }

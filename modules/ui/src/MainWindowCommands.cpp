@@ -15,6 +15,8 @@
 namespace treemd::ui
 {
     using namespace core;
+    using namespace treemd::core::utils;
+    
     namespace
     {
         /// What is done with all notes that are selected in the tree.

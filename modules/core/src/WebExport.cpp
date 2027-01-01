@@ -10,10 +10,11 @@
 #include "treemd/core/NoteEmbed.hpp"
 #include "treemd/core/NoteTable.hpp"
 #include "treemd/core/Sources.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
     namespace
     {
         std::string escaped(std::string_view text)

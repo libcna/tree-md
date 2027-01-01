@@ -3,7 +3,7 @@
 #include <array>
 
 #include "treemd/core/NoteEmbed.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 using namespace treemd::core;
 

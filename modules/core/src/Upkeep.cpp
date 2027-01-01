@@ -5,10 +5,11 @@
 #include <set>
 
 #include "treemd/core/Markdown.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
     namespace
     {
         std::vector<NoteInfo> allNotes(Store& store)

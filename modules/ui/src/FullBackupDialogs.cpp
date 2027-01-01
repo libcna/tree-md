@@ -10,6 +10,7 @@
 namespace treemd::ui::dialogs
 {
     std::chrono::milliseconds workPatience{400};
+    using namespace treemd::core::utils;
 
     bool work(QWidget* window, const std::string& header, const std::function<bool(const WorkProgress&, const std::atomic<bool>&)>& task)
     {

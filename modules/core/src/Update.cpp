@@ -7,10 +7,11 @@
 #include <nlohmann/json.hpp>
 
 #include "treemd/core/Http.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::update
 {
+    using namespace treemd::core::utils;
     namespace
     {
         std::optional<std::array<int, 3>> numbers(std::string_view version)

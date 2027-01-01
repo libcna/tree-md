@@ -36,14 +36,14 @@ namespace treemd::ui
                 if (isText)
                     continue;
                 if (c == '(')
-                    names.push_back(core::foldCase(name));
+                    names.push_back(core::utils::foldCase(name));
                 else if (c == ')' && !names.empty())
                     names.pop_back();
                 (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' ? name += c : name = {};
             }
             for (auto open = names.rbegin(); open != names.rend(); ++open)
                 for (const auto& each : core::sheet::functionList())
-                    if (core::foldCase(each.name) == *open)
+                    if (core::utils::foldCase(each.name) == *open)
                         return each.name + "(" + each.arguments + ")";
             return {};
         }

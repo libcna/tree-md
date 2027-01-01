@@ -7,11 +7,13 @@
 #include "treemd/core/ai/Ai.hpp"
 #include "treemd/core/ai/AiAgent.hpp"
 #include "treemd/core/Graph.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/Vault.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
+    
     namespace
     {
         bool isColor(const std::string& text)

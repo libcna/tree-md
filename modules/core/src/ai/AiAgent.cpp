@@ -15,12 +15,13 @@
 
 #include "treemd/core/Platform.hpp"
 #include "treemd/core/Process.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::ai
 {
     using json = nlohmann::ordered_json;
     using namespace std::chrono_literals;
+    using namespace treemd::core::utils;
 
     namespace
     {

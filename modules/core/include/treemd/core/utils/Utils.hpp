@@ -5,7 +5,7 @@
 #include <string_view>
 #include <vector>
 
-namespace treemd::core
+namespace treemd::core::utils
 {
     /// Of the program, as "0.1.0".
     [[nodiscard]] const char* appVersion();

@@ -6,10 +6,11 @@
 #include "RemovedDirectory.hpp"
 #include "treemd/core/Sources.hpp"
 #include "treemd/core/Templates.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/WikiLink.hpp"
 
 using namespace treemd::core;
+using namespace treemd::core::utils;
 
 namespace
 {

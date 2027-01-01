@@ -4,11 +4,12 @@
 #include "treemd/core/Pdf.hpp"
 #include "treemd/core/Secrets.hpp"
 #include "treemd/core/Tasks.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::ai
 {
     using namespace tools;
+    using namespace treemd::core::utils;
 
     namespace
     {

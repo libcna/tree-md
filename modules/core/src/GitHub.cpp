@@ -7,11 +7,12 @@
 #include <nlohmann/json.hpp>
 
 #include "treemd/core/Secrets.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::github
 {
     using json = nlohmann::json;
+    using namespace treemd::core::utils;
 
     std::chrono::milliseconds pause{1000};
     Ask otherServer;

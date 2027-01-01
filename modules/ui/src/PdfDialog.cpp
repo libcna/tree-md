@@ -20,7 +20,7 @@ namespace treemd::ui::dialogs
         {
             std::shared_ptr<pdf::Document> document;
             if (std::filesystem::file_size(file) > MOST_READ)
-                throw std::runtime_error("The file is larger than " + formatSize(static_cast<std::int64_t>(MOST_READ)) + ".");
+                throw std::runtime_error("The file is larger than " + core::utils::formatSize(static_cast<std::int64_t>(MOST_READ)) + ".");
             (void)work(host.widget(), "The PDF is being read.", [&](const WorkProgress&, const std::atomic<bool>&) {
                 std::ifstream in(file, std::ios::binary);
                 std::string bytes(static_cast<std::size_t>(std::filesystem::file_size(file)), '\0');

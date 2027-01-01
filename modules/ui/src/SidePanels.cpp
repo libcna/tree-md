@@ -124,7 +124,7 @@ namespace treemd::ui
 
     void SearchPanel::keepSearch()
     {
-        const std::string query = core::trim(str(field_->text()));
+        const std::string query = core::utils::trim(str(field_->text()));
         const auto name = dialogs::askText(host_, "Keep the search '" + query + "'", "Name:");
         if (!name)
             return;
@@ -134,7 +134,7 @@ namespace treemd::ui
 
     void SearchPanel::compose(const std::optional<SavedSearch>& kept)
     {
-        const auto chosen = dialogs::askQuery(host_, kept ? dialogs::QueryChoice{kept->name, kept->query} : dialogs::QueryChoice{{}, core::trim(str(field_->text()))});
+        const auto chosen = dialogs::askQuery(host_, kept ? dialogs::QueryChoice{kept->name, kept->query} : dialogs::QueryChoice{{}, core::utils::trim(str(field_->text()))});
         if (!chosen)
             return;
         if (Store& store = host_.vault().store(); !chosen->name.empty())
@@ -182,7 +182,7 @@ namespace treemd::ui
     {
         constexpr std::size_t MOST = 200;
         timer_.stop();
-        const std::string query = core::trim(str(field_->text()));
+        const std::string query = core::utils::trim(str(field_->text()));
         keep_->setVisible(!query.empty());
         saved_->setVisible(query.empty());
         if (query.empty())
@@ -230,7 +230,7 @@ namespace treemd::ui
             setClass(chip, "tag-button");
             chip->setFocusPolicy(Qt::NoFocus);
             tags_->addWidget(chip);
-            isShownThere = isShownThere || core::foldCase(tag.name) == core::foldCase(shown_);
+            isShownThere = isShownThere || core::utils::foldCase(tag.name) == core::utils::foldCase(shown_);
         }
         if (tags.empty())
             tags_->addWidget(styledLabel("No note has a tag yet. Tags are added at the right of a note.", "dim"));

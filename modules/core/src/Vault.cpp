@@ -8,10 +8,11 @@
 #include <iterator>
 #include <thread>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
     namespace
     {
         constexpr const char* WELCOME = R"md(# Welcome to Tree MD

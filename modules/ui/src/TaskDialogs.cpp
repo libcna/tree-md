@@ -212,7 +212,7 @@ namespace treemd::ui::dialogs
         grid->addWidget(message, count, 1);
         dialog.setContent(content);
 
-        const auto check = [accept, title] { accept->setEnabled(!trim(str(title->text())).empty()); };
+        const auto check = [accept, title] { accept->setEnabled(!core::utils::trim(str(title->text())).empty()); };
         check();
         QObject::connect(title, &QLineEdit::textChanged, accept, check);
         dialog.setCheck([&](QPushButton* pressed) {
@@ -225,11 +225,11 @@ namespace treemd::ui::dialogs
         if (dialog.wait() != accept)
             return std::nullopt;
         Task result = task;
-        result.title = trim(str(title->text()));
+        result.title = core::utils::trim(str(title->text()));
         result.deadline = deadline->date().value_or("");
         repeat->putInto(result);
         result.asap = asap->isChecked();
-        result.group = trim(str(group->currentText()));
+        result.group = core::utils::trim(str(group->currentText()));
         result.description = textOf(*description);
         result.noteId = noteId;
         if (const int index = tree->currentIndex(); index >= 0)
@@ -256,7 +256,7 @@ namespace treemd::ui::dialogs
         dialog.setFirst(text);
         if (dialog.wait() != accept)
             return std::nullopt;
-        return ReminderChoice{days->value(), trim(str(text->text()))};
+        return ReminderChoice{days->value(), core::utils::trim(str(text->text()))};
     }
 
     std::optional<int> askDays(Host& host, const std::string& question, int initial)

@@ -4,10 +4,11 @@
 
 #include "treemd/core/EmojiText.hpp"
 #include "treemd/core/Settings.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/Vault.hpp"
 
 using namespace treemd::core;
+using namespace treemd::core::utils;
 
 TEST(Settings, AreKeptInTheConfiguration)
 {

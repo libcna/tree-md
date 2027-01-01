@@ -1,11 +1,12 @@
 // The attachments of a Vault: files in <vault>/attachments/<UUID of the note>/ with a record in the database.
 #include <fstream>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/Vault.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
     std::string Vault::freeName(Id noteId, const std::filesystem::path& directory, const std::string& wanted)
     {
         const std::string name = sanitizeFileName(wanted);

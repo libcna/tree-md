@@ -1,10 +1,11 @@
 #include "treemd/core/WebPicture.hpp"
 
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::web
 {
+    using namespace treemd::core::utils;
     namespace
     {
         constexpr std::size_t MOST_BYTES = 32 * 1024 * 1024;

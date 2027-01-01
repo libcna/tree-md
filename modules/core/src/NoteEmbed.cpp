@@ -5,11 +5,12 @@
 #include <utility>
 
 #include "treemd/core/NoteTable.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/WikiLink.hpp"
 
 namespace treemd::core::noteembed
 {
+    using namespace treemd::core::utils;
     namespace
     {
         constexpr std::string_view SCHEME = "attachment:";

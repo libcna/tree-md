@@ -12,6 +12,7 @@
 
 namespace treemd::ui::dialogs
 {
+    using namespace treemd::core::utils;
     namespace
     {
         namespace fs = std::filesystem;

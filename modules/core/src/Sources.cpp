@@ -3,10 +3,11 @@
 #include <algorithm>
 #include <iterator>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
     namespace
     {
         const std::string SOURCE_COLUMNS = "s.id, s.uuid, s.title, s.kind, s.author, s.year, s.url, s.description, s.created_at, s.updated_at, "

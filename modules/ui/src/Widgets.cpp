@@ -411,7 +411,7 @@ namespace treemd::ui
             isCut = isCut || room < 0;
             lines.push_back(text);
         }
-        return isCut ? core::join(lines, "\n") : std::string();
+        return isCut ? core::utils::join(lines, "\n") : std::string();
     }
 
     bool RowList::viewportEvent(QEvent* event)

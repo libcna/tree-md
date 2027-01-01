@@ -4,7 +4,7 @@
 #include <array>
 #include <utility>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core
 {
@@ -38,7 +38,7 @@ namespace treemd::core
         std::vector<std::size_t> places;
         for (std::size_t at = 0; at < text.size();)
         {
-            const auto length = static_cast<std::size_t>(utf8Length(text, at));
+            const auto length = static_cast<std::size_t>(utils::utf8Length(text, at));
             const auto byte = static_cast<unsigned char>(text[at]);
             char32_t code = length == 1 ? byte : byte & (0xFFu >> (length + 1));
             for (std::size_t i = 1; i < length; ++i)

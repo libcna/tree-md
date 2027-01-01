@@ -6,10 +6,12 @@
 #include <sqlite3.h>
 
 #include "treemd/core/Query.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
+    
     namespace
     {
         [[noreturn]] void fail(sqlite3* database, const std::string& what)

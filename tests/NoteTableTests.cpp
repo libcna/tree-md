@@ -6,12 +6,14 @@
 #include "treemd/core/Query.hpp"
 #include "treemd/core/Sources.hpp"
 #include "treemd/core/Store.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 using namespace treemd::core;
+using namespace treemd::core::utils;
 
 namespace
 {
+    
     class NoteTableTest : public ::testing::Test
     {
     protected:
@@ -50,7 +52,7 @@ namespace
             }
             return result;
         }
-        static std::string join(const std::vector<std::string>& parts, const char* separator) { return treemd::core::join(parts, separator); }
+        static std::string join(const std::vector<std::string>& parts, const char* separator) { return join(parts, separator); }
     };
 }
 

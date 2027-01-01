@@ -10,11 +10,12 @@
 
 #include <nlohmann/json.hpp>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::api
 {
     using json = nlohmann::ordered_json;
+    using namespace treemd::core::utils;
 
     namespace
     {

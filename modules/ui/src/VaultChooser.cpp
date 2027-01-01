@@ -25,7 +25,7 @@ namespace treemd::ui
             case Kind::Foreign: return "Not a vault of Tree MD";
             case Kind::Ready: break;
             }
-            return "Changed " + core::formatTime(state.changedAt);
+            return "Changed " + core::utils::formatTime(state.changedAt);
         }
 
         Row rowOf(const fs::path& directory, const VaultState& state)

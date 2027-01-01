@@ -7,10 +7,11 @@
 #include <cstdio>
 #include <vector>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::sheet
 {
+    using namespace treemd::core::utils;
     namespace
     {
         using Shape = Value::Shape;

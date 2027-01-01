@@ -69,7 +69,7 @@ namespace treemd::ui::dialogs
             for (std::size_t i = 0; i < first(report.broken.size()); ++i)
             {
                 const auto& each = report.broken[i];
-                broken.add(row(4, {linkButton(each.source.title, go(each.source.id)), cutLabel("→  " + (isUuid(each.target) ? "a note that was deleted" : each.target), "dim"), spring()}));
+                broken.add(row(4, {linkButton(each.source.title, go(each.source.id)), cutLabel("→  " + (core::utils::isUuid(each.target) ? "a note that was deleted" : each.target), "dim"), spring()}));
             }
             const Lines alone(2);
             for (std::size_t i = 0; i < first(report.alone.size()); ++i)
@@ -100,7 +100,7 @@ namespace treemd::ui::dialogs
                     });
                     setClass(remove, "tool-button");
                 }
-                files.add(row(4, {linkButton(each.note.title, go(each.note.id)), cutLabel(each.attachment.fileName), cutLabel(each.missing ? "its file is missing" : formatSize(each.attachment.size) + ", not in the text", "dim"),
+                files.add(row(4, {linkButton(each.note.title, go(each.note.id)), cutLabel(each.attachment.fileName), cutLabel(each.missing ? "its file is missing" : core::utils::formatSize(each.attachment.size) + ", not in the text", "dim"),
                                   spring(), remove}));
             }
 
@@ -164,7 +164,7 @@ namespace treemd::ui::dialogs
         }
         text("Attachments", "side-heading");
         if (report.files.empty())
-            text(report.attachments == 0 ? std::string("There are none.") : count(static_cast<std::size_t>(report.attachments), "file") + " with " + formatSize(report.bytes) + ": all are there, with their right sizes.", "dim");
+            text(report.attachments == 0 ? std::string("There are none.") : count(static_cast<std::size_t>(report.attachments), "file") + " with " + core::utils::formatSize(report.bytes) + ": all are there, with their right sizes.", "dim");
         for (std::size_t i = 0; i < std::min(report.files.size(), MOST_ROWS); ++i)
         {
             const auto& each = report.files[i];
@@ -176,7 +176,7 @@ namespace treemd::ui::dialogs
                     chosen = id;
                     dialog.finish(nullptr);
                 });
-            lines.add(row(6, {note, cutLabel(each.attachment.fileName), cutLabel(each.missing ? "its file is missing" : "has " + formatSize(each.size) + " instead of " + formatSize(each.attachment.size), "dim"), spring()}));
+            lines.add(row(6, {note, cutLabel(each.attachment.fileName), cutLabel(each.missing ? "its file is missing" : "has " + core::utils::formatSize(each.size) + " instead of " + core::utils::formatSize(each.attachment.size), "dim"), spring()}));
         }
         rest(report.files.size());
         if (!report.strangers.empty())

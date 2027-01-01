@@ -133,7 +133,7 @@ namespace treemd::ui
     void WantedPanel::add()
     {
         Store& store = host_.vault().store();
-        const std::string name = core::trim(str(field_->text()));
+        const std::string name = core::utils::trim(str(field_->text()));
         if (name.empty() || treeShown_() == 0)
             return;
         try
@@ -183,13 +183,13 @@ namespace treemd::ui
 
     void WantedPanel::refresh()
     {
-        const std::string typed = core::trim(str(field_->text()));
+        const std::string typed = core::utils::trim(str(field_->text()));
         showHints(typed);
         const auto before = selected();
         Store& store = host_.vault().store();
         const auto all = store.wantedNotes(treeShown_());
         std::vector<WantedNote> shown;
-        std::ranges::copy_if(all, std::back_inserter(shown), [key = core::searchKey(typed)](const WantedNote& wanted) { return core::searchKey(wanted.title).contains(key); });
+        std::ranges::copy_if(all, std::back_inserter(shown), [key = core::utils::searchKey(typed)](const WantedNote& wanted) { return core::utils::searchKey(wanted.title).contains(key); });
         // They come by their names, and those of the same time stay so.
         const Order wish = order();
         order_->setText(NAMES[static_cast<std::size_t>(wish)]);
@@ -200,7 +200,7 @@ namespace treemd::ui
         for (const auto& wanted : shown)
         {
             // The day on which the name has come into the list is told where that is the order.
-            const std::string day = wish == Order::ByName ? "" : core::formatTime(wanted.createdAt).substr(0, 10) + "; ";
+            const std::string day = wish == Order::ByName ? "" : core::utils::formatTime(wanted.createdAt).substr(0, 10) + "; ";
             auto* item = list_->add({.lines = {{{wanted.title, Run::Look::Bold}}, {{day + originOf(wanted, wanted.exists ? store.notesNamed(wanted.treeId, wanted.title) : std::vector<NoteInfo>()), Run::Look::Small}}}, .end = {}, .snippet = {}}, QVariant::fromValue<qlonglong>(wanted.id));
             if (before == wanted.id)
                 list_->setCurrentItem(item);

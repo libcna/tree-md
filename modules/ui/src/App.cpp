@@ -20,6 +20,8 @@
 
 namespace treemd::ui
 {
+    using namespace treemd::core::utils;
+    
     namespace
     {
         int number(const std::string& text, int fallback)

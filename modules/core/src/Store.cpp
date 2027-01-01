@@ -6,11 +6,12 @@
 
 #include "treemd/core/Platform.hpp"
 #include "treemd/core/Query.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/WikiLink.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
     namespace
     {
         // Format 4 is that of the releases 0.1.0 and 0.1.1. What is released is never changed any more: people have vaults of it. A change of

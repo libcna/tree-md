@@ -7,10 +7,11 @@
 
 #include "treemd/core/Query.hpp"
 #include "treemd/core/Sources.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::notetable
 {
+    using namespace treemd::core::utils;
     namespace
     {
         using Kind = Field::Kind;

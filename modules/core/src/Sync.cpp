@@ -8,10 +8,11 @@
 #include <nlohmann/json.hpp>
 
 #include "treemd/core/Platform.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::sync
 {
+    using namespace treemd::core::utils;
     namespace fs = std::filesystem;
     using json = nlohmann::json;
     using secrets::Fingerprint;

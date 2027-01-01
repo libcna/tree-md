@@ -14,7 +14,7 @@
 
 #include "treemd/core/ai/AiAgent.hpp"
 #include "treemd/core/Inbox.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/ui/App.hpp"
 #include "treemd/ui/CaptureWindow.hpp"
 
@@ -26,7 +26,7 @@ namespace
     {
         QApplication application(argc, argv);
         QApplication::setApplicationName("tree-md");
-        QApplication::setApplicationVersion(QString::fromStdString(treemd::core::appVersion()));
+        QApplication::setApplicationVersion(QString::fromStdString(treemd::core::utils::appVersion()));
         QApplication::setDesktopFileName("tree-md");
         // Qt takes over the locale of the system, but numbers are written with a point here.
         std::setlocale(LC_NUMERIC, "C");
@@ -41,7 +41,7 @@ int main(int argc, char** argv)
         const std::string_view option = argv[1];
         if (option == "--version")
         {
-            std::cout << "tree-md " << treemd::core::appVersion() << '\n';
+            std::cout << "tree-md " << treemd::core::utils::appVersion() << '\n';
             return 0;
         }
         if (option == treemd::core::ai::TOOLS_OPTION && argc == 3)

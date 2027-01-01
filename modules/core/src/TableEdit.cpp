@@ -3,11 +3,12 @@
 #include <algorithm>
 #include <vector>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/WikiLink.hpp"
 
 namespace treemd::core::edit
 {
+    using namespace treemd::core::utils;
     namespace
     {
         using Row = std::vector<std::string>;

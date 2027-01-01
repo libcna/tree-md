@@ -5,12 +5,13 @@
 #include <set>
 
 #include "treemd/core/Platform.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/Zip.hpp"
 
 namespace treemd::core
 {
     namespace fs = std::filesystem;
+    using namespace treemd::core::utils;
 
     namespace
     {

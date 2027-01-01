@@ -10,10 +10,11 @@
 #include "treemd/core/Platform.hpp"
 #include "treemd/core/Tasks.hpp"
 #include "treemd/core/Sources.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
     Moment Moment::now()
     {
         static constexpr const char* days[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};

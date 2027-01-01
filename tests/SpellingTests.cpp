@@ -5,9 +5,10 @@
 
 #include "RemovedDirectory.hpp"
 #include "treemd/core/Spelling.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 using namespace treemd::core;
+using namespace treemd::core::utils;
 
 namespace
 {

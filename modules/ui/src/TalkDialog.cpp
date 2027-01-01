@@ -133,7 +133,7 @@ namespace treemd::ui::dialogs
             {
                 if (job_)
                     stop();
-                state_.draft = trim(textOf(*input_));
+                state_.draft = core::utils::trim(textOf(*input_));
                 state_.onlyTree = where_->currentIndex() == 1;
                 rememberChoice();
             }
@@ -142,14 +142,14 @@ namespace treemd::ui::dialogs
             void rememberChoice()
             {
                 const ai::Choice before = host_.aiChoice();
-                const std::string model = trim(str(model_->currentText()));
+                const std::string model = core::utils::trim(str(model_->currentText()));
                 if (const ai::Choice after{model.empty() ? before.model : model, str(effort_->currentText())}; after != before)
                     host_.setAiChoice(after);
             }
 
             void ask()
             {
-                const std::string question = trim(textOf(*input_));
+                const std::string question = core::utils::trim(textOf(*input_));
                 if (job_)
                     return;
                 rememberChoice();
@@ -315,7 +315,7 @@ namespace treemd::ui::dialogs
                     if (job_)
                         add(partlyView_ = textView({}));
                     else if (!state_.talk->steps().empty())
-                        add(wrappedLabel(join(state_.talk->steps(), " · "), "dim small"));
+                        add(wrappedLabel(core::utils::join(state_.talk->steps(), " · "), "dim small"));
                     if (!job_ && !state_.talk->error().empty())
                         add(wrappedLabel(state_.talk->error() + "\nPress Ask to try it once more, or write another question.", "error-text"));
                     if (!job_ && !state_.talk->proposals().empty())

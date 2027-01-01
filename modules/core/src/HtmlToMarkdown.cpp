@@ -9,10 +9,11 @@
 
 #include "treemd/core/Markdown.hpp"
 #include "treemd/core/TableText.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::html
 {
+    using namespace treemd::core::utils;
     namespace
     {
         constexpr int DEEPEST = 200; ///< elements in each other; what is deeper belongs to the last of them

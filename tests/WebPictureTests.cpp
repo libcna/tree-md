@@ -6,6 +6,7 @@
 #include "treemd/core/WebPicture.hpp"
 
 using namespace treemd::core;
+using namespace treemd::core::utils;
 using treemd::test::Server;
 using namespace std::string_literals;
 

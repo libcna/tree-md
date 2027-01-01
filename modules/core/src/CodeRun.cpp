@@ -8,10 +8,12 @@
 
 #include "treemd/core/CodeColors.hpp"
 #include "treemd/core/Markdown.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::code
 {
+    using namespace treemd::core::utils;
+    
     const std::vector<Runner>& defaultRunners()
     {
         static const std::vector<Runner> runners = {

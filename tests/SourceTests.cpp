@@ -7,10 +7,12 @@
 #include "treemd/core/MarkdownExport.hpp"
 #include "treemd/core/Sources.hpp"
 #include "treemd/core/Templates.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/Vault.hpp"
 
 using namespace treemd::core;
+using namespace treemd::core::utils;
+
 using json = nlohmann::ordered_json;
 
 namespace

@@ -13,10 +13,11 @@
 #include <string_view>
 #include <tuple>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::pdf
 {
+    using namespace treemd::core::utils;
     namespace
     {
         /// Something in the file is not as it should be; another way may still find what is looked for.

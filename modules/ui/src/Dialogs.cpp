@@ -16,6 +16,7 @@
 
 namespace treemd::ui::dialogs
 {
+    using namespace treemd::core::utils;
     namespace
     {
         std::vector<QDialog*>& scopes()

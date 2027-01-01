@@ -111,14 +111,14 @@ add_library(treemd_core STATIC
     modules/core/src/Update.cpp
     modules/core/src/Upkeep.cpp
     modules/core/src/VaultCheck.cpp
-    modules/core/src/Util.cpp
+    modules/core/src/utils/Utils.cpp
     modules/core/src/Vault.cpp
     modules/core/src/WebExport.cpp
     modules/core/src/WebPicture.cpp
     modules/core/src/WikiLink.cpp
     modules/core/src/Zip.cpp)
 target_include_directories(treemd_core PUBLIC modules/core/include)
-set_source_files_properties(modules/core/src/Util.cpp PROPERTIES COMPILE_DEFINITIONS "TREEMD_VERSION=\"${PROJECT_VERSION}\"")
+set_source_files_properties(modules/core/src/utils/Utils.cpp PROPERTIES COMPILE_DEFINITIONS "TREEMD_VERSION=\"${PROJECT_VERSION}\"")
 if(WIN32)
     target_link_libraries(treemd_core PUBLIC bcrypt)
 endif()

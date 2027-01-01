@@ -10,6 +10,8 @@
 
 namespace treemd::test
 {
+    using namespace treemd::core::utils;
+    
     /// The window of tree-md, without a display.
     class WindowTest : public UserTest
     {

@@ -3,10 +3,11 @@
 #include <algorithm>
 
 #include "treemd/core/Markdown.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core::ai::tools
 {
+    using namespace treemd::core::utils;
     std::string quotedList(const std::vector<std::string>& names)
     {
         std::string text;

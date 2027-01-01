@@ -5,13 +5,14 @@
 #include "treemd/core/ai/AiTools.hpp"
 #include "treemd/core/Secrets.hpp"
 #include "treemd/core/Tasks.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/WikiLink.hpp"
 
 // What Claude can propose, and how it is done and taken back. All of it goes through the internal API.
 namespace treemd::core::ai
 {
     using namespace tools;
+    using namespace treemd::core::utils;
 
     namespace
     {

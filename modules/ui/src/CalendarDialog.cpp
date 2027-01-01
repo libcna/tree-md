@@ -8,9 +8,11 @@
 #include "treemd/core/Templates.hpp"
 #include "treemd/ui/Dialogs.hpp"
 #include "treemd/ui/Widgets.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::ui::dialogs
 {
+    using namespace treemd::core::utils;
     namespace
     {
         constexpr int MOST_LINES = 3; ///< in the box of a day

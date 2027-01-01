@@ -13,7 +13,7 @@
 #include "treemd/core/Templates.hpp"
 #include "treemd/core/Inbox.hpp"
 #include "treemd/core/Tasks.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 using namespace treemd;
 using nlohmann::json;
@@ -32,7 +32,7 @@ namespace
     class ApiTest : public ::testing::Test
     {
     protected:
-        RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-api-" + core::newUuid())};
+        RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-api-" + core::utils::newUuid())};
         std::unique_ptr<Vault> vault = std::make_unique<Vault>(root / "vault");
         Store& store = vault->store();
         Tree tree = store.createTree("T");
@@ -118,8 +118,8 @@ TEST_F(ApiTest, NotesCanBeRead)
 
     EXPECT_EQ(code("GET", "/nothing"), "404 not_found");
     EXPECT_EQ(code("GET", "/notes/1"), "404 not_found");
-    EXPECT_EQ(code("GET", "/notes/" + core::newUuid()), "404 not_found");
-    EXPECT_EQ(code("GET", "/attachments/" + core::newUuid()), "404 not_found");
+    EXPECT_EQ(code("GET", "/notes/" + core::utils::newUuid()), "404 not_found");
+    EXPECT_EQ(code("GET", "/attachments/" + core::utils::newUuid()), "404 not_found");
     EXPECT_EQ(code("GET", "/search"), "400 bad_request");
     EXPECT_EQ(code("GET", "/notes", {}, {}, {{"limit", "-1"}}), "400 bad_request");
     EXPECT_EQ(code("DELETE", "/trees/" + tree.uuid), "409 not_empty") << "no note is removed for good";
@@ -168,7 +168,7 @@ TEST_F(ApiTest, NotesAreMadeAndChanged)
     // All or nothing.
     (void)ask("GET", at(note));
     const std::string before = last.body;
-    EXPECT_EQ(code("PATCH", at(note), R"({"content": "lost", "tags": ["lost"], "aliases": [")" + core::newUuid() + R"("]})", "*"), "409 not_possible");
+    EXPECT_EQ(code("PATCH", at(note), R"({"content": "lost", "tags": ["lost"], "aliases": [")" + core::utils::newUuid() + R"("]})", "*"), "409 not_possible");
     EXPECT_EQ(code("PATCH", at(note), R"({"content": "lost", "favorite": 1})", "*"), "400 bad_request");
     (void)ask("GET", at(note));
     EXPECT_EQ(last.body, before);
@@ -290,7 +290,7 @@ TEST_F(ApiTest, TasksAndReminders)
     EXPECT_EQ(ask("GET", "/tasks")["groups"], json({"home"}));
     for (const char* body : {R"({"deadline": "2026-02-30"})", R"({"deadline": "soon"})", R"({"repeat_days": -1})", R"({"repeat_days": 99999})", R"({"asap": 1})", R"({"title": ""})", R"({"done": true})"})
         EXPECT_EQ(code("PATCH", at, body), "400 bad_request") << body;
-    EXPECT_EQ(code("PATCH", at, json{{"note", core::newUuid()}}.dump()), "404 not_found");
+    EXPECT_EQ(code("PATCH", at, json{{"note", core::utils::newUuid()}}.dump()), "404 not_found");
     EXPECT_EQ(code("DELETE", at), "204");
     EXPECT_EQ(code("GET", at), "404 not_found");
 
@@ -544,7 +544,7 @@ TEST_F(ApiTest, ARefusedNoteOfATemplateLeavesNoFiles)
     ASSERT_EQ(directories(), 1);
     const std::string notes = "/trees/" + tree.uuid + "/notes";
     EXPECT_EQ(code("POST", notes, json{{"title", "N"}, {"template", model.uuid}, {"tags", "none"}}.dump()), "400 bad_request");
-    EXPECT_EQ(code("POST", notes, json{{"title", "N"}, {"template", model.uuid}, {"aliases", {core::newUuid()}}}.dump()), "409 not_possible");
+    EXPECT_EQ(code("POST", notes, json{{"title", "N"}, {"template", model.uuid}, {"aliases", {core::utils::newUuid()}}}.dump()), "409 not_possible");
     EXPECT_EQ(directories(), 1);
     EXPECT_EQ(store.noteCount(), 1);
     EXPECT_EQ(ask("POST", notes, json{{"title", "N"}, {"template", model.uuid}}.dump())["attachments"].size(), 1u);
@@ -622,7 +622,7 @@ TEST_F(ApiTest, ASearchCanBeKeptToATree)
     const json hits = ask("GET", "/search", {}, {}, {{"q", "salt"}, {"limit", "5"}, {"tree", tree.uuid}})["hits"];
     ASSERT_EQ(hits.size(), 1u);
     EXPECT_EQ(hits[0]["note"]["title"], "Soup");
-    EXPECT_EQ(code("GET", "/search", {}, {}, {{"q", "salt"}, {"tree", core::newUuid()}}), "404 not_found");
+    EXPECT_EQ(code("GET", "/search", {}, {}, {{"q", "salt"}, {"tree", core::utils::newUuid()}}), "404 not_found");
 }
 
 TEST_F(ApiTest, ChangesTogetherAreAllDoneOrNone)

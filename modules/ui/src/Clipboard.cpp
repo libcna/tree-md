@@ -13,6 +13,8 @@
 
 namespace treemd::ui
 {
+    using namespace treemd::core::utils;
+
     namespace
     {
         constexpr qsizetype MOST = 64 * 1024 * 1024;
@@ -90,9 +92,9 @@ namespace treemd::ui
     std::vector<std::filesystem::path> filesOf(const QMimeData& data)
     {
         std::vector<std::filesystem::path> files;
-        for (const auto& line : core::split(dataOf(data, "text/uri-list"), '\n'))
-            if (const std::string address = core::trim(line); core::startsWith(address, "file://"))
-                files.push_back(core::platform::pathOfFileAddress(core::percentDecoded(address)));
+        for (const auto& line : split(dataOf(data, "text/uri-list"), '\n'))
+            if (const std::string address = trim(line); startsWith(address, "file://"))
+                files.push_back(core::platform::pathOfFileAddress(percentDecoded(address)));
         // Some programs write "file:/a.txt".
         if (files.empty())
             for (const QUrl& address : data.urls())

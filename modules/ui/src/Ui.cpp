@@ -25,7 +25,7 @@ namespace treemd::ui
             const auto first = static_cast<unsigned char>(text[at]);
             if (first < 0x80)
                 return 1;
-            const int length = core::utf8Length(text, at);
+            const int length = core::utils::utf8Length(text, at);
             if (length == 1)
                 return 0;
             // Neither a longer form than needed, nor half of a pair, nor beyond the last letter that there can be.

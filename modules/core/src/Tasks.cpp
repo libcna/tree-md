@@ -6,10 +6,11 @@
 
 #include "treemd/core/Calendar.hpp"
 #include "treemd/core/Templates.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
     namespace
     {
         using std::chrono::sys_days;

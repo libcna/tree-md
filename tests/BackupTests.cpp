@@ -4,15 +4,15 @@
 
 #include "RemovedDirectory.hpp"
 #include "treemd/core/Backup.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 using namespace treemd;
 
 TEST(AutomaticBackup, ComesOnceADayAndKeepsTheLastOnes)
 {
-    RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-backup-" + treemd::core::newUuid())};
+    RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-backup-" + treemd::core::utils::newUuid())};
     const std::int64_t day = 24LL * 3600 * 1000;
-    std::int64_t now = treemd::core::nowMillis();
+    std::int64_t now = treemd::core::utils::nowMillis();
     treemd::core::Vault vault(root / "vault"), other(root / "other");
     const treemd::core::Id note = vault.store().createNote(vault.store().createTree("T").id, std::nullopt, "N").id;
     treemd::core::BackupRules rules{1, 3, {}};
@@ -48,8 +48,8 @@ TEST(AutomaticBackup, ComesOnceADayAndKeepsTheLastOnes)
 
 TEST(AutomaticBackup, AClockThatGoesBackRemovesNotTheNewOne)
 {
-    RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-backup-" + treemd::core::newUuid())};
-    const std::int64_t day = 24LL * 3600 * 1000, now = treemd::core::nowMillis();
+    RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-backup-" + treemd::core::utils::newUuid())};
+    const std::int64_t day = 24LL * 3600 * 1000, now = treemd::core::utils::nowMillis();
     treemd::core::Vault vault(root / "vault");
     for (const int keep : {1, 2})
     {
@@ -71,8 +71,8 @@ TEST(AutomaticBackup, AClockThatGoesBackRemovesNotTheNewOne)
 
 TEST(AutomaticBackup, ACopyOfAVaultLeavesTheBackupsOfTheOriginal)
 {
-    RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-backup-" + treemd::core::newUuid())};
-    const std::int64_t day = 24LL * 3600 * 1000, now = treemd::core::nowMillis();
+    RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-backup-" + treemd::core::utils::newUuid())};
+    const std::int64_t day = 24LL * 3600 * 1000, now = treemd::core::utils::nowMillis();
     treemd::core::BackupRules together{1, 2, root / "together"}, own{1, 2, {}};
     {
         treemd::core::Vault vault(root / "vault");

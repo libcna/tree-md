@@ -3,7 +3,7 @@
 #include <functional>
 
 #include "treemd/core/Markdown.hpp"
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/WikiLink.hpp"
 
 using namespace treemd::core;
@@ -98,7 +98,7 @@ TEST(WikiLinks, HaveTheTargetThatIsShown)
     const std::function<std::string(const std::vector<treemd::core::md::Span>&)> inSpans = [&](const std::vector<treemd::core::md::Span>& spans) {
         std::string found;
         for (const auto& span : spans)
-            found += (span.kind == treemd::core::md::SpanKind::WikiLink ? (span.embed ? "!" : "") + treemd::core::trim(span.target) + ";" : "") + inSpans(span.children);
+            found += (span.kind == treemd::core::md::SpanKind::WikiLink ? (span.embed ? "!" : "") + treemd::core::utils::trim(span.target) + ";" : "") + inSpans(span.children);
         return found;
     };
     const std::function<std::string(const treemd::core::md::Block&)> inBlock = [&](const treemd::core::md::Block& block) {

@@ -3,11 +3,12 @@
 #include <algorithm>
 #include <map>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 #include "treemd/core/WikiLink.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
     std::optional<Tree> helpTree(Store& store)
     {
         for (const auto& tree : store.trees())

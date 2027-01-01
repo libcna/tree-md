@@ -157,7 +157,7 @@ namespace treemd::ui
         if (task.asap && !task.done())
             fact("ASAP", "asap");
         if (task.done())
-            fact("done " + core::formatTime(task.doneAt), "dim small");
+            fact("done " + core::utils::formatTime(task.doneAt), "dim small");
         else if (!task.deadline.empty())
             fact(deadlineText(task.deadline, day), task.overdue(day) ? "overdue small" : task.deadline == day ? "due-today small" : "dim small");
         if (task.repeats())
@@ -188,8 +188,8 @@ namespace treemd::ui
 
     QWidget* reminderRow(Host& host, const Reminder& reminder, bool withNote)
     {
-        const bool due = reminder.dueAt <= core::nowMillis();
-        const std::string said = (withNote ? "" : "Reminder ") + core::formatTime(reminder.dueAt) + (reminder.text.empty() ? "" : ": " + reminder.text);
+        const bool due = reminder.dueAt <= core::utils::nowMillis();
+        const std::string said = (withNote ? "" : "Reminder ") + core::utils::formatTime(reminder.dueAt) + (reminder.text.empty() ? "" : ": " + reminder.text);
         auto* when = cutLabel(said, due ? "due-today small" : withNote ? "dim small" : "small");
         when->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         setTip(when, said); // it may be too long for the panel
@@ -341,8 +341,8 @@ namespace treemd::ui
         auto* menu = new QMenu(later);
         later->setMenu(menu);
         const auto putOff = [this, id = reminder.id](std::int64_t time) {
-            change(host_, [&](Tasks& tasks) { tasks.snooze(id, core::nowMillis() + time); });
-            host_.showStatus("The reminder comes back at " + core::formatTime(core::nowMillis() + time) + ".");
+            change(host_, [&](Tasks& tasks) { tasks.snooze(id, core::utils::nowMillis() + time); });
+            host_.showStatus("The reminder comes back at " + core::utils::formatTime(core::utils::nowMillis() + time) + ".");
         };
         const auto until = [&](const char* text, std::int64_t time) { menu->addAction(text, this, [putOff, time] { putOff(time); }); };
         until("In 10 minutes", 10 * MINUTE);

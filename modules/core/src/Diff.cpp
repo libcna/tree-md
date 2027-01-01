@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <cstdint>
 
-#include "treemd/core/Util.hpp"
+#include "treemd/core/utils/Utils.hpp"
 
 namespace treemd::core
 {
+    using namespace treemd::core::utils;
+
     std::vector<DiffLine> diffLines(std::string_view before, std::string_view after)
     {
         const auto linesOf = [](std::string_view text) { return text.empty() ? std::vector<std::string>{} : split(text, '\n'); };
