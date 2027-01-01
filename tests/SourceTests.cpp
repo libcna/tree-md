@@ -3,14 +3,14 @@
 #include <nlohmann/json.hpp>
 
 #include "RemovedDirectory.hpp"
-#include "core/Api.hpp"
-#include "core/MarkdownExport.hpp"
-#include "core/Sources.hpp"
-#include "core/Templates.hpp"
-#include "core/Util.hpp"
-#include "core/Vault.hpp"
+#include "treemd/core/Api.hpp"
+#include "treemd/core/MarkdownExport.hpp"
+#include "treemd/core/Sources.hpp"
+#include "treemd/core/Templates.hpp"
+#include "treemd/core/Util.hpp"
+#include "treemd/core/Vault.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 using json = nlohmann::ordered_json;
 
 namespace

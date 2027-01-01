@@ -7,11 +7,11 @@
 #include <random>
 #include <set>
 
-#include "core/SheetChart.hpp"
-#include "core/SheetFormula.hpp"
+#include "treemd/core/sheet/SheetChart.hpp"
+#include "treemd/core/sheet/SheetFormula.hpp"
 
-using namespace treemd;
-using namespace treemd::sheet;
+using namespace treemd::core;
+using namespace treemd::core::sheet;
 
 namespace
 {

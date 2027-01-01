@@ -1,5 +1,9 @@
 # Changes
 
+## 0.9.0 (unreleased)
+
+- Code was refactored and split into namespaces.
+
 ## 0.8.1 (2026-12-31)
 
 - **One vault on several computers**, one after the other, by way of a private repository on GitHub: *File, GitHub* connects the vault, sends it and fetches it. It goes there as a whole and encrypted with a password of yours; the token and the

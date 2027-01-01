@@ -2,10 +2,10 @@
 
 #include <array>
 
-#include "core/NoteEmbed.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/NoteEmbed.hpp"
+#include "treemd/core/Util.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

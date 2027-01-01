@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include "core/MarkdownEdit.hpp"
+#include "treemd/core/MarkdownEdit.hpp"
 
-using namespace treemd::edit;
+using namespace treemd::core::edit;
 
 namespace
 {

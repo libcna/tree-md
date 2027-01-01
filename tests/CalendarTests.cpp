@@ -5,14 +5,14 @@
 #include <thread>
 
 #include "RemovedDirectory.hpp"
-#include "core/Calendar.hpp"
-#include "core/Inbox.hpp"
-#include "core/Platform.hpp"
-#include "core/Tasks.hpp"
-#include "core/Templates.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/Calendar.hpp"
+#include "treemd/core/Inbox.hpp"
+#include "treemd/core/Platform.hpp"
+#include "treemd/core/Tasks.hpp"
+#include "treemd/core/Templates.hpp"
+#include "treemd/core/Util.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

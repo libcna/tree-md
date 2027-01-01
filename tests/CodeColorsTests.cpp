@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include "core/CodeColors.hpp"
+#include "treemd/core/CodeColors.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

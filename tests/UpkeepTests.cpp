@@ -1,10 +1,10 @@
 #include <gtest/gtest.h>
 
 #include "RemovedDirectory.hpp"
-#include "core/Upkeep.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/Upkeep.hpp"
+#include "treemd/core/Util.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

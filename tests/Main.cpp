@@ -9,7 +9,7 @@
 #include <io.h>
 #endif
 
-#include "core/AiAgent.hpp"
+#include "treemd/core/ai/AiAgent.hpp"
 
 int fakeClaude(int argc, char** argv, const std::string& scene); // AiAgentTests.cpp
 
@@ -25,10 +25,10 @@ int main(int argc, char** argv)
 #else
     const auto binary = [] {};
 #endif
-    if (argc == 3 && std::string(argv[1]) == treemd::ai::TOOLS_OPTION)
+    if (argc == 3 && std::string(argv[1]) == treemd::core::ai::TOOLS_OPTION)
     {
         binary();
-        treemd::ai::serveTools(argv[2], std::cin, std::cout);
+        treemd::core::ai::serveTools(argv[2], std::cin, std::cout);
         return 0;
     }
     if (const char* scene = std::getenv("TREEMD_FAKE_CLAUDE"); scene != nullptr && *scene != 0)

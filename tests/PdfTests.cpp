@@ -8,9 +8,9 @@
 #include <map>
 #include <random>
 
-#include "core/Pdf.hpp"
+#include "treemd/core/Pdf.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

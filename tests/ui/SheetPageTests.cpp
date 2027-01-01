@@ -2,9 +2,9 @@
 
 #include <QClipboard>
 
-#include "ui/CellField.hpp"
-#include "ui/SheetChart.hpp"
-#include "ui/SheetPage.hpp"
+#include "treemd/ui/CellField.hpp"
+#include "treemd/ui/SheetChart.hpp"
+#include "treemd/ui/SheetPage.hpp"
 
 using namespace treemd;
 using namespace treemd::test;

@@ -5,12 +5,12 @@
 #include <thread>
 
 #include "RemovedDirectory.hpp"
-#include "core/Platform.hpp"
-#include "core/Util.hpp"
-#include "core/Vault.hpp"
-#include "core/VaultCheck.hpp"
+#include "treemd/core/Platform.hpp"
+#include "treemd/core/Util.hpp"
+#include "treemd/core/Vault.hpp"
+#include "treemd/core/VaultCheck.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 namespace fs = std::filesystem;
 
 namespace

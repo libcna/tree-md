@@ -6,11 +6,11 @@
 #include <thread>
 
 #include "RemovedDirectory.hpp"
-#include "core/CodeRun.hpp"
-#include "core/Settings.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/CodeRun.hpp"
+#include "treemd/core/Settings.hpp"
+#include "treemd/core/Util.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

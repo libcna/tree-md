@@ -1,14 +1,14 @@
 #include <gtest/gtest.h>
 
 #include "RemovedDirectory.hpp"
-#include "core/Api.hpp"
-#include "core/Help.hpp"
-#include "core/Sheets.hpp"
-#include "core/Util.hpp"
-#include "core/Vault.hpp"
+#include "treemd/core/Api.hpp"
+#include "treemd/core/Help.hpp"
+#include "treemd/core/sheet/Sheets.hpp"
+#include "treemd/core/Util.hpp"
+#include "treemd/core/Vault.hpp"
 
-using namespace treemd;
-using namespace treemd::sheet;
+using namespace treemd::core;
+using namespace treemd::core::sheet;
 
 namespace
 {

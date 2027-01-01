@@ -10,9 +10,9 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
-#include "core/GitHub.hpp"
-#include "core/Secrets.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/GitHub.hpp"
+#include "treemd/core/Secrets.hpp"
+#include "treemd/core/Util.hpp"
 
 namespace treemd::test
 {
@@ -32,15 +32,15 @@ namespace treemd::test
         std::map<std::string, std::string> texts, refs;
         std::map<std::string, std::map<std::string, std::string>> trees; ///< hash of a tree: path and hash of the text
         std::map<std::string, Commit> commits;
-        std::vector<http::Question> questions;
+        std::vector<core::http::Question> questions;
         /// Looks at each question first, and may answer it.
-        std::function<std::optional<http::Answer>(const http::Question&)> before;
+        std::function<std::optional<core::http::Answer>(const core::http::Question&)> before;
         /// The same with the answer that would be given.
-        std::function<void(const http::Question&, http::Answer&)> after;
+        std::function<void(const core::http::Question&, core::http::Answer&)> after;
 
-        [[nodiscard]] github::Ask ask()
+        [[nodiscard]] core::github::Ask ask()
         {
-            return [this](const http::Question& question, const std::atomic<bool>&) {
+            return [this](const core::http::Question& question, const std::atomic<bool>&) {
                 const std::lock_guard lock(mutex_); // before() may ask, too
                 questions.push_back(question);
                 if (before)
@@ -80,11 +80,11 @@ namespace treemd::test
         }
         [[nodiscard]] int count(const std::string& method, const std::string& part) const
         {
-            return static_cast<int>(std::ranges::count_if(questions, [&](const http::Question& each) { return each.method == method && each.address.find(part) != std::string::npos; }));
+            return static_cast<int>(std::ranges::count_if(questions, [&](const core::http::Question& each) { return each.method == method && each.address.find(part) != std::string::npos; }));
         }
 
     private:
-        static std::string hashOf(const std::string& text) { return secrets::fingerprint(text).substr(0, 40); }
+        static std::string hashOf(const std::string& text) { return core::secrets::fingerprint(text).substr(0, 40); }
         std::string store(const std::string& text)
         {
             const std::string hash = hashOf("blob" + text);
@@ -112,29 +112,29 @@ namespace treemd::test
                 return true;
             return std::ranges::any_of(commits[commit].parents, [&](const std::string& each) { return follows(each, before_); });
         }
-        static http::Answer with(long status, const json& body) { return {status, body.dump(), {}, 0}; }
-        static http::Answer refusal(long status, const std::string& message) { return with(status, {{"message", message}}); }
+        static core::http::Answer with(long status, const json& body) { return {status, body.dump(), {}, 0}; }
+        static core::http::Answer refusal(long status, const std::string& message) { return with(status, {{"message", message}}); }
 
-        http::Answer answerTo(const http::Question& question)
+        core::http::Answer answerTo(const core::http::Question& question)
         {
-            const std::string start = std::string(github::SERVER) + "/repos/" + name;
+            const std::string start = std::string(core::github::SERVER) + "/repos/" + name;
             if (std::ranges::find(question.headers, "Authorization: Bearer " + token) == question.headers.end())
                 return refusal(401, "Bad credentials");
-            if (!startsWith(question.address, start) || (question.address.size() > start.size() && question.address[start.size()] != '/'))
+            if (!core::startsWith(question.address, start) || (question.address.size() > start.size() && question.address[start.size()] != '/'))
                 return refusal(404, "Not Found");
             const std::string path = question.address.substr(start.size());
             const json body = question.body.empty() ? json() : json::parse(question.body);
             const bool isRead = question.method == "GET";
             if (!isRead && !mayWrite)
                 return refusal(403, "Resource not accessible by personal access token");
-            const auto rest = [&](const std::string& part) -> std::optional<std::string> { return startsWith(path, part) ? std::optional(path.substr(part.size())) : std::nullopt; };
+            const auto rest = [&](const std::string& part) -> std::optional<std::string> { return core::startsWith(path, part) ? std::optional(path.substr(part.size())) : std::nullopt; };
             if (path.empty())
                 return with(200, {{"private", isPrivate}, {"default_branch", branch}});
             if (const auto file = rest("/contents/"); file && question.method == "PUT")
             {
                 if (!refs.empty())
                     return refusal(422, "sha wasn't supplied.");
-                write(branch, *file, secrets::unBase64(body["content"].get<std::string>()));
+                write(branch, *file, core::secrets::unBase64(body["content"].get<std::string>()));
                 return with(201, json::object());
             }
             if (refs.empty())
@@ -145,7 +145,7 @@ namespace treemd::test
             {
                 json list = json::array();
                 for (const auto& [each, commit] : refs)
-                    if (startsWith(each, *begin))
+                    if (core::startsWith(each, *begin))
                         list.push_back({{"ref", "refs/heads/" + each}, {"object", {{"sha", commit}}}});
                 return with(200, list);
             }
@@ -172,7 +172,7 @@ namespace treemd::test
                 return with(200, {{"sha", hash}, {"tree", list}, {"truncated", false}});
             }
             if (const auto text = rest("/git/blobs/"); text && isRead)
-                return texts.contains(*text) ? http::Answer{200, texts[*text], {}, 0} : refusal(404, "Not Found");
+                return texts.contains(*text) ? core::http::Answer{200, texts[*text], {}, 0} : refusal(404, "Not Found");
             if (path == "/git/blobs" && question.method == "POST")
                 return with(201, {{"sha", store(body["content"].get<std::string>())}});
             if (path == "/git/trees" && question.method == "POST")

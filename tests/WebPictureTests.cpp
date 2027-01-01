@@ -3,9 +3,9 @@
 #include <condition_variable>
 
 #include "LocalServer.hpp"
-#include "core/WebPicture.hpp"
+#include "treemd/core/WebPicture.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 using treemd::test::Server;
 using namespace std::string_literals;
 

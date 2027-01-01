@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
 
-#include "core/Tasks.hpp"
-#include "core/TreeChanges.hpp"
+#include "treemd/core/Tasks.hpp"
+#include "treemd/core/TreeChanges.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

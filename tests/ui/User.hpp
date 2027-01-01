@@ -32,9 +32,9 @@
 #include <QTreeView>
 #include <QUrl>
 
-#include "ui/Dialogs.hpp"
-#include "ui/Ui.hpp"
-#include "ui/Widgets.hpp"
+#include "treemd/ui/Dialogs.hpp"
+#include "treemd/ui/Ui.hpp"
+#include "treemd/ui/Widgets.hpp"
 
 namespace treemd::test
 {

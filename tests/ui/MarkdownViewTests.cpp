@@ -3,9 +3,9 @@
 #include <QClipboard>
 #include <QTextTable>
 
-#include "ui/Clipboard.hpp"
-#include "ui/Pickers.hpp"
-#include "ui/PictureViewer.hpp"
+#include "treemd/ui/Clipboard.hpp"
+#include "treemd/ui/Pickers.hpp"
+#include "treemd/ui/PictureViewer.hpp"
 
 using namespace treemd;
 using namespace treemd::test;

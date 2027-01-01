@@ -7,10 +7,10 @@
 
 #include <gtest/gtest.h>
 
-#include "core/Connections.hpp"
-#include "core/Markdown.hpp"
+#include "treemd/core/Connections.hpp"
+#include "treemd/core/Markdown.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

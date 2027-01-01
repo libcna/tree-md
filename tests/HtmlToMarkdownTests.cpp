@@ -2,12 +2,12 @@
 
 #include <cstdio>
 
-#include "core/HtmlToMarkdown.hpp"
-#include "core/Markdown.hpp"
-#include "core/TableText.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/HtmlToMarkdown.hpp"
+#include "treemd/core/Markdown.hpp"
+#include "treemd/core/TableText.hpp"
+#include "treemd/core/Util.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 using namespace std::string_literals;
 
 namespace

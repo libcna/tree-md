@@ -4,11 +4,11 @@
 #include <cmath>
 
 #include "RemovedDirectory.hpp"
-#include "core/Graph.hpp"
-#include "core/Util.hpp"
-#include "core/Vault.hpp"
+#include "treemd/core/Graph.hpp"
+#include "treemd/core/Util.hpp"
+#include "treemd/core/Vault.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

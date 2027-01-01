@@ -1,7 +1,7 @@
 # Tree MD
 
 Tree MD (`tree-md`) is a desktop editor for markdown notes that are kept in trees. Written in C++23 with
-[Qt 6](https://www.qt.io) Widgets; the notes are in a SQLite database. It runs on Linux and Windows; the packages are at [Releases](https://github.com/libcna/tree-md/releases).
+[Qt 6](https://www.qt.io) Widgets; the notes are in a SQLite database. It runs on Linux and Windows; the packages are at [Releases](https://github.com/robertvokac/tree-md/releases).
 
 ![Tree MD with a tree of notes, the source of one and its preview, and its tasks, tags and properties](docs/screenshot.png)
 
@@ -343,13 +343,13 @@ program in a private X server and takes pictures.
 **Debian 13, Ubuntu 25.04 and later**: `tree-md_<version>_amd64.deb`. It takes Qt from the system, in the version that it was built with or a later one, puts Tree MD into the menu, and the newer one updates the older one:
 
 ```sh
-sudo apt install ./tree-md_0.8.1_amd64.deb
+sudo apt install ./tree-md_0.9.0_amd64.deb
 ```
 
 **Without rights of an administrator**, or on other Linux systems with Qt 6.8 (its library `qt6-base`, for Wayland also `qt6-wayland`; for the sound of reminders `pw-play`, `paplay` or `aplay`): `tree-md-<version>-linux-x86_64.tar.gz` installs or updates it for one user:
 
 ```sh
-tar -xzf tree-md-0.8.1-linux-x86_64.tar.gz -C ~/.local --strip-components=1
+tar -xzf tree-md-0.9.0-linux-x86_64.tar.gz -C ~/.local --strip-components=1
 ```
 
 Up to 0.7.0 Tree MD brought libraries of its own. After an update from such a version, this removes them:

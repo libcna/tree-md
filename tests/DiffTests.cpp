@@ -2,9 +2,9 @@
 
 #include <chrono>
 
-#include "core/Diff.hpp"
+#include "treemd/core/Diff.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

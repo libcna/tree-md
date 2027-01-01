@@ -1,11 +1,11 @@
 #include <gtest/gtest.h>
 
-#include "core/Query.hpp"
-#include "core/QueryParts.hpp"
-#include "core/Store.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/Query.hpp"
+#include "treemd/core/QueryParts.hpp"
+#include "treemd/core/Store.hpp"
+#include "treemd/core/Util.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

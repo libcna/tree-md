@@ -8,26 +8,35 @@
 #include <nlohmann/json.hpp>
 
 #include "RemovedDirectory.hpp"
-#include "core/ApiScript.hpp"
-#include "core/Help.hpp"
-#include "core/Templates.hpp"
-#include "core/Inbox.hpp"
-#include "core/Tasks.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/ApiScript.hpp"
+#include "treemd/core/Help.hpp"
+#include "treemd/core/Templates.hpp"
+#include "treemd/core/Inbox.hpp"
+#include "treemd/core/Tasks.hpp"
+#include "treemd/core/Util.hpp"
 
 using namespace treemd;
 using nlohmann::json;
 
 namespace
 {
+    using treemd::core::Vault;
+    using treemd::core::Store;
+    using treemd::core::Tree;
+    using treemd::core::Note;
+    using treemd::core::Id;
+    using treemd::core::NoteInfo;
+    using treemd::core::Property;
+    using treemd::core::Tasks;
+
     class ApiTest : public ::testing::Test
     {
     protected:
-        RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-api-" + newUuid())};
+        RemovedDirectory root{std::filesystem::temp_directory_path() / ("treemd-api-" + core::newUuid())};
         std::unique_ptr<Vault> vault = std::make_unique<Vault>(root / "vault");
         Store& store = vault->store();
         Tree tree = store.createTree("T");
-        api::Response last;
+        core::api::Response last;
 
         Note add(const std::string& title, const std::string& text = {}, std::optional<Id> parent = {})
         {
@@ -37,9 +46,9 @@ namespace
         }
         /// The answer as JSON; the whole of it is in last.
         json ask(const std::string& method, const std::string& path, const std::string& body = {}, const std::string& ifMatch = {}, std::map<std::string, std::string> query = {},
-                 api::Access access = api::Access::Write)
+                 core::api::Access access = core::api::Access::Write)
         {
-            last = api::answer(*vault, {method, path, std::move(query), body, ifMatch}, access);
+            last = core::api::answer(*vault, {method, path, std::move(query), body, ifMatch}, access);
             return last.body.empty() ? json() : json::parse(last.body);
         }
         std::string code(const std::string& method, const std::string& path, const std::string& body = {}, const std::string& ifMatch = {}, std::map<std::string, std::string> query = {})
@@ -48,7 +57,7 @@ namespace
             EXPECT_FALSE(last.changed && last.status >= 400);
             return std::to_string(last.status) + (answer.contains("error") ? " " + answer["error"]["code"].get<std::string>() : "");
         }
-        std::string at(const NoteInfo& note, const std::string& behind = {}) { return "/notes/" + note.uuid + behind; }
+        std::string at(const core::NoteInfo& note, const std::string& behind = {}) { return "/notes/" + note.uuid + behind; }
         static std::vector<std::string> titles(const json& notes)
         {
             std::vector<std::string> result;
@@ -109,8 +118,8 @@ TEST_F(ApiTest, NotesCanBeRead)
 
     EXPECT_EQ(code("GET", "/nothing"), "404 not_found");
     EXPECT_EQ(code("GET", "/notes/1"), "404 not_found");
-    EXPECT_EQ(code("GET", "/notes/" + newUuid()), "404 not_found");
-    EXPECT_EQ(code("GET", "/attachments/" + newUuid()), "404 not_found");
+    EXPECT_EQ(code("GET", "/notes/" + core::newUuid()), "404 not_found");
+    EXPECT_EQ(code("GET", "/attachments/" + core::newUuid()), "404 not_found");
     EXPECT_EQ(code("GET", "/search"), "400 bad_request");
     EXPECT_EQ(code("GET", "/notes", {}, {}, {{"limit", "-1"}}), "400 bad_request");
     EXPECT_EQ(code("DELETE", "/trees/" + tree.uuid), "409 not_empty") << "no note is removed for good";
@@ -159,7 +168,7 @@ TEST_F(ApiTest, NotesAreMadeAndChanged)
     // All or nothing.
     (void)ask("GET", at(note));
     const std::string before = last.body;
-    EXPECT_EQ(code("PATCH", at(note), R"({"content": "lost", "tags": ["lost"], "aliases": [")" + newUuid() + R"("]})", "*"), "409 not_possible");
+    EXPECT_EQ(code("PATCH", at(note), R"({"content": "lost", "tags": ["lost"], "aliases": [")" + core::newUuid() + R"("]})", "*"), "409 not_possible");
     EXPECT_EQ(code("PATCH", at(note), R"({"content": "lost", "favorite": 1})", "*"), "400 bad_request");
     (void)ask("GET", at(note));
     EXPECT_EQ(last.body, before);
@@ -242,7 +251,7 @@ TEST_F(ApiTest, TasksAndReminders)
 
     task = ask("POST", at + "/complete");
     EXPECT_EQ(task["done"], false) << "it comes again";
-    EXPECT_GT(task["deadline"].get<std::string>(), today());
+    EXPECT_GT(task["deadline"].get<std::string>(), core::today());
     EXPECT_FALSE(task["last_done_at"].is_null());
     task = ask("PATCH", at, R"({"deadline": null, "repeat_days": 0, "asap": false, "title": "Once"})");
     EXPECT_TRUE(task["deadline"].is_null());
@@ -281,7 +290,7 @@ TEST_F(ApiTest, TasksAndReminders)
     EXPECT_EQ(ask("GET", "/tasks")["groups"], json({"home"}));
     for (const char* body : {R"({"deadline": "2026-02-30"})", R"({"deadline": "soon"})", R"({"repeat_days": -1})", R"({"repeat_days": 99999})", R"({"asap": 1})", R"({"title": ""})", R"({"done": true})"})
         EXPECT_EQ(code("PATCH", at, body), "400 bad_request") << body;
-    EXPECT_EQ(code("PATCH", at, json{{"note", newUuid()}}.dump()), "404 not_found");
+    EXPECT_EQ(code("PATCH", at, json{{"note", core::newUuid()}}.dump()), "404 not_found");
     EXPECT_EQ(code("DELETE", at), "204");
     EXPECT_EQ(code("GET", at), "404 not_found");
 
@@ -309,7 +318,7 @@ TEST_F(ApiTest, TasksAndReminders)
     EXPECT_EQ(code("GET", "/calendar", {}, {}, {{"from", "2026-01-01"}, {"to", "2028-01-31"}}), "400 bad_request");
     EXPECT_EQ(code("DELETE", reminds), "204");
     EXPECT_EQ(code("GET", reminds), "404 not_found");
-    ask("POST", "/tasks", json{{"title", "x"}, {"tree", tree.uuid}}.dump(), {}, {}, api::Access::Read);
+    ask("POST", "/tasks", json{{"title", "x"}, {"tree", tree.uuid}}.dump(), {}, {}, core::api::Access::Read);
     EXPECT_EQ(last.status, 403);
 }
 
@@ -535,7 +544,7 @@ TEST_F(ApiTest, ARefusedNoteOfATemplateLeavesNoFiles)
     ASSERT_EQ(directories(), 1);
     const std::string notes = "/trees/" + tree.uuid + "/notes";
     EXPECT_EQ(code("POST", notes, json{{"title", "N"}, {"template", model.uuid}, {"tags", "none"}}.dump()), "400 bad_request");
-    EXPECT_EQ(code("POST", notes, json{{"title", "N"}, {"template", model.uuid}, {"aliases", {newUuid()}}}.dump()), "409 not_possible");
+    EXPECT_EQ(code("POST", notes, json{{"title", "N"}, {"template", model.uuid}, {"aliases", {core::newUuid()}}}.dump()), "409 not_possible");
     EXPECT_EQ(directories(), 1);
     EXPECT_EQ(store.noteCount(), 1);
     EXPECT_EQ(ask("POST", notes, json{{"title", "N"}, {"template", model.uuid}}.dump())["attachments"].size(), 1u);
@@ -544,7 +553,7 @@ TEST_F(ApiTest, ARefusedNoteOfATemplateLeavesNoFiles)
 
 TEST_F(ApiTest, RequestsAsAText)
 {
-    const auto steps = api::readRequests("# a remark\n### tree\nPOST /trees HTTP/1.1\nContent-Type: application/json\n\n{\"name\": \"R \\\"x\\\"\"}\n\n"
+    const auto steps = core::api::readRequests("# a remark\n### tree\nPOST /trees HTTP/1.1\nContent-Type: application/json\n\n{\"name\": \"R \\\"x\\\"\"}\n\n"
                                          "### note\r\npost trees/{{tree.id}}/notes\r\n{\"title\": \"{{tree.name}}\",\r\n \"content\": \"{{date}} {{other.id}}\"}\r\n\n"
                                          "###\nPATCH /notes/{{note.id}}\nIf-Match: \"{{note.etag}}\"\n\n{\"content\": \"changed\"}\n###\nGET /search?q=changed%20tag%3Aa+b&limit=3\n");
     ASSERT_EQ(steps.size(), 4u);
@@ -552,10 +561,10 @@ TEST_F(ApiTest, RequestsAsAText)
     EXPECT_EQ(steps[1].request.method, "POST");
     EXPECT_EQ(steps[1].request.path, "/trees/{{tree.id}}/notes");
     EXPECT_EQ(steps[3].request.query.at("q"), "changed tag:a b");
-    EXPECT_EQ(api::written(steps[3].request), "GET /search?limit=3&q=changed%20tag:a%20b\n");
+    EXPECT_EQ(core::api::written(steps[3].request), "GET /search?limit=3&q=changed%20tag:a%20b\n");
     for (const auto& step : steps) // what is written is read as the same
     {
-        const auto again = api::readRequests(api::written(step.request));
+        const auto again = core::api::readRequests(core::api::written(step.request));
         ASSERT_EQ(again.size(), 1u);
         EXPECT_EQ(again[0].request.path, step.request.path);
         EXPECT_EQ(again[0].request.query, step.request.query);
@@ -563,35 +572,35 @@ TEST_F(ApiTest, RequestsAsAText)
         EXPECT_EQ(again[0].request.body, step.request.body);
     }
 
-    const auto here = [this](const api::Request& request) { return api::answer(*vault, request, api::Access::Write); };
-    const auto outcomes = api::run(steps, here);
+    const auto here = [this](const core::api::Request& request) { return core::api::answer(*vault, request, core::api::Access::Write); };
+    const auto outcomes = core::api::run(steps, here);
     ASSERT_EQ(outcomes.size(), 4u) << outcomes.back().response.body;
     EXPECT_EQ(outcomes[2].response.status, 200) << outcomes[2].response.body;
     EXPECT_EQ(json::parse(outcomes[1].response.body)["title"], "R \"x\"");
     EXPECT_EQ(json::parse(outcomes[1].response.body)["content"], "{{date}} {{other.id}}") << "what is no answer stays";
-    EXPECT_TRUE(api::described(outcomes[1].response).starts_with("201 Created\nETag: \"")) << api::described(outcomes[1].response);
+    EXPECT_TRUE(core::api::described(outcomes[1].response).starts_with("201 Created\nETag: \"")) << core::api::described(outcomes[1].response);
 
     // It stops at the first that fails.
-    const auto failed = api::run(api::readRequests("### a\nGET /trees\n###\nGET /notes/{{a.trees.9.id}}\n###\nPOST /inbox\n\n{\"text\": \"x\"}"), here);
+    const auto failed = core::api::run(core::api::readRequests("### a\nGET /trees\n###\nGET /notes/{{a.trees.9.id}}\n###\nPOST /inbox\n\n{\"text\": \"x\"}"), here);
     ASSERT_EQ(failed.size(), 2u);
     EXPECT_EQ(failed[1].response.status, 400);
     EXPECT_NE(failed[1].response.body.find("trees.9.id"), std::string::npos);
-    EXPECT_EQ(api::run(api::readRequests("### a\nGET /trees\n###\nGET /trees/{{a.trees.0.id}}"), here).back().response.status, 200);
+    EXPECT_EQ(core::api::run(core::api::readRequests("### a\nGET /trees\n###\nGET /trees/{{a.trees.0.id}}"), here).back().response.status, 200);
 
     // A revision that is asked for and is not there is no leave to write over anything.
     const Note a = add("A", "text"), empty = add("Empty");
     for (const std::string match : {"{{list.etag}}", "\"{{list.etag}}\"", "{{note.content}}"})
     {
-        const auto refused = api::run(api::readRequests("### list\nGET /notes?title=A\n### note\nGET " + at(empty) + "\n### edit\nPATCH /notes/{{list.notes.0.id}}\nIf-Match: " + match + "\n\n{\"content\": \"over it\"}"), here);
+        const auto refused = core::api::run(core::api::readRequests("### list\nGET /notes?title=A\n### note\nGET " + at(empty) + "\n### edit\nPATCH /notes/{{list.notes.0.id}}\nIf-Match: " + match + "\n\n{\"content\": \"over it\"}"), here);
         ASSERT_EQ(refused.size(), 3u);
         EXPECT_EQ(refused[2].response.status, 400) << match << refused[2].response.body;
     }
     EXPECT_EQ(store.note(a.id)->content, "text");
-    EXPECT_THROW((void)api::readRequests("PATCH " + at(a) + "\nIf-Match:\n\n{\"content\": \"over it\"}"), std::runtime_error);
+    EXPECT_THROW((void)core::api::readRequests("PATCH " + at(a) + "\nIf-Match:\n\n{\"content\": \"over it\"}"), std::runtime_error);
 
-    EXPECT_TRUE(api::readRequests(" \n### nothing\n").empty());
+    EXPECT_TRUE(core::api::readRequests(" \n### nothing\n").empty());
     for (const char* text : {"hello", "GET", "FETCH /trees", "PUT /trees", "GET /trees\nnonsense"})
-        EXPECT_THROW((void)api::readRequests(text), std::runtime_error) << text;
+        EXPECT_THROW((void)core::api::readRequests(text), std::runtime_error) << text;
 }
 
 TEST_F(ApiTest, HitsAndPaths)
@@ -613,7 +622,7 @@ TEST_F(ApiTest, ASearchCanBeKeptToATree)
     const json hits = ask("GET", "/search", {}, {}, {{"q", "salt"}, {"limit", "5"}, {"tree", tree.uuid}})["hits"];
     ASSERT_EQ(hits.size(), 1u);
     EXPECT_EQ(hits[0]["note"]["title"], "Soup");
-    EXPECT_EQ(code("GET", "/search", {}, {}, {{"q", "salt"}, {"tree", newUuid()}}), "404 not_found");
+    EXPECT_EQ(code("GET", "/search", {}, {}, {{"q", "salt"}, {"tree", core::newUuid()}}), "404 not_found");
 }
 
 TEST_F(ApiTest, ChangesTogetherAreAllDoneOrNone)
@@ -745,7 +754,7 @@ TEST_F(ApiTest, ProtectedNotesStayAsTheyAre)
 TEST_F(ApiTest, TheTextOfAnEncryptedNoteIsNotGivenAway)
 {
     const Note a = add("Diary", "the wombat sleeps");
-    const Attachment file = vault->attachData(a.id, "secret.txt", "x");
+    const core::Attachment file = vault->attachData(a.id, "secret.txt", "x");
     store.choosePassword("password");
     store.encrypt({a.id});
     ASSERT_TRUE(store.isUnlocked());
@@ -780,9 +789,9 @@ TEST_F(ApiTest, WhatMakesNoSenseIsRefused)
     EXPECT_EQ(code("PUT", at(a), "{}"), "405 method_not_allowed");
     EXPECT_EQ(store.treeNotes(tree.id).size(), 1u);
     EXPECT_EQ(code("HEAD", at(a)), "405 method_not_allowed");
-    ask("PATCH", at(a), "{}", "*", {}, api::Access::Read);
+    ask("PATCH", at(a), "{}", "*", {}, core::api::Access::Read);
     EXPECT_EQ(last.status, 403);
-    ask("GET", at(a), {}, {}, {}, api::Access::Read);
+    ask("GET", at(a), {}, {}, {}, core::api::Access::Read);
     EXPECT_EQ(last.status, 200);
 }
 
@@ -790,7 +799,7 @@ TEST_F(ApiTest, WhatMakesNoSenseIsRefused)
 TEST_F(ApiTest, NoFileIsShownThroughALink)
 {
     const Note a = add("A");
-    const Attachment file = vault->attachData(a.id, "x.txt", "x");
+    const core::Attachment file = vault->attachData(a.id, "x.txt", "x");
     std::ofstream(root / "outside.txt") << "outside";
     const auto path = vault->attachmentFile(file);
     std::filesystem::remove(path);

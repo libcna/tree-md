@@ -2,13 +2,13 @@
 
 #include <set>
 
-#include "core/NoteTable.hpp"
-#include "core/Query.hpp"
-#include "core/Sources.hpp"
-#include "core/Store.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/NoteTable.hpp"
+#include "treemd/core/Query.hpp"
+#include "treemd/core/Sources.hpp"
+#include "treemd/core/Store.hpp"
+#include "treemd/core/Util.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {
@@ -50,7 +50,7 @@ namespace
             }
             return result;
         }
-        static std::string join(const std::vector<std::string>& parts, const char* separator) { return treemd::join(parts, separator); }
+        static std::string join(const std::vector<std::string>& parts, const char* separator) { return treemd::core::join(parts, separator); }
     };
 }
 

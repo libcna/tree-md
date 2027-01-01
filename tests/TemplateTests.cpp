@@ -4,12 +4,12 @@
 #include <set>
 
 #include "RemovedDirectory.hpp"
-#include "core/Sources.hpp"
-#include "core/Templates.hpp"
-#include "core/Util.hpp"
-#include "core/WikiLink.hpp"
+#include "treemd/core/Sources.hpp"
+#include "treemd/core/Templates.hpp"
+#include "treemd/core/Util.hpp"
+#include "treemd/core/WikiLink.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

@@ -3,15 +3,15 @@
 #include <fstream>
 
 #include "RemovedDirectory.hpp"
-#include "core/MarkdownExport.hpp"
-#include "core/Secrets.hpp"
-#include "core/Settings.hpp"
-#include "core/Templates.hpp"
-#include "core/Upkeep.hpp"
-#include "core/Util.hpp"
-#include "core/WebExport.hpp"
+#include "treemd/core/MarkdownExport.hpp"
+#include "treemd/core/Secrets.hpp"
+#include "treemd/core/Settings.hpp"
+#include "treemd/core/Templates.hpp"
+#include "treemd/core/Upkeep.hpp"
+#include "treemd/core/Util.hpp"
+#include "treemd/core/WebExport.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

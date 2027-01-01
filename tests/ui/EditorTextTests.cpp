@@ -2,8 +2,8 @@
 #include <QClipboard>
 
 #include "WindowFixture.hpp"
-#include "ui/Clipboard.hpp"
-#include "ui/EditorText.hpp"
+#include "treemd/ui/Clipboard.hpp"
+#include "treemd/ui/EditorText.hpp"
 
 using namespace treemd;
 using namespace treemd::test;

@@ -8,12 +8,12 @@
 #include "FakeGitHub.hpp"
 #include "LocalServer.hpp"
 #include "RemovedDirectory.hpp"
-#include "core/Platform.hpp"
-#include "core/Sync.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/Platform.hpp"
+#include "treemd/core/Sync.hpp"
+#include "treemd/core/Util.hpp"
 
-using namespace treemd;
-using namespace treemd::sync;
+using namespace treemd::core;
+using namespace treemd::core::sync;
 using treemd::test::FakeGitHub;
 namespace fs = std::filesystem;
 
@@ -174,7 +174,7 @@ TEST(GitHub, SendsTheTokenToGitHubOnlyAndAsksAgainWhenItIsBusy)
 
 TEST(GitHub, AsksAServerWithABody)
 {
-    test::Server server({"HTTP/1.1 201 Created\r\nRetry-After: 7\r\nContent-Length: 2\r\n\r\n{}", "HTTP/1.1 301 Moved\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\n\r\n"});
+    treemd::test::Server server({"HTTP/1.1 201 Created\r\nRetry-After: 7\r\nContent-Length: 2\r\n\r\n{}", "HTTP/1.1 301 Moved\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\n\r\n"});
     http::Session session;
     http::Question question{.address = server.url(), .headers = {"Authorization: Bearer x"}, .encryptedOnly = false};
     question.method = "PATCH";
@@ -698,7 +698,7 @@ TEST_F(SyncTest, WhatWasWrittenWhileAVersionIsFetchedIsKept)
 
 TEST(GitHub, DoesNotWaitForAServerThatIsSilent)
 {
-    test::Server server({""}, true);
+    treemd::test::Server server({""}, true);
     http::Question question{.address = server.url(), .headers = {}, .encryptedOnly = false};
     question.silence = 1;
     const auto start = std::chrono::steady_clock::now();

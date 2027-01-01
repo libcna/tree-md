@@ -135,7 +135,7 @@ Section "Tree MD" MAIN
     WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
     WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\tree-md.exe"
     WriteRegStr HKCU "${KEY}" "Publisher" "libcna"
-    WriteRegStr HKCU "${KEY}" "URLInfoAbout" "https://github.com/libcna/tree-md"
+    WriteRegStr HKCU "${KEY}" "URLInfoAbout" "https://github.com/robertvokac/tree-md"
     WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
     WriteRegStr HKCU "${KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'

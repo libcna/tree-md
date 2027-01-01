@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include "core/Markdown.hpp"
+#include "treemd/core/Markdown.hpp"
 
-using namespace treemd::md;
+using namespace treemd::core::md;
 
 TEST(Markdown, BlocksOfADocument)
 {
@@ -232,19 +232,19 @@ TEST(Markdown, EmptyAndOddInput)
 TEST(MarkdownBlocks, KnowWhereTheyBegin)
 {
     const std::string text = "# One\n\n- a\n- b\n\n<p>html</p>\n\n| x |\n| - |\n| y |\n";
-    const auto document = treemd::md::parse(text);
+    const auto document = treemd::core::md::parse(text);
     ASSERT_EQ(document.children.size(), 4u);
     EXPECT_EQ(document.children[0].place.offset, text.find("One"));
     EXPECT_EQ(document.children[1].place.offset, text.find("a\n"));
     EXPECT_EQ(document.children[2].place.offset, text.find("<p>"));
     EXPECT_EQ(document.children[3].place.offset, text.find("x |"));
-    EXPECT_EQ(treemd::md::parse("\n\n" + text), document) << "the place does not make them different";
+    EXPECT_EQ(treemd::core::md::parse("\n\n" + text), document) << "the place does not make them different";
 }
 
 TEST(MarkdownOutline, KnowsWhereTheHeadingsAre)
 {
     const std::string text = "# One\n\ntext\n\n> ## Two\n\n- a\n\n  ### Three\n\n```\n# no\n```\n\nFour\n====\n";
-    const auto headings = treemd::md::outline(treemd::md::parse(text));
+    const auto headings = treemd::core::md::outline(treemd::core::md::parse(text));
     ASSERT_EQ(headings.size(), 4u);
     const char* const names[] = {"One", "Two", "Three", "Four"};
     for (std::size_t i = 0; i < 4; ++i)

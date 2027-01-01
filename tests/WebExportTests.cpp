@@ -3,11 +3,11 @@
 #include <fstream>
 
 #include "RemovedDirectory.hpp"
-#include "core/Settings.hpp"
-#include "core/Util.hpp"
-#include "core/WebExport.hpp"
+#include "treemd/core/Settings.hpp"
+#include "treemd/core/Util.hpp"
+#include "treemd/core/WebExport.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 namespace fs = std::filesystem;
 
 namespace

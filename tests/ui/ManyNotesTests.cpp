@@ -3,7 +3,7 @@
 #include <QTreeWidget>
 
 #include "WindowFixture.hpp"
-#include "ui/NoteTree.hpp"
+#include "treemd/ui/NoteTree.hpp"
 
 using namespace treemd;
 using namespace treemd::test;

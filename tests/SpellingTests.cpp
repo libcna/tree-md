@@ -4,10 +4,10 @@
 #include <fstream>
 
 #include "RemovedDirectory.hpp"
-#include "core/Spelling.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/Spelling.hpp"
+#include "treemd/core/Util.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

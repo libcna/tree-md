@@ -2,12 +2,12 @@
 
 #include <chrono>
 
-#include "core/Markdown.hpp"
-#include "core/Picture.hpp"
-#include "core/PictureEdit.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/Markdown.hpp"
+#include "treemd/core/Picture.hpp"
+#include "treemd/core/PictureEdit.hpp"
+#include "treemd/core/Util.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 using namespace std::string_literals;
 
 namespace

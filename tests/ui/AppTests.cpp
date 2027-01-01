@@ -7,8 +7,8 @@
 #endif
 
 #include "WindowFixture.hpp"
-#include "ui/App.hpp"
-#include "ui/Dialogs.hpp"
+#include "treemd/ui/App.hpp"
+#include "treemd/ui/Dialogs.hpp"
 
 using namespace treemd;
 using namespace treemd::test;

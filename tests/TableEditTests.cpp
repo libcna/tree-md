@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
 
-#include "core/TableEdit.hpp"
+#include "treemd/core/TableEdit.hpp"
 
-using namespace treemd;
-using edit::TableAction;
+using namespace treemd::core;
+using treemd::core::edit::TableAction;
 
 namespace
 {

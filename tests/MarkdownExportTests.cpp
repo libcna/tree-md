@@ -7,10 +7,10 @@
 #include <sstream>
 
 #include "RemovedDirectory.hpp"
-#include "core/MarkdownExport.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/MarkdownExport.hpp"
+#include "treemd/core/Util.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 namespace fs = std::filesystem;
 
 namespace

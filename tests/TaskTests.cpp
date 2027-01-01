@@ -2,10 +2,10 @@
 
 #include <filesystem>
 
-#include "core/Tasks.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/Tasks.hpp"
+#include "treemd/core/Util.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

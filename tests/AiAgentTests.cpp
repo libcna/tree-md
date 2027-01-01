@@ -13,13 +13,13 @@
 #include <nlohmann/json.hpp>
 
 #include "RemovedDirectory.hpp"
-#include "core/AiAgent.hpp"
-#include "core/AiTalk.hpp"
-#include "core/Platform.hpp"
-#include "core/Process.hpp"
-#include "core/Settings.hpp"
-#include "core/Util.hpp"
-#include "core/Vault.hpp"
+#include "treemd/core/ai/AiAgent.hpp"
+#include "treemd/core/ai/AiTalk.hpp"
+#include "treemd/core/Platform.hpp"
+#include "treemd/core/Process.hpp"
+#include "treemd/core/Settings.hpp"
+#include "treemd/core/Util.hpp"
+#include "treemd/core/Vault.hpp"
 
 using namespace treemd;
 using json = nlohmann::ordered_json;
@@ -126,7 +126,7 @@ int fakeClaude(int argc, char** argv, const std::string& scene)
     std::vector<std::string> command{server.at("command").get<std::string>()};
     for (const auto& each : server.at("args"))
         command.push_back(each.get<std::string>());
-    Process process(command, std::filesystem::current_path(), Process::Quiet{});
+    treemd::core::Process process(command, std::filesystem::current_path(), treemd::core::Process::Quiet{});
     std::string waiting;
     const auto ask = [&](int id, const std::string& method, const json& parameters) {
         process.write(json{{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", parameters}}.dump() + "\n");
@@ -181,16 +181,16 @@ namespace
             setVariable("TREEMD_FAKE_RECORD", "");
             setVariable("ANTHROPIC_API_KEY", before);
         }
-        ai::Result run(const std::string& scene, ai::Request request, const ai::ToolUse& use = {})
+        treemd::core::ai::Result run(const std::string& scene, treemd::core::ai::Request request, const treemd::core::ai::ToolUse& use = {})
         {
             setVariable("TREEMD_FAKE_CLAUDE", scene);
-            request.program = platform::programFile().string();
-            auto result = ai::runAgent(request, use, [this](const std::string& text) { told.push_back(text); }, cancelled);
+            request.program = treemd::core::platform::programFile().string();
+            auto result = treemd::core::ai::runAgent(request, use, [this](const std::string& text) { told.push_back(text); }, cancelled);
             setVariable("TREEMD_FAKE_CLAUDE", "");
             record = json::parse(contentOf(directory / "record.json"), nullptr, false);
             return result;
         }
-        RemovedDirectory directory{std::filesystem::temp_directory_path() / ("treemd-agent-tests-" + newUuid())};
+        RemovedDirectory directory{std::filesystem::temp_directory_path() / ("treemd-agent-tests-" + treemd::core::newUuid())};
         std::string before;
         std::vector<std::string> told;
         std::atomic<bool> cancelled = false;
@@ -200,7 +200,7 @@ namespace
 
 TEST_F(AgentTest, AProgramCorrectsAText)
 {
-    ai::Request request = ai::correction("Helo \"wörld\"\n\n- a", "Correct it, says the user.");
+    treemd::core::ai::Request request = treemd::core::ai::correction("Helo \"wörld\"\n\n- a", "Correct it, says the user.");
     request.effort = "low";
     const auto result = run("text", request);
     EXPECT_EQ(result.error, "");
@@ -224,7 +224,7 @@ TEST_F(AgentTest, AProgramCorrectsAText)
 
 TEST_F(AgentTest, ItsToolsComeBackToTreeMd)
 {
-    ai::Request request;
+    treemd::core::ai::Request request;
     request.system = "Look at the notes.";
     request.message = "What about the roof?";
     request.tools = R"([{"name":"read_note","description":"Reads","input_schema":{"type":"object"},"eager_input_streaming":true}])";
@@ -233,7 +233,7 @@ TEST_F(AgentTest, ItsToolsComeBackToTreeMd)
     const std::string large(300'000, 'x');
     const auto result = run("tools", request, [&](int turn, const std::string& tool, const std::string& input) {
         used.push_back(std::to_string(turn) + " " + tool + " " + input);
-        return tool == "wrong" ? ai::ToolAnswer{"There is no such tool.", true} : ai::ToolAnswer{"ě\n" + large, false};
+        return tool == "wrong" ? treemd::core::ai::ToolAnswer{"There is no such tool.", true} : treemd::core::ai::ToolAnswer{"ě\n" + large, false};
     });
     EXPECT_EQ(result.error, "");
     EXPECT_EQ(result.text, "The roof is red.") << "without what was said before the tools were used";
@@ -257,7 +257,7 @@ TEST_F(AgentTest, ItsToolsComeBackToTreeMd)
 
 TEST_F(AgentTest, PagesOfPdfsComeBeforeTheQuestion)
 {
-    auto request = ai::correction("a");
+    auto request = treemd::core::ai::correction("a");
     request.message = "What is \"this\"?\nSay it.";
     const std::string data(3'000'000, 'A'); // more than a pipe takes at once
     request.documents = json::array({{{"type", "document"}, {"source", {{"type", "base64"}, {"media_type", "application/pdf"}, {"data", data}}}}}).dump();
@@ -276,7 +276,7 @@ TEST_F(AgentTest, PagesOfPdfsComeBeforeTheQuestion)
 
 TEST_F(AgentTest, ErrorsAreExplained)
 {
-    const auto request = ai::correction("a");
+    const auto request = treemd::core::ai::correction("a");
     EXPECT_NE(run("login", request).error.find("is not signed in. Start 'claude' in a terminal"), std::string::npos);
     EXPECT_EQ(run("limit", request).error, "Claude Code says: You've hit your 5-hour limit · resets 2pm (Europe/Prague)");
     EXPECT_NE(run("turns", request).error.find("many times without coming to an answer"), std::string::npos);
@@ -284,19 +284,19 @@ TEST_F(AgentTest, ErrorsAreExplained)
     EXPECT_NE(old.find("unknown option"), std::string::npos) << old;
     EXPECT_NE(old.find("claude update"), std::string::npos) << old;
 
-    ai::Request other = request;
+    treemd::core::ai::Request other = request;
     other.model = "a & b";
     EXPECT_NE(run("text", other).error.find("no model with the name 'a & b'"), std::string::npos);
     other.program = (directory / "missing").string();
     other.model = "claude-opus-5-6";
-    EXPECT_NE(ai::runAgent(other, {}, {}, cancelled).error.find("Claude Code cannot be used: "), std::string::npos);
+    EXPECT_NE(treemd::core::ai::runAgent(other, {}, {}, cancelled).error.find("Claude Code cannot be used: "), std::string::npos);
 }
 
-TEST_F(AgentTest, ALongAnswerInTwoPartsIsOne) { EXPECT_EQ(run("long", ai::correction("a")).text, "The first half, the second half."); }
+TEST_F(AgentTest, ALongAnswerInTwoPartsIsOne) { EXPECT_EQ(run("long", treemd::core::ai::correction("a")).text, "The first half, the second half."); }
 
 TEST_F(AgentTest, AnAccountOfTheConsoleIsBilled)
 {
-    const std::string used = run("console", ai::correction("a")).usage.text();
+    const std::string used = run("console", treemd::core::ai::correction("a")).usage.text();
     EXPECT_NE(used.find("about $"), std::string::npos) << used;
     EXPECT_EQ(used.find("plan"), std::string::npos) << used;
 }
@@ -308,7 +308,7 @@ TEST_F(AgentTest, ItIsStoppedAtOnce)
         cancelled = true;
     });
     const auto begin = std::chrono::steady_clock::now();
-    EXPECT_EQ(run("hang", ai::correction("a")).error, "Cancelled.");
+    EXPECT_EQ(run("hang", treemd::core::ai::correction("a")).error, "Cancelled.");
     EXPECT_LT(std::chrono::steady_clock::now() - begin, std::chrono::seconds(20));
     later.join();
 }
@@ -323,30 +323,30 @@ TEST_F(AgentTest, TheProgramIsFound)
     const auto program = directory / ("some-claude" + ending);
     std::ofstream(program) << "x";
     std::filesystem::permissions(program, std::filesystem::perms::owner_all);
-    EXPECT_EQ(ai::findAgent(program.string()), program.string());
-    EXPECT_EQ(ai::findAgent((directory / "nothing").string()), "");
-    EXPECT_EQ(ai::findAgent("some-claude"), "");
+    EXPECT_EQ(treemd::core::ai::findAgent(program.string()), program.string());
+    EXPECT_EQ(treemd::core::ai::findAgent((directory / "nothing").string()), "");
+    EXPECT_EQ(treemd::core::ai::findAgent("some-claude"), "");
     const std::string path = variable("PATH");
     setVariable("PATH", directory.string());
-    EXPECT_EQ(ai::findAgent(" some-claude "), program.string());
+    EXPECT_EQ(treemd::core::ai::findAgent(" some-claude "), program.string());
     setVariable("PATH", path);
 #if !defined(_WIN32)
     std::filesystem::permissions(program, std::filesystem::perms::owner_read);
-    EXPECT_EQ(ai::findAgent(program.string()), "") << "it cannot be started";
+    EXPECT_EQ(treemd::core::ai::findAgent(program.string()), "") << "it cannot be started";
 #endif
 }
 
 TEST_F(AgentTest, TheSettingsSayWhoIsAsked)
 {
-    Settings settings;
+    treemd::core::Settings settings;
     settings.aiKey = "sk-x";
     EXPECT_TRUE(settings.hasClaude());
-    ai::Request request;
+    treemd::core::ai::Request request;
     settings.address(request);
     EXPECT_EQ(request.apiKey + "|" + request.program, "sk-x|");
 
     settings.aiByProgram = true;
-    settings.aiProgram = platform::programFile().string();
+    settings.aiProgram = treemd::core::platform::programFile().string();
     settings.graphParents = true;
     settings.graphScope = 2;
     settings.graphDepth = 5;
@@ -355,24 +355,24 @@ TEST_F(AgentTest, TheSettingsSayWhoIsAsked)
     settings.address(request);
     EXPECT_EQ(request.apiKey + "|" + request.program, "|" + settings.aiProgram) << "the key is not used beside it";
     {
-        AppConfig config(directory / "config");
+        treemd::core::AppConfig config(directory / "config");
         settings.write(config);
         ASSERT_TRUE(config.save());
     }
-    EXPECT_EQ(Settings::read(AppConfig(directory / "config")), settings);
+    EXPECT_EQ(treemd::core::Settings::read(treemd::core::AppConfig(directory / "config")), settings);
     settings.aiProgram = (directory / "nothing").string();
     EXPECT_FALSE(settings.hasClaude());
 }
 
 TEST(AgentUsage, APlanHasNoPrice)
 {
-    ai::Usage usage{{{"claude-opus-5-6", 1'000'000, 0, 0, 0, false}, {"claude-opus-5-6", 5'000'000, 10, 0, 0, true}}};
+    treemd::core::ai::Usage usage{{{"claude-opus-5-6", 1'000'000, 0, 0, 0, false}, {"claude-opus-5-6", 5'000'000, 10, 0, 0, true}}};
     EXPECT_EQ(usage.text(), "6000000 tokens in, 10 out, about $4.0000 and the rest from your Claude plan (claude-opus-5-6)");
 }
 
 TEST(AgentTools, AnAnswerThatCannotBeReadYetIsWaitedFor)
 {
-    const RemovedDirectory directory(std::filesystem::temp_directory_path() / ("treemd-tools-" + newUuid()));
+    const RemovedDirectory directory(std::filesystem::temp_directory_path() / ("treemd-tools-" + treemd::core::newUuid()));
     const std::filesystem::path path = directory;
     std::filesystem::create_directories(path);
     std::ofstream(path / "tools.json") << "[]";
@@ -384,7 +384,7 @@ TEST(AgentTools, AnAnswerThatCannotBeReadYetIsWaitedFor)
     });
     std::istringstream in(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_note","arguments":{}}})" "\n");
     std::ostringstream out;
-    ai::serveTools(path, in, out);
+    treemd::core::ai::serveTools(path, in, out);
     const auto answer = json::parse(out.str());
     EXPECT_EQ(answer["result"]["content"][0]["text"], "The roof is red.");
     EXPECT_EQ(answer["result"]["isError"], false);

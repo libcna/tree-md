@@ -16,7 +16,7 @@
 #include <unistd.h>
 #endif
 
-#include "core/Util.hpp"
+#include "treemd/core/Util.hpp"
 
 namespace treemd::test
 {
@@ -86,7 +86,7 @@ namespace treemd::test
                         break;
                     request.append(buffer, static_cast<std::size_t>(count));
                     const auto end = request.find("\r\n\r\n");
-                    const auto length = foldCase(request).find("content-length: ");
+                    const auto length = treemd::core::foldCase(request).find("content-length: ");
                     if (end != std::string::npos && length == std::string::npos)
                         break; // a question without a body
                     if (end != std::string::npos && request.size() >= end + 4 + std::stoul(request.substr(length + 16)))

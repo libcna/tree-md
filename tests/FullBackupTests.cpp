@@ -4,10 +4,10 @@
 #include <sstream>
 
 #include "RemovedDirectory.hpp"
-#include "core/FullBackup.hpp"
-#include "core/Platform.hpp"
-#include "core/Util.hpp"
-#include "core/Zip.hpp"
+#include "treemd/core/FullBackup.hpp"
+#include "treemd/core/Platform.hpp"
+#include "treemd/core/Util.hpp"
+#include "treemd/core/Zip.hpp"
 
 #if defined(__linux__)
 #include <cerrno>
@@ -34,7 +34,7 @@ extern "C" int link(const char* from, const char* to) noexcept
 }
 #endif
 
-using namespace treemd;
+using namespace treemd::core;
 namespace fs = std::filesystem;
 
 namespace

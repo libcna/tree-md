@@ -3,11 +3,11 @@
 #include <algorithm>
 
 #include "RemovedDirectory.hpp"
-#include "core/Store.hpp"
-#include "core/Util.hpp"
-#include "core/WikiLink.hpp"
+#include "treemd/core/Store.hpp"
+#include "treemd/core/Util.hpp"
+#include "treemd/core/WikiLink.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {

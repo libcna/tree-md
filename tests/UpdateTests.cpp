@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
 
-#include "core/Update.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/Update.hpp"
+#include "treemd/core/Util.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 TEST(Update, VersionsAreComparedAsNumbers)
 {
@@ -19,14 +19,14 @@ TEST(Update, VersionsAreComparedAsNumbers)
 
 TEST(Update, TheAnswerOfGitHub)
 {
-    const auto good = update::read(200, R"({"tag_name":"v0.3.0","html_url":"https://github.com/libcna/tree-md/releases/tag/v0.3.0","body":"- new","draft":false})");
+    const auto good = update::read(200, R"({"tag_name":"v0.3.0","html_url":"https://github.com/robertvokac/tree-md/releases/tag/v0.3.0","body":"- new","draft":false})");
     ASSERT_TRUE(good.release);
     EXPECT_EQ(good.release->version, "0.3.0");
     EXPECT_EQ(good.release->notes, "- new");
     EXPECT_FALSE(update::read(404, "{}").release);
     EXPECT_NE(update::read(403, "{}").error.find("later"), std::string::npos);
-    for (const char* wrong : {"", "[]", "null", "{", "{}", R"({"tag_name":3,"html_url":"https://github.com/libcna/tree-md/"})", R"({"tag_name":"v0.3.0","html_url":"https://example.com/"})",
-                              R"({"tag_name":"v0.3.0","html_url":"file:///etc/passwd"})", R"({"tag_name":"latest","html_url":"https://github.com/libcna/tree-md/x"})"})
+    for (const char* wrong : {"", "[]", "null", "{", "{}", R"({"tag_name":3,"html_url":"https://github.com/robertvokac/tree-md/"})", R"({"tag_name":"v0.3.0","html_url":"https://example.com/"})",
+                              R"({"tag_name":"v0.3.0","html_url":"file:///etc/passwd"})", R"({"tag_name":"latest","html_url":"https://github.com/robertvokac/tree-md/x"})"})
     {
         const auto answer = update::read(200, wrong);
         EXPECT_FALSE(answer.release) << wrong;

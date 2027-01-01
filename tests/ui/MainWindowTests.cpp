@@ -14,14 +14,14 @@
 #include "WindowFixture.hpp"
 
 
-#include "core/Help.hpp"
-#include "core/Query.hpp"
-#include "core/Inbox.hpp"
-#include "core/Platform.hpp"
-#include "ui/Clipboard.hpp"
-#include "ui/Dialogs.hpp"
-#include "ui/MarkdownView.hpp"
-#include "ui/NoteTree.hpp"
+#include "treemd/core/Help.hpp"
+#include "treemd/core/Query.hpp"
+#include "treemd/core/Inbox.hpp"
+#include "treemd/core/Platform.hpp"
+#include "treemd/ui/Clipboard.hpp"
+#include "treemd/ui/Dialogs.hpp"
+#include "treemd/ui/MarkdownView.hpp"
+#include "treemd/ui/NoteTree.hpp"
 
 using namespace treemd;
 using namespace treemd::test;

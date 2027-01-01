@@ -2,12 +2,12 @@
 
 #include <fstream>
 
-#include "core/EmojiText.hpp"
-#include "core/Settings.hpp"
-#include "core/Util.hpp"
-#include "core/Vault.hpp"
+#include "treemd/core/EmojiText.hpp"
+#include "treemd/core/Settings.hpp"
+#include "treemd/core/Util.hpp"
+#include "treemd/core/Vault.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 TEST(Settings, AreKeptInTheConfiguration)
 {

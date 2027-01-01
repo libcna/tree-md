@@ -1,7 +1,7 @@
 // A vault on two computers, as the user sees it: two configurations and one repository.
 #include "../FakeGitHub.hpp"
 #include "WindowFixture.hpp"
-#include "ui/App.hpp"
+#include "treemd/ui/App.hpp"
 
 using namespace treemd;
 using namespace treemd::test;

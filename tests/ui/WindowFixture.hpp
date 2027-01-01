@@ -5,8 +5,8 @@
 #include <QSplitter>
 
 #include "User.hpp"
-#include "ui/EditorText.hpp"
-#include "ui/MainWindow.hpp"
+#include "treemd/ui/EditorText.hpp"
+#include "treemd/ui/MainWindow.hpp"
 
 namespace treemd::test
 {

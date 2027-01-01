@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(tree-md VERSION 0.8.1 DESCRIPTION "Markdown notes in trees" LANGUAGES C CXX)
+project(tree-md VERSION 0.9.0 DESCRIPTION "Markdown notes in trees" LANGUAGES C CXX)
 if(WIN32)
     enable_language(RC)
 endif()
@@ -50,71 +50,75 @@ target_compile_options(treemd_hunspell PRIVATE -w)
 
 # --- core: storage, links, markdown model; no user interface ---------------------------------
 add_library(treemd_core STATIC
-    src/core/CodeRun.cpp
-    src/core/Connections.cpp
-    src/core/Ai.cpp
-    src/core/AiAgent.cpp
-    src/core/AiHttp.cpp
-    src/core/AiProposals.cpp
-    src/core/AiTalk.cpp
-    src/core/AiTools.cpp
-    src/core/Api.cpp
-    src/core/ApiScript.cpp
-    src/core/Attachments.cpp
-    src/core/Backup.cpp
-    src/core/FullBackup.cpp
-    src/core/Calendar.cpp
-    src/core/CodeColors.cpp
-    src/core/Database.cpp
-    src/core/Diff.cpp
-    src/core/EmojiText.cpp
-    src/core/GitHub.cpp
-    src/core/Graph.cpp
-    src/core/Help.cpp
-    src/core/HelpText.cpp
-    src/core/Http.cpp
-    src/core/Inbox.cpp
-    src/core/Markdown.cpp
-    src/core/MarkdownEdit.cpp
-    src/core/MarkdownExport.cpp
-    src/core/HtmlToMarkdown.cpp
-    src/core/Pdf.cpp
-    src/core/Picture.cpp
-    src/core/PictureEdit.cpp
-    src/core/TableText.cpp
-    src/core/Platform.cpp
-    src/core/Process.cpp
-    src/core/NoteEmbed.cpp
-    src/core/NoteTable.cpp
-    src/core/Query.cpp
-    src/core/QueryParts.cpp
-    src/core/Secrets.cpp
-    src/core/Settings.cpp
-    src/core/SheetChart.cpp
-    src/core/SheetFormula.cpp
-    src/core/SheetFunctions.cpp
-    src/core/SheetValue.cpp
-    src/core/Sheets.cpp
-    src/core/Sources.cpp
-    src/core/Spelling.cpp
-    src/core/Store.cpp
-    src/core/StoreNames.cpp
-    src/core/Sync.cpp
-    src/core/TableEdit.cpp
-    src/core/Tasks.cpp
-    src/core/Templates.cpp
-    src/core/TreeChanges.cpp
-    src/core/Update.cpp
-    src/core/Upkeep.cpp
-    src/core/VaultCheck.cpp
-    src/core/Util.cpp
-    src/core/Vault.cpp
-    src/core/WebExport.cpp
-    src/core/WebPicture.cpp
-    src/core/WikiLink.cpp
-    src/core/Zip.cpp)
-target_include_directories(treemd_core PUBLIC src)
-set_source_files_properties(src/core/Util.cpp PROPERTIES COMPILE_DEFINITIONS "TREEMD_VERSION=\"${PROJECT_VERSION}\"")
+    modules/core/src/CodeRun.cpp
+    modules/core/src/Connections.cpp
+    
+    modules/core/src/ai/Ai.cpp
+    modules/core/src/ai/AiAgent.cpp
+    modules/core/src/ai/AiHttp.cpp
+    modules/core/src/ai/AiProposals.cpp
+    modules/core/src/ai/AiTalk.cpp
+    modules/core/src/ai/AiTools.cpp
+    
+    modules/core/src/Api.cpp
+    modules/core/src/ApiScript.cpp
+    modules/core/src/Attachments.cpp
+    modules/core/src/Backup.cpp
+    modules/core/src/FullBackup.cpp
+    modules/core/src/Calendar.cpp
+    modules/core/src/CodeColors.cpp
+    modules/core/src/Database.cpp
+    modules/core/src/Diff.cpp
+    modules/core/src/EmojiText.cpp
+    modules/core/src/GitHub.cpp
+    modules/core/src/Graph.cpp
+    modules/core/src/Help.cpp
+    modules/core/src/HelpText.cpp
+    modules/core/src/Http.cpp
+    modules/core/src/Inbox.cpp
+    modules/core/src/Markdown.cpp
+    modules/core/src/MarkdownEdit.cpp
+    modules/core/src/MarkdownExport.cpp
+    modules/core/src/HtmlToMarkdown.cpp
+    modules/core/src/Pdf.cpp
+    modules/core/src/Picture.cpp
+    modules/core/src/PictureEdit.cpp
+    modules/core/src/TableText.cpp
+    modules/core/src/Platform.cpp
+    modules/core/src/Process.cpp
+    modules/core/src/NoteEmbed.cpp
+    modules/core/src/NoteTable.cpp
+    modules/core/src/Query.cpp
+    modules/core/src/QueryParts.cpp
+    modules/core/src/Secrets.cpp
+    modules/core/src/Settings.cpp
+
+    modules/core/src/sheet/SheetChart.cpp
+    modules/core/src/sheet/SheetFormula.cpp
+    modules/core/src/sheet/SheetFunctions.cpp
+    modules/core/src/sheet/SheetValue.cpp
+    modules/core/src/sheet/Sheets.cpp
+
+    modules/core/src/Sources.cpp
+    modules/core/src/Spelling.cpp
+    modules/core/src/Store.cpp
+    modules/core/src/StoreNames.cpp
+    modules/core/src/Sync.cpp
+    modules/core/src/TableEdit.cpp
+    modules/core/src/Tasks.cpp
+    modules/core/src/Templates.cpp
+    modules/core/src/TreeChanges.cpp
+    modules/core/src/Update.cpp
+    modules/core/src/Upkeep.cpp
+    modules/core/src/VaultCheck.cpp
+    modules/core/src/Util.cpp
+    modules/core/src/Vault.cpp
+    modules/core/src/WebExport.cpp
+    modules/core/src/WebPicture.cpp
+    modules/core/src/WikiLink.cpp
+    modules/core/src/Zip.cpp)
+target_include_directories(treemd_core PUBLIC modules/core/include)
+set_source_files_properties(modules/core/src/Util.cpp PROPERTIES COMPILE_DEFINITIONS "TREEMD_VERSION=\"${PROJECT_VERSION}\"")
 if(WIN32)
     target_link_libraries(treemd_core PUBLIC bcrypt)
 endif()
@@ -125,12 +129,14 @@ if(TREEMD_BUILD_APP)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets)
 
     # Everything but the start of the program, so that the tests can use the window.
-    file(GLOB ui_sources CONFIGURE_DEPENDS src/ui/*.cpp src/ui/*.hpp)
+    file(GLOB ui_sources CONFIGURE_DEPENDS modules/ui/src/*.cpp ) #modules/ui/include/treemd/ui/*.hpp
     add_library(treemd_ui STATIC ${ui_sources})
+    target_include_directories(treemd_ui PRIVATE modules/ui/include)
     target_link_libraries(treemd_ui PUBLIC treemd_core Qt6::Widgets PRIVATE nlohmann_json::nlohmann_json treemd_flags)
     target_compile_definitions(treemd_ui PUBLIC QT_NO_KEYWORDS QT_NO_FOREACH PRIVATE TREEMD_FONTS="${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-emoji")
 
-    add_executable(tree-md src/main.cpp)
+    add_executable(tree-md modules/main.cpp)
+    target_include_directories(tree-md PRIVATE modules/ui/include)
     target_link_libraries(tree-md PRIVATE treemd_ui treemd_flags)
     if(WIN32)
         target_link_libraries(treemd_ui PUBLIC winmm)
@@ -192,8 +198,8 @@ if(TREEMD_BUILD_APP)
             set(CPACK_PACKAGE_FILE_NAME "tree-md-${PROJECT_VERSION}-linux-${CMAKE_SYSTEM_PROCESSOR}")
             set(CPACK_INSTALL_DEFAULT_DIRECTORY_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
             set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT) # tree-md_<version>_amd64.deb
-            set(CPACK_DEBIAN_PACKAGE_MAINTAINER "libcna <libcna@users.noreply.github.com>")
-            set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/libcna/tree-md")
+            set(CPACK_DEBIAN_PACKAGE_MAINTAINER "robertvokac <robertvokac@users.noreply.github.com>")
+            set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/robertvokac/tree-md")
             set(CPACK_DEBIAN_PACKAGE_SECTION editors)
             set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Editor for markdown notes in trees")
             set(CPACK_PACKAGE_DESCRIPTION "Tree MD keeps markdown notes in trees, with tabs, a preview, links between
@@ -270,7 +276,8 @@ if(TREEMD_BUILD_TESTS)
         tests/WebExportTests.cpp
         tests/WebPictureTests.cpp
         tests/WikiLinkTests.cpp)
-    target_link_libraries(treemd_tests PRIVATE treemd_core nlohmann_json::nlohmann_json GTest::gtest_main treemd_flags)
+    target_link_libraries(treemd_tests PRIVATE treemd_core treemd_ui nlohmann_json::nlohmann_json GTest::gtest_main treemd_flags)
+    
     target_compile_definitions(treemd_tests PRIVATE TREEMD_TEST_DATA="${TREEMD_TEST_ROOT}/tests/data" TREEMD_DICTIONARIES="${TREEMD_TEST_ROOT}/third_party/dictionaries")
     if(MINGW)
         target_link_options(treemd_tests PRIVATE -static)
@@ -282,6 +289,7 @@ if(TREEMD_BUILD_TESTS)
         # The whole window without a display; the test plays the user.
         file(GLOB ui_tests CONFIGURE_DEPENDS tests/ui/*.cpp tests/ui/*.hpp)
         add_executable(treemd_ui_tests ${ui_tests})
+        target_include_directories(treemd_ui_tests PRIVATE modules/ui/include)
         target_compile_definitions(treemd_ui_tests PRIVATE TREEMD_DICTIONARIES="${TREEMD_TEST_ROOT}/third_party/dictionaries" TREEMD_TEST_DATA="${TREEMD_TEST_ROOT}/tests/data")
         find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
         target_link_libraries(treemd_ui_tests PRIVATE treemd_ui nlohmann_json::nlohmann_json Qt6::Test GTest::gtest treemd_flags)

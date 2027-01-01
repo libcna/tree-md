@@ -2,10 +2,10 @@
 
 #include <algorithm>
 
-#include "core/Store.hpp"
-#include "core/Util.hpp"
+#include "treemd/core/Store.hpp"
+#include "treemd/core/Util.hpp"
 
-using namespace treemd;
+using namespace treemd::core;
 
 namespace
 {
