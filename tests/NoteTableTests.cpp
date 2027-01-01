@@ -9,7 +9,6 @@
 #include "treemd/core/utils/Utils.hpp"
 
 using namespace treemd::core;
-using namespace treemd::core::utils;
 
 namespace
 {
@@ -52,7 +51,10 @@ namespace
             }
             return result;
         }
-        static std::string join(const std::vector<std::string>& parts, const char* separator) { return join(parts, separator); }
+        static std::string join(const std::vector<std::string> &parts,
+                                const char *separator) {
+          return treemd::core::utils::join(parts, separator);
+        }
     };
 }
 
